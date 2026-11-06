@@ -1,0 +1,6 @@
+docs/
+spike/
+spike-e2e/
+pilot/
+node_modules/
+dist/
