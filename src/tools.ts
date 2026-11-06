@@ -1,0 +1,114 @@
+// The session commands as data, the reserved interface "tool definitions are data" (A§2.2): one
+// description and JSON schema each, for whatever exposes them. Arguments as in A§6.6 and A§6.7.
+
+export interface Tool {
+  name: string
+  description: string
+  parameters: {
+    type: 'object'
+    properties: Record<string, object>
+    required: string[]
+    additionalProperties: false
+  }
+}
+
+const sessionId = { type: 'string', description: 'The id `turtle session open` returned' }
+const ref = { type: 'string', description: 'An eN ref from the last observe' }
+
+export const TOOLS: readonly Tool[] = [
+  {
+    name: 'observe',
+    description:
+      'Read the screen: an outline with eN refs and a hash of the tree. ' +
+      'A ref stays valid until the next observe.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        scope: { type: 'string', description: 'A ref: read only that part of the screen' },
+        screenshot: { type: 'string', description: 'Also save a screenshot to this path' },
+        full: { type: 'boolean', description: 'Send the outline even when the tree is unchanged' },
+      },
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'act',
+    description: 'Perform one action and echo the turtle code line it equals.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        action: {
+          type: 'string',
+          enum: ['tap', 'fill', 'swipe', 'press', 'launch', 'deeplink', 'back'],
+        },
+        ref,
+        text: { type: 'string', description: 'What fill types' },
+        direction: {
+          type: 'string',
+          enum: ['up', 'down', 'left', 'right'],
+          description: 'Which way swipe goes',
+        },
+        button: {
+          type: 'string',
+          enum: ['BACK', 'HOME', 'ENTER', 'VOLUME_UP', 'VOLUME_DOWN'],
+          description: 'What press presses',
+        },
+        url: { type: 'string', description: 'What deeplink opens' },
+      },
+      required: ['sessionId', 'action'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'expect',
+    description: 'Check one assertion on the screen and echo the turtle code line it equals.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        matcher: {
+          type: 'string',
+          enum: [
+            'visible',
+            'hidden',
+            'text',
+            'containText',
+            'value',
+            'count',
+            'enabled',
+            'disabled',
+            'checked',
+            'selected',
+            'focused',
+            'attribute',
+          ],
+        },
+        ref,
+        expected: {
+          type: ['string', 'integer'],
+          description: 'What text, containText, value, count and attribute compare with',
+        },
+        attribute: { type: 'string', description: 'The name of the attribute to read' },
+        ai: { type: 'string', description: 'The question for expect.ai' },
+      },
+      required: ['sessionId', 'matcher'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'screenshot',
+    description: 'Take a screenshot of the screen.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        scope: { type: 'string', description: 'A ref: capture only that part of the screen' },
+      },
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+  },
+]
