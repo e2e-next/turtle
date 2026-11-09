@@ -10,6 +10,7 @@ import {
 } from '@mobilewright/core'
 import { terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
+import * as android from './android.ts'
 import { Hook } from './hook.ts'
 import type {
   ActionOptions,
@@ -302,21 +303,50 @@ function info(device: MwDevice): DeviceInfo {
   return { id: device.id, platform: session.platform }
 }
 
-/** The App a project tests: its bundleId, and the activity it is launched with, if any */
+/** The App a project tests: its bundleId, the activity it is launched with, if any, and the
+ *  directory of its snapshots */
 export interface AppTarget {
   bundleId: string
   launchActivity?: string
+  snapshots: string
 }
 
-/** The façade over the App on a device Mobilewright connected */
-export function wrapApp(device: MwDevice, { bundleId, launchActivity }: AppTarget): App {
+/** The façade over the App on a device Mobilewright connected. Its data and its permissions, which
+ *  mobilecli does not reach, go through adb */
+export function wrapApp(
+  device: MwDevice,
+  { bundleId, launchActivity, snapshots }: AppTarget,
+  adb: android.Adb = android.adb,
+): App {
   const terminate = () => terminateAppIfRunning(device, bundleId)
+  /** The serial adb knows the device by, which mobilecli's id is not for an emulator */
+  const serialFor = (call: string): Promise<string> => {
+    if (info(device).platform !== 'android') {
+      throw new TurtleError('USAGE', `${call} works on Android only: turtle does it with adb`)
+    }
+    return android.serialOf(adb, device.id)
+  }
+  const files = (name: string) => android.snapshotFiles(snapshots, name)
   return {
-    async launch() {
+    async launch({ snapshot } = {}) {
+      if (snapshot !== undefined) {
+        const serial = await serialFor('app.launch({ snapshot })')
+        const warning = await android.restoreSnapshot(adb, serial, bundleId, files(snapshot))
+        // Playwright shows what a test writes to stderr with the test
+        if (warning !== undefined) console.warn(warning)
+      }
       await terminate()
       await device.launchApp(bundleId, { activity: launchActivity })
     },
     terminate,
     deeplink: (url) => device.openUrl(url),
+    async snapshot(name, { force } = {}) {
+      const serial = await serialFor('app.snapshot()')
+      await android.saveSnapshot(adb, serial, bundleId, files(name), { force })
+    },
+    async grantPermissions(perms) {
+      const serial = await serialFor('app.grantPermissions()')
+      await android.grantPermissions(adb, serial, bundleId, perms)
+    },
   }
 }

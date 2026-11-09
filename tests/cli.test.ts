@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -269,4 +270,50 @@ test('the tool table holds the session commands, each requiring only what it dec
       assert.ok(Object.hasOwn(parameters.properties, key), `${name}: ${key}`)
     }
   }
+})
+
+/** What Node emits, once, the first time it strips the types of a .ts file */
+const TYPE_STRIPPING = 'Type Stripping is an experimental feature and might change at any time'
+
+/** The stderr of a Node process that emits, with Node's handler in place as when the CLI starts,
+ *  the warning of type stripping when `typeStripping`, then two others: an experimental feature's,
+ *  and one with a code. The CLI's filter goes in front of Node's handler when `drop`. Node's
+ *  handler is set aside while cli.ts loads, since its own load warns of type stripping, at a time of
+ *  Node's choosing */
+function warnings({ drop, typeStripping }: { drop: boolean; typeStripping: boolean }): string {
+  const script = [
+    "const node = process.listeners('warning')",
+    "process.removeAllListeners('warning')",
+    `const { dropTypeStrippingWarning } = await import('${new URL('../src/cli.ts', import.meta.url)}')`,
+    'await new Promise((resolve) => setTimeout(resolve))',
+    "for (const handler of node) process.on('warning', handler)",
+    drop ? 'dropTypeStrippingWarning()' : '',
+    typeStripping ? `process.emitWarning('${TYPE_STRIPPING}', 'ExperimentalWarning')` : '',
+    "process.emitWarning('WASI is an experimental feature and might change at any time', 'ExperimentalWarning')",
+    "process.emitWarning('still here', { type: 'TurtleWarning', code: 'TURTLE001' })",
+  ].join('\n')
+  const { stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+    encoding: 'utf8',
+  })
+  return stderr.replaceAll(/\(node:\d+\)/g, '(node:PID)')
+}
+
+test("the CLI drops Node's warning that type stripping is experimental, and Node prints every other warning as ever", () => {
+  const noisy = warnings({ drop: false, typeStripping: true })
+  const quiet = warnings({ drop: true, typeStripping: true })
+  const plain = warnings({ drop: false, typeStripping: false })
+
+  // Without the filter, Node prints it
+  assert.match(noisy, /^\(node:PID\) ExperimentalWarning: Type Stripping is an experimental/)
+  // With it, Node prints the others as it does when there is no warning of type stripping at all
+  assert.equal(quiet, plain)
+  assert.equal(
+    plain,
+    [
+      '(node:PID) ExperimentalWarning: WASI is an experimental feature and might change at any time',
+      '(Use `node --trace-warnings ...` to show where the warning was created)',
+      '(node:PID) [TURTLE001] TurtleWarning: still here',
+      '',
+    ].join('\n'),
+  )
 })

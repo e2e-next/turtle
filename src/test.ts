@@ -166,7 +166,8 @@ export function facadeFirst<T extends object>(facade: object, device: T): T {
   })
 }
 
-/** The App of the project a test runs in: the bundleId of its use, the launchActivity turtle keeps */
+/** The App of the project a test runs in: the bundleId of its use, the launchActivity turtle keeps,
+ *  and the snapshots */
 export function launchTarget(
   turtle: TurtleMetadata,
   project: string,
@@ -177,7 +178,11 @@ export function launchTarget(
       hint: 'Each project in turtle.config.ts names the bundleId of its App',
     })
   }
-  return { bundleId, launchActivity: turtle.projects[project]?.launchActivity }
+  return {
+    bundleId,
+    launchActivity: turtle.projects[project]?.launchActivity,
+    snapshots: turtle.snapshots,
+  }
 }
 
 const playwright = mobilewright.extend<Omit<CaseFixtures, 'screen' | 'device'>>({

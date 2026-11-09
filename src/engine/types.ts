@@ -137,7 +137,8 @@ export interface Screen extends Pick<
 }
 
 export interface DeviceInfo {
-  /** Android's serial, iOS's UDID */
+  /** mobilecli's id for the device: an Android emulator's AVD name, a real Android device's serial,
+   *  an iOS device's UDID. adb knows an emulator by its serial instead, emulator-5554 */
   id: string
   platform: 'ios' | 'android'
 }
@@ -146,14 +147,21 @@ export interface Device {
   info(): DeviceInfo
 }
 
-/** The App under test, by the project's bundleId */
+/** The App under test, by the project's bundleId. Snapshots and permissions are Android's, and a
+ *  snapshot takes a debug build, whose data run-as reads */
 export interface App {
   /** A cold start: a running App is stopped first. With the project's launchActivity, which a
-   *  debug build with two LAUNCHER activities needs */
-  launch(): Promise<void>
+   *  debug build with two LAUNCHER activities needs. With a snapshot, the App's data is put back
+   *  to that snapshot first, its runtime permissions left as they are */
+  launch(opts?: { snapshot?: string }): Promise<void>
   terminate(): Promise<void>
   /** Opens the URL on the device, for the App that handles it */
   deeplink(url: string): Promise<void>
+  /** Saves the App's data, as it is now, as the snapshot `name` in .turtle/snapshots. A snapshot
+   *  of that name already there is USAGE, unless `force` */
+  snapshot(name: string, opts?: { force?: boolean }): Promise<void>
+  /** Runtime permissions by their full names, 'android.permission.POST_NOTIFICATIONS' */
+  grantPermissions(perms: string[]): Promise<void>
 }
 
 /**

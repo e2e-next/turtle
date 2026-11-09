@@ -39,6 +39,7 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
       turtle: {
         cases: resolve('md'),
         runs: resolve('out'),
+        snapshots: resolve('.turtle', 'snapshots'),
         interrupts: resolve('interrupts.ts'),
         net: { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
         projects: {
@@ -91,6 +92,7 @@ test('left out: cases, tests and runs, no tunnel, a case timeout for a mobile Ap
   assert.deepEqual(config.metadata?.turtle, {
     cases: resolve('cases'),
     runs: resolve('runs'),
+    snapshots: resolve('.turtle', 'snapshots'),
     net: false,
     projects: { 'android-emu': {} },
   })

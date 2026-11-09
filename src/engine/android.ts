@@ -1,0 +1,177 @@
+// engine-android (A§4.1): what turtle does with adb, which mobilecli does not do. mobilecli knows an
+// emulator by its AVD name and adb by its serial, so a device is mapped from one to the other. A
+// snapshot is the App's data as run-as reads it, which a debug build allows without root and
+// without the account's credentials (spike-notes §4c).
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+import { TurtleError } from '../errors.ts'
+
+/** Runs adb with these arguments, and resolves with its output as bytes. Tests swap it */
+export type Adb = (args: readonly string[]) => Promise<Buffer>
+
+const execFileAsync = promisify(execFile)
+
+/** adb on the PATH. A call that fails is DEVICE_NOT_READY, with what adb said */
+export const adb: Adb = async (args) => {
+  try {
+    // A snapshot is megabytes, past execFile's 1 MB default
+    const output = await execFileAsync('adb', args, { encoding: 'buffer', maxBuffer: Infinity })
+    return output.stdout
+  } catch (error) {
+    // What adb said, or with no adb to run, why not
+    const { stderr, message } = error as { stderr?: Buffer; message: string }
+    const said = String(stderr ?? '').trim() || message
+    throw new TurtleError('DEVICE_NOT_READY', `adb ${args.join(' ')}: ${said}`, {
+      hint: 'adb devices lists the devices adb can reach',
+    })
+  }
+}
+
+/** The serials of the devices adb has online */
+export async function onlineSerials(adb: Adb): Promise<string[]> {
+  return String(await adb(['devices']))
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([, state]) => state === 'device')
+    .map(([serial]) => serial!)
+}
+
+/** The serial of the device mobilecli calls `id`: a real device's id is its serial, an emulator's
+ *  is its AVD name, which its console tells */
+export async function serialOf(adb: Adb, id: string): Promise<string> {
+  const online = await onlineSerials(adb)
+  if (online.includes(id)) return id
+  for (const serial of online.filter((serial) => serial.startsWith('emulator-'))) {
+    const [name] = String(await adb(['-s', serial, 'emu', 'avd', 'name'])).split(/\r?\n/)
+    if (name === id) return serial
+  }
+  throw new TurtleError('DEVICE_NOT_READY', `adb has no device ${id} online`, {
+    hint: 'adb devices lists the devices adb has online',
+    data: { device: id, online },
+  })
+}
+
+/** A snapshot's two files: the App's data, and what it was saved from */
+export interface SnapshotFiles {
+  tar: string
+  json: string
+}
+
+export function snapshotFiles(dir: string, name: string): SnapshotFiles {
+  return { tar: join(dir, `${name}.tar`), json: join(dir, `${name}.json`) }
+}
+
+/** What a snapshot's json holds */
+export interface SnapshotMeta {
+  versionName: string
+  versionCode: number
+  /** ISO 8601 */
+  savedAt: string
+}
+
+type Version = Pick<SnapshotMeta, 'versionName' | 'versionCode'>
+
+/** The version of the App installed on the device */
+async function installed(adb: Adb, serial: string, pkg: string): Promise<Version> {
+  const dump = String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg]))
+  return {
+    versionName: /versionName=(\S+)/.exec(dump)?.[1] ?? '',
+    versionCode: Number(/versionCode=(\d+)/.exec(dump)?.[1]),
+  }
+}
+
+const dataDir = (pkg: string) => `/data/data/${pkg}`
+
+/** Saves the App's data, as it is now, to `files`. Over a snapshot there already only with force:
+ *  the login a snapshot holds may take a person and a code sent to a phone to make again */
+export async function saveSnapshot(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+  files: SnapshotFiles,
+  { force = false }: { force?: boolean } = {},
+): Promise<SnapshotMeta> {
+  if (!force && existsSync(files.tar)) {
+    const name = basename(files.tar, '.tar')
+    throw new TurtleError('USAGE', `snapshot ${name} exists already`, {
+      hint:
+        `turtle snapshot save ${name} --force, or app.snapshot('${name}', { force: true }), ` +
+        'overwrites it',
+      data: { snapshot: files.tar },
+    })
+  }
+  // exec-out hands the bytes on as they are, but has no exit status: when run-as cannot read the
+  // App, what it says comes back as the output, which tar's magic tells from an archive
+  const tar = await adb([
+    ...['-s', serial, 'exec-out', 'run-as', pkg],
+    ...['tar', '-c', '-C', dataDir(pkg), '.'],
+  ])
+  if (tar.toString('latin1', 257, 262) !== 'ustar') {
+    const said = String(tar).trim()
+    throw new TurtleError('DEVICE_NOT_READY', `cannot read the data of ${pkg}: ${said}`, {
+      hint: 'run-as reads the data of a debug build only',
+    })
+  }
+  const meta: SnapshotMeta = {
+    ...(await installed(adb, serial, pkg)),
+    savedAt: new Date().toISOString(),
+  }
+  mkdirSync(dirname(files.tar), { recursive: true })
+  writeFileSync(files.tar, tar)
+  writeFileSync(files.json, `${JSON.stringify(meta, null, 2)}\n`)
+  return meta
+}
+
+/** Where a snapshot waits for run-as to unpack it: adb can write there, and run-as read */
+const ON_DEVICE = '/data/local/tmp/turtle-snapshot.tar'
+
+/** Puts the snapshot in place of the App's data, with the App stopped. Resolves with a warning
+ *  when the snapshot was saved from another version of the App than the one installed */
+export async function restoreSnapshot(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+  files: SnapshotFiles,
+): Promise<string | undefined> {
+  if (!existsSync(files.tar)) {
+    throw new TurtleError('USAGE', `no snapshot ${files.tar}`, {
+      hint: 'turtle snapshot list lists the snapshots; app.snapshot(name) saves one',
+    })
+  }
+  let warning: string | undefined
+  // A snapshot without its json was saved before turtle kept one: there is nothing to compare
+  if (existsSync(files.json)) {
+    const saved = JSON.parse(readFileSync(files.json, 'utf8')) as SnapshotMeta
+    const now = await installed(adb, serial, pkg)
+    if (saved.versionName !== now.versionName || saved.versionCode !== now.versionCode) {
+      warning =
+        `snapshot ${basename(files.tar, '.tar')} was saved from ${pkg} ` +
+        `${saved.versionName} (${saved.versionCode}), and the device has ` +
+        `${now.versionName} (${now.versionCode})`
+    }
+  }
+  const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
+  await shell('am', 'force-stop', pkg)
+  // Emptied rather than pm clear, which would revoke the App's runtime permissions as well, and the
+  // App would ask for them again. lib is not the App's: it is the system's link to its native code
+  await shell(
+    ...['run-as', pkg, 'find', dataDir(pkg), '-mindepth', '1', '-maxdepth', '1'],
+    ...['!', '-name', 'lib', '-exec', 'rm', '-rf', '{}', '+'],
+  )
+  await adb(['-s', serial, 'push', files.tar, ON_DEVICE])
+  await shell('run-as', pkg, 'tar', '-x', '-f', ON_DEVICE, '-C', dataDir(pkg))
+  await shell('rm', ON_DEVICE)
+  return warning
+}
+
+/** Grants runtime permissions, by their full names. pm grant takes one at a time */
+export async function grantPermissions(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+  perms: readonly string[],
+): Promise<void> {
+  for (const perm of perms) await adb(['-s', serial, 'shell', 'pm', 'grant', pkg, perm])
+}

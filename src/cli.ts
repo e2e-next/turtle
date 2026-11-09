@@ -5,8 +5,10 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
+import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
+import { type SnapshotOptions, snapshot } from './snapshot.ts'
 import { version } from './version.ts'
 
 export interface CliIo {
@@ -14,9 +16,12 @@ export interface CliIo {
   stderr: Writable
 }
 
-/** What a command starts, which a test swaps for a fake */
+/** What a command starts or reads, which a test swaps for a fake */
 export interface CliDeps {
   launch: Launch
+  adb: Adb
+  /** Where turtle.config.ts is: the directory turtle runs in */
+  cwd: string
 }
 
 /** What a command ends with, the same content twice: data for --json, and text for a person,
@@ -33,7 +38,12 @@ interface Command {
   name: string
   summary: string
   options?: ParseArgsOptionsConfig
-  run: (values: Values, context: { json: boolean; deps: CliDeps }) => Output | Promise<Output>
+  /** Whether it takes the words after its name, which run() gets as args */
+  takesArgs?: boolean
+  run: (
+    values: Values,
+    context: { json: boolean; deps: CliDeps; args: string[] },
+  ) => Output | Promise<Output>
 }
 
 const COMMANDS: readonly Command[] = [
@@ -57,6 +67,13 @@ const COMMANDS: readonly Command[] = [
       data: run(values as RunOptions, { launch: deps.launch, json }),
       text: '',
     }),
+  },
+  {
+    name: 'snapshot',
+    summary: "the App's data: save <name> [--serial s] [--force] | list | rm <name>",
+    options: { serial: { type: 'string' }, force: { type: 'boolean' } },
+    takesArgs: true,
+    run: (values, { deps, args }) => snapshot(args, values as SnapshotOptions, deps),
   },
 ]
 
@@ -125,20 +142,22 @@ function execute(
       data: { commands: COMMANDS.map((row) => row.name) },
     })
   }
-  if (rest.length > 0) {
+  if (rest.length > 0 && !command.takesArgs) {
     throw new TurtleError('USAGE', `${name} takes no argument: ${rest.join(' ')}`, {
       hint: USAGE_HINT,
     })
   }
-  return command.run(values, context)
+  return command.run(values, { ...context, args: rest })
 }
 
-/** Runs one turtle command and resolves with its exit code. It never calls process.exit() */
+/** Runs one turtle command and resolves with its exit code. It never calls process.exit(). What
+ *  `given` leaves out is the real thing */
 export async function main(
   argv: readonly string[],
   io: CliIo,
-  deps: CliDeps = { launch: launchPlaywright },
+  given: Partial<CliDeps> = {},
 ): Promise<number> {
+  const deps: CliDeps = { launch: launchPlaywright, adb, cwd: process.cwd(), ...given }
   // Off argv rather than the parse: a command line that does not parse gets its error as JSON too
   const json = argv.includes('--json')
   try {
@@ -162,8 +181,23 @@ export async function main(
   }
 }
 
+/** Node warns, once, that its type stripping is experimental, the first time it loads a .ts file:
+ *  turtle.config.ts, for the commands that read it. The warning is about Node, and nothing the user
+ *  can act on, so it is dropped; every other warning goes on to the handlers Node installed, which
+ *  print it as ever */
+export function dropTypeStrippingWarning(): void {
+  const handlers = process.listeners('warning')
+  process.removeAllListeners('warning')
+  process.on('warning', (warning) => {
+    const typeStripping =
+      warning.name === 'ExperimentalWarning' && warning.message.startsWith('Type Stripping ')
+    if (!typeStripping) for (const handler of handlers) handler(warning)
+  })
+}
+
 // Run as the turtle command, rather than imported: a test imports main() and calls it. argv[1]
 // through realpath, since npm's bin is a symlink and import.meta.filename has its symlinks resolved
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
+  dropTypeStrippingWarning()
   process.exitCode = await main(process.argv.slice(2), process)
 }

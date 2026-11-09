@@ -230,10 +230,11 @@ test("the device fixture's value has the façade's members first, and the rest f
   assert.equal(startRecording(), 'recording on emulator-5554')
 })
 
-test("the App is the project's bundleId, launched with the project's launchActivity", () => {
+test("the App is the project's bundleId, launched with the project's launchActivity, and its snapshots are the config's", () => {
   const turtle: TurtleMetadata = {
     cases: '/e2e/cases',
     runs: '/e2e/runs',
+    snapshots: '/e2e/.turtle/snapshots',
     net: false,
     projects: { 'android-emu': { launchActivity: '.Login' }, 'android-release': {} },
   }
@@ -241,10 +242,12 @@ test("the App is the project's bundleId, launched with the project's launchActiv
   assert.deepEqual(launchTarget(turtle, 'android-emu', 'com.example.app'), {
     bundleId: 'com.example.app',
     launchActivity: '.Login',
+    snapshots: '/e2e/.turtle/snapshots',
   })
   assert.deepEqual(launchTarget(turtle, 'android-release', 'com.example.app'), {
     bundleId: 'com.example.app',
     launchActivity: undefined,
+    snapshots: '/e2e/.turtle/snapshots',
   })
   assert.throws(() => launchTarget(turtle, 'android-emu', undefined), failsWith('CONFIG_INVALID'))
 })

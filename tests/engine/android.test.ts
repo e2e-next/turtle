@@ -1,0 +1,215 @@
+// What turtle does with adb, on a fake adb: which serial a mobilecli id is, and the command lines
+// that save an App's data, put it back and grant it permissions. Nothing here reaches a device.
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import {
+  grantPermissions,
+  restoreSnapshot,
+  saveSnapshot,
+  serialOf,
+  type SnapshotFiles,
+  snapshotFiles,
+} from '../../src/engine/android.ts'
+import { TurtleError } from '../../src/errors.ts'
+import { avdName, devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
+
+const PKG = 'com.example.app'
+const SERIAL = 'emulator-5556'
+const DUMPSYS = `-s ${SERIAL} shell dumpsys package ${PKG}`
+const TAR_C = `-s ${SERIAL} exec-out run-as ${PKG} tar -c -C /data/data/${PKG} .`
+
+/** Two emulators and a real device online, and an emulator that is not */
+const ONLINE = {
+  devices: devices(
+    'emulator-5554 device',
+    'emulator-5556 device',
+    'emulator-5558 offline',
+    'R58M40ABCDE device',
+  ),
+  '-s emulator-5554 emu avd name': avdName('Pixel_7_API_34'),
+  '-s emulator-5556 emu avd name': avdName('Pixel_8_API_35'),
+  '-s emulator-5558 emu avd name': avdName('Pixel_9_API_36'),
+}
+
+/** A failure with this code, for assert.rejects */
+function failsWith(code: string, message?: RegExp) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, code)
+    if (message !== undefined) assert.match(error.message, message)
+    return true
+  }
+}
+
+/** A snapshot as save leaves it, its json only when given one */
+function saved(meta?: object): SnapshotFiles {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const files = snapshotFiles(dir, 'logged-in')
+  writeFileSync(files.tar, tarBytes())
+  if (meta !== undefined) writeFileSync(files.json, JSON.stringify(meta))
+  return files
+}
+
+/** What a restore of `files` runs, after reading the version when it compares one */
+function restoreLines(files: SnapshotFiles): string[] {
+  return [
+    `-s ${SERIAL} shell am force-stop ${PKG}`,
+    `-s ${SERIAL} shell run-as ${PKG} find /data/data/${PKG} -mindepth 1 -maxdepth 1 ! -name lib -exec rm -rf {} +`,
+    `-s ${SERIAL} push ${files.tar} /data/local/tmp/turtle-snapshot.tar`,
+    `-s ${SERIAL} shell run-as ${PKG} tar -x -f /data/local/tmp/turtle-snapshot.tar -C /data/data/${PKG}`,
+    `-s ${SERIAL} shell rm /data/local/tmp/turtle-snapshot.tar`,
+  ]
+}
+
+test('an emulator is the serial whose AVD name is the id mobilecli gives it', async () => {
+  const { adb, calls } = fakeAdb(ONLINE)
+
+  assert.equal(await serialOf(adb, 'Pixel_8_API_35'), 'emulator-5556')
+  // Only emulators adb has online are asked their name, and only until one answers to it
+  assert.deepEqual(calls, [
+    'devices',
+    '-s emulator-5554 emu avd name',
+    '-s emulator-5556 emu avd name',
+  ])
+})
+
+test("a real device's id is its serial", async () => {
+  const { adb, calls } = fakeAdb(ONLINE)
+
+  assert.equal(await serialOf(adb, 'R58M40ABCDE'), 'R58M40ABCDE')
+  assert.deepEqual(calls, ['devices'])
+})
+
+test('a device adb does not have online is DEVICE_NOT_READY', async () => {
+  for (const id of ['Pixel_9_API_36', 'emulator-5558', 'R58M40XXXXX']) {
+    await assert.rejects(serialOf(fakeAdb(ONLINE).adb, id), failsWith('DEVICE_NOT_READY'), id)
+  }
+})
+
+test('save: the App data as run-as tars it, and beside it the App version and the time', async () => {
+  const { adb, calls } = fakeAdb({ [TAR_C]: tarBytes(), [DUMPSYS]: dumpsys('2.11.0', 1130) })
+  // Not there yet: save makes it
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-')), '.turtle', 'snapshots')
+  const files = snapshotFiles(dir, 'logged-in')
+  const before = new Date().toISOString()
+
+  const meta = await saveSnapshot(adb, SERIAL, PKG, files)
+
+  assert.deepEqual(files, { tar: join(dir, 'logged-in.tar'), json: join(dir, 'logged-in.json') })
+  assert.deepEqual(calls, [TAR_C, DUMPSYS])
+  assert.deepEqual(readFileSync(files.tar), tarBytes())
+  assert.deepEqual(JSON.parse(readFileSync(files.json, 'utf8')), meta)
+  const { savedAt, ...version } = meta
+  assert.deepEqual(version, { versionName: '2.11.0', versionCode: 1130 })
+  assert.ok(savedAt >= before && savedAt <= new Date().toISOString(), savedAt)
+})
+
+test('save: what run-as says when it cannot read the App is DEVICE_NOT_READY, and nothing is written', async () => {
+  // exec-out has no exit status: run-as's complaint comes back as the output
+  const { adb } = fakeAdb({ [TAR_C]: `run-as: package not debuggable: ${PKG}\n` })
+  const files = snapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-')), 'logged-in')
+
+  await assert.rejects(
+    saveSnapshot(adb, SERIAL, PKG, files),
+    failsWith('DEVICE_NOT_READY', /package not debuggable/),
+  )
+  assert.deepEqual([existsSync(files.tar), existsSync(files.json)], [false, false])
+})
+
+test('save does not overwrite a snapshot: USAGE before it reads the App, and the snapshot stays as it was', async () => {
+  const files = saved({
+    versionName: '2.10.0',
+    versionCode: 1000,
+    savedAt: '2026-11-01T05:00:00Z',
+  })
+  const before = [readFileSync(files.tar), readFileSync(files.json, 'utf8')]
+  const { adb, calls } = fakeAdb({ [TAR_C]: tarBytes(), [DUMPSYS]: dumpsys('2.11.0', 1130) })
+
+  await assert.rejects(saveSnapshot(adb, SERIAL, PKG, files), (error) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'USAGE')
+    assert.match(error.message, /logged-in/)
+    assert.match(String(error.hint), /--force/)
+    assert.match(String(error.hint), /\{ force: true \}/)
+    return true
+  })
+  assert.deepEqual(calls, [])
+  assert.deepEqual([readFileSync(files.tar), readFileSync(files.json, 'utf8')], before)
+})
+
+test('save with force overwrites the snapshot', async () => {
+  const files = saved({
+    versionName: '2.10.0',
+    versionCode: 1000,
+    savedAt: '2026-11-01T05:00:00Z',
+  })
+  const fresh = Buffer.concat([tarBytes(), Buffer.from('fresh')])
+  const { adb } = fakeAdb({ [TAR_C]: fresh, [DUMPSYS]: dumpsys('2.11.0', 1130) })
+
+  const meta = await saveSnapshot(adb, SERIAL, PKG, files, { force: true })
+
+  assert.deepEqual(readFileSync(files.tar), fresh)
+  assert.deepEqual(JSON.parse(readFileSync(files.json, 'utf8')), meta)
+  assert.equal(meta.versionName, '2.11.0')
+})
+
+test('restore: App stopped, its data emptied but for lib, the tar unpacked in its place, the copy on the device removed; never pm clear', async () => {
+  const files = saved({
+    versionName: '2.11.0',
+    versionCode: 1130,
+    savedAt: '2026-11-09T05:00:00Z',
+  })
+  const { adb, calls } = fakeAdb({ [DUMPSYS]: dumpsys('2.11.0', 1130) })
+
+  assert.equal(await restoreSnapshot(adb, SERIAL, PKG, files), undefined)
+
+  assert.deepEqual(calls, [DUMPSYS, ...restoreLines(files)])
+  assert.ok(!calls.some((line) => line.includes('pm clear')))
+})
+
+test('restore: a snapshot of another version of the App is restored all the same, with a warning', async () => {
+  const files = saved({
+    versionName: '2.10.0',
+    versionCode: 1000,
+    savedAt: '2026-11-01T05:00:00Z',
+  })
+  const { adb, calls } = fakeAdb({ [DUMPSYS]: dumpsys('2.11.0', 1130) })
+
+  const warning = await restoreSnapshot(adb, SERIAL, PKG, files)
+
+  assert.match(String(warning), /logged-in.*2\.10\.0 \(1000\).*2\.11\.0 \(1130\)/)
+  assert.deepEqual(calls, [DUMPSYS, ...restoreLines(files)])
+})
+
+test('restore: a snapshot with no json, saved before turtle kept one, is restored without a word', async () => {
+  const files = saved()
+  const { adb, calls } = fakeAdb()
+
+  assert.equal(await restoreSnapshot(adb, SERIAL, PKG, files), undefined)
+  assert.deepEqual(calls, restoreLines(files))
+})
+
+test('restore: a snapshot that is not there is USAGE, before anything happens to the App', async () => {
+  const files = snapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-')), 'nope')
+  const { adb, calls } = fakeAdb()
+
+  await assert.rejects(restoreSnapshot(adb, SERIAL, PKG, files), failsWith('USAGE', /nope/))
+  assert.deepEqual(calls, [])
+})
+
+test('grantPermissions: pm grant, one permission at a time', async () => {
+  const { adb, calls } = fakeAdb()
+
+  await grantPermissions(adb, SERIAL, PKG, [
+    'android.permission.POST_NOTIFICATIONS',
+    'android.permission.CAMERA',
+  ])
+
+  assert.deepEqual(calls, [
+    `-s ${SERIAL} shell pm grant ${PKG} android.permission.POST_NOTIFICATIONS`,
+    `-s ${SERIAL} shell pm grant ${PKG} android.permission.CAMERA`,
+  ])
+})

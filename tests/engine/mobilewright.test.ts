@@ -2,13 +2,19 @@
 // trees back. Where Mobilewright does the work, the façade is held to what the same call does
 // without it: the same driver calls, and no more reads of the device.
 import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import type { Locator as MwLocator } from '@mobilewright/core'
+import { Device, type Locator as MwLocator } from '@mobilewright/core'
+import type { MobilewrightDriver } from '@mobilewright/protocol'
+import type { Adb } from '../../src/engine/android.ts'
 import { wrap, wrapApp } from '../../src/engine/mobilewright.ts'
 import type { Locator } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
+import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
 
 const LIKE = node({
   identifier: 'com.example:id/button_a',
@@ -340,26 +346,153 @@ test('so does a stand-in that hands on to the device: the hook is one per driver
   assert.equal(wrap({ device: new Proxy(device, {}) }), wrap({ device }))
 })
 
-test('app.launch() stops the App first, then starts it with its launch activity', async () => {
-  const { driver, device } = await fakeDevice(SETTINGS)
+const PKG = 'com.example.app'
 
-  await wrapApp(device, { bundleId: 'com.example.app', launchActivity: '.Login' }).launch()
+/** The App on a fake device of the platform, with a fake adb whose calls land in the driver's
+ *  calls, so that their order with the driver's shows. The snapshots directory starts empty */
+async function appOn(platform: 'android' | 'ios', answers: Record<string, string | Buffer> = {}) {
+  const driver = new FakeDriver(SETTINGS)
+  const device = new Device(driver as unknown as MobilewrightDriver)
+  await device.connect({ platform })
+  const fake = fakeAdb({ devices: devices('emulator-5554 device'), ...answers })
+  const adb: Adb = (args) => {
+    driver.calls.push(['adb', args.join(' ')])
+    return fake.adb(args)
+  }
+  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const app = wrapApp(device, { bundleId: PKG, launchActivity: '.Login', snapshots }, adb)
+  return { driver, app, snapshots }
+}
+
+test('app.launch() stops the App first, then starts it with its launch activity', async () => {
+  const { driver, app } = await appOn('android')
+
+  await app.launch()
 
   assert.deepEqual(driver.calls, [
-    ['terminateApp', 'com.example.app'],
-    ['launchApp', 'com.example.app', { activity: '.Login' }],
+    ['terminateApp', PKG],
+    ['launchApp', PKG, { activity: '.Login' }],
   ])
 })
 
 test('app.terminate() stops the App, and app.deeplink() opens the URL', async () => {
-  const { driver, device } = await fakeDevice(SETTINGS)
-  const app = wrapApp(device, { bundleId: 'com.example.app' })
+  const { driver, app } = await appOn('android')
 
   await app.terminate()
   await app.deeplink('example://list')
 
   assert.deepEqual(driver.calls, [
-    ['terminateApp', 'com.example.app'],
+    ['terminateApp', PKG],
     ['openUrl', 'example://list'],
   ])
+})
+
+test('app.launch({ snapshot }) puts the snapshot in place of the App data on the device, then starts the App cold', async () => {
+  const { driver, app, snapshots } = await appOn('android')
+  const tar = join(snapshots, 'logged-in.tar')
+  writeFileSync(tar, tarBytes())
+
+  await app.launch({ snapshot: 'logged-in' })
+
+  assert.deepEqual(driver.calls, [
+    ['adb', 'devices'],
+    ['adb', `-s emulator-5554 shell am force-stop ${PKG}`],
+    [
+      'adb',
+      `-s emulator-5554 shell run-as ${PKG} find /data/data/${PKG} -mindepth 1 -maxdepth 1 ! -name lib -exec rm -rf {} +`,
+    ],
+    ['adb', `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`],
+    [
+      'adb',
+      `-s emulator-5554 shell run-as ${PKG} tar -x -f /data/local/tmp/turtle-snapshot.tar -C /data/data/${PKG}`,
+    ],
+    ['adb', '-s emulator-5554 shell rm /data/local/tmp/turtle-snapshot.tar'],
+    ['terminateApp', PKG],
+    ['launchApp', PKG, { activity: '.Login' }],
+  ])
+})
+
+test('app.launch({ snapshot }) of another version of the App says so, and starts the App all the same', async (t) => {
+  const { driver, app, snapshots } = await appOn('android', {
+    [`-s emulator-5554 shell dumpsys package ${PKG}`]: dumpsys('2.11.0', 1130),
+  })
+  writeFileSync(join(snapshots, 'logged-in.tar'), tarBytes())
+  writeFileSync(
+    join(snapshots, 'logged-in.json'),
+    JSON.stringify({ versionName: '2.10.0', versionCode: 1000, savedAt: '2026-11-01T05:00:00Z' }),
+  )
+  const warn = t.mock.method(console, 'warn', () => {})
+
+  await app.launch({ snapshot: 'logged-in' })
+
+  assert.equal(warn.mock.callCount(), 1)
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /2\.10\.0 \(1000\).*2\.11\.0 \(1130\)/)
+  assert.deepEqual(driver.calls.at(-1), ['launchApp', PKG, { activity: '.Login' }])
+})
+
+test('app.snapshot(name) saves the App data, as it is now, to the snapshots directory', async () => {
+  const tarC = `-s emulator-5554 exec-out run-as ${PKG} tar -c -C /data/data/${PKG} .`
+  const { driver, app, snapshots } = await appOn('android', {
+    [tarC]: tarBytes(),
+    [`-s emulator-5554 shell dumpsys package ${PKG}`]: dumpsys('2.11.0', 1130),
+  })
+
+  await app.snapshot('fresh')
+
+  assert.deepEqual(driver.calls, [
+    ['adb', 'devices'],
+    ['adb', tarC],
+    ['adb', `-s emulator-5554 shell dumpsys package ${PKG}`],
+  ])
+  assert.ok(existsSync(join(snapshots, 'fresh.tar')))
+  assert.ok(existsSync(join(snapshots, 'fresh.json')))
+})
+
+test('app.snapshot(name) does not overwrite a snapshot, unless given { force: true }', async () => {
+  const tarC = `-s emulator-5554 exec-out run-as ${PKG} tar -c -C /data/data/${PKG} .`
+  const fresh = Buffer.concat([tarBytes(), Buffer.from('fresh')])
+  const { app, snapshots } = await appOn('android', {
+    [tarC]: fresh,
+    [`-s emulator-5554 shell dumpsys package ${PKG}`]: dumpsys('2.11.0', 1130),
+  })
+  const tar = join(snapshots, 'logged-in.tar')
+  writeFileSync(tar, tarBytes())
+
+  await assert.rejects(app.snapshot('logged-in'), { name: 'TurtleError', code: 'USAGE' })
+  assert.deepEqual(readFileSync(tar), tarBytes())
+
+  await app.snapshot('logged-in', { force: true })
+  assert.deepEqual(readFileSync(tar), fresh)
+})
+
+test('app.grantPermissions() grants them to the App', async () => {
+  const { driver, app } = await appOn('android')
+
+  await app.grantPermissions(['android.permission.POST_NOTIFICATIONS'])
+
+  assert.deepEqual(driver.calls, [
+    ['adb', 'devices'],
+    ['adb', `-s emulator-5554 shell pm grant ${PKG} android.permission.POST_NOTIFICATIONS`],
+  ])
+})
+
+test('on iOS, snapshots and permissions are USAGE that says they are Android only, and nothing runs', async () => {
+  const { driver, app, snapshots } = await appOn('ios')
+  writeFileSync(join(snapshots, 'logged-in.tar'), tarBytes())
+  const calls: [string, () => Promise<void>][] = [
+    ['app.launch({ snapshot })', () => app.launch({ snapshot: 'logged-in' })],
+    ['app.snapshot()', () => app.snapshot('fresh')],
+    ['app.grantPermissions()', () => app.grantPermissions(['camera'])],
+  ]
+
+  for (const [name, call] of calls) {
+    await assert.rejects(call(), (error) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'USAGE')
+      assert.ok(error.message.startsWith(`${name} `), error.message)
+      assert.match(error.message, /Android/)
+      return true
+    })
+  }
+  assert.deepEqual(driver.calls, [])
 })

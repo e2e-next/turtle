@@ -37,6 +37,8 @@ export interface TurtleConfig {
 export interface TurtleMetadata {
   cases: string
   runs: string
+  /** .turtle/snapshots, which git ignores: a snapshot holds the App's login */
+  snapshots: string
   interrupts?: string
   net: NetConfig
   projects: Record<string, { app?: string; launchActivity?: string }>
@@ -91,6 +93,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
   const turtle: TurtleMetadata = {
     cases,
     runs,
+    snapshots: resolve('.turtle', 'snapshots'),
     ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
     net: config.net ?? false,
     projects: Object.fromEntries(
