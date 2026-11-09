@@ -2,6 +2,7 @@
 // malformed md is an input like any other, since lint is what reports it: nothing here throws, and
 // what the md lacks comes back empty.
 import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
 
 const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status'] as const
@@ -42,6 +43,11 @@ export interface ParsedCase {
   /** Why the front matter could not be read, which leaves all its fields null */
   problem: { line: number; message: string } | null
 }
+
+/** The scenario file `network:` names, for lint to check and the net fixture to apply. Relative to
+ *  `root`, the directory of turtle.config.ts, where turtle runs, rather than to the md: scenarios/
+ *  sits beside cases/, and its paths read the same from every md */
+export const networkFile = (root: string, network: string): string => resolve(root, network)
 
 /** Both templates' headings: they are aliases, and one md may mix them */
 const SECTIONS = new Map<string, Section>([

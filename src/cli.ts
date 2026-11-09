@@ -5,6 +5,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
+import { lint } from './case/lint.ts'
 import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
@@ -74,6 +75,12 @@ interface SessionOptions {
 
 const COMMANDS: readonly Command[] = [
   { name: 'agents', summary: 'print the guide for coding agents', run: agents },
+  {
+    name: 'lint',
+    summary: '[paths]: check the case md files, all of the cases directory without paths',
+    takesArgs: true,
+    run: (_values, { deps, args }) => lint(args, deps),
+  },
   {
     name: 'run',
     summary:
@@ -301,13 +308,15 @@ export async function main(
     return 0
   } catch (error) {
     if (!(error instanceof TurtleError)) throw error
-    const { code, message, hint, data } = error
+    const { code, message, hint, data, text } = error
     if (json) {
       io.stdout.write(`${JSON.stringify({ ok: false, error: { code, message, hint, data } })}\n`)
     } else {
-      const lines = [`${code}: ${message}`]
+      // Data written out as text comes first, as a compiler's problems come before its summary
+      const lines = text === undefined ? [] : [text]
+      lines.push(`${code}: ${message}`)
       if (hint !== undefined) lines.push(`hint: ${hint}`)
-      if (data !== undefined) lines.push(`data: ${JSON.stringify(data)}`)
+      if (data !== undefined && text === undefined) lines.push(`data: ${JSON.stringify(data)}`)
       io.stderr.write(`${lines.join('\n')}\n`)
     }
     return EXIT_CODES[code]

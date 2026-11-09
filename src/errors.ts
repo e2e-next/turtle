@@ -60,12 +60,20 @@ export class TurtleError extends Error {
   readonly code: ErrorCode
   readonly hint?: string
   readonly data?: unknown
+  /** The data written out for a person, which the CLI prints in its place: lint's problems, a line
+   *  each, read better than their JSON */
+  readonly text?: string
 
-  constructor(code: ErrorCode, message: string, details: { hint?: string; data?: unknown } = {}) {
+  constructor(
+    code: ErrorCode,
+    message: string,
+    details: { hint?: string; data?: unknown; text?: string } = {},
+  ) {
     super(message)
     this.code = code
     this.hint = details.hint
     this.data = details.data
+    this.text = details.text
     this.stack = fromCaller(this.stack)
   }
 }
