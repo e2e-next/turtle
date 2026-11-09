@@ -1,10 +1,9 @@
 // test.case, step and the fixtures (A§4.3, §6.2): what a case file imports. Playwright runs the
 // case; turtle takes the title, the tags and each step's sentence from its md, and hands the case
 // the façade in place of Mobilewright's screen and device.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
-import { type ParsedCase, parseCase } from './case/load.ts'
+import { type ParsedCase, readCase } from './case/load.ts'
 import type { TurtleMetadata } from './config.ts'
 import {
   type App,
@@ -18,6 +17,7 @@ import {
 import { TurtleError } from './errors.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
+import { type CaseNet, type Net, openNet } from './net.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -32,6 +32,9 @@ export interface CaseFixtures {
   step: Step
   /** The App's registry, installed already. except() turns entries off, for a case about one */
   interrupts: { except(...names: string[]): void }
+  /** The tunnel turtle.config.ts names, with the scenario of the md's network: applied: undefined
+   *  with neither. Whatever the case does to the rules is undone as it ends, pass or fail */
+  net: Net | undefined
   /** The runtime AI, which takes an executor: this version has none */
   agent: { act(goal: string): Promise<void>; explore(goal: string): Promise<unknown> }
 }
@@ -42,26 +45,6 @@ export type CaseFunction = (fixtures: CaseFixtures) => Promise<void>
 const CASE = 'turtle.case'
 /** The annotation that says where --to-step stopped the case */
 const TO_STEP = 'turtle.to-step'
-
-/** The md of the case `id`: `<id>.md` in the cases directory */
-export function readCase(dir: string | undefined, id: string): ParsedCase {
-  if (dir === undefined) {
-    throw new TurtleError('CASE_NOT_FOUND', `test.case('${id}'): no cases directory to read from`, {
-      hint: 'Run cases with turtle run: its turtle.config.ts names the cases directory',
-    })
-  }
-  const file = join(dir, `${id}.md`)
-  let markdown: string
-  try {
-    markdown = readFileSync(file, 'utf8')
-  } catch {
-    throw new TurtleError('CASE_NOT_FOUND', `test.case('${id}'): cannot read ${file}`, {
-      hint: 'The id of a case is the name of its md in the cases directory',
-      data: { case: id, file },
-    })
-  }
-  return parseCase(markdown)
-}
 
 /** Playwright's test(title, details, body), as test.case calls it */
 export type Declare = (
@@ -106,9 +89,11 @@ export interface StepContext {
   annotations: { type: string; description?: string }[]
   /** Playwright's test.step */
   run: (title: string, body: () => Promise<void>) => Promise<void>
+  /** As a step that runs starts: the net fixture counts the step's requests from there */
+  begin?: () => Promise<void>
 }
 
-export function createStep({ id, md, hook, toStep, annotations, run }: StepContext): Step {
+export function createStep({ id, md, hook, toStep, annotations, run, begin }: StepContext): Step {
   const count = md.steps.length
   return async (n, fn) => {
     const action = md.steps[n - 1]?.action
@@ -126,6 +111,7 @@ export function createStep({ id, md, hook, toStep, annotations, run }: StepConte
       return
     }
     hook.resetStep()
+    await begin?.()
     await run(`${n}. ${action}`, fn)
   }
 }
@@ -168,7 +154,10 @@ export function launchTarget(
   }
 }
 
-const playwright = mobilewright.extend<Omit<CaseFixtures, 'screen' | 'device'>>({
+/** The fixtures as turtle makes them: net is a case's, which its steps mark */
+type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & { net: CaseNet | undefined }
+
+const playwright = mobilewright.extend<Fixtures>({
   device: async ({ device }, use) => {
     await use(facadeFirst(wrap({ device }).device, device))
   },
@@ -189,7 +178,20 @@ const playwright = mobilewright.extend<Omit<CaseFixtures, 'screen' | 'device'>>(
     },
     { auto: true },
   ],
-  step: async ({ device }, use, testInfo) => {
+  net: [
+    async ({}, use, testInfo) => {
+      const id = caseIdOf(testInfo.annotations)
+      const { network } = readCase(process.env.TURTLE_CASES_DIR, id)
+      // network: is relative to turtle.config.ts
+      const root = dirname(testInfo.config.configFile!)
+      const net = await openNet(testInfo.config.metadata.turtle.net, network, { id, root })
+      await use(net)
+      // After a failure too: Playwright tears the fixtures down whatever the case did
+      await net?.restore()
+    },
+    { auto: true },
+  ],
+  step: async ({ device, net }, use, testInfo) => {
     const id = caseIdOf(testInfo.annotations)
     const step = createStep({
       id,
@@ -198,6 +200,7 @@ const playwright = mobilewright.extend<Omit<CaseFixtures, 'screen' | 'device'>>(
       toStep: process.env.TURTLE_TO_STEP,
       annotations: testInfo.annotations,
       run: mobilewright.step,
+      begin: net && (() => net.stepStarted()),
     })
     await use(step)
   },

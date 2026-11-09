@@ -6,19 +6,11 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { parseCase } from '../src/case/load.ts'
+import { parseCase, readCase } from '../src/case/load.ts'
 import type { TurtleMetadata } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { none } from '../src/executor.ts'
-import {
-  agent,
-  caseIdOf,
-  createStep,
-  declareCase,
-  facadeFirst,
-  launchTarget,
-  readCase,
-} from '../src/test.ts'
+import { agent, caseIdOf, createStep, declareCase, facadeFirst, launchTarget } from '../src/test.ts'
 
 const MD = `---
 id: DEMO-001
@@ -180,6 +172,35 @@ test('TURTLE_TO_STEP does not hide a step the md does not have, nor stop a case 
   for (const n of [1, 2, 3]) await step(n, async () => {})
   assert.equal(ran.length, 3)
   assert.deepEqual(annotations, [])
+})
+
+test('a step that runs first marks where its requests start, for the net fixture; one past --to-step does not', async () => {
+  const order: string[] = []
+  const step = createStep({
+    id: 'DEMO-001',
+    md: parseCase(MD),
+    hook: { resetStep: () => {} },
+    toStep: '2',
+    annotations: [],
+    run: async (title, body) => {
+      order.push(title)
+      await body()
+    },
+    begin: async () => void order.push('begin'),
+  })
+
+  await step(1, async () => void order.push('body 1'))
+  await step(2, async () => void order.push('body 2'))
+  await step(3, async () => void order.push('body 3'))
+
+  assert.deepEqual(order, [
+    'begin',
+    '1. 点底部导航的 "Home"',
+    'body 1',
+    'begin',
+    '2. 点 "Alpha" 这一行',
+    'body 2',
+  ])
 })
 
 test('agent.act() and agent.explore() go to executor none, which fails them at once with NO_EXECUTOR', (t) => {

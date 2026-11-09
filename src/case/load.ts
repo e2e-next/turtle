@@ -1,9 +1,11 @@
 // One case md (A§6.11) as data: front matter, sections, steps, and the hashes of the lock. A
-// malformed md is an input like any other, since lint is what reports it: nothing here throws, and
-// what the md lacks comes back empty.
+// malformed md is an input like any other, since lint is what reports it: parsing never throws, and
+// what the md lacks comes back empty. Only an md that is not there is an error.
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
+import { TurtleError } from '../errors.ts'
 
 const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status'] as const
 type Field = (typeof FIELDS)[number]
@@ -48,6 +50,26 @@ export interface ParsedCase {
  *  `root`, the directory of turtle.config.ts, where turtle runs, rather than to the md: scenarios/
  *  sits beside cases/, and its paths read the same from every md */
 export const networkFile = (root: string, network: string): string => resolve(root, network)
+
+/** The md of the case `id`: `<id>.md` in the cases directory */
+export function readCase(dir: string | undefined, id: string): ParsedCase {
+  if (dir === undefined) {
+    throw new TurtleError('CASE_NOT_FOUND', `test.case('${id}'): no cases directory to read from`, {
+      hint: 'Run cases with turtle run: its turtle.config.ts names the cases directory',
+    })
+  }
+  const file = resolve(dir, `${id}.md`)
+  let markdown: string
+  try {
+    markdown = readFileSync(file, 'utf8')
+  } catch {
+    throw new TurtleError('CASE_NOT_FOUND', `test.case('${id}'): cannot read ${file}`, {
+      hint: 'The id of a case is the name of its md in the cases directory',
+      data: { case: id, file },
+    })
+  }
+  return parseCase(markdown)
+}
 
 /** Both templates' headings: they are aliases, and one md may mix them */
 const SECTIONS = new Map<string, Section>([

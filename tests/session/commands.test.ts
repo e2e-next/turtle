@@ -7,10 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeviceInfo } from '@mobilewright/protocol'
+import { setLogSink, startTunnel } from 'tunnel-use'
 import { main } from '../../src/cli.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
@@ -49,15 +50,15 @@ const OTHERS: DeviceInfo[] = [
 ]
 
 /** A project directory: turtle.config.ts with one Android project of a Pixel 8 emulator, and the
- *  interrupt registry of tests/fixtures */
-function project(): string {
+ *  interrupt registry of tests/fixtures; net: false, or the tunnel given */
+function project(net: unknown = false): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
     interrupts: fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url)),
-    net: false,
+    net,
     projects: { 'android-emu': { launchActivity: '.Login' } },
   }
   const use = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: '${PKG}', autoAppLaunch: false }`
@@ -196,6 +197,7 @@ test("session open: the project's device, a mobilecli server, the App launched w
     device,
     app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
     interrupts: fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url)),
+    network: null,
     hash: null,
     closedAt: null,
   })
@@ -244,6 +246,134 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
 
   const both = await json(project(), phone(), 'session', 'open', '--attach', '--snapshot', 'x')
   assert.deepEqual([both.code, both.error.code], [2, 'USAGE'])
+})
+
+// A tunnel for the sessions that apply a scenario, in this process
+setLogSink(() => {})
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+after(() => tunnel.stop())
+const LIKES = 'GET:api.example.test/list_two'
+const MINE = 'GET:api.example.test/mine'
+
+/** Writes the files into the project directory */
+function write(cwd: string, files: Record<string, string>): void {
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(join(cwd, name, '..'), { recursive: true })
+    writeFileSync(join(cwd, name), content)
+  }
+}
+
+/** A case md, with network: when given */
+const md = (id: string, network?: string) =>
+  [
+    '---',
+    `id: ${id}`,
+    `title: ${id}`,
+    ...(network === undefined ? [] : [`network: ${network}`]),
+    '---',
+    '## 步骤',
+    '1. 冷启动 App',
+    '   期望：首页底部出现 Tab Two 标签',
+    '',
+  ].join('\n')
+
+const LIKES_SCENARIO = {
+  'cases/DEMO-NET.md': md('DEMO-NET', 'scenarios/list-two.scenario.json'),
+  'scenarios/list-two.scenario.json': JSON.stringify({
+    mocks: [{ key: LIKES, mode: 'json', json_file: 'list-two.json' }],
+  }),
+  'scenarios/list-two.json': JSON.stringify({ count: 7 }),
+}
+
+test("session open --case applies the scenario of the case's md before the App starts, and session.json keeps what it changed; session close puts that back", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIKES_SCENARIO)
+  // A person's rule, which no session touches
+  await tunnel.setRule({ key: MINE, mode: 'json', json_response: { mine: true } })
+  const on = phone()
+  let atLaunch: string[] = []
+  on.state.broken = (driver) => {
+    const launch = driver.launchApp.bind(driver)
+    driver.launchApp = async (...args) => {
+      atLaunch = (await tunnel.listRules()).map(({ key }) => key)
+      return launch(...args)
+    }
+  }
+
+  const { code, data } = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
+
+  assert.equal(code, 0)
+  assert.deepEqual(atLaunch.sort(), [LIKES, MINE])
+  assert.deepEqual((await tunnel.listRules(LIKES))[0]?.json_response, { count: 7 })
+  const id = data.sessionId
+  assert.deepEqual(data.network, { scenario: 'scenarios/list-two.scenario.json', rules: [LIKES] })
+  assert.deepEqual(sessionFile(cwd, id).network, {
+    adminUrl: tunnel.adminUrl,
+    scenario: 'scenarios/list-two.scenario.json',
+    touched: { [LIKES]: null },
+  })
+  assert.deepEqual(transcript(cwd, id)[0]?.args, { case: 'DEMO-NET' })
+
+  const closed = await json(cwd, on, 'session', 'close')
+
+  assert.equal(closed.code, 0)
+  assert.deepEqual(closed.data.restored, [LIKES])
+  assert.deepEqual(
+    (await tunnel.listRules()).map(({ key }) => key),
+    [MINE],
+  )
+  await tunnel.deleteRule(MINE)
+})
+
+test('session open --case says what it applied; session close says it put it back', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIKES_SCENARIO)
+  const on = phone()
+
+  const opened = await turtle(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
+  const closed = await turtle(cwd, on, 'session', 'close')
+
+  assert.match(
+    opened.out,
+    /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\nnetwork: scenarios\/list-two\.scenario\.json\n$/,
+  )
+  assert.match(
+    closed.out,
+    /^closed [0-9a-f]{6}, put back the rules of its scenario, and stopped the mobilecli server turtle started\n$/,
+  )
+  assert.deepEqual(await tunnel.listRules(), [])
+})
+
+test('session open --case of an md without network: opens as ever, and touches no rule', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, { 'cases/DEMO-001.md': md('DEMO-001') })
+  const on = phone()
+
+  const { code, data } = await json(cwd, on, 'session', 'open', '--case', 'DEMO-001')
+
+  assert.equal(code, 0)
+  assert.equal(data.network, undefined)
+  assert.equal(sessionFile(cwd, data.sessionId).network, null)
+  assert.deepEqual(await tunnel.listRules(), [])
+  assert.deepEqual((await json(cwd, on, 'session', 'close')).data, {
+    sessionId: data.sessionId,
+    serverStopped: true,
+  })
+})
+
+test('session open --case with network: in the md and no tunnel in turtle.config.ts is CONFIG_INVALID; an md that is not there is CASE_NOT_FOUND; neither opens anything', async () => {
+  const cwd = project()
+  write(cwd, LIKES_SCENARIO)
+  const on = phone()
+
+  const noTunnel = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
+  const noMd = await json(cwd, on, 'session', 'open', '--case', 'DEMO-404')
+
+  assert.deepEqual([noTunnel.code, noTunnel.error.code], [2, 'CONFIG_INVALID'])
+  assert.match(noTunnel.error.message, /DEMO-NET\.md has network: scenarios\/list-two\.scenario\.json/)
+  assert.deepEqual([noMd.code, noMd.error.code], [2, 'CASE_NOT_FOUND'])
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
 })
 
 test("session open with no device of the project's online is DEVICE_NOT_READY, and opens nothing", async () => {

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
 import type { Suggestion } from '../engine/tree.ts'
 import { TurtleError } from '../errors.ts'
+import type { Touched } from '../net.ts'
 
 export interface Session {
   id: string
@@ -18,6 +19,9 @@ export interface Session {
    *  here, since loading the config loads Playwright, which alone takes much of a call's budget */
   app: AppTarget
   interrupts: string | null
+  /** The scenario of the case it opened on, as network: names it, applied on the tunnel, and the
+   *  rules it changed as they were: what session close puts back. null without one */
+  network: { adminUrl: string; scenario: string; touched: Touched } | null
   /** ISO 8601 */
   startedAt: string
   /** Of the outline the last observe sent: the next one sends none while the screen keeps it */

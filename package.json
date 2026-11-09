@@ -30,6 +30,7 @@
   "devDependencies": {
     "@types/node": "^22.18.12",
     "prettier": "^3.9.10",
+    "tunnel-use": "3.0.1",
     "typescript": "^7.0.2"
   },
   "dependencies": {

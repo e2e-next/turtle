@@ -137,6 +137,14 @@ test('literal() writes what nobody can see as an escape, and is still a literal 
   }
 })
 
+test('literal() writes an array as one, in an object too, as a network matcher shows the JSON it expects', () => {
+  assert.equal(literal([]), '[]')
+  assert.equal(
+    literal({ rows: [{ id: 'a' }, { id: 'b' }], ids: [1, 'x'] }),
+    "{ rows: [{ id: 'a' }, { id: 'b' }], ids: [1, 'x'] }",
+  )
+})
+
 test('a composed locator matches what the same Mobilewright locator matches', async () => {
   const { device } = await fakeDevice(SETTINGS)
   const { screen } = wrap({ device })

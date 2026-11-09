@@ -3,12 +3,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { readCase } from '../src/test.ts'
+import { readCase } from '../src/case/load.ts'
 
 test("turtle's own frames are gone from a TurtleError's stack: the first is its caller's", () => {
   let error: Error | undefined
   try {
-    // CASE_NOT_FOUND, thrown in src/test.ts
+    // CASE_NOT_FOUND, thrown in src/case/load.ts
     readCase(undefined, 'DEMO-001')
   } catch (thrown) {
     error = thrown as Error

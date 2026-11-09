@@ -1,8 +1,9 @@
 // tier 0 (A§4.4, §6.3): expect() on a façade locator reads the screen with nodes() until what it
 // expects holds or its time is up, so that a case never polls; interrupts are the hook's, in the
-// same reads. Any other value goes to Playwright's expect. A failure says what was expected, what
-// the last read showed, and of which locator: in its message for people, and in a Tier0Failure for
-// the evidence and triage.
+// same reads. expect() on net.request() or net.requests() reads tunnel's request log the same way.
+// Any other value goes to Playwright's expect. A failure says what was expected, what the last read
+// showed, and of which locator or request: in its message for people, and in a Tier0Failure for the
+// evidence and triage.
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
@@ -16,6 +17,7 @@ import {
   type ViewNode,
 } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { type Exchange, hasQuery, matchesPartly, NetRequest, NetRequests } from './net.ts'
 
 /** The least time from the start of one read to the next, in ms. A read takes 100 to 250 ms on a
  *  device, so there the next one follows at once */
@@ -32,12 +34,13 @@ export interface Tier0Failure {
   kind: 'not-found' | 'mismatch' | 'ambiguous'
   /** As the case calls it: 'toHaveText', 'not.toBeVisible' */
   matcher: string
-  /** What it compares with: the text, the value or the count, or the state it names */
+  /** What it compares with: the text, the value or the count, or the state it names; a network
+   *  matcher's JSON as code */
   expected: string | number
   /** What the last read showed: null when nothing matched or the attribute is not there; for
-   *  ambiguous, how many visible elements matched */
+   *  ambiguous, how many visible elements matched; a body or a query as JSON */
   actual: string | number | null
-  /** The locator as code: getByTestId('heading_text') */
+  /** The locator as code: getByTestId('heading_text'); or the request: net.request('GET:/v2/feed') */
   locator: string
   /** Since the matcher started, in ms */
   elapsed: number
@@ -68,6 +71,32 @@ export interface LocatorAssertions {
   toHaveAttribute(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
 }
 
+/** On net.request(): the request, and the answer tunnel gave it */
+export interface RequestAssertions {
+  /** The opposite. It still needs a request: with none, .not.toHaveStatus() fails too */
+  readonly not: RequestAssertions
+  /** The status tunnel answered the request with */
+  toHaveStatus(status: number, opts?: MatcherOptions): Promise<void>
+  /** The JSON body the App sent has these fields: an object's in part, at any depth, an array's
+   *  elements one by one, every one of them, any other value equal */
+  toHaveJson(json: object, opts?: MatcherOptions): Promise<void>
+  /** A header the App sent, by its name in any case. One tunnel redacts reads [REDACTED] */
+  toHaveHeader(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
+  /** Query parameters with these values, compared as text; the rest of the query is free */
+  toHaveQuery(
+    query: Record<string, string | number | boolean>,
+    opts?: MatcherOptions,
+  ): Promise<void>
+}
+
+/** On net.requests(): how many requests match */
+export interface RequestsAssertions {
+  readonly not: RequestsAssertions
+  toHaveLength(length: number, opts?: MatcherOptions): Promise<void>
+  /** At least min, at most max; one of them at least */
+  toHaveCount(range: { min?: number; max?: number }, opts?: MatcherOptions): Promise<void>
+}
+
 /** What expect takes from the test runner: Playwright's, which the tests of expect fake */
 export interface Runner {
   /** The timeout of a matcher given none, in ms */
@@ -80,6 +109,8 @@ export interface Runner {
  *  other value, one read off the screen say */
 export interface Matchers {
   (target: Locator): LocatorAssertions
+  (target: NetRequest): RequestAssertions
+  (target: NetRequests): RequestsAssertions
   <T>(value: T): ReturnType<typeof playwrightExpect<T>>
 }
 
@@ -353,6 +384,194 @@ class Assertions implements LocatorAssertions {
   }
 }
 
+/** What a network matcher makes of a read, as Reading, and how its message shows what was read */
+interface NetReading extends Reading {
+  /** null for nothing read: no request */
+  shown: string | null
+  /** Whether there was anything to read: a request, or one to count */
+  found: boolean
+}
+
+/** One network matcher on what it reads, as the case calls it */
+interface NetSpec<T> {
+  /** The request or the requests, as code: net.request('GET:/v2/feed') */
+  code: string
+  read: () => Promise<T>
+  name: string
+  args: unknown[]
+  expected: string | number
+  judge(value: T): NetReading
+}
+
+/** How a matcher was called: .not, expect.soft, and its timeout */
+interface How {
+  negated: boolean
+  soft: boolean
+  runner: Runner
+  opts: MatcherOptions | undefined
+}
+
+/** Reads the request log till the spec holds, as a screen matcher reads the screen: at most every
+ *  INTERVAL ms, and once more at the deadline; then fails with what it read last */
+async function expectNet<T>(spec: NetSpec<T>, { negated, soft, runner, opts }: How): Promise<void> {
+  const timeout = opts?.timeout ?? runner.timeout()
+  const started = performance.now()
+  for (;;) {
+    const readAt = performance.now()
+    const { pass, actual, shown, found } = spec.judge(await spec.read())
+    const elapsed = performance.now() - started
+    if (pass !== undefined && pass !== negated) return
+    if (elapsed >= timeout) {
+      const matcher = `${negated ? 'not.' : ''}${spec.name}`
+      const what = `${shown === null ? 'nothing matched' : `got ${shown}`} after ${timeout} ms`
+      const message = `expect(${spec.code}).${matcher}(${spec.args.map(literal).join(', ')}): ${what}`
+      const data: Tier0Failure = {
+        kind: found ? 'mismatch' : 'not-found',
+        matcher,
+        expected: spec.expected,
+        actual,
+        locator: spec.code,
+        elapsed: Math.round(elapsed),
+      }
+      const error = new TurtleError('ASSERTION_FAILED', message, { data })
+      if (!soft) throw error
+      return runner.failSoftly(error)
+    }
+    const wait = Math.min(INTERVAL - (performance.now() - readAt), timeout - elapsed)
+    if (wait > 0) await sleep(wait)
+  }
+}
+
+/** A value as the message shows it: JSON, with what nobody sees escaped */
+const shownAs = (value: unknown): string => escapeInvisible(JSON.stringify(value))
+
+/** A header by its name in any case, null when the request has none */
+const headerOf = (headers: Record<string, string>, name: string): string | null =>
+  Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ?? null
+
+class RequestMatchers implements RequestAssertions {
+  readonly #request: NetRequest
+  readonly #how: How
+
+  constructor(request: NetRequest, how: How) {
+    this.#request = request
+    this.#how = how
+  }
+
+  get not(): RequestAssertions {
+    return new RequestMatchers(this.#request, { ...this.#how, negated: !this.#how.negated })
+  }
+
+  toHaveStatus(status: number, opts?: MatcherOptions): Promise<void> {
+    return this.#expect(opts, 'toHaveStatus', [status], status, ({ response }) => {
+      const actual = response?.status ?? null
+      return { pass: actual === status, actual, shown: String(actual) }
+    })
+  }
+
+  toHaveJson(json: object, opts?: MatcherOptions): Promise<void> {
+    return this.#expect(opts, 'toHaveJson', [json], literal(json), ({ request }) => {
+      if (request.body_encoding !== 'json') return { pass: false, actual: null, shown: 'null' }
+      const actual = JSON.stringify(request.body)
+      return { pass: matchesPartly(json, request.body), actual, shown: escapeInvisible(actual) }
+    })
+  }
+
+  toHaveHeader(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void> {
+    return this.#expect(opts, 'toHaveHeader', [name, value], String(value), ({ request }) => {
+      const actual = headerOf(request.headers, name)
+      return {
+        pass: actual !== null && valueMatches(value, actual),
+        actual,
+        shown: shownAs(actual),
+      }
+    })
+  }
+
+  toHaveQuery(query: Record<string, string | number | boolean>, opts?: MatcherOptions) {
+    return this.#expect(opts, 'toHaveQuery', [query], literal(query), ({ request }) => {
+      const actual = JSON.stringify(request.query)
+      return { pass: hasQuery(request.query, query), actual, shown: escapeInvisible(actual) }
+    })
+  }
+
+  /** With no request, nothing to compare, which .not does not turn into a pass */
+  #expect(
+    opts: MatcherOptions | undefined,
+    name: string,
+    args: unknown[],
+    expected: string | number,
+    judge: (exchange: Exchange) => Omit<NetReading, 'found'>,
+  ): Promise<void> {
+    const spec: NetSpec<Exchange | null> = {
+      code: `net.request(${literal(this.#request.target)})`,
+      read: this.#request.read,
+      name,
+      args,
+      expected,
+      judge: (exchange) =>
+        exchange === null
+          ? { actual: null, shown: null, found: false }
+          : { ...judge(exchange), found: true },
+    }
+    return expectNet(spec, { ...this.#how, opts })
+  }
+}
+
+class RequestsMatchers implements RequestsAssertions {
+  readonly #requests: NetRequests
+  readonly #how: How
+
+  constructor(requests: NetRequests, how: How) {
+    this.#requests = requests
+    this.#how = how
+  }
+
+  get not(): RequestsAssertions {
+    return new RequestsMatchers(this.#requests, { ...this.#how, negated: !this.#how.negated })
+  }
+
+  toHaveLength(length: number, opts?: MatcherOptions): Promise<void> {
+    return this.#expect(opts, 'toHaveLength', [length], length, (count) => count === length)
+  }
+
+  toHaveCount(range: { min?: number; max?: number }, opts?: MatcherOptions): Promise<void> {
+    const { min, max } = range
+    if (min === undefined && max === undefined) {
+      throw new TurtleError('USAGE', 'toHaveCount() takes min, max or both: none holds for any', {
+        hint: 'toHaveLength(n) checks for n exactly',
+      })
+    }
+    const holds = (count: number) =>
+      (min === undefined || count >= min) && (max === undefined || count <= max)
+    return this.#expect(opts, 'toHaveCount', [range], literal(range), holds)
+  }
+
+  /** None to count is not-found, as a screen's toHaveCount says of nothing on the screen */
+  #expect(
+    opts: MatcherOptions | undefined,
+    name: string,
+    args: unknown[],
+    expected: string | number,
+    holds: (count: number) => boolean,
+  ): Promise<void> {
+    const spec: NetSpec<number> = {
+      code: `net.requests(${literal(this.#requests.filter)})`,
+      read: async () => (await this.#requests.read()).length,
+      name,
+      args,
+      expected,
+      judge: (count) => ({
+        pass: holds(count),
+        actual: count,
+        shown: String(count),
+        found: count > 0,
+      }),
+    }
+    return expectNet(spec, { ...this.#how, opts })
+  }
+}
+
 /** A façade locator: nothing else has nodes() and describe() */
 function isLocator(value: unknown): value is Locator {
   const candidate = value as Partial<Locator> | null | undefined
@@ -363,6 +582,9 @@ export function createExpect(runner: Runner): Expect {
   const matchers = (soft: boolean) =>
     ((target: unknown) => {
       if (isLocator(target)) return new Assertions(target, false, soft, runner)
+      const how = { negated: false, soft, runner, opts: undefined }
+      if (target instanceof NetRequest) return new RequestMatchers(target, how)
+      if (target instanceof NetRequests) return new RequestsMatchers(target, how)
       return soft ? playwrightExpect.soft(target) : playwrightExpect(target)
     }) as Matchers
   return Object.assign(matchers(false), {

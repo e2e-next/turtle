@@ -72,6 +72,7 @@ export function literal(value: unknown): string {
   }
   if (value instanceof RegExp || typeof value !== 'object' || value === null) return String(value)
   if (value instanceof TurtleLocator) return value.describe()
+  if (Array.isArray(value)) return `[${value.map(literal).join(', ')}]`
   const fields = Object.entries(value).flatMap(([key, field]) =>
     field === undefined ? [] : [`${key}: ${literal(field)}`],
   )

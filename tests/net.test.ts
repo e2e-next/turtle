@@ -1,0 +1,745 @@
+// net against a real tunnel, started in this process by tunnel-use's startTunnel(): what a case and
+// a session do to its rules, and put back; what the case reads of its request log; the network
+// matchers; the run's settings. Requests reach the tunnel through its proxy port, for hosts under
+// .test, which never resolve: under replay, nothing leaves this machine.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
+import { after, test } from 'node:test'
+import { setLogSink, startTunnel } from 'tunnel-use'
+import { TurtleError } from '../src/errors.ts'
+import { createExpect, type Tier0Failure } from '../src/expect.ts'
+import { type CaseNet, openNet, prepareTunnel, restoreRules } from '../src/net.ts'
+import setup from '../src/net-setup.ts'
+
+setLogSink(() => {})
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+after(() => tunnel.stop())
+// A request no rule answers is a 404 then, where passthrough would go out to the real server
+await tunnel.setConfig({ default_mode: 'replay' })
+const { adminUrl } = tunnel
+
+const HOST = 'api.example.test'
+const LIKES = `GET:${HOST}/list_two`
+const ITEMS = `PUT:${HOST}/item/*`
+
+/** A project directory: turtle.config.ts's, with these files in it */
+function project(files: Record<string, string> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-net-'))
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(join(root, name, '..'), { recursive: true })
+    writeFileSync(join(root, name), content)
+  }
+  return root
+}
+
+const json = (value: unknown) => JSON.stringify(value)
+
+/** A request from the App, through the proxy port: its status */
+function send(
+  method: string,
+  path: string,
+  { body, headers = {} }: { body?: unknown; headers?: Record<string, string> } = {},
+): Promise<number> {
+  const payload = body === undefined ? undefined : json(body)
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: tunnel.proxyPort,
+        method,
+        path: `http://${HOST}${path}`,
+        headers: {
+          host: HOST,
+          ...(payload !== undefined && { 'content-type': 'application/json' }),
+          ...headers,
+        },
+        agent: false,
+      },
+      (res) => {
+        res.resume()
+        res.on('end', () => resolve(res.statusCode ?? 0))
+      },
+    )
+    req.on('error', reject)
+    req.end(payload)
+  })
+}
+
+/** The rules on the tunnel, by key */
+async function rules(): Promise<Record<string, Record<string, unknown>>> {
+  return Object.fromEntries((await tunnel.listRules()).map((rule) => [rule.key, { ...rule }]))
+}
+
+/** A case's net on the tunnel, in a project with these files, its scenario applied when it has one */
+async function caseNet(files: Record<string, string> = {}, network: string | null = null) {
+  const root = project(files)
+  const net = await openNet({ adminUrl }, network, { id: 'DEMO-001', root })
+  assert.ok(net)
+  return net
+}
+
+/** Rules for the requests the matchers read: the list answers 200, items too */
+async function seeded(): Promise<CaseNet> {
+  const scenario = {
+    mocks: [
+      { key: LIKES, mode: 'json', json_response: { tabs: [] } },
+      { key: ITEMS, mode: 'json', json_response: {} },
+    ],
+  }
+  return caseNet({ 'scenarios/seed.json': json(scenario) }, 'scenarios/seed.json')
+}
+
+/** A failure with this code, and with data that holds these fields, for assert.rejects */
+function failsWith(code: string, data?: Record<string, unknown>) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, code)
+    if (data !== undefined) {
+      const actual = error.data as Record<string, unknown>
+      for (const [key, value] of Object.entries(data)) assert.deepEqual(actual[key], value, key)
+    }
+    return true
+  }
+}
+
+/** An admin URL nothing answers on: a port that was free a moment ago */
+async function closedUrl(): Promise<string> {
+  const server = createServer().listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  const { port } = server.address() as { port: number }
+  await new Promise((resolve) => server.close(resolve))
+  return `http://127.0.0.1:${port}`
+}
+
+test('apply reads json_file and script_file against the scenario file, and sends their content', async () => {
+  const scenario = {
+    mocks: [
+      { key: LIKES, mode: 'json', json_file: 'list-two.json' },
+      { key: `GET:${HOST}/echo`, mode: 'script', script_file: 'echo.js' },
+    ],
+  }
+  const net = await caseNet(
+    {
+      'scenarios/list-two.scenario.json': json(scenario),
+      'scenarios/list-two.json': json({ count: 7 }),
+      'scenarios/echo.js': 'function handler(ctx) { return { page: ctx.query.page } }',
+    },
+    'scenarios/list-two.scenario.json',
+  )
+
+  const now = await rules()
+  assert.deepEqual(now[LIKES]?.json_response, { count: 7 })
+  assert.match(String(now[`GET:${HOST}/echo`]?.script), /function handler/)
+  assert.deepEqual(Object.keys(net.touched).sort(), [`GET:${HOST}/echo`, LIKES])
+  const answer = await tunnel.check('GET', `http://${HOST}/echo?page=2`)
+  assert.deepEqual(JSON.parse(answer.body.toString()), { page: '2' })
+
+  await net.restore()
+  assert.deepEqual(await rules(), {})
+})
+
+test("apply clears the scripts' state, as tunnel asks of each case: a stateful script starts over", async () => {
+  const counter =
+    'function handler(ctx) { ctx.state.n = (ctx.state.n ?? 0) + 1; return { n: ctx.state.n } }'
+  const files = {
+    'counter.json': json({
+      mocks: [{ key: `GET:${HOST}/count`, mode: 'script', script_file: 'counter.js' }],
+    }),
+    'counter.js': counter,
+  }
+  const net = await caseNet(files, 'counter.json')
+  const count = async () =>
+    JSON.parse((await tunnel.check('GET', `http://${HOST}/count`)).body.toString()).n
+
+  assert.deepEqual([await count(), await count()], [1, 2])
+  await net.apply('counter.json')
+  assert.equal(await count(), 1)
+
+  await net.restore()
+})
+
+test('a scenario that clears every rule, or sets the run’s mode or session, is USAGE, and changes nothing', async () => {
+  for (const scenario of [
+    { replace: true, mocks: [{ key: LIKES, mode: 'json' }] },
+    { config: { default_mode: 'passthrough' }, mocks: [{ key: LIKES, mode: 'json' }] },
+  ]) {
+    await assert.rejects(caseNet({ 's.json': json(scenario) }, 's.json'), failsWith('USAGE'))
+  }
+  // As tunnel export writes one: replace false is no replace
+  const net = await caseNet({ 's.json': json({ replace: false, mocks: [] }) }, 's.json')
+  await net.restore()
+  assert.deepEqual(await rules(), {})
+})
+
+test('a scenario tunnel refuses is USAGE with what tunnel said, and nothing of it is applied', async () => {
+  // json is no field of a rule: json_response is
+  const scenario = { mocks: [{ key: LIKES, mode: 'json', json: { code: 500 } }] }
+
+  await assert.rejects(
+    caseNet({ 's.json': json(scenario) }, 's.json'),
+    (error: unknown) =>
+      failsWith('USAGE')(error) &&
+      /mocks\.0\.json: Extra inputs are not permitted/.test(String(error)),
+  )
+  assert.deepEqual(await rules(), {})
+})
+
+test('restore gives a key the case applied over a rule that rule back, whole, and takes away one that had none', async () => {
+  await tunnel.setRule({
+    key: LIKES,
+    mode: 'json',
+    json_response: { mine: true },
+    response_delay: 0.5,
+  })
+  await tunnel.setRule({ key: `GET:${HOST}/other`, mode: 'json', json_response: { other: true } })
+  const before = await rules()
+  const scenario = {
+    mocks: [
+      { key: LIKES, mode: 'json', json_response: { scenario: true } },
+      { key: ITEMS, mode: 'json', json_response: {} },
+    ],
+  }
+  const net = await caseNet({ 's.json': json(scenario) }, 's.json')
+
+  const during = await rules()
+  assert.deepEqual(during[LIKES]?.json_response, { scenario: true })
+  assert.ok(during[ITEMS])
+  assert.deepEqual(net.touched[LIKES], before[LIKES])
+  assert.equal(net.touched[ITEMS], null)
+
+  await net.restore()
+  assert.deepEqual(await rules(), before)
+  await restoreRules(adminUrl, { [LIKES]: null, [`GET:${HOST}/other`]: null })
+})
+
+test('restoreRules takes the rules as a session kept them: a key already gone stays gone', async () => {
+  await tunnel.setRule({ key: LIKES, mode: 'json', json_response: { session: true } })
+
+  await restoreRules(adminUrl, { [LIKES]: null, [ITEMS]: null })
+
+  assert.deepEqual(await rules(), {})
+})
+
+test('a case on top of a rule set by the session leaves it as the session set it', async () => {
+  const files = {
+    's.json': json({ mocks: [{ key: LIKES, mode: 'json', json_response: { n: 7 } }] }),
+  }
+  const session = await caseNet(files, 's.json')
+  const set = await rules()
+
+  const run = await caseNet(files, 's.json')
+  await run.restore()
+
+  assert.deepEqual(await rules(), set)
+  await session.restore()
+  assert.deepEqual(await rules(), {})
+})
+
+test('openNet: without a tunnel or a scenario there is no net; a scenario without a tunnel is CONFIG_INVALID', async () => {
+  assert.equal(await openNet(false, null, { id: 'DEMO-001', root: project() }), undefined)
+  await assert.rejects(
+    openNet(false, 'scenarios/list-two.json', { id: 'DEMO-001', root: project() }),
+    (error: unknown) =>
+      failsWith('CONFIG_INVALID')(error) &&
+      /DEMO-001\.md/.test(String(error)) &&
+      /scenarios\/list-two\.json/.test(String(error)),
+  )
+
+  const net = await caseNet()
+  assert.equal(net.adminUrl, adminUrl)
+  assert.deepEqual(net.touched, {})
+  await net.restore()
+})
+
+test('a tunnel that does not answer is TUNNEL_UNREACHABLE, naming where turtle looked', async () => {
+  const nowhere = await closedUrl()
+
+  await assert.rejects(
+    openNet({ adminUrl: nowhere }, null, { id: 'DEMO-001', root: project() }),
+    failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }),
+  )
+  await assert.rejects(prepareTunnel({ adminUrl: nowhere }), failsWith('TUNNEL_UNREACHABLE'))
+})
+
+test("the run's setup sets replay and the session turtle.config.ts names, and with no tunnel does nothing", async () => {
+  await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
+
+  await setup({ metadata: { turtle: { net: { adminUrl, session: 'recorded' } } } })
+
+  const settings = await tunnel.getConfig()
+  assert.deepEqual([settings.default_mode, settings.session], ['replay', 'recorded'])
+
+  await tunnel.setConfig({ default_mode: 'passthrough' })
+  await setup({ metadata: { turtle: { net: { adminUrl } } } })
+  assert.deepEqual(
+    [(await tunnel.getConfig()).default_mode, (await tunnel.getConfig()).session],
+    ['replay', 'recorded'],
+  )
+
+  await tunnel.setConfig({ default_mode: 'passthrough' })
+  await setup({ metadata: { turtle: { net: false } } })
+  assert.equal((await tunnel.getConfig()).default_mode, 'passthrough')
+
+  await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
+  await assert.rejects(
+    setup({ metadata: { turtle: { net: { adminUrl: await closedUrl() } } } }),
+    failsWith('TUNNEL_UNREACHABLE'),
+  )
+})
+
+test('requests() counts what a wildcard key matches, from the start of the step', async () => {
+  const net = await seeded()
+  await send('PUT', '/item/1', { body: { action: 3 } })
+  await send('PUT', '/item/2/mark', { body: { action: 1 } })
+  await send('GET', '/list_two')
+
+  assert.equal((await net.requests({ key: ITEMS }).read()).length, 2)
+  assert.equal((await net.requests().read()).length, 3)
+  assert.equal((await net.requests({ key: `GET:/list_two` }).read()).length, 1)
+
+  await net.stepStarted()
+  assert.deepEqual(await net.requests({ key: ITEMS }).read(), [])
+  await send('PUT', '/item/3', { body: { action: 2 } })
+  assert.equal((await net.requests({ key: ITEMS }).read()).length, 1)
+  // The whole case, from the seq it started at
+  assert.equal((await net.requests({ key: ITEMS, since: net.since }).read()).length, 3)
+
+  await net.restore()
+})
+
+test('requests() takes fields of the JSON body and of the query, in part', async () => {
+  const net = await seeded()
+  await send('PUT', '/item/1', { body: { action: 3, source: 'tab_one' } })
+  await send('PUT', '/item/1', {
+    body: { action: 2, source: 'tab_one', note: { msg: 'hi', ts: 1 }, ids: ['a', 'b'] },
+  })
+  await send('GET', '/list_two?tab=all&cursor=page-2&n=20')
+  await send('GET', '/list_two?tab=all')
+  const count = async (filter: Parameters<CaseNet['requests']>[0]) =>
+    (await net.requests(filter).read()).length
+
+  assert.equal(await count({ key: ITEMS, body: { action: 2 } }), 1)
+  assert.equal(await count({ key: ITEMS, body: { source: 'tab_one' } }), 2)
+  assert.equal(await count({ key: ITEMS, body: { action: 2, note: { msg: 'hi' } } }), 1)
+  assert.equal(await count({ key: ITEMS, body: { ids: ['a', 'b'] } }), 1)
+  // An array is matched whole, element by element
+  assert.equal(await count({ key: ITEMS, body: { ids: ['a'] } }), 0)
+  assert.equal(await count({ key: ITEMS, body: { action: '2' } }), 0)
+  assert.equal(await count({ key: ITEMS, body: { action: 5 } }), 0)
+  // A request without a JSON body has none of its fields
+  assert.equal(await count({ key: LIKES, body: { tab: 'all' } }), 0)
+  assert.equal(await count({ key: LIKES, query: { tab: 'all' } }), 2)
+  assert.equal(await count({ key: LIKES, query: { tab: 'all', cursor: 'page-2', n: 20 } }), 1)
+  assert.equal(await count({ key: LIKES, query: { cursor: 'page-3' } }), 0)
+
+  await net.restore()
+})
+
+test('request(key) is the newest request the key matches since the step began; request(seq) is that one', async () => {
+  const net = await seeded()
+  await send('PUT', '/item/1', { body: { action: 3 } })
+  await send('PUT', '/item/1', { body: { action: 2 } })
+  await send('GET', '/list_two')
+
+  const newest = await net.request(ITEMS).read()
+  assert.deepEqual(newest?.request.body, { action: 2 })
+  const [first] = await net.requests({ key: ITEMS }).read()
+  assert.deepEqual((await net.request(first!).read())?.request.body, { action: 3 })
+  assert.equal((await net.request(LIKES).read())?.response?.status, 200)
+
+  await net.stepStarted()
+  assert.equal(await net.request(ITEMS).read(), null)
+  assert.equal(await net.request(10_000_000).read(), null)
+
+  await net.restore()
+})
+
+test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', async () => {
+  const net = await seeded()
+  await send('GET', '/list_two', { headers: { authorization: 'Bearer secret', 'x-app': '10.11' } })
+
+  const exchange = await net.request(LIKES).read()
+
+  assert.equal(exchange?.request.headers.authorization, '[REDACTED]')
+  assert.equal(exchange?.request.headers['x-app'], '10.11')
+  assert.doesNotMatch(JSON.stringify(exchange), /secret/)
+  await net.restore()
+})
+
+test('wait resolves with the seqs once the requests have come, and is ASSERTION_FAILED when they do not', async () => {
+  const net = await seeded()
+  const waiting = net.wait(LIKES, { count: 2, timeout: 2_000 })
+  await send('GET', '/list_two')
+  await send('GET', '/list_two')
+
+  const seqs = await waiting
+  assert.equal(seqs.length, 2)
+  assert.deepEqual(seqs, await net.requests({ key: LIKES }).read())
+
+  await net.stepStarted()
+  const started = performance.now()
+  await assert.rejects(
+    net.wait(LIKES, { timeout: 100 }),
+    (error: unknown) =>
+      failsWith('ASSERTION_FAILED', { key: LIKES, seqs: [], wanted: 1 })(error) &&
+      /^net\.wait\('GET:api\.example\.test\/list_two'\): 0 of 1 requests after 100 ms$/.test(
+        (error as Error).message,
+      ),
+  )
+  assert.ok(performance.now() - started >= 100)
+  await net.restore()
+})
+
+test('fault makes an endpoint go wrong, and restore puts back what it had', async () => {
+  await tunnel.setRule({ key: LIKES, mode: 'json', json_response: { mine: true } })
+  const before = await rules()
+  const net = await caseNet()
+
+  await net.fault(LIKES, 'status', { status: 503, body: { code: 50300 } })
+  assert.equal(await send('GET', '/list_two'), 503)
+  await net.fault(`GET:${HOST}/feed`, 'close')
+  await assert.rejects(send('GET', '/feed'))
+  await net.fault(`GET:${HOST}/slow`, 'delay', { ms: 300 })
+  await net.fault(`GET:${HOST}/hang`, 'hang', { ms: 200 })
+  await net.fault(`GET:${HOST}/bad`, 'garbage')
+  const now = await rules()
+  assert.deepEqual(
+    [now[`GET:${HOST}/slow`]?.response_delay, now[`GET:${HOST}/hang`]?.fault_seconds],
+    [0.3, 0.2],
+  )
+  assert.equal(now[`GET:${HOST}/bad`]?.fault, 'garbage')
+  await assert.rejects(net.fault(LIKES, 'delay'), failsWith('USAGE'))
+  await assert.rejects(net.fault(LIKES, 'status'), failsWith('USAGE'))
+
+  await net.restore()
+  assert.deepEqual(await rules(), before)
+  await restoreRules(adminUrl, { [LIKES]: null })
+})
+
+// ---- The network matchers
+
+/** The runner's timeout here, in ms */
+const TIMEOUT = 50
+
+function matchers() {
+  const soft: TurtleError[] = []
+  const expect = createExpect({
+    timeout: () => TIMEOUT,
+    failSoftly: (error) => void soft.push(error as TurtleError),
+  })
+  return { expect, soft }
+}
+
+/** A failure with this code and this Tier0Failure, its elapsed aside */
+function failure(code: string, expected: Omit<Tier0Failure, 'elapsed'>) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, code)
+    const { elapsed, ...rest } = error.data as Tier0Failure
+    assert.deepEqual(rest, expected)
+    assert.ok(elapsed >= TIMEOUT, `elapsed ${elapsed}`)
+    return true
+  }
+}
+
+test('toHaveStatus: the status the request was answered with', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  const likes = net.request(LIKES)
+  const locator = "net.request('GET:api.example.test/list_two')"
+
+  await assert.rejects(
+    expect(likes).toHaveStatus(200),
+    failure('ASSERTION_FAILED', {
+      kind: 'not-found',
+      matcher: 'toHaveStatus',
+      expected: 200,
+      actual: null,
+      locator,
+    }),
+  )
+  await assert.rejects(
+    expect(likes).not.toHaveStatus(200),
+    failure('ASSERTION_FAILED', {
+      kind: 'not-found',
+      matcher: 'not.toHaveStatus',
+      expected: 200,
+      actual: null,
+      locator,
+    }),
+  )
+  await send('GET', '/list_two')
+  await expect(likes).toHaveStatus(200)
+  await expect(likes).not.toHaveStatus(500)
+  await assert.rejects(
+    expect(likes).toHaveStatus(500),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher: 'toHaveStatus',
+        expected: 500,
+        actual: 200,
+        locator,
+      })(error) &&
+      (error as Error).message === `expect(${locator}).toHaveStatus(500): got 200 after 50 ms`,
+  )
+  await assert.rejects(
+    expect(likes).not.toHaveStatus(200),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveStatus',
+      expected: 200,
+      actual: 200,
+      locator,
+    }),
+  )
+  await net.restore()
+})
+
+test('toHaveJson: the fields of the JSON body the App sent, in part', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('PUT', '/item/1', {
+    body: { action: 2, note: { msg: 'hi', ts: 1 }, rows: [{ id: 'a', n: 1 }, { id: 'b' }] },
+  })
+  const item = net.request(ITEMS)
+
+  await expect(item).toHaveJson({ action: 2, note: { msg: 'hi' } })
+  await expect(item).toHaveJson({ rows: [{ id: 'a' }, { id: 'b' }] })
+  await expect(item).not.toHaveJson({ action: 3 })
+  await assert.rejects(
+    expect(item).toHaveJson({ rows: [{ id: 'a' }] }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveJson',
+      expected: "{ rows: [{ id: 'a' }] }",
+      actual: '{"action":2,"note":{"msg":"hi","ts":1},"rows":[{"id":"a","n":1},{"id":"b"}]}',
+      locator: "net.request('PUT:api.example.test/item/*')",
+    }),
+  )
+  await assert.rejects(
+    expect(item).not.toHaveJson({ action: 2 }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveJson',
+      expected: '{ action: 2 }',
+      actual: '{"action":2,"note":{"msg":"hi","ts":1},"rows":[{"id":"a","n":1},{"id":"b"}]}',
+      locator: "net.request('PUT:api.example.test/item/*')",
+    }),
+  )
+  // A request with no JSON body has none of the fields
+  await send('GET', '/list_two')
+  await assert.rejects(
+    expect(net.request(LIKES)).toHaveJson({ tab: 'all' }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveJson',
+      expected: "{ tab: 'all' }",
+      actual: null,
+      locator: "net.request('GET:api.example.test/list_two')",
+    }),
+  )
+  await net.restore()
+})
+
+test('toHaveHeader: a header the App sent, by its name in any case, after redaction', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('GET', '/list_two', {
+    headers: { 'X-App': '2.11.0', authorization: 'Bearer secret' },
+  })
+  const likes = net.request(LIKES)
+
+  await expect(likes).toHaveHeader('x-app', '2.11.0')
+  await expect(likes).toHaveHeader('X-APP', /^2\./)
+  await expect(likes).toHaveHeader('Authorization', '[REDACTED]')
+  await expect(likes).not.toHaveHeader('x-app', '9.0')
+  await assert.rejects(
+    expect(likes).toHaveHeader('authorization', 'Bearer secret'),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher: 'toHaveHeader',
+        expected: 'Bearer secret',
+        actual: '[REDACTED]',
+        locator: "net.request('GET:api.example.test/list_two')",
+      })(error) && !(error as Error).message.includes('Bearer secret"'),
+  )
+  await assert.rejects(
+    expect(likes).not.toHaveHeader('x-app', '2.11.0'),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveHeader',
+      expected: '2.11.0',
+      actual: '2.11.0',
+      locator: "net.request('GET:api.example.test/list_two')",
+    }),
+  )
+  await assert.rejects(
+    expect(likes).toHaveHeader('x-missing', 'yes'),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveHeader',
+      expected: 'yes',
+      actual: null,
+      locator: "net.request('GET:api.example.test/list_two')",
+    }),
+  )
+  await net.restore()
+})
+
+test('toHaveQuery: query parameters with these values, the rest free', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('GET', '/list_two?tab=all&cursor=page-2&n=20')
+  const likes = net.request(LIKES)
+
+  await expect(likes).toHaveQuery({ tab: 'all', n: 20 })
+  await expect(likes).not.toHaveQuery({ cursor: 'page-3' })
+  await assert.rejects(
+    expect(likes).toHaveQuery({ tab: 'mine' }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveQuery',
+      expected: "{ tab: 'mine' }",
+      actual: '{"tab":"all","cursor":"page-2","n":"20"}',
+      locator: "net.request('GET:api.example.test/list_two')",
+    }),
+  )
+  await assert.rejects(
+    expect(likes).not.toHaveQuery({ tab: 'all' }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveQuery',
+      expected: "{ tab: 'all' }",
+      actual: '{"tab":"all","cursor":"page-2","n":"20"}',
+      locator: "net.request('GET:api.example.test/list_two')",
+    }),
+  )
+  await net.restore()
+})
+
+test('toHaveLength and toHaveCount: how many requests match, since the step began', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  const actions = net.requests({ key: ITEMS, body: { action: 2 } })
+  const locator = "net.requests({ key: 'PUT:api.example.test/item/*', body: { action: 2 } })"
+
+  await expect(actions).toHaveLength(0)
+  await assert.rejects(
+    expect(actions).toHaveLength(1),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'not-found',
+        matcher: 'toHaveLength',
+        expected: 1,
+        actual: 0,
+        locator,
+      })(error) &&
+      (error as Error).message === `expect(${locator}).toHaveLength(1): got 0 after 50 ms`,
+  )
+  await assert.rejects(
+    expect(actions).toHaveCount({ min: 1 }),
+    failure('ASSERTION_FAILED', {
+      kind: 'not-found',
+      matcher: 'toHaveCount',
+      expected: '{ min: 1 }',
+      actual: 0,
+      locator,
+    }),
+  )
+  await send('PUT', '/item/1', { body: { action: 3 } })
+  await send('PUT', '/item/1', { body: { action: 2 } })
+  await send('PUT', '/item/2', { body: { action: 2 } })
+
+  await expect(actions).toHaveLength(2)
+  await expect(actions).not.toHaveLength(1)
+  await expect(actions).toHaveCount({ min: 1 })
+  await expect(actions).toHaveCount({ min: 2, max: 2 })
+  await expect(actions).not.toHaveCount({ max: 1 })
+  await assert.rejects(
+    expect(actions).toHaveCount({ max: 1 }),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveCount',
+      expected: '{ max: 1 }',
+      actual: 2,
+      locator,
+    }),
+  )
+  await assert.rejects(
+    expect(actions).not.toHaveLength(2),
+    failure('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveLength',
+      expected: 2,
+      actual: 2,
+      locator,
+    }),
+  )
+  // A count with no bound holds for any number: an assertion of nothing
+  assert.throws(() => expect(actions).toHaveCount({}), failsWith('USAGE'))
+  await net.restore()
+})
+
+test('a network matcher reads the log again until it holds: the request can come after it starts', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+
+  const holds = expect(net.request(LIKES)).toHaveStatus(200, { timeout: 2_000 })
+  const counted = expect(net.requests({ key: LIKES })).toHaveLength(1, { timeout: 2_000 })
+  setTimeout(() => void send('GET', '/list_two'), 150)
+
+  await holds
+  await counted
+  await net.restore()
+})
+
+test('expect.soft hands a network failure to the runner and goes on', async () => {
+  const net = await seeded()
+  const { expect, soft } = matchers()
+  await send('GET', '/list_two')
+
+  await expect.soft(net.request(LIKES)).toHaveStatus(500)
+  await expect.soft(net.requests({ key: LIKES })).not.toHaveLength(1)
+  await expect.soft(net.request(LIKES)).toHaveStatus(200)
+
+  assert.deepEqual(
+    soft.map((error) => [error.code, (error.data as Tier0Failure).matcher]),
+    [
+      ['ASSERTION_FAILED', 'toHaveStatus'],
+      ['ASSERTION_FAILED', 'not.toHaveLength'],
+    ],
+  )
+  await net.restore()
+})
+
+// ---- The scenarios of the bench cases, which a session applies for each translation
+
+const BENCH = new URL('../docs/tasks/stage-1-skill-cli/bench-cases/', import.meta.url)
+
+test(
+  'every scenario of the bench cases applies, and restore takes it all back',
+  { skip: !existsSync(BENCH) && 'the bench cases live in docs/, which git ignores' },
+  async () => {
+    const dir = new URL('scenarios/', BENCH)
+    const scenarios = readdirSync(dir).filter((name) => name.endsWith('.scenario.json'))
+    assert.ok(scenarios.length >= 6, scenarios.join(', '))
+
+    for (const name of scenarios) {
+      const net = await openNet({ adminUrl }, `scenarios/${name}`, {
+        id: name,
+        root: BENCH.pathname,
+      })
+      assert.ok(net && Object.keys(net.touched).length > 0, name)
+      assert.deepEqual(Object.keys(await rules()).sort(), Object.keys(net.touched).sort(), name)
+      await net.restore()
+      assert.deepEqual(await rules(), {}, name)
+    }
+  },
+)

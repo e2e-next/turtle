@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
 import { type Adb, serialOf } from '../engine/android.ts'
@@ -24,6 +25,7 @@ import type { Direction, Screen, ViewNode } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
+import { openNet, restoreRules } from '../net.ts'
 import type { RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -185,12 +187,15 @@ function deviceOf(listed: ListedDevice[], { name, use }: Project): DeviceSpec {
 
 export interface OpenParams {
   project?: string
+  /** The case to translate: the scenario of its md's network: is applied before the App starts */
+  case?: string
   snapshot?: string
   attach?: boolean
 }
 
-/** session open: the project's device, a mobilecli server that outlives the calls, the snapshot put
- *  back and the App launched, as asked. Only then is there a session, and its first line */
+/** session open: the project's device, a mobilecli server that outlives the calls, the case's
+ *  scenario applied, the snapshot put back and the App launched, as asked. Only then is there a
+ *  session, and its first line */
 export function open(params: OpenParams, deps: Deps): Promise<Output> {
   return opening(params, deps).catch((error: unknown) => {
     // No session to close yet
@@ -209,28 +214,42 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   }
   const config = await loadConfig(deps.cwd)
   const project = projectOf(config, params.project)
-  const device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
-  await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
   const { turtle } = config.metadata
+  // Before the device: a case that is not there, or a scenario with no tunnel, needs none
+  const scenario = params.case === undefined ? null : readCase(turtle.cases, params.case).network
+  const net =
+    scenario === null
+      ? undefined
+      : await openNet(turtle.net, scenario, { id: params.case!, root: deps.cwd })
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,
     snapshots: turtle.snapshots,
   }
-  const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
+  let device: DeviceSpec
   let serial: string | null
   try {
-    serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
-    if (params.snapshot !== undefined) await connection.app.launch({ snapshot: params.snapshot })
-    else if (!params.attach) await connection.app.launch()
-  } finally {
-    await connection.disconnect()
+    device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
+    await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+    const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
+    try {
+      serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
+      if (params.snapshot !== undefined) await connection.app.launch({ snapshot: params.snapshot })
+      else if (!params.attach) await connection.app.launch()
+    } finally {
+      await connection.disconnect()
+    }
+  } catch (error) {
+    // No session to close: the rules go back now
+    await net?.restore()
+    throw error
   }
   const session = createSession(deps.cwd, {
     project: project.name,
     device: { ...device, serial },
     app,
     interrupts: turtle.interrupts ?? null,
+    network: net ? { adminUrl: net.adminUrl, scenario: scenario!, touched: net.touched } : null,
     startedAt: ts,
   })
   appendLine(deps.cwd, {
@@ -245,9 +264,21 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     interrupts: [],
   })
   const on = serial === null ? device.id : `${device.id} (${serial})`
+  const { network } = session
+  const lines = [
+    `session ${session.id}: ${session.project} on ${on}`,
+    ...(network ? [`network: ${network.scenario}`] : []),
+  ]
   return {
-    data: { sessionId: session.id, project: session.project, device: session.device },
-    text: `session ${session.id}: ${session.project} on ${on}\n`,
+    data: {
+      sessionId: session.id,
+      project: session.project,
+      device: session.device,
+      ...(network && {
+        network: { scenario: network.scenario, rules: Object.keys(network.touched) },
+      }),
+    },
+    text: `${lines.join('\n')}\n`,
   }
 }
 
@@ -501,10 +532,16 @@ export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
   return { data: { sessions }, text }
 }
 
-/** session close: the session closes, and with no other session open, so does the mobilecli
- *  server, if turtle started it. One that would not stop, it names, for a person to stop */
+/** session close: the rules the session's scenario changed go back, the session closes, and with
+ *  no other session open, so does the mobilecli server, if turtle started it. One that would not
+ *  stop, it names, for a person to stop */
 export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'close', {}, async (session) => {
+    // First: with the tunnel gone, the session stays open, to close once it is back
+    const { network } = session
+    if (network) await restoreRules(network.adminUrl, network.touched)
+    const restored = network ? { restored: Object.keys(network.touched) } : {}
+    const putBack = network ? ', put back the rules of its scenario' : ''
     saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
     const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
     const server = others ? 'none' : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
@@ -512,15 +549,20 @@ export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promis
       const pid = server.running
       const hint = `kill ${pid}, from outside any sandbox`
       return {
-        data: { sessionId: session.id, serverStopped: false, serverRunning: { pid, hint } },
-        text: `closed ${session.id}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
+        data: {
+          sessionId: session.id,
+          serverStopped: false,
+          serverRunning: { pid, hint },
+          ...restored,
+        },
+        text: `closed ${session.id}${putBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
       }
     }
     const serverStopped = server === 'stopped'
     const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
     return {
-      data: { sessionId: session.id, serverStopped },
-      text: `closed ${session.id}${stopped}\n`,
+      data: { sessionId: session.id, serverStopped, ...restored },
+      text: `closed ${session.id}${putBack}${stopped}\n`,
     }
   })
 }

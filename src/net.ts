@@ -1,0 +1,457 @@
+// net (A§4.6, §6.5): a thin client of a running tunnel's admin API. A case gets it as its net
+// fixture, with the scenario of its md applied; a session applies a case's scenario with it for
+// the agent translating the case. turtle connects to a tunnel and never starts one. What a case or
+// a session does to the rules is undone as it ends: each key it touched gets back the rule it had,
+// or none, so that a run inside a session leaves the session's rules in place, and a person's.
+// tunnel-use exports no client of a tunnel in another process yet (B§5.6), hence fetch.
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { networkFile } from './case/load.ts'
+import type { NetConfig } from './config.ts'
+import { TurtleError } from './errors.ts'
+
+/** A request in tunnel's log and its answer, as GET /requests/{seq} has it: what turtle reads */
+export interface Exchange {
+  seq: number
+  request: {
+    method: string
+    host: string
+    path: string
+    query: Record<string, string>
+    /** By their names in lower case; the ones tunnel redacts read [REDACTED] */
+    headers: Record<string, string>
+    /** The value itself when body_encoding is json */
+    body: unknown
+    body_encoding: 'json' | 'text' | 'base64' | null
+  }
+  /** null for a tunnel nobody decrypted */
+  response: { status: number; headers: Record<string, string>; body: unknown } | null
+  /** The key of the rule that answered, null when the global mode did */
+  matched_by: string | null
+  mode: string | null
+  unmatched: boolean
+}
+
+/** A rule as GET /mocks lists it, every field of it, which POST /mocks/apply takes back as it is */
+export type Rule = { key: string } & Record<string, unknown>
+
+/** The rules a case or a session touched, by key, as they were before it did: null for none */
+export type Touched = Record<string, Rule | null>
+
+export interface RequestFilter {
+  /** A rule key, METHOD:[host]/path, which `*` in the host and the path widen: one without a host
+   *  matches every host's */
+  key?: string
+  host?: string
+  /** Only the requests nothing answered: no rule, and no recording under replay */
+  unmatched?: boolean
+  /** Only the requests logged after this seq: by default the step's start, or the case's before
+   *  its first step. net.since is the case's */
+  since?: number
+  /** Fields of the JSON body, at any depth, compared as toHaveJson compares them */
+  body?: Record<string, unknown>
+  /** Query parameters with these values; the rest of the query is free */
+  query?: Record<string, string | number | boolean>
+}
+
+export interface WaitOptions {
+  /** In ms, 10 s by default as tunnel's */
+  timeout?: number
+  count?: number
+  since?: number
+}
+
+export type FaultKind = 'hang' | 'garbage' | 'close' | 'delay' | 'status'
+
+export interface FaultOptions {
+  /** hang: how long the request is held before a 504, an hour by default; delay: how long the
+   *  answer waits */
+  ms?: number
+  /** status: the status to answer with, and the JSON body, {} by default */
+  status?: number
+  body?: object
+}
+
+/** net.request(): one request of the log, read afresh on each read. A key's is the newest it
+ *  matches since the step began, so that a matcher waits on the last thing the App sent, as a
+ *  screen matcher waits on the screen: of a request sent twice, or of the PUT for a card shown and
+ *  then the one for the card liked, the second is the one checked. requests() with a body or query
+ *  filter picks out a request by what it holds; a seq names one */
+export class NetRequest {
+  readonly target: string | number
+  readonly read: () => Promise<Exchange | null>
+
+  constructor(target: string | number, read: () => Promise<Exchange | null>) {
+    this.target = target
+    this.read = read
+  }
+}
+
+/** net.requests(): the seqs of the requests that match, oldest first, read afresh on each read */
+export class NetRequests {
+  readonly filter: RequestFilter
+  readonly read: () => Promise<number[]>
+
+  constructor(filter: RequestFilter, read: () => Promise<number[]>) {
+    this.filter = filter
+    this.read = read
+  }
+}
+
+/** What a case does on the network (A§6.5): its net fixture */
+export interface Net {
+  /** Where tunnel's admin API answers */
+  readonly adminUrl: string
+  /** The last seq of tunnel's log as the case started: { since: net.since } is the whole case */
+  readonly since: number
+  /** Applies a scenario file, relative to turtle.config.ts as network: is. Its rules are the case's
+   *  till it ends, and every script starts over. Resolves with their keys */
+  apply(file: string): Promise<string[]>
+  /** Waits for the requests a key matches, instead of a sleep; the seqs of those that came. Not as
+   *  many as `count` in time is ASSERTION_FAILED */
+  wait(key: string, opts?: WaitOptions): Promise<number[]>
+  /** The request expect() checks with toHaveStatus, toHaveJson, toHaveHeader, toHaveQuery */
+  request(target: string | number): NetRequest
+  /** The requests expect() counts with toHaveLength and toHaveCount */
+  requests(filter?: RequestFilter): NetRequests
+  /** Makes an endpoint go wrong; only the fields of this kind change. The rule is the case's */
+  fault(key: string, kind: FaultKind, opts?: FaultOptions): Promise<void>
+}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+
+/** What tunnel said of a call it refused: its detail, or each issue of a 422 as where: what */
+function detail(answer: unknown): string {
+  const said = (answer as { detail?: unknown } | null)?.detail
+  if (!Array.isArray(said)) return String(said ?? answer)
+  return (said as { loc: unknown[]; msg: string }[])
+    .map(({ loc, msg }) => `${loc.slice(1).join('.')}: ${msg}`)
+    .join('; ')
+}
+
+/** One call of the admin API, and its JSON: null for a 404, which a seq gone from the log and a
+ *  rule deleted already both are. A tunnel that does not answer is TUNNEL_UNREACHABLE; a call it
+ *  refuses is USAGE, in its words */
+async function call<T>(adminUrl: string, method: Method, path: string, body?: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${adminUrl}/__admin__${path}`, {
+      method,
+      ...(body !== undefined && {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    })
+  } catch (error) {
+    const { cause } = error as { cause?: Error }
+    throw new TurtleError('TUNNEL_UNREACHABLE', `no tunnel answers at ${adminUrl}`, {
+      hint:
+        'turtle connects to a running tunnel and never starts one: start it (npx tunnel serve ' +
+        '--background), or point net.adminUrl in turtle.config.ts at the one running',
+      data: { adminUrl, error: cause?.message ?? String(error) },
+    })
+  }
+  const text = await response.text()
+  if (response.status === 404) return null as T
+  const answer: unknown = text === '' ? null : JSON.parse(text)
+  if (!response.ok) {
+    throw new TurtleError('USAGE', `tunnel refused ${method} ${path}: ${detail(answer)}`)
+  }
+  return answer as T
+}
+
+/** The last seq tunnel handed out: a request logged from now on has a higher one */
+async function lastSeq(adminUrl: string): Promise<number> {
+  return (await call<{ last_seq: number }>(adminUrl, 'GET', '/requests?last=1')).last_seq
+}
+
+async function rulesNow(adminUrl: string): Promise<Rule[]> {
+  return (await call<{ mocks: Rule[] }>(adminUrl, 'GET', '/mocks')).mocks
+}
+
+/** Puts the rules back as they were: a key that had a rule gets it back, whole, and one that had
+ *  none loses the rule it has, if it still has one */
+export async function restoreRules(adminUrl: string, touched: Touched): Promise<void> {
+  const back = Object.values(touched).filter((rule) => rule !== null)
+  if (back.length > 0) await call(adminUrl, 'POST', '/mocks/apply', { mocks: back })
+  for (const [key, rule] of Object.entries(touched)) {
+    if (rule === null) await call(adminUrl, 'DELETE', `/mocks?${new URLSearchParams({ key })}`)
+  }
+}
+
+/** The run's settings, once before its cases: tunnel answers from the recordings, of the session
+ *  turtle.config.ts names. Its health first, which says whether there is a tunnel at all */
+export async function prepareTunnel({
+  adminUrl,
+  session,
+}: Exclude<NetConfig, false>): Promise<void> {
+  await call(adminUrl, 'GET', '/health')
+  await call(adminUrl, 'PATCH', '/config', {
+    default_mode: 'replay',
+    ...(session !== undefined && { session }),
+  })
+}
+
+/** A file a scenario names, which its author wrote: one that cannot be read is theirs to fix */
+function readText(path: string): string {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    throw new TurtleError('USAGE', `cannot read ${path}`, {
+      hint: "A scenario's json_file and script_file are relative to the scenario file",
+    })
+  }
+}
+
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readText(path))
+  } catch (error) {
+    if (error instanceof TurtleError) throw error
+    throw new TurtleError('USAGE', `${path} is not JSON: ${(error as Error).message}`)
+  }
+}
+
+/** A scenario as tunnel's API takes it: the json_file and script_file of its mocks, relative to it,
+ *  read into json_response and script, since tunnel reads no file of anyone's. Rules and nothing
+ *  else: replace would clear the rules of the session and of a person, and config set the mode of
+ *  the whole run, which is turtle.config.ts's */
+function readScenario(file: string): object {
+  const scenario = readJson(file) as {
+    mocks?: Record<string, unknown>[]
+    replace?: unknown
+    config?: unknown
+  }
+  if (scenario.replace === true || (scenario.config ?? null) !== null) {
+    throw new TurtleError('USAGE', `${file}: a scenario a case applies holds rules, and no more`, {
+      hint:
+        'Take out replace, which would clear every other rule, and config: turtle.config.ts sets ' +
+        'the mode and the session of the run',
+    })
+  }
+  const at = (name: string) => resolve(dirname(file), name)
+  const mocks = (scenario.mocks ?? []).map(({ json_file, script_file, ...mock }) => ({
+    ...mock,
+    ...(typeof json_file === 'string' && { json_response: readJson(at(json_file)) }),
+    ...(typeof script_file === 'string' && { script: readText(at(script_file)) }),
+  }))
+  return { ...scenario, mocks }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Whether `actual` has what `expected` has: an object's fields, at every depth, as many as it
+ *  names; an array's elements one by one, every one; any other value equal */
+export function matchesPartly(expected: unknown, actual: unknown): boolean {
+  if (Array.isArray(expected)) {
+    return (
+      Array.isArray(actual) &&
+      actual.length === expected.length &&
+      expected.every((item, i) => matchesPartly(item, actual[i]))
+    )
+  }
+  if (isObject(expected)) {
+    return (
+      isObject(actual) &&
+      Object.entries(expected).every(
+        ([key, value]) => Object.hasOwn(actual, key) && matchesPartly(value, actual[key]),
+      )
+    )
+  }
+  return expected === actual
+}
+
+/** Whether a query has these parameters, a value as text, which is how the log keeps them */
+export const hasQuery = (query: Record<string, string>, wanted: RequestFilter['query'] = {}) =>
+  Object.entries(wanted).every(([name, value]) => query[name] === String(value))
+
+const usage = (message: string) => new TurtleError('USAGE', message)
+
+/** The fields of the rule a fault sets: those of its kind, and no others */
+function faultFields(kind: FaultKind, { ms, status, body = {} }: FaultOptions): object {
+  switch (kind) {
+    case 'hang':
+      return { fault: 'hang', ...(ms !== undefined && { fault_seconds: ms / 1000 }) }
+    case 'garbage':
+    case 'close':
+      return { fault: kind }
+    case 'delay':
+      if (ms === undefined) throw usage("fault 'delay' takes { ms }: how long the answer waits")
+      return { response_delay: ms / 1000 }
+    case 'status':
+      if (status === undefined) throw usage("fault 'status' takes { status }, and a JSON body")
+      return { mode: 'json', status_code: status, json_response: body }
+    default:
+      throw usage(`no fault ${String(kind)}: hang, garbage, close, delay or status`)
+  }
+}
+
+/** A row of GET /requests?each=1, as far as turtle reads it */
+interface Row {
+  seq: number
+  query: Record<string, string>
+}
+
+/** The net of a case, or of a session opened on one */
+export class CaseNet implements Net {
+  readonly adminUrl: string
+  readonly since: number
+  /** What restore() puts back */
+  readonly touched: Touched = {}
+  readonly #root: string
+  /** The last seq as the step running now started: request() and requests() count from there */
+  #stepSince: number
+  /** The headers tunnel redacts, asked once */
+  #redacted: Promise<Set<string>> | undefined
+
+  constructor(adminUrl: string, root: string, since: number) {
+    this.adminUrl = adminUrl
+    this.#root = root
+    this.since = since
+    this.#stepSince = since
+  }
+
+  /** As each step starts: what the step's requests come after */
+  async stepStarted(): Promise<void> {
+    this.#stepSince = await lastSeq(this.adminUrl)
+  }
+
+  async apply(file: string): Promise<string[]> {
+    const scenario = readScenario(networkFile(this.#root, file))
+    const before = await rulesNow(this.adminUrl)
+    const { applied } = await call<{ applied: string[] }>(
+      this.adminUrl,
+      'POST',
+      '/mocks/apply',
+      scenario,
+    )
+    this.#touch(applied, before)
+    // tunnel's advice for every case: a script's state and a sequence replay's place start over,
+    // or the case before answers this one's requests
+    await call(this.adminUrl, 'POST', '/state/reset')
+    return applied
+  }
+
+  async fault(key: string, kind: FaultKind, opts: FaultOptions = {}): Promise<void> {
+    const fields = faultFields(kind, opts)
+    const before = await rulesNow(this.adminUrl)
+    const { mock } = await call<{ mock: Rule }>(this.adminUrl, 'PATCH', '/mocks', {
+      key,
+      ...fields,
+    })
+    this.#touch([mock.key], before)
+  }
+
+  async wait(key: string, opts: WaitOptions = {}): Promise<number[]> {
+    const { timeout = 10_000, count = 1, since = this.#stepSince } = opts
+    const query = new URLSearchParams({
+      key,
+      count: String(count),
+      since: String(since),
+      timeout: String(timeout / 1000),
+    })
+    const { seqs, timed_out } = await call<{ seqs: number[]; timed_out: boolean }>(
+      this.adminUrl,
+      'GET',
+      `/requests/wait?${query}`,
+    )
+    if (timed_out) {
+      const message = `net.wait('${key}'): ${seqs.length} of ${count} requests after ${timeout} ms`
+      throw new TurtleError('ASSERTION_FAILED', message, { data: { key, seqs, wanted: count } })
+    }
+    return seqs
+  }
+
+  request(target: string | number): NetRequest {
+    const since = this.#stepSince
+    return new NetRequest(target, async () => {
+      const seq =
+        typeof target === 'number' ? target : (await this.#rows({ key: target, since })).at(-1)?.seq
+      return seq === undefined ? null : this.#exchange(seq)
+    })
+  }
+
+  requests(filter: RequestFilter = {}): NetRequests {
+    const since = filter.since ?? this.#stepSince
+    return new NetRequests(filter, async () => {
+      const rows = (await this.#rows({ ...filter, since })).filter((row) =>
+        hasQuery(row.query, filter.query),
+      )
+      if (filter.body === undefined) return rows.map(({ seq }) => seq)
+      const exchanges = await Promise.all(rows.map(({ seq }) => this.#exchange(seq)))
+      return exchanges.flatMap((exchange) => {
+        const json = exchange?.request.body_encoding === 'json' ? exchange.request.body : undefined
+        return exchange !== null && matchesPartly(filter.body, json) ? [exchange.seq] : []
+      })
+    })
+  }
+
+  /** Puts back what this case changed */
+  restore(): Promise<void> {
+    return restoreRules(this.adminUrl, this.touched)
+  }
+
+  /** Keeps what each key had before the first change this case made to it */
+  #touch(keys: string[], before: Rule[]): void {
+    for (const key of keys) {
+      if (Object.hasOwn(this.touched, key)) continue
+      this.touched[key] = before.find((rule) => rule.key === key) ?? null
+    }
+  }
+
+  async #rows({ key, host, unmatched, since }: RequestFilter): Promise<Row[]> {
+    const query = new URLSearchParams({ each: '1', since: String(since) })
+    if (key !== undefined) query.set('key', key)
+    if (host !== undefined) query.set('host', host)
+    if (unmatched) query.set('unmatched', '1')
+    return (await call<{ requests: Row[] }>(this.adminUrl, 'GET', `/requests?${query}`)).requests
+  }
+
+  /** One exchange, with the headers tunnel redacts as [REDACTED]: no token gets out of the log
+   *  through a case, its failures or its evidence (A§6.3) */
+  async #exchange(seq: number): Promise<Exchange | null> {
+    const exchange = await call<Exchange | null>(this.adminUrl, 'GET', `/requests/${seq}`)
+    if (exchange === null) return null
+    this.#redacted ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
+      ({ redact_headers }) => new Set(redact_headers.map((name) => name.toLowerCase())),
+    )
+    const hidden = await this.#redacted
+    const redact = (headers: Record<string, string>) =>
+      Object.fromEntries(
+        Object.entries(headers).map(([name, value]) => [
+          name,
+          hidden.has(name.toLowerCase()) ? '[REDACTED]' : value,
+        ]),
+      )
+    const { request, response } = exchange
+    return {
+      ...exchange,
+      request: { ...request, headers: redact(request.headers) },
+      response: response && { ...response, headers: redact(response.headers) },
+    }
+  }
+}
+
+/** The net of a case, or of a session opened on one: on the tunnel turtle.config.ts names, with
+ *  the scenario `network` names applied. Without a tunnel and a scenario there is none; a scenario
+ *  without a tunnel is CONFIG_INVALID */
+export async function openNet(
+  config: NetConfig,
+  network: string | null,
+  { id, root }: { id: string; root: string },
+): Promise<CaseNet | undefined> {
+  if (config === false) {
+    if (network === null) return undefined
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `${id}.md has network: ${network}, and turtle.config.ts has no tunnel to apply it on`,
+      {
+        hint: "Name a running tunnel in turtle.config.ts: net: { adminUrl: 'http://127.0.0.1:8000' }",
+      },
+    )
+  }
+  const net = new CaseNet(config.adminUrl, root, await lastSeq(config.adminUrl))
+  if (network !== null) await net.apply(network)
+  return net
+}

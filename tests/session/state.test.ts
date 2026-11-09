@@ -27,6 +27,7 @@ const OPENED = {
   },
   app: { bundleId: 'com.example.app', launchActivity: '.Login', snapshots: '/p/.turtle/snapshots' },
   interrupts: '/p/interrupts.ts',
+  network: null,
   startedAt: '2026-11-09T06:00:00.000Z',
 } as const
 

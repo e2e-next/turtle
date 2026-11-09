@@ -63,6 +63,7 @@ const SESSION = { session: { type: 'string', short: 's' } } as const
 interface SessionOptions {
   session?: string
   project?: string
+  case?: string
   snapshot?: string
   attach?: boolean
   scope?: string
@@ -116,9 +117,11 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'session',
     summary:
-      'open [--project p] [--snapshot name] [--attach] | list | close [-s S] | report [-s S]',
+      'open [--project p] [--case id] [--snapshot name] [--attach] | list | close [-s S] ' +
+      '| report [-s S]',
     options: {
       project: { type: 'string' },
+      case: { type: 'string' },
       snapshot: { type: 'string' },
       attach: { type: 'boolean' },
       ...SESSION,
@@ -126,9 +129,9 @@ const COMMANDS: readonly Command[] = [
     takesArgs: true,
     run: async (values, { deps, args: [action, ...rest] }) => {
       const ops = await sessionOps()
-      const { session: sessionId, project, snapshot, attach } = values as SessionOptions
+      const { session: sessionId, project, case: id, snapshot, attach } = values as SessionOptions
       if (rest.length === 0) {
-        if (action === 'open') return ops.open({ project, snapshot, attach }, deps)
+        if (action === 'open') return ops.open({ project, case: id, snapshot, attach }, deps)
         if (action === 'list') return ops.list(deps)
         if (action === 'close') return ops.close({ sessionId }, deps)
         if (action === 'report') return ops.report({ sessionId }, deps)

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProjectConfig, type TurtleConfig } from '../src/config.ts'
 
 const PROJECT: ProjectConfig = {
@@ -64,8 +65,11 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
       },
     ],
   })
-  // Mobilewright's defineConfig had it last: its device pool is what allocates the device
-  assert.match(String(globalSetup), /device-pool[/\\]setup\.js$/)
+  // Mobilewright's defineConfig had it last: its device pool is what allocates the device. Then
+  // turtle's, which connects to the tunnel
+  assert.ok(Array.isArray(globalSetup), String(globalSetup))
+  assert.match(String(globalSetup[0]), /device-pool[/\\]setup\.js$/)
+  assert.equal(globalSetup[1], fileURLToPath(new URL('../src/net-setup.ts', import.meta.url)))
   assert.match(String(globalTeardown), /device-pool[/\\]teardown\.js$/)
 })
 
@@ -100,6 +104,8 @@ test('left out: cases, tests and runs, no tunnel, a case timeout for a mobile Ap
     [config.timeout, config.expect?.timeout, config.use?.actionTimeout],
     [300_000, undefined, undefined],
   )
+  // No tunnel to connect to: Mobilewright's setup alone
+  assert.match(String(config.globalSetup), /^[^,]*device-pool[/\\]setup\.js$/)
 })
 
 test('TURTLE_CASES_DIR is the cases directory, for test.case to read the md before any fixture', () => {

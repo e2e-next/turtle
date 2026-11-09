@@ -2,7 +2,7 @@
 // checks turtle's fields, maps each project to a Playwright project, and hands the result to
 // Mobilewright's defineConfig, which adds the device pool. Playwright sees turtle's own fields only
 // in metadata.turtle.
-import { resolve } from 'node:path'
+import { extname, join, resolve } from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
 import { defineConfig as mobilewrightConfig } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
@@ -49,6 +49,9 @@ const PLATFORMS: readonly string[] = ['android', 'ios']
 /** Playwright's 30 s is a web page's: a mobile case starts with a cold start of the App, which
  *  alone takes 15 to 20 s on the emulator it was measured on (spike-notes §2) */
 const CASE_TIMEOUT = 300_000
+
+/** The globalSetup that connects to the tunnel: the module beside this one, as source or as built */
+const NET_SETUP = join(import.meta.dirname, `net-setup${extname(import.meta.filename)}`)
 
 function invalid(message: string, hint?: string): TurtleError {
   return new TurtleError('CONFIG_INVALID', message, { hint })
@@ -118,6 +121,8 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     timeout: timeouts.case ?? CASE_TIMEOUT,
     expect: { timeout: timeouts.expect },
     use: { actionTimeout: timeouts.action },
+    // Mobilewright's defineConfig runs it after its device pool's (A§6.10)
+    ...(turtle.net !== false && { globalSetup: NET_SETUP }),
     metadata: { turtle },
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({
       name,
