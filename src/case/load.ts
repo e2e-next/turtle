@@ -1,0 +1,195 @@
+// One case md (A§6.11) as data: front matter, sections, steps, and the hashes of the lock. A
+// malformed md is an input like any other, since lint is what reports it: nothing here throws, and
+// what the md lacks comes back empty.
+import { createHash } from 'node:crypto'
+import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
+
+const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status'] as const
+type Field = (typeof FIELDS)[number]
+type Section = 'preconditions' | 'steps' | 'networkExpectations'
+
+/** The template of the steps heading. Lint words its messages in it */
+export type TemplateLanguage = 'zh' | 'en'
+
+export interface CaseStep {
+  /** As written, gaps and repeats included: lint is what checks them */
+  number: number
+  action: string
+  /** 1-based, as are all the lines here */
+  actionLine: number
+  expect: string | null
+  expectLine: number | null
+  /** `sN` in the lock: the action and the expect, and not the number */
+  hash: string
+}
+
+export interface ParsedCase {
+  id: string | null
+  title: string | null
+  tags: string[] | null
+  devices: string[] | null
+  network: string | null
+  status: string | null
+  language: TemplateLanguage | null
+  /** The text under the heading, null when there is no heading */
+  preconditions: string | null
+  steps: CaseStep[]
+  networkExpectations: string | null
+  /** For each front matter field and section heading the md has */
+  lines: Partial<Record<Field | Section, number>>
+  /** `ctx` in the lock: `network`, the preconditions and the network expectations */
+  ctxHash: string
+  /** Why the front matter could not be read, which leaves all its fields null */
+  problem: { line: number; message: string } | null
+}
+
+/** Both templates' headings: they are aliases, and one md may mix them */
+const SECTIONS = new Map<string, Section>([
+  ['前置', 'preconditions'],
+  ['Preconditions', 'preconditions'],
+  ['步骤', 'steps'],
+  ['Steps', 'steps'],
+  ['网络期望', 'networkExpectations'],
+  ['Network expectations', 'networkExpectations'],
+])
+
+const HEADING = /^##\s+(.+?)\s*$/
+/** Only at the start of a line: an indented number is part of the step above, as wrapped text */
+const STEP = /^(\d+)[.)](?:\s+(.*))?$/
+const EXPECT = /^\s*(?:期望|Expect)\s*[:：]\s*(.*)$/
+
+const NO_FIELDS = { id: null, title: null, tags: null, devices: null, network: null, status: null }
+
+const isField = (key: unknown): key is Field => FIELDS.includes(key as Field)
+
+/** A scalar as text, since `id: 123` is still an id. Anything else, YAML's null included, is missing */
+const text = (value: unknown) =>
+  value === null || value === undefined || typeof value === 'object' ? null : String(value)
+
+const list = (value: unknown) =>
+  isSeq(value)
+    ? value.items.flatMap((item) => text(isScalar(item) ? item.value : null) ?? [])
+    : null
+
+/** A wrapped line goes on with one space, so that wrapping is not an error */
+const join = (field: string | null, more: string) => (field ? `${field} ${more}` : more)
+
+/** Layout is not drift: a run of whitespace is one space, and a colon loses its width along with the
+ *  spaces around it, which come and go with the width (`a：b`, `a: b`). Each field keeps a line of
+ *  its own, so that words moved from one field to the next are a change */
+function shortHash(...fields: (string | null)[]): string {
+  const normalized = fields.map((field) =>
+    (field ?? '')
+      .replace(/\s*[:：]\s*/g, ':')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+  return createHash('sha256').update(normalized.join('\n')).digest('hex').slice(0, 6)
+}
+
+interface FrontMatter extends Pick<ParsedCase, Field | 'problem'> {
+  lines: Partial<Record<Field, number>>
+  /** The index of the line after it */
+  end: number
+}
+
+function readFrontMatter(source: string[]): FrontMatter {
+  if (source[0]?.trim() !== '---') return { ...NO_FIELDS, lines: {}, end: 0, problem: null }
+  const close = source.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (close < 0) {
+    const problem = { line: 1, message: 'the front matter has no closing ---' }
+    return { ...NO_FIELDS, lines: {}, end: 0, problem }
+  }
+  const lineCounter = new LineCounter()
+  // The opening --- goes in too: YAML reads it as the start of a document, and its lines are then
+  // the file's
+  const doc = parseDocument(source.slice(0, close).join('\n'), { lineCounter, prettyErrors: false })
+  const lineAt = (offset: number) => lineCounter.linePos(offset).line
+  const [error] = doc.errors
+  if (error) {
+    const problem = { line: lineAt(error.pos[0]), message: error.message }
+    return { ...NO_FIELDS, lines: {}, end: close + 1, problem }
+  }
+
+  const lines: FrontMatter['lines'] = {}
+  for (const { key } of isMap(doc.contents) ? doc.contents.items : []) {
+    if (isScalar(key) && isField(key.value) && key.range) lines[key.value] = lineAt(key.range[0])
+  }
+  // get() and not toJS(), which throws on an alias that cannot be resolved, though YAML reports no
+  // error for one
+  return {
+    id: text(doc.get('id')),
+    title: text(doc.get('title')),
+    tags: list(doc.get('tags')),
+    devices: list(doc.get('devices')),
+    network: text(doc.get('network')),
+    status: text(doc.get('status')),
+    lines,
+    end: close + 1,
+    problem: null,
+  }
+}
+
+export function parseCase(markdown: string): ParsedCase {
+  const source = markdown.split(/\r?\n/)
+  const { lines: fieldLines, end, problem, ...fields } = readFrontMatter(source)
+  const lines: ParsedCase['lines'] = { ...fieldLines }
+  const bodies: Partial<Record<Section, string[]>> = {}
+  const steps: Omit<CaseStep, 'hash'>[] = []
+  let section: Section | undefined
+  let language: TemplateLanguage | null = null
+  let step: Omit<CaseStep, 'hash'> | undefined
+
+  for (const [index, line] of source.entries()) {
+    if (index < end) continue
+    const heading = HEADING.exec(line)?.[1]
+    if (heading !== undefined) {
+      section = SECTIONS.get(heading)
+      step = undefined
+      if (section) lines[section] ??= index + 1
+      if (section === 'steps') language ??= heading === 'Steps' ? 'en' : 'zh'
+      // A section written twice goes on where it left off, so that no text drops out of the hash
+      if (section && section !== 'steps') bodies[section] ??= []
+      continue
+    }
+    if (section !== 'steps') {
+      if (section) bodies[section]?.push(line)
+      continue
+    }
+    const item = STEP.exec(line)
+    if (item) {
+      step = {
+        number: Number(item[1]),
+        action: item[2]?.trim() ?? '',
+        actionLine: index + 1,
+        expect: null,
+        expectLine: null,
+      }
+      steps.push(step)
+      continue
+    }
+    // The rest goes on with the step, indented or not: Markdown reads an unindented line as part of
+    // the list item too
+    const more = line.trim()
+    if (!step || !more) continue
+    const keyword = EXPECT.exec(line)
+    if (keyword) {
+      step.expect = join(step.expect, keyword[1]?.trim() ?? '')
+      step.expectLine ??= index + 1
+    } else if (step.expect === null) step.action = join(step.action, more)
+    else step.expect = join(step.expect, more)
+  }
+
+  const preconditions = bodies.preconditions?.join('\n').trim() ?? null
+  const networkExpectations = bodies.networkExpectations?.join('\n').trim() ?? null
+  return {
+    ...fields,
+    language,
+    preconditions,
+    steps: steps.map((step) => ({ ...step, hash: shortHash(step.action, step.expect) })),
+    networkExpectations,
+    lines,
+    ctxHash: shortHash(fields.network, preconditions, networkExpectations),
+    problem,
+  }
+}
