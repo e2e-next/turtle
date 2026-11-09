@@ -41,6 +41,48 @@ interface Internals {
 
 const internals = (locator: MwLocator) => locator as unknown as Internals
 
+/** What a locator matches in a tree, as the façade counts: each node once, in Mobilewright's order,
+ *  where Mobilewright has a node a chain finds once for each ancestor of it that the chain's parent
+ *  matches. `all` is Mobilewright's own list, which `strategy` matches: the locator's, with each
+ *  nth() counted as the façade counts */
+interface Matching {
+  nodes: ViewNode[]
+  all: ViewNode[]
+  strategy: LocatorStrategy
+}
+
+function matching(tree: ViewNode[], strategy: LocatorStrategy): Matching {
+  const counted = countedOnce(tree, strategy)
+  const all = queryAll(tree, counted)
+  return { nodes: [...new Set(all)], all, strategy: counted }
+}
+
+/** The strategy with each nth() counting each node once: its index made the place the node it picks
+ *  first has in Mobilewright's list, in this tree. Not an nth() in filter({ has }), which
+ *  Mobilewright matches in the subtree of each node it filters */
+function countedOnce(tree: ViewNode[], strategy: LocatorStrategy): LocatorStrategy {
+  switch (strategy.kind) {
+    case 'nth': {
+      const parent = countedOnce(tree, strategy.parent)
+      const all = queryAll(tree, parent)
+      const node = [...new Set(all)].at(strategy.index)
+      // Past the end of Mobilewright's list, which matches nothing, as past the end of ours
+      return { kind: 'nth', parent, index: node === undefined ? all.length : all.indexOf(node) }
+    }
+    case 'chain':
+    case 'filter':
+      return { ...strategy, parent: countedOnce(tree, strategy.parent) }
+    case 'or':
+      return {
+        ...strategy,
+        left: countedOnce(tree, strategy.left),
+        right: countedOnce(tree, strategy.right),
+      }
+    default:
+      return strategy
+  }
+}
+
 /** How Mobilewright says an action found nothing to take it in time, as turtle says it */
 const GAVE_UP: Record<string, string> = {
   'no matching element found': 'no matching element',
@@ -178,7 +220,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   }
 
   async nodes(): Promise<ViewNode[]> {
-    return (await this.#read()).matches
+    return this.#matching(await this.#read()).nodes
   }
 
   async count(): Promise<number> {
@@ -230,32 +272,48 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     return this.code
   }
 
-  /** One read of the tree, through Mobilewright's driver and so through the hook, and what in it
-   *  this locator matches */
-  async #read(): Promise<{ tree: ViewNode[]; matches: ViewNode[] }> {
-    const { driver, strategy } = internals(this.source)
-    const tree = await driver.getViewHierarchy()
-    return { tree, matches: queryAll(tree, strategy) }
+  /** One read of the tree, through Mobilewright's driver and so through the hook */
+  #read(): Promise<ViewNode[]> {
+    return internals(this.source).driver.getViewHierarchy()
+  }
+
+  #matching(tree: ViewNode[]): Matching {
+    return matching(tree, internals(this.source).strategy)
   }
 
   /** The strict check reads the tree once, and Mobilewright's action starts from that same tree, so
-   *  an action reads the device no more often than Mobilewright's alone. With nothing matching yet,
-   *  the action waits as Mobilewright's does; when Mobilewright gives up, the case fails as an
-   *  assertion does, rather than with Mobilewright's error */
+   *  an action reads the device no more often than Mobilewright's alone. Mobilewright acts on the
+   *  first node its locator matches: here an nth() of this one, aimed anew at the visible match in
+   *  each tree Mobilewright reads while it waits for the element and for it to stay put, since a
+   *  screen that loads or moves changes where that match comes: after the next page, which a
+   *  ViewPager lays out off screen ahead of the shown one, say. When Mobilewright gives up, the case
+   *  fails as an assertion does, rather than with Mobilewright's error */
   async #act<T>(name: string, action: (raw: MwLocator) => Promise<T>): Promise<T> {
     const started = performance.now()
-    const { tree, matches } = await this.#read()
-    const visible = this.#visibleOne(matches)
+    const target = this.source.nth(0)
+    const aimed = internals(target).strategy as Extract<LocatorStrategy, { kind: 'nth' }>
+    const aim = (tree: ViewNode[]) => {
+      const { nodes, all, strategy } = this.#matching(tree)
+      const visible = this.#visibleOne(nodes)
+      aimed.parent = strategy
+      // With none visible, the first match, which Mobilewright waits on as on its own
+      aimed.index = visible === undefined ? 0 : all.indexOf(visible)
+    }
+    const tree = await this.#read()
+    aim(tree)
     this.hook.reuseNext(tree)
-    // Mobilewright acts on the first match, and would wait out its timeout on an invisible one
-    // ahead of the visible one: the next page a ViewPager keeps laid out off screen, say
-    const index = visible === undefined ? 0 : matches.indexOf(visible)
-    const target = index > 0 ? this.source.nth(index) : this.source
+    // While this one waits, an interrupt's handler can act: that action puts this one's aim back
+    const outer = this.hook.onTree
+    this.hook.onTree = aim
     try {
       return await action(target)
     } catch (error) {
+      // The strict check of a read in Mobilewright's wait: thrown again here, it starts at the caller
+      if (error instanceof TurtleError) throw new TurtleError(error.code, error.message, error)
       if (!(error instanceof LocatorError)) throw error
       throw this.#gaveUp(name, target, error, performance.now() - started)
+    } finally {
+      this.hook.onTree = outer
     }
   }
 
@@ -340,7 +398,7 @@ export function wrap({ device }: { device: MwDevice }): Wrapped {
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
-    (locator, tree) => queryAll(tree, internals(TurtleLocator.raw(locator)).strategy),
+    (locator, tree) => matching(tree, internals(TurtleLocator.raw(locator)).strategy).nodes,
   )
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {

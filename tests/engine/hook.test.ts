@@ -142,6 +142,47 @@ test('reads made while an interrupt is handled do not check the interrupts again
   assert.deepEqual(hook.handled, ['verify-sheet'])
 })
 
+test("an interrupt handled while an action waits: its handler's reads leave the action be, which then goes to its element behind the dialog", async () => {
+  const title = (fields: Partial<ViewNode>) =>
+    node({
+      identifier: 'com.example:id/page_title',
+      text: 'Page title',
+      bounds: { x: 0, y: 300, width: 600, height: 80 },
+      ...fields,
+    })
+  // The sheet's own title has the id of the page's, which the handler's reads see twice
+  const sheet = screenOf(
+    title({}),
+    title({ text: 'Verify', bounds: { x: 0, y: 1500, width: 600, height: 80 } }),
+    NOT_NOW,
+  )
+  // Behind it, the next page is laid out off screen, ahead of the shown one
+  const behind = screenOf(
+    title({ text: 'Next', isVisible: false, bounds: { x: 1080, y: 300, width: 600, height: 80 } }),
+    title({}),
+  )
+  const looking: Interrupt = {
+    ...VERIFY_SHEET,
+    handle: async (locator, screen) => {
+      await screen.viewTree()
+      await locator.tap()
+    },
+  }
+  const { driver, screen, hook } = await setup([looking], screenOf(title({})), sheet)
+  driver.onTap = () => {
+    driver.show(behind)
+    driver.onTap = undefined
+  }
+
+  await screen.getByTestId('page_title').tap()
+
+  assert.deepEqual(driver.calls, [
+    ['tap', 540, 1850],
+    ['tap', 300, 340],
+  ])
+  assert.deepEqual(hook.handled, ['verify-sheet'])
+})
+
 test('a handler that fails fails the read, and the next read checks again', async () => {
   let attempts = 0
   const failing: Interrupt = {

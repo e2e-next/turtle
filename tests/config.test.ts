@@ -33,7 +33,6 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
     testDir: resolve('ts'),
     outputDir: resolve('out', 'test-results'),
     workers: 1,
-    timeout: 120_000,
     expect: { timeout: 4_000 },
     use: { actionTimeout: 3_000 },
     metadata: {
@@ -54,6 +53,7 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
     projects: [
       {
         name: 'android-emu',
+        timeout: 120_000,
         use: {
           platform: 'android',
           deviceType: 'emulator',
@@ -101,11 +101,27 @@ test('left out: cases, tests and runs, no tunnel, a case timeout for a mobile Ap
     projects: { 'android-emu': {} },
   })
   assert.deepEqual(
-    [config.timeout, config.expect?.timeout, config.use?.actionTimeout],
+    [config.projects?.[0]?.timeout, config.expect?.timeout, config.use?.actionTimeout],
     [300_000, undefined, undefined],
   )
   // No tunnel to connect to: Mobilewright's setup alone
   assert.match(String(config.globalSetup), /^[^,]*device-pool[/\\]setup\.js$/)
+})
+
+test("the case timeout is every project's and not the config's, which Mobilewright's fixture takes for the device's RPC timeout", () => {
+  const two = [PROJECT, { ...PROJECT, name: 'android-emu-2' }]
+  for (const [timeouts, timeout] of [
+    [undefined, 300_000],
+    [{ case: 120_000 }, 120_000],
+  ] as const) {
+    const config = defineConfig({ projects: two, timeouts })
+
+    assert.equal(config.timeout, undefined)
+    assert.deepEqual(
+      config.projects?.map((project) => project.timeout),
+      [timeout, timeout],
+    )
+  }
 })
 
 test('TURTLE_CASES_DIR is the cases directory, for test.case to read the md before any fixture', () => {

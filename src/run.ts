@@ -54,6 +54,15 @@ export function run(
   if (toStep !== undefined && !/^[1-9]\d*$/.test(toStep)) {
     throw new TurtleError('USAGE', `--to-step takes a step number, not ${toStep}`)
   }
+  const tags = options.tags
+    ?.split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag !== '')
+  if (tags?.length === 0) {
+    throw new TurtleError('USAGE', `--tags takes one tag at least, not '${options.tags}'`, {
+      hint: 'turtle run --tags p0,nav runs the cases tagged p0 or nav',
+    })
+  }
 
   const args = ['test', '-c', resolve('turtle.config.ts')]
   if (options.case !== undefined) {
@@ -61,9 +70,9 @@ export function run(
     // so that APP-NAV-001 is neither APP-NAV-0012 nor the file APP-NAV-001.test.ts
     args.push('--grep', `(?<!\\S)${literal(options.case)}(?!\\S)`)
   }
-  if (options.tags !== undefined) {
-    const tags = options.tags.split(',').map((tag) => `@${literal(tag.trim())}`)
-    args.push('--grep', tags.join('|'))
+  if (tags !== undefined) {
+    // So is a tag, which the line has space separated from the next: p1 is not p10
+    args.push('--grep', `(?<!\\S)@(?:${tags.map(literal).join('|')})(?!\\S)`)
   }
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')

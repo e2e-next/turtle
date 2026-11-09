@@ -118,7 +118,6 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     // Playwright empties its outputDir at the start of every run: a directory of its own
     outputDir: resolve(runs, 'test-results'),
     workers: 1,
-    timeout: timeouts.case ?? CASE_TIMEOUT,
     expect: { timeout: timeouts.expect },
     use: { actionTimeout: timeouts.action },
     // Mobilewright's defineConfig runs it after its device pool's (A§6.10)
@@ -126,6 +125,9 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     metadata: { turtle },
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({
       name,
+      // Each project's, not the config's: Mobilewright's fixture makes the config's timeout that of
+      // every call to the device, where a dump that hangs should fail in the driver's 30 s
+      timeout: timeouts.case ?? CASE_TIMEOUT,
       use: {
         platform,
         deviceType: device.type,

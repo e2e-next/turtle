@@ -19,7 +19,7 @@ import {
   wrap,
   wrapApp,
 } from '../../src/engine/mobilewright.ts'
-import type { Locator } from '../../src/engine/types.ts'
+import type { Locator, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
@@ -418,29 +418,148 @@ test('with nothing matching yet, an action waits for it as Mobilewright does', a
   assert.deepEqual(driver.calls, [['tap', 200, 2040]])
 })
 
+const SHOWN_PAGE = node({
+  identifier: 'com.example:id/page_title',
+  text: 'This one',
+  bounds: { x: 0, y: 300, width: 600, height: 80 },
+})
+const NEXT_PAGE = node({
+  identifier: 'com.example:id/page_title',
+  text: 'Next',
+  isVisible: false,
+  bounds: { x: 1080, y: 300, width: 600, height: 80 },
+})
+// A ViewPager keeps the next page laid out off screen, ahead of the shown one in the tree
+const PAGER = screenOf(NEXT_PAGE, SHOWN_PAGE)
+
 test('with an invisible match ahead of the visible one, an action goes to the visible one', async () => {
-  // A ViewPager keeps the next page laid out off screen, ahead of the shown one in the tree
-  const pager = screenOf(
-    node({
-      identifier: 'com.example:id/page_title',
-      text: 'Next',
-      isVisible: false,
-      bounds: { x: 1080, y: 300, width: 600, height: 80 },
-    }),
-    node({
-      identifier: 'com.example:id/page_title',
-      text: 'This one',
-      bounds: { x: 0, y: 300, width: 600, height: 80 },
-    }),
-  )
-  const bare = await fakeDevice(pager)
-  const wrapped = await fakeDevice(pager)
+  const bare = await fakeDevice(PAGER)
+  const wrapped = await fakeDevice(PAGER)
 
   await bare.device.screen.getByTestId('page_title').nth(1).tap()
   await wrap({ device: wrapped.device }).screen.getByTestId('page_title').tap()
 
   assert.deepEqual(wrapped.driver.calls, [['tap', 300, 340]])
   assert.equal(wrapped.driver.reads, bare.driver.reads)
+})
+
+test('right after a navigation, an action waits for the visible match the page shows once it loads, reading no more often', async () => {
+  const loading = screenOf(node({ type: 'android.widget.ProgressBar' }))
+  const bare = await fakeDevice(loading, PAGER)
+  const wrapped = await fakeDevice(loading, PAGER)
+
+  await bare.device.screen.getByTestId('page_title').nth(1).tap()
+  await wrap({ device: wrapped.device }).screen.getByTestId('page_title').tap()
+
+  assert.deepEqual(wrapped.driver.calls, [['tap', 300, 340]])
+  assert.equal(wrapped.driver.reads, bare.driver.reads)
+})
+
+test('a match that comes in ahead of the visible one while the action waits leaves it on its element', async () => {
+  // The next page is laid out between the strict check and Mobilewright's check that the element
+  // stays put
+  const { driver, device } = await fakeDevice(screenOf(SHOWN_PAGE), PAGER)
+
+  await wrap({ device }).screen.getByTestId('page_title').tap()
+
+  assert.deepEqual(driver.calls, [['tap', 300, 340]])
+})
+
+test("a second visible match while the action waits is AMBIGUOUS_LOCATOR from the caller's line, and nothing is tapped", async () => {
+  const other = node({ ...NEXT_PAGE, text: 'Other', isVisible: true, bounds: SHOWN_PAGE.bounds })
+  const shifted = { ...SHOWN_PAGE, bounds: { x: 0, y: 400, width: 600, height: 80 } }
+  const { driver, device } = await fakeDevice(screenOf(SHOWN_PAGE), screenOf(other, shifted))
+
+  const error = await wrap({ device })
+    .screen.getByTestId('page_title')
+    .tap()
+    .then(
+      () => assert.fail('it tapped'),
+      (error: unknown) => error as TurtleError,
+    )
+
+  assert.equal(error.code, 'AMBIGUOUS_LOCATOR')
+  assert.equal(error.message, "getByTestId('page_title') matches 2 visible elements")
+  const first = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
+  assert.ok(first?.includes(fileURLToPath(import.meta.url)), error.stack)
+  assert.deepEqual(driver.calls, [])
+})
+
+const VIEWS: ViewNode[] = JSON.parse(
+  readFileSync(new URL('../fixtures/trees/views.json', import.meta.url), 'utf8'),
+)
+
+test("a chain matches a node once, however many of its ancestors the chain's parent matches", async () => {
+  // listitem is any LinearLayout: Ada's row, and the root of the screen, which holds the row too
+  const { driver, device } = await fakeDevice(VIEWS)
+  const ada = wrap({ device }).screen.getByRole('listitem').getByText('Ada')
+
+  assert.deepEqual(
+    (await ada.nodes()).map(({ text }) => text),
+    ['Ada'],
+  )
+  assert.equal(await ada.count(), 1)
+  assert.equal(await ada.getText(), 'Ada')
+  await ada.tap()
+  assert.deepEqual(driver.calls, [['tap', 242, 270]])
+})
+
+/** A row with the id of the rows in it, which holds Ada: a list item whose view is a row too */
+const ROW_IN_ROW = node({
+  identifier: 'com.example:id/row',
+  bounds: { x: 0, y: 600, width: 1080, height: 200 },
+  children: [
+    node({
+      identifier: 'com.example:id/row',
+      bounds: { x: 0, y: 600, width: 1080, height: 100 },
+      children: [node({ text: 'Ada', bounds: { x: 40, y: 620, width: 300, height: 60 } })],
+    }),
+  ],
+})
+/** Another row, its Ada after the first in the tree */
+const ROW_AFTER = node({
+  identifier: 'com.example:id/row',
+  bounds: { x: 0, y: 800, width: 1080, height: 100 },
+  children: [node({ text: 'Ada', bounds: { x: 40, y: 820, width: 300, height: 60 } })],
+})
+
+test('so does a chain from rows that have one id, one in the other', async () => {
+  const { driver, device } = await fakeDevice(screenOf(ROW_IN_ROW))
+  const ada = wrap({ device }).screen.getByTestId('row').getByText('Ada')
+
+  assert.equal((await ada.nodes()).length, 1)
+  assert.equal(await ada.count(), 1)
+  assert.equal(await ada.isVisible(), true)
+  await ada.tap()
+  assert.deepEqual(driver.calls, [['tap', 190, 650]])
+})
+
+test("nth() counts each node once, and Mobilewright acts on that node's first place in its own list", async () => {
+  const tree = screenOf(ROW_IN_ROW, ROW_AFTER)
+  const { driver, device } = await fakeDevice(tree)
+  const adas = wrap({ device }).screen.getByTestId('row').getByText('Ada')
+  // Mobilewright's own list has the first Ada twice, once for each row it is in
+  const bare = await fakeDevice(tree)
+  const theirs = bare.device.screen.getByTestId('row').getByText('Ada')
+  assert.equal(await theirs.count(), 3)
+  assert.equal((await theirs.nth(1).boundingBox()).y, 620)
+
+  assert.equal(await adas.count(), 2)
+  await assert.rejects(adas.tap(), /matches 2 visible elements/)
+  assert.deepEqual(
+    (await adas.nth(1).nodes()).map(({ bounds }) => bounds.y),
+    [820],
+  )
+  assert.deepEqual(
+    (await adas.last().nodes()).map(({ bounds }) => bounds.y),
+    [820],
+  )
+  await adas.nth(1).tap()
+  await adas.first().tap()
+  assert.deepEqual(driver.calls, [
+    ['tap', 190, 850],
+    ['tap', 190, 650],
+  ])
 })
 
 test("the screen's own calls go to the device", async () => {

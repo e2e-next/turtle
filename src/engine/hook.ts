@@ -17,6 +17,9 @@ export class Hook {
   dumpMs = 0
   /** The interrupts handled, by name and in order, for action.log and observe */
   readonly handled: string[] = []
+  /** What the action under way does with each tree a read hands on, a reused one too: it aims anew
+   *  at its element. Not with a tree an interrupt's handler reads, which shows the dialog */
+  onTree: ((tree: ViewNode[]) => void) | undefined = undefined
   #interrupts: readonly Interrupt[] = []
   readonly #off = new Set<string>()
   readonly #perStep = new Map<string, number>()
@@ -60,6 +63,13 @@ export class Hook {
   }
 
   async #read(): Promise<ViewNode[]> {
+    const tree = await this.#screenNow()
+    if (!this.#handling) this.onTree?.(tree)
+    return tree
+  }
+
+  /** The tree reused, or read from the device, with any interrupt on it handled */
+  async #screenNow(): Promise<ViewNode[]> {
     const reused = this.#reuse
     if (reused !== null) {
       this.#reuse = null

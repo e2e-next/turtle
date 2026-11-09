@@ -2,6 +2,7 @@
 // what each matcher makes of nodes(), how often and how long it reads, what a failure says, and
 // expect.soft, expect.ai and plain values. The runner, Playwright's in a case, is a fake here.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -282,6 +283,18 @@ test('toHaveCount and toBeHidden take every match as it is: two visible ones are
       locator: LOCATOR,
     }),
   )
+})
+
+test("a chain's node is one match, however many of its ancestors the chain's parent matches", async () => {
+  const views: ViewNode[] = JSON.parse(
+    readFileSync(new URL('./fixtures/trees/views.json', import.meta.url), 'utf8'),
+  )
+  const { screen, expect } = await setup(views)
+  // listitem is any LinearLayout: Ada's row, and the root of the screen, which holds the row too
+  const ada = screen.getByRole('listitem').getByText('Ada')
+
+  await expect(ada).toHaveCount(1)
+  await expect(ada).toHaveText('Ada')
 })
 
 test('matches nobody can see do not make a one-element matcher ambiguous: it reads the visible one', async () => {

@@ -57,7 +57,46 @@ test('an id is taken as written, not as a pattern', () => {
 })
 
 test('--tags picks the tests with any of the tags', () => {
-  assert.deepEqual(launchOf({ tags: 'p0,nav' }).args, [...CONFIG, '--grep', '@p0|@nav'])
+  const { args } = launchOf({ tags: 'p0,nav' })
+
+  assert.deepEqual(args.slice(0, 4), [...CONFIG, '--grep'])
+  assert.equal(args.length, 5)
+  assert.ok(greps(args[4], ' android-emu a.test.ts A-1 Title @p0'))
+  assert.ok(greps(args[4], ' android-emu a.test.ts A-1 Title @smoke @nav'))
+  assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title @p1'))
+  assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title'))
+})
+
+test('a tag is the whole tag, not the start of a longer one', () => {
+  for (const [tag, longer] of [
+    ['beta', '@beta-two'],
+    ['p1', '@p10'],
+    ['smoke', '@smoke-extended'],
+  ] as const) {
+    const pattern = launchOf({ tags: tag }).args[4]
+
+    assert.ok(!greps(pattern, ` android-emu a.test.ts A-1 Title ${longer}`), tag)
+    assert.ok(greps(pattern, ` android-emu a.test.ts A-1 Title ${longer} @${tag}`), tag)
+  }
+})
+
+test('an empty tag is left out: p0, picks @p0 alone', () => {
+  const pattern = launchOf({ tags: 'p0,' }).args[4]
+
+  assert.ok(greps(pattern, ' android-emu a.test.ts A-1 Title @p0'))
+  assert.ok(!greps(pattern, ' android-emu a.test.ts A-1 Title @p1'))
+})
+
+test('--tags with no tag in it is a usage error, and nothing starts', () => {
+  for (const tags of ['', ',', ' , ']) {
+    const launched: unknown[] = []
+    assert.throws(
+      () => run({ tags }, { launch: (...args) => launched.push(args), json: false }),
+      { name: 'TurtleError', code: 'USAGE', message: /--tags/ },
+      JSON.stringify(tags),
+    )
+    assert.deepEqual(launched, [])
+  }
 })
 
 test('--all picks every test', () => {
