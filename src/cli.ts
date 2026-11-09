@@ -62,6 +62,8 @@ const lintModule = () => import('./case/lint.ts')
 const syncModule = () => import('./case/sync.ts')
 /** triage, by its command alone: it reads trees back with Mobilewright's matching */
 const triageModule = () => import('./report/triage.ts')
+/** doctor, by its command alone: it lists the devices through Mobilewright's driver */
+const doctorModule = () => import('./doctor.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -82,6 +84,11 @@ interface SessionOptions {
 }
 
 const COMMANDS: readonly Command[] = [
+  {
+    name: 'doctor',
+    summary: 'whether turtle can work here, check by check: ready, degraded or blocked',
+    run: async (_values, { deps }) => (await doctorModule()).doctor(deps),
+  },
   { name: 'agents', summary: 'print the guide for coding agents', run: agents },
   {
     name: 'lint',
@@ -115,7 +122,13 @@ const COMMANDS: readonly Command[] = [
       const options = values as RunOptions
       // turtle's reporter reports the run itself, on the terminal
       const runs = async (launch: Launch) => ({
-        data: await run(options, { launch, json, cwd: deps.cwd }),
+        data: await run(options, {
+          launch,
+          json,
+          cwd: deps.cwd,
+          adb: deps.adb,
+          driver: deps.driver,
+        }),
         text: '',
       })
       if (options.session === undefined) return runs(deps.launch)

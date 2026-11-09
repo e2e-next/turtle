@@ -234,16 +234,38 @@ function healthy(text: string): boolean {
   }
 }
 
+/** What GET /health says of a tunnel, as far as turtle reads it */
+export interface Health {
+  version: string
+  /** The session it answers from under replay, unless turtle.config.ts names another */
+  session: string
+  proxy: { port: number; lan_ips: string[] }
+  /** Of its CA, SHA-256 as AB:CD:… */
+  ca_fingerprint: string
+}
+
+/** The tunnel's health, which says whether it is a tunnel that answers: anything else at adminUrl,
+ *  or nothing, is TUNNEL_UNREACHABLE */
+export async function tunnelHealth(adminUrl: string): Promise<Health> {
+  const { status, text } = await ask(adminUrl, 'GET', '/health')
+  if (status !== 200 || !healthy(text)) {
+    throw notTunnel(adminUrl, `GET /__admin__/health answers ${status}: ${text.slice(0, 200)}`)
+  }
+  return JSON.parse(text) as Health
+}
+
+/** The sessions the tunnel has recordings in, and how many each holds */
+export async function tunnelSessions(adminUrl: string): Promise<Record<string, number>> {
+  return (await call<{ sessions: Record<string, number> }>(adminUrl, 'GET', '/sessions')).sessions
+}
+
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session
  *  turtle.config.ts names. Its health first, which says whether it is a tunnel that answers */
 export async function prepareTunnel({
   adminUrl,
   session,
 }: Exclude<NetConfig, false>): Promise<void> {
-  const { status, text } = await ask(adminUrl, 'GET', '/health')
-  if (status !== 200 || !healthy(text)) {
-    throw notTunnel(adminUrl, `GET /__admin__/health answers ${status}: ${text.slice(0, 200)}`)
-  }
+  await tunnelHealth(adminUrl)
   await call(adminUrl, 'PATCH', '/config', {
     default_mode: 'replay',
     ...(session !== undefined && { session }),

@@ -24,7 +24,7 @@ function project(files: Record<string, string> = {}): string {
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
-    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle } })}\n`,
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [] })}\n`,
   )
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, name)), { recursive: true })

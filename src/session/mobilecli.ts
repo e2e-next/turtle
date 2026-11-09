@@ -72,6 +72,22 @@ export async function ensureServer(dir: string, binary: string, port = PORT): Pr
   writeFileSync(pidFile(dir), `${child.pid}\n`)
 }
 
+/** The server on the port, as doctor tells it: whether anything listens there, and the pid of the
+ *  server ensureServer() started while it still runs, as stopServer() tells it */
+export interface ServerState {
+  port: number
+  listening: boolean
+  started: number | null
+}
+
+export async function serverState(dir: string, port = PORT): Promise<ServerState> {
+  const on = await probe(port)
+  const listening = on === 'listening'
+  if (!existsSync(pidFile(dir))) return { port, listening, started: null }
+  const pid = Number(readFileSync(pidFile(dir), 'utf8'))
+  return { port, listening, started: alive(pid, process.kill) && on !== 'refused' ? pid : null }
+}
+
 /** What stopServer() did: stopped the server turtle started; found none of turtle's running; or
  *  could not stop it, which still runs with this pid */
 export type Stopped = 'stopped' | 'none' | { running: number }

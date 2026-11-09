@@ -1,11 +1,16 @@
 // turtle.config.ts as Playwright's config: what defineConfig hands Mobilewright for each field, and
-// what it refuses. Paths resolve against the directory the tests run in, as they do against the one
+// what it refuses; and the file as the commands load it, which a config written wrong fails as
+// CONFIG_INVALID. Paths resolve against the directory the tests run in, as they do against the one
 // turtle runs in.
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProjectConfig, type TurtleConfig } from '../src/config.ts'
+import { TurtleError } from '../src/errors.ts'
+import { loadConfig } from '../src/load-config.ts'
 
 const PROJECT: ProjectConfig = {
   name: 'android-emu',
@@ -191,4 +196,110 @@ test('what this version cannot do is CONFIG_INVALID', () => {
 
 test("executor 'none' is the one there is", () => {
   assert.doesNotThrow(() => defineConfig({ executor: 'none', projects: [PROJECT] }))
+})
+
+test('a project without its device or its bundleId is CONFIG_INVALID, which names the project and the field', () => {
+  const { device: _device, ...noDevice } = PROJECT
+  const { bundleId: _bundleId, ...noBundleId } = PROJECT
+  for (const [project, message] of [
+    [noDevice, /project android-emu has no device/],
+    [noBundleId, /project android-emu has no bundleId/],
+  ] as const) {
+    assert.throws(() => defineConfig({ projects: [project as ProjectConfig] }), {
+      name: 'TurtleError',
+      code: 'CONFIG_INVALID',
+      message,
+    })
+  }
+})
+
+/** A directory of its own with this turtle.config.ts, which imports turtle's defineConfig from the
+ *  source, where a project's would import it from turtle-use */
+function configDir(source: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(join(dir, 'turtle.config.ts'), source)
+  return dir
+}
+
+const CONFIG_TS = fileURLToPath(new URL('../src/config.ts', import.meta.url))
+
+const PROJECT_TS =
+  "{ name: 'android-emu', platform: 'android', device: { type: 'emulator' }, bundleId: 'com.example.app' }"
+
+test('loadConfig hands on what turtle.config.ts exports', async () => {
+  const dir = configDir(
+    `import { defineConfig } from '${CONFIG_TS}'\nexport default defineConfig({ projects: [${PROJECT_TS}] })\n`,
+  )
+
+  const config = await loadConfig(dir)
+
+  assert.deepEqual(
+    config.projects.map(({ name, use }) => [name, use.bundleId]),
+    [['android-emu', 'com.example.app']],
+  )
+})
+
+/** What loadConfig threw, which has to be CONFIG_INVALID */
+async function invalid(dir: string): Promise<TurtleError> {
+  try {
+    await loadConfig(dir)
+  } catch (error) {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'CONFIG_INVALID')
+    return error
+  }
+  assert.fail('loadConfig loaded it')
+}
+
+test('a turtle.config.ts Node cannot load is CONFIG_INVALID that says why, and where, and how to fix it: an enum, a syntax error, turtle-use not installed', async () => {
+  for (const [source, said] of [
+    ['enum Kind { Emulator }\nexport default { kind: Kind.Emulator }\n', /enum is not supported/],
+    ['export default {\n  projects: [\n}\n', /Expression expected, at \S+turtle\.config\.ts:3$/],
+    [
+      "import { defineConfig } from 'turtle-use'\nexport default defineConfig({ projects: [] })\n",
+      /Cannot find package 'turtle-use'/,
+    ],
+  ] as const) {
+    const error = await invalid(configDir(source))
+
+    assert.match(error.message, /^cannot load turtle\.config\.ts: /)
+    assert.match(error.message, said)
+    for (const advice of [/enum/, /import type/, /npm i -D turtle-use/]) {
+      assert.match(error.hint ?? '', advice)
+    }
+  }
+})
+
+test('a turtle.config.ts without a default export is CONFIG_INVALID', async () => {
+  const error = await invalid(
+    configDir(
+      `import { defineConfig } from '${CONFIG_TS}'\nexport const config = defineConfig({ projects: [${PROJECT_TS}] })\n`,
+    ),
+  )
+
+  assert.match(error.message, /no default export/)
+  assert.match(error.hint ?? '', /export default defineConfig/)
+})
+
+test("a config that turtle's defineConfig did not make, as Mobilewright's own makes, is CONFIG_INVALID", async () => {
+  const mobilewright = import.meta.resolve('mobilewright')
+  const error = await invalid(
+    configDir(
+      `import { defineConfig } from '${mobilewright}'\nexport default defineConfig({ projects: [{ name: 'android-emu', use: { platform: 'android' } }] })\n`,
+    ),
+  )
+
+  assert.match(error.message, /defineConfig/)
+  assert.match(error.hint ?? '', /from 'turtle-use'/)
+})
+
+test("what defineConfig refuses reaches loadConfig's caller as defineConfig said it", async () => {
+  const error = await invalid(
+    configDir(
+      `import { defineConfig } from '${CONFIG_TS}'\nexport default defineConfig({ projects: [{ name: 'android-emu', platform: 'android', bundleId: 'com.example.app' }] })\n`,
+    ),
+  )
+
+  assert.equal(error.message, 'project android-emu has no device')
 })

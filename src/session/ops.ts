@@ -171,7 +171,7 @@ function projectOf({ projects }: LoadedConfig, name: string | undefined): Projec
 }
 
 /** The first device online that the project's device describes, as Mobilewright picks one */
-function deviceOf(listed: ListedDevice[], { name, use }: Project): DeviceSpec {
+export function deviceOf(listed: ListedDevice[], { name, use }: Project): DeviceSpec {
   const found = listed.find(
     (device) =>
       device.state === 'online' &&

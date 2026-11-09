@@ -1,0 +1,433 @@
+// turtle doctor (spec, CLI): whether turtle can work here, check by check. Each is ok; degraded,
+// which works with a cost or a gap; or blocked, which does not work; and says what to do about it.
+// doctor changes nothing: it stops no process and touches no setting or certificate. A device that
+// is off is a check that says so, and the checks that need no device go on. turtle run makes one of
+// them before it starts: whether another tool holds UiAutomation on the device.
+import { execFile } from 'node:child_process'
+import { X509Certificate } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { type Adb, adb as realAdb, onlineSerials, serialOf } from './engine/android.ts'
+import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
+import { type ErrorCode, TurtleError } from './errors.ts'
+import { type LoadedConfig, loadConfig } from './load-config.ts'
+import { type Health, tunnelHealth, tunnelSessions } from './net.ts'
+import { serverState } from './session/mobilecli.ts'
+import { deviceOf } from './session/ops.ts'
+import { listSessions } from './session/state.ts'
+
+const execFileAsync = promisify(execFile)
+
+export type Status = 'ok' | 'degraded' | 'blocked'
+
+/** A line of the table */
+export interface Check {
+  name: string
+  status: Status
+  /** What the check found */
+  detail: string
+  /** What to do about it, when it is not ok */
+  fix?: string
+}
+
+export type Verdict = 'ready' | 'degraded' | 'blocked'
+
+/** What doctor reads, which a test swaps for a fake */
+export interface DoctorDeps {
+  /** Where turtle.config.ts is, and .turtle */
+  cwd: string
+  adb: Adb
+  /** How mobilecli lists the devices: Mobilewright's driver, unless a test fakes it */
+  driver?: () => Driver
+  /** process.version, unless a test gives another */
+  node?: string
+  /** mobilecli's executable, as Mobilewright finds it, and the state directory it writes */
+  mobilecli?: () => string
+  mobilecliHome?: string
+  /** The mobilecli server's port, 12000 */
+  serverPort?: number
+}
+
+/** The code doctor fails with, by the first check blocked: the environment's, which CI retries,
+ *  save where no retry would fix it */
+const CODES: Record<string, ErrorCode> = {
+  config: 'CONFIG_INVALID',
+  node: 'CONFIG_INVALID',
+  tunnel: 'TUNNEL_UNREACHABLE',
+}
+
+type Found = Omit<Check, 'name'>
+
+const ok = (detail: string): Found => ({ status: 'ok', detail })
+const degraded = (detail: string, fix: string): Found => ({ status: 'degraded', detail, fix })
+const blocked = (detail: string, fix: string | undefined): Found => ({
+  status: 'blocked',
+  detail,
+  ...(fix !== undefined && { fix }),
+})
+
+/** One check, as what it found, or as what stopped it: blocked */
+async function check(name: string, probe: () => Promise<Found>): Promise<Check> {
+  try {
+    return { name, ...(await probe()) }
+  } catch (error) {
+    if (!(error instanceof TurtleError)) throw error
+    return { name, ...blocked(error.message, error.hint) }
+  }
+}
+
+/** The Node versions turtle runs on, as its package.json has them */
+const ENGINES = (
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+    engines: { node: string }
+  }
+).engines.node
+
+/** Whether a version is at least as new as `least`, both as 1.2.3 */
+function atLeast(version: string, least: string): boolean {
+  const [a, b] = [version, least].map((v) => v.replace(/^v/, '').split('.').map(Number))
+  const i = a!.findIndex((n, at) => n !== b![at])
+  return i === -1 || a![i]! > b![i]!
+}
+
+function node(version: string): Found {
+  const [least = ''] = /\d+\.\d+\.\d+/.exec(ENGINES) ?? []
+  return atLeast(version, least)
+    ? ok(`${version}; turtle runs on ${ENGINES}`)
+    : blocked(`${version}: turtle runs on ${ENGINES}`, `install Node ${least} or later`)
+}
+
+/** What lets mobilecli write ~/.mobilecli, where a sandbox keeps it out: Codex's, say */
+const WRITABLE =
+  'turtle drives the device through mobilecli, which keeps its lock and its daemon in ' +
+  '~/.mobilecli: let it write there. Codex lets it with a permission profile: codex ' +
+  '-c default_permissions="turtle" -c \'permissions.turtle.extends=":workspace"\' ' +
+  "-c 'permissions.turtle.network.enabled=true' " +
+  '-c \'permissions.turtle.filesystem={"~/.mobilecli"="write"}\''
+
+/** mobilecli runs, and can write its state directory, as it does on every call */
+async function mobilecli(binary: () => string, home: string): Promise<Found> {
+  let version: string
+  try {
+    version = (await execFileAsync(binary(), ['--version'])).stdout.trim()
+  } catch (error) {
+    return blocked(
+      `mobilecli does not run: ${(error as Error).message}`,
+      'npm i puts it back: it comes with turtle-use, through Mobilewright',
+    )
+  }
+  try {
+    mkdirSync(home, { recursive: true })
+    rmdirSync(mkdtempSync(join(home, 'doctor-')))
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    return blocked(`mobilecli cannot write its state directory ${home}: ${code}`, WRITABLE)
+  }
+  return ok(`${version}; it can write ${home}`)
+}
+
+/** The mobilecli server, which spares each call of a session half a second while it runs: a
+ *  session starts it, and the last to close stops it */
+async function server(cwd: string, port: number | undefined): Promise<Found> {
+  const state = await serverState(join(cwd, '.turtle'), port)
+  const open = listSessions(cwd).filter(({ closedAt }) => closedAt === null)
+  if (open.length > 0 && !state.listening) {
+    const sessions = `session${open.length === 1 ? '' : 's'} ${open.map(({ id }) => id).join(', ')}`
+    return degraded(
+      `${sessions} open, and no mobilecli server on port ${state.port}: each call takes about ` +
+        '500 ms longer',
+      'turtle session close, then turtle session open, which starts one',
+    )
+  }
+  if (open.length === 0 && state.started !== null) {
+    return degraded(
+      `the mobilecli server turtle started, pid ${state.started}, runs with no session open`,
+      `kill ${state.started}, from outside any sandbox: turtle session close stops it only as ` +
+        'the last session open closes',
+    )
+  }
+  if (state.listening) {
+    const whose = state.started === null ? '' : `, turtle's, pid ${state.started}`
+    return ok(`a mobilecli server on port ${state.port}${whose}`)
+  }
+  return ok('no mobilecli server, and no session open: turtle session open starts one')
+}
+
+/** The tools known by their instrumentation's package */
+const TOOLS: [RegExp, string][] = [
+  [/^com\.callstack\.agentdevice\./, 'agent-device'],
+  [/^dev\.mobile\.maestro/, 'Maestro'],
+  [/^io\.appium\./, 'Appium'],
+]
+
+/** The tool an instrumentation is, by its component as am names it: pkg/.Class for pkg/pkg.Class */
+function named(component: string): string {
+  const [, tool] = TOOLS.find(([pkg]) => pkg.test(component)) ?? []
+  const instrumentation = `instrumentation ${component.replace(/^([^/]+)\/\1\./, '$1/.')}`
+  return tool === undefined ? instrumentation : `${tool} (${instrumentation})`
+}
+
+/** Who holds UiAutomation on the device, which one process at a time can. mobilecli's DeviceServer
+ *  is turtle's way to the device, an app_process. Another tool runs an instrumentation, as
+ *  agent-device, Maestro, Appium and Espresso do, or is the uiautomator command */
+async function occupancy(
+  adb: Adb,
+  serial: string,
+): Promise<{ others: string[]; mobilecli: boolean }> {
+  const shell = async (...command: string[]) =>
+    String(await adb(['-s', serial, 'shell', ...command]))
+  const [processes, activity] = await Promise.all([
+    shell('ps', '-A', '-o', 'NAME,ARGS'),
+    shell('dumpsys', 'activity', 'processes'),
+  ])
+  const rows = processes.split('\n').map((line) => line.trim().split(/\s+/))
+  // The list of them, which names each once: its process's record names it as well
+  const instrumentations = [
+    ...activity.matchAll(
+      /Instrumentation #\d+: ActiveInstrumentation\{\S+ \{([^}]+)\}(?! FINISHED)/g,
+    ),
+  ].map(([, component]) => named(component!))
+  const uiautomator = rows.some((row) => row.slice(0, 2).includes('uiautomator'))
+  return {
+    others: [...instrumentations, ...(uiautomator ? ['the uiautomator command'] : [])],
+    mobilecli: rows.some((row) => row.includes('com.mobilenext.mobilecli.DeviceServer')),
+  }
+}
+
+const STOP = "stop it, then check again: turtle stops no other tool's process"
+
+/** Where Android keeps the user's CA certificates, which a user build keeps adb out of */
+const USER_CERTS = '/data/misc/user/0/cacerts-added'
+
+/** The notification the system shows while a user CA is installed, by its key, which no language
+ *  changes: SystemMessage.NOTE_SSL_CERT_INFO, 33, of DevicePolicyManager */
+const CA_NOTICE = /\|android\|33\|DevicePolicyManager\|/
+
+const INSTALL_CA =
+  "npx tunnel ca install --android puts tunnel's CA on the device; install it from Settings: " +
+  'Security & privacy > More security & privacy > Encryption & credentials > Install a ' +
+  'certificate > CA certificate'
+
+/** Whether tunnel's CA is among the device's user certificates, by its fingerprint. Where adb may
+ *  not read them, as on a Play image, the system's notification says whether there is any */
+async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise<Found> {
+  let names: string[] | undefined
+  try {
+    names = String(await adb(['-s', serial, 'shell', 'ls', USER_CERTS])).split(/\s+/)
+  } catch {
+    // Not let in, or no user certificate yet: the notification tells
+  }
+  if (names === undefined) {
+    const notifications = String(await adb(['-s', serial, 'shell', 'dumpsys', 'notification']))
+    if (!CA_NOTICE.test(notifications)) {
+      return degraded(
+        `${serial}: no user CA is installed, as the system shows no "Certificate authority ` +
+          'installed" notification: HTTPS through tunnel fails',
+        INSTALL_CA,
+      )
+    }
+    return ok(
+      `${serial}: a user CA is installed, and adb cannot tell which on this image: under ` +
+        "replay, HTTPS answers that are empty in tunnel's log, not decrypted, mean it is not " +
+        "tunnel's",
+    )
+  }
+  const fingerprints = await Promise.all(
+    names
+      .filter((name) => name !== '')
+      .map(async (name) => {
+        const der = await adb(['-s', serial, 'exec-out', 'cat', `${USER_CERTS}/${name}`])
+        return new X509Certificate(der).fingerprint256
+      }),
+  )
+  if (fingerprints.includes(ca_fingerprint)) return ok(`${serial}: tunnel's CA is installed`)
+  return degraded(
+    `${serial}: tunnel's CA, ${ca_fingerprint.slice(0, 11)}…, is not among its user certificates`,
+    INSTALL_CA,
+  )
+}
+
+/** The device's proxy is tunnel's: the emulator's way to this machine, or this machine on the
+ *  network, and tunnel's proxy port */
+async function proxy(adb: Adb, serial: string, { proxy: tunnel }: Health): Promise<Found> {
+  const set = String(await adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']))
+  const proxy = set.trim()
+  const hosts = ['10.0.2.2', ...tunnel.lan_ips]
+  if (hosts.some((host) => proxy === `${host}:${tunnel.port}`)) {
+    return ok(`${serial}: ${proxy}, tunnel's proxy`)
+  }
+  const host = serial.startsWith('emulator-') ? '10.0.2.2' : (tunnel.lan_ips[0] ?? '<this host>')
+  const none = ['null', ':0', ''].includes(proxy)
+  return degraded(
+    none
+      ? `${serial} has no proxy: its requests go past tunnel`
+      : `${serial}'s proxy is ${proxy}, and tunnel's is port ${tunnel.port}`,
+    `adb -s ${serial} shell settings put global http_proxy ${host}:${tunnel.port}`,
+  )
+}
+
+/** The session the run replays has recordings: the config's, or the tunnel's own */
+async function recordings(
+  adminUrl: string,
+  session: string | undefined,
+  health: Health,
+): Promise<Found> {
+  const sessions = await tunnelSessions(adminUrl)
+  const name = session ?? health.session
+  const count = sessions[name] ?? 0
+  if (count > 0) return ok(`session ${name}: ${count} recording${count === 1 ? '' : 's'}`)
+  const others = Object.entries(sessions)
+    .filter(([, n]) => n > 0)
+    .map(([other, n]) => `${other} (${n})`)
+  return degraded(
+    `session ${name} has no recordings: under replay, the requests no rule answers get none, a ` +
+      "case's with network: as well",
+    others.length > 0
+      ? `name one that has them as net.session in turtle.config.ts: ${others.join(', ')}`
+      : `record some: npx tunnel record start --session ${name}`,
+  )
+}
+
+/** The table, a line a check, and the verdict last. Without a newline at its end, as the text a
+ *  failure prints before its code */
+function table(checks: Check[], verdict: Verdict, names: string[]): string {
+  const lines = checks.map(
+    ({ status, name, detail, fix }) =>
+      `${status.padEnd(9)}${name.padEnd(14)}${detail}${fix === undefined ? '' : `; fix: ${fix}`}`,
+  )
+  lines.push(verdict === 'ready' ? verdict : `${verdict}: ${[...new Set(names)].join(', ')}`)
+  return lines.join('\n')
+}
+
+/** Runs the checks: ready and degraded resolve with them, and blocked throws them, with the code of
+ *  the first check blocked */
+export async function doctor(
+  deps: DoctorDeps,
+): Promise<{ data: { verdict: Verdict; checks: Check[] }; text: string }> {
+  const { cwd, adb } = deps
+  const checks: Check[] = []
+  let config: LoadedConfig | undefined
+  checks.push(
+    await check('config', async () => {
+      config = await loadConfig(cwd)
+      return ok(`turtle.config.ts: ${config.projects.map(({ name }) => name).join(', ')}`)
+    }),
+  )
+  checks.push({ name: 'node', ...node(deps.node ?? process.version) })
+  checks.push(
+    await check('adb', async () => {
+      let online: string[]
+      try {
+        online = await onlineSerials(adb)
+      } catch (error) {
+        if (!(error instanceof TurtleError)) throw error
+        return blocked(error.message, "put adb on the PATH: it comes with Android's platform-tools")
+      }
+      return ok(online.length === 0 ? 'no device online' : `online: ${online.join(', ')}`)
+    }),
+  )
+  // The devices of the projects, by their serials: what the checks of a device look at
+  const serials = new Set<string>()
+  for (const project of config?.projects ?? []) {
+    checks.push(
+      await check('device', async () => {
+        const hint = 'mobilecli devices lists the devices it sees'
+        const listed = await listDevices(project.use.platform, deps.driver?.()).catch((error) => {
+          const said = `mobilecli cannot list the devices: ${(error as Error).message}`
+          throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
+        })
+        const device = deviceOf(listed, project)
+        if (device.platform !== 'android') return ok(`${project.name}: ${device.id}`)
+        const serial = await serialOf(adb, device.id)
+        serials.add(serial)
+        const adbs = serial === device.id ? '' : `, adb's ${serial}`
+        return ok(`${project.name}: ${device.id}${adbs}`)
+      }),
+    )
+  }
+  checks.push(
+    await check('mobilecli', () =>
+      mobilecli(
+        deps.mobilecli ?? mobilecliBinary,
+        deps.mobilecliHome ?? join(homedir(), '.mobilecli'),
+      ),
+    ),
+  )
+  checks.push(await check('server', () => server(cwd, deps.serverPort)))
+  for (const serial of serials) {
+    checks.push(
+      await check('uiautomation', async () => {
+        const { others, mobilecli } = await occupancy(adb, serial)
+        if (others.length === 0) {
+          return ok(`${serial}: ${mobilecli ? "mobilecli's DeviceServer, turtle's own" : 'free'}`)
+        }
+        const holds = `${others.join(', ')} holds UiAutomation`
+        return blocked(`${serial}: ${holds}, which turtle drives the device through`, STOP)
+      }),
+    )
+  }
+  const net = config?.metadata.turtle.net
+  if (net) {
+    let health: Health | undefined
+    checks.push(
+      await check('tunnel', async () => {
+        health = await tunnelHealth(net.adminUrl)
+        return ok(`tunnel ${health.version} at ${net.adminUrl}`)
+      }),
+    )
+    if (health !== undefined) {
+      const tunnel = health
+      checks.push(await check('recordings', () => recordings(net.adminUrl, net.session, tunnel)))
+      for (const serial of serials) {
+        checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
+        checks.push(await check('ca', () => ca(adb, serial, tunnel)))
+      }
+    }
+  }
+
+  const names = (status: Status) =>
+    checks.filter((found) => found.status === status).map(({ name }) => name)
+  const verdict: Verdict =
+    names('blocked').length > 0 ? 'blocked' : names('degraded').length > 0 ? 'degraded' : 'ready'
+  const data = { verdict, checks }
+  const text = table(checks, verdict, names(verdict === 'blocked' ? 'blocked' : 'degraded'))
+  const first = checks.find(({ status }) => status === 'blocked')
+  if (first === undefined) return { data, text: `${text}\n` }
+  throw new TurtleError(CODES[first.name] ?? 'DEVICE_NOT_READY', `${first.name}: ${first.detail}`, {
+    ...(first.fix !== undefined && { hint: first.fix }),
+    data,
+    text,
+  })
+}
+
+/** Before turtle run starts anything: another tool that holds UiAutomation on a device of the
+ *  run's projects is DEVICE_NOT_READY, which names it. The run would fail on it after the App's
+ *  cold start, with an error of Mobilewright's that names nobody. It is the one check: what else is
+ *  wrong with a device, the run says as it does */
+export async function assertDevicesFree(
+  config: LoadedConfig,
+  project: string | undefined,
+  { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
+): Promise<void> {
+  const projects = config.projects.filter(
+    ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
+  )
+  if (projects.length === 0) return
+  const listed = await listDevices('android', driver?.()).catch(() => [])
+  const held = async (each: LoadedConfig['projects'][number]) => {
+    const serial = await serialOf(adb, deviceOf(listed, each).id)
+    return { serial, others: (await occupancy(adb, serial)).others }
+  }
+  for (const each of projects) {
+    const found = await held(each).catch(() => undefined)
+    if (found === undefined || found.others.length === 0) continue
+    const { serial, others } = found
+    const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
+    throw new TurtleError('DEVICE_NOT_READY', `${holds}, which turtle drives the device through`, {
+      hint: `${STOP}. turtle doctor checks the rest`,
+      data: { project: each.name, serial, others },
+    })
+  }
+}

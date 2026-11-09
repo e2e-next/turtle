@@ -70,12 +70,22 @@ function check(config: TurtleConfig): void {
       'a project has a name, platform, device and bundleId',
     )
   }
-  for (const { name, platform } of config.projects) {
+  for (const { name, platform, device, bundleId } of config.projects) {
     if (!PLATFORMS.includes(platform)) {
       throw invalid(
         `project ${name}: unknown platform ${platform}`,
         "platform is 'android' or 'ios'",
       )
+    }
+    if (device === undefined) {
+      throw invalid(
+        `project ${name} has no device`,
+        "device: { type: 'emulator', name: /Pixel 8/ } picks one of the type, by a name pattern " +
+          'or an id',
+      )
+    }
+    if (bundleId === undefined) {
+      throw invalid(`project ${name} has no bundleId`, "bundleId is the App's id: com.example.app")
     }
   }
   for (const field of ['judge', 'gate']) {

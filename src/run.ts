@@ -5,7 +5,10 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Adb } from './engine/android.ts'
+import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
+import { loadConfig } from './load-config.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 
 /** turtle run's options, by the names of its flags */
@@ -132,10 +135,16 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
 
 /** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns run.json in brief: the
  *  run's directory, which the cases write their evidence in, and how they went. A run that fails
- *  throws it as its data */
+ *  throws it as its data. `adb` and `driver` reach the devices, as the CLI's do */
 export async function run(
   options: RunOptions,
-  { launch, json, cwd }: { launch: Launch; json: boolean; cwd: string },
+  {
+    launch,
+    json,
+    cwd,
+    adb,
+    driver,
+  }: { launch: Launch; json: boolean; cwd: string; adb?: Adb; driver?: () => Driver },
 ): Promise<RunSummary | { runDir: string }> {
   const selected = [options.case !== undefined, options.tags !== undefined, options.all === true]
   if (selected.filter(Boolean).length !== 1) {
@@ -169,6 +178,11 @@ export async function run(
   }
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
+
+  // Before anything starts: a device that another tool holds fails the run after the App's cold
+  // start, with an error that names no tool
+  const { assertDevicesFree } = await import('./doctor.ts')
+  await assertDevicesFree(await loadConfig(cwd), options.project, { adb, driver })
 
   // As the files are when the run starts: the reporter marks a case whose ts is behind its md, and
   // runs it all the same. sync reads ts with Babel, which only this command waits for

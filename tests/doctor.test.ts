@@ -1,0 +1,533 @@
+// turtle doctor, check by check, each passing and failing, on a phone faked at adb's command line
+// and in mobilecli's listing, in a project directory of the test's own, against a real tunnel
+// started in this process; and the one check turtle run makes of a device before it starts.
+import assert from 'node:assert/strict'
+import { X509Certificate } from 'node:crypto'
+import { once } from 'node:events'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
+import { type AddressInfo, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { after, type TestContext, test } from 'node:test'
+import { rootCertificates } from 'node:tls'
+import type { DeviceInfo } from '@mobilewright/protocol'
+import { setLogSink, startTunnel } from 'tunnel-use'
+import { main } from '../src/cli.ts'
+import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
+import type { Adb } from '../src/engine/android.ts'
+import type { Driver } from '../src/engine/mobilewright.ts'
+import { EXIT_CODES, TurtleError } from '../src/errors.ts'
+import { run } from '../src/run.ts'
+import { createSession } from '../src/session/state.ts'
+import { avdName, devices } from './support/fake-adb.ts'
+import { FakeDriver } from './support/fake-driver.ts'
+
+setLogSink(() => {})
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+after(() => tunnel.stop())
+const { adminUrl } = tunnel
+
+// A recording in the session the config names, clean
+const RECORDED = 'GET:api.example.test/users/me'
+await tunnel.setRule({ key: RECORDED, mode: 'json', json_response: { id: 1 } })
+await tunnel.check('GET', 'http://api.example.test/users/me')
+const { last_seq } = await tunnel.listRequests({})
+await tunnel.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
+await tunnel.deleteRule(RECORDED)
+
+const SERIAL = 'emulator-5554'
+const PIXEL: DeviceInfo = {
+  id: 'Pixel_8_API_35',
+  name: 'Pixel 8 API 35',
+  platform: 'android',
+  type: 'emulator',
+  state: 'online',
+}
+
+/** The processes of a phone that turtle drives: mobilecli's DeviceServer holds UiAutomation */
+const PS = [
+  'NAME                        ARGS',
+  'init                        /system/bin/init second_stage',
+  'app_process                 app_process / com.mobilenext.mobilecli.DeviceServer --idle-timeout-ms=1800000',
+  'com.example.app             com.example.app',
+  '',
+].join('\n')
+
+/** dumpsys activity processes, cut down, with no instrumentation running */
+const PROCESSES = [
+  'ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)',
+  '  All known processes:',
+  '  *APP* UID 10207 ProcessRecord{6b1f2e0 4321:com.example.app/u0a207}',
+  '',
+].join('\n')
+
+/** The same, with agent-device's snapshot helper running as an instrumentation: the system names
+ *  it twice, in its process's record and in the list of instrumentations */
+const AGENT_DEVICE = [
+  PROCESSES,
+  '  *APP* UID 10213 ProcessRecord{b2bc062 20107:com.callstack.agentdevice.snapshothelper/u0a213}',
+  '    mInstr=ActiveInstrumentation{25d4271 {com.callstack.agentdevice.snapshothelper/com.callstack.agentdevice.snapshothelper.SnapshotInstrumentation} 1 procs}',
+  '',
+  '  Active instrumentation:',
+  '    Instrumentation #0: ActiveInstrumentation{25d4271 {com.callstack.agentdevice.snapshothelper/com.callstack.agentdevice.snapshothelper.SnapshotInstrumentation} 1 procs}',
+  '      mClass=ComponentInfo{com.callstack.agentdevice.snapshothelper/com.callstack.agentdevice.snapshothelper.SnapshotInstrumentation} mFinished=false',
+  '',
+].join('\n')
+
+/** dumpsys notification, cut down to the one the system shows while a user CA is installed */
+const CA_NOTIFIED = [
+  'Current Notification Manager state:',
+  '  Notification List:',
+  '    NotificationRecord(0x0657f354: pkg=android user=UserHandle{0} id=33 tag=DevicePolicyManager importance=2 key=0|android|33|DevicePolicyManager|1000: Notification(channel=SECURITY))',
+  '',
+].join('\n')
+
+const CERTS = '/data/misc/user/0/cacerts-added'
+
+/** tunnel's CA, as the device keeps it among its user certificates: DER */
+const TUNNEL_CA = new X509Certificate(readFileSync(tunnel.caFile)).raw
+
+/** What adb says to each command line doctor runs, on a Play image that turtle drives through
+ *  tunnel: its proxy is tunnel's, a user CA is installed, and adb cannot read which */
+const HEALTHY: Record<string, string | Buffer | Error> = {
+  devices: devices(`${SERIAL} device`),
+  [`-s ${SERIAL} emu avd name`]: avdName('Pixel_8_API_35'),
+  [`-s ${SERIAL} shell ps -A -o NAME,ARGS`]: PS,
+  [`-s ${SERIAL} shell dumpsys activity processes`]: PROCESSES,
+  [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
+  [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
+  [`-s ${SERIAL} shell dumpsys notification`]: CA_NOTIFIED,
+}
+
+/** adb as on the healthy phone, save for `answers`: an Error fails the call, as adb fails it */
+function adbOf(answers: Record<string, string | Buffer | Error> = {}): Adb {
+  const table = { ...HEALTHY, ...answers }
+  return async (args) => {
+    const line = args.join(' ')
+    const answer = table[line] ?? ''
+    if (answer instanceof Error) {
+      throw new TurtleError('DEVICE_NOT_READY', `adb ${line}: ${answer.message}`)
+    }
+    return typeof answer === 'string' ? Buffer.from(answer) : answer
+  }
+}
+
+/** mobilecli's devices: the Pixel, or those given */
+const driverOf =
+  (listed: DeviceInfo[] = [PIXEL]) =>
+  (): Driver => {
+    const driver = new FakeDriver()
+    driver.devices = listed
+    return driver as unknown as Driver
+  }
+
+/** A project directory: turtle.config.ts as defineConfig returns it, with one Android project on a
+ *  Pixel 8 emulator, and the tunnel given: this test's, and its session clean, by default */
+function project(net: unknown = { adminUrl, session: 'clean' }): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    net,
+    projects: { 'android-emu': {} },
+  }
+  const use = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: 'com.example.app', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'android-emu', use: ${use} }] }\n`,
+  )
+  return cwd
+}
+
+/** mobilecli as far as doctor runs it: --version */
+const MOBILECLI = join(mkdtempSync(join(tmpdir(), 'turtle-doctor-bin-')), 'mobilecli')
+writeFileSync(MOBILECLI, '#!/bin/sh\necho "mobilecli version 1.0.22"\n', { mode: 0o755 })
+
+/** A port nothing listens on */
+async function closedPort(): Promise<number> {
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { port } = server.address() as AddressInfo
+  server.close()
+  await once(server, 'close')
+  return port
+}
+
+/** A port a server listens on, till the test ends */
+async function listeningPort(t: TestContext): Promise<number> {
+  const server = createServer((socket) => socket.destroy()).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  return (server.address() as AddressInfo).port
+}
+
+const CLOSED = await closedPort()
+
+/** What doctor works with: the healthy phone, a Node turtle runs on, a mobilecli that runs and a
+ *  state directory it can write, and no mobilecli server */
+function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
+  return {
+    cwd,
+    adb: adbOf(),
+    driver: driverOf(),
+    node: 'v24.2.0',
+    mobilecli: () => MOBILECLI,
+    mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
+    serverPort: CLOSED,
+    ...more,
+  }
+}
+
+interface Examined {
+  verdict: string
+  checks: Check[]
+  text: string
+  /** What doctor threw, when a check is blocked */
+  error?: TurtleError
+}
+
+/** doctor's verdict and its checks, whether it threw them or returned them */
+async function examine(given: DoctorDeps): Promise<Examined> {
+  try {
+    const { data, text } = await doctor(given)
+    return { ...data, text }
+  } catch (error) {
+    assert.ok(error instanceof TurtleError, String(error))
+    const data = error.data as { verdict: string; checks: Check[] }
+    return { ...data, text: error.text ?? '', error }
+  }
+}
+
+/** The check of that name, which has to be there */
+function row({ checks }: Examined, name: string): Check {
+  const found = checks.find((check) => check.name === name)
+  assert.ok(found, `no ${name} in ${checks.map((check) => check.name).join(', ')}`)
+  return found
+}
+
+const statuses = ({ checks }: Examined) => checks.map(({ name, status }) => [name, status])
+
+/** A session open on the project, as session open leaves it */
+function openSession(cwd: string): void {
+  createSession(cwd, {
+    project: 'android-emu',
+    device: { id: PIXEL.id, platform: 'android', type: 'emulator', serial: SERIAL },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+  })
+}
+
+test('everything in place is ready: a line for each check, all ok, and the verdict last', async () => {
+  const examined = await examine(deps(project()))
+
+  assert.equal(examined.verdict, 'ready')
+  assert.deepEqual(statuses(examined), [
+    ['config', 'ok'],
+    ['node', 'ok'],
+    ['adb', 'ok'],
+    ['device', 'ok'],
+    ['mobilecli', 'ok'],
+    ['server', 'ok'],
+    ['uiautomation', 'ok'],
+    ['tunnel', 'ok'],
+    ['recordings', 'ok'],
+    ['proxy', 'ok'],
+    ['ca', 'ok'],
+  ])
+  assert.match(row(examined, 'device').detail, /android-emu: Pixel_8_API_35, adb's emulator-5554/)
+  assert.match(row(examined, 'mobilecli').detail, /mobilecli version 1\.0\.22/)
+  assert.match(row(examined, 'uiautomation').detail, /mobilecli's DeviceServer/)
+  assert.match(row(examined, 'recordings').detail, /session clean: 1 recording/)
+  assert.ok(examined.checks.every(({ fix }) => fix === undefined))
+  const lines = examined.text.trimEnd().split('\n')
+  assert.equal(lines.length, examined.checks.length + 1)
+  assert.match(lines[0]!, /^ok +config +turtle\.config\.ts/)
+  assert.equal(lines.at(-1), 'ready')
+})
+
+test('a turtle.config.ts that does not load is blocked, CONFIG_INVALID: the checks that need none still run', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+
+  const examined = await examine(deps(cwd))
+
+  assert.equal(examined.verdict, 'blocked')
+  assert.equal(examined.error?.code, 'CONFIG_INVALID')
+  assert.equal(EXIT_CODES[examined.error!.code], 2)
+  assert.deepEqual(statuses(examined), [
+    ['config', 'blocked'],
+    ['node', 'ok'],
+    ['adb', 'ok'],
+    ['mobilecli', 'ok'],
+    ['server', 'ok'],
+  ])
+  assert.match(row(examined, 'config').detail, /no turtle\.config\.ts/)
+  assert.equal(examined.text.trimEnd().split('\n').at(-1), 'blocked: config')
+})
+
+test("a Node older than turtle's engines is blocked, CONFIG_INVALID, which no retry fixes", async () => {
+  for (const [node, status] of [
+    ['v22.17.1', 'blocked'],
+    ['v22.18.0', 'ok'],
+    ['v24.2.0', 'ok'],
+  ] as const) {
+    const examined = await examine(deps(project(), { node }))
+
+    assert.equal(row(examined, 'node').status, status, node)
+    assert.match(row(examined, 'node').detail, />=22\.18\.0/)
+    if (status === 'blocked') assert.equal(examined.error?.code, 'CONFIG_INVALID')
+  }
+})
+
+test('adb that does not run is blocked, DEVICE_NOT_READY, and so is the device it maps', async () => {
+  const adb = adbOf({ devices: new Error('spawn adb ENOENT') })
+
+  const examined = await examine(deps(project(), { adb }))
+
+  assert.equal(examined.error?.code, 'DEVICE_NOT_READY')
+  assert.equal(row(examined, 'adb').status, 'blocked')
+  assert.match(row(examined, 'adb').detail, /ENOENT/)
+  assert.match(row(examined, 'adb').fix ?? '', /PATH/)
+  assert.equal(row(examined, 'device').status, 'blocked')
+})
+
+test('without its device online, doctor still runs: the device is blocked, and the checks that need it are left out', async () => {
+  const examined = await examine(deps(project(), { driver: driverOf([]) }))
+
+  assert.equal(examined.error?.code, 'DEVICE_NOT_READY')
+  assert.deepEqual(statuses(examined), [
+    ['config', 'ok'],
+    ['node', 'ok'],
+    ['adb', 'ok'],
+    ['device', 'blocked'],
+    ['mobilecli', 'ok'],
+    ['server', 'ok'],
+    ['tunnel', 'ok'],
+    ['recordings', 'ok'],
+  ])
+  assert.match(row(examined, 'device').detail, /no device of project android-emu is online/)
+})
+
+test('mobilecli that does not run, or cannot write its state directory, is blocked; for Codex, the permission profile that lets it', async () => {
+  const missing = await examine(
+    deps(project(), { mobilecli: () => join(tmpdir(), 'no-mobilecli') }),
+  )
+  assert.equal(row(missing, 'mobilecli').status, 'blocked')
+  assert.equal(missing.error?.code, 'DEVICE_NOT_READY')
+
+  const home = mkdtempSync(join(tmpdir(), 'turtle-doctor-home-'))
+  chmodSync(home, 0o500)
+  const unwritable = await examine(deps(project(), { mobilecliHome: home }))
+  assert.equal(row(unwritable, 'mobilecli').status, 'blocked')
+  assert.match(row(unwritable, 'mobilecli').detail, /cannot write/)
+  for (const advice of [/~\/\.mobilecli/, /permissions\.turtle\.filesystem/]) {
+    assert.match(row(unwritable, 'mobilecli').fix ?? '', advice)
+  }
+})
+
+test("the mobilecli server: none with no session open is ok; none under an open session is degraded; turtle's left running with no session open is degraded, and kill stops it", async (t) => {
+  const idle = await examine(deps(project()))
+  assert.equal(row(idle, 'server').status, 'ok')
+  assert.match(row(idle, 'server').detail, /session open starts one/)
+
+  const opened = project()
+  openSession(opened)
+  const slow = await examine(deps(opened))
+  assert.equal(slow.verdict, 'degraded')
+  assert.equal(row(slow, 'server').status, 'degraded')
+  assert.match(row(slow, 'server').detail, /500 ms/)
+  assert.match(row(slow, 'server').fix ?? '', /session close.*session open/)
+
+  const port = await listeningPort(t)
+  const fast = await examine(deps(opened, { serverPort: port }))
+  assert.equal(row(fast, 'server').status, 'ok')
+
+  // A pid that runs, as the server's, which is this process
+  const left = project()
+  mkdirSync(join(left, '.turtle'))
+  writeFileSync(join(left, '.turtle', 'mobilecli.pid'), `${process.pid}\n`)
+  const leftOver = await examine(deps(left, { serverPort: port }))
+  assert.equal(row(leftOver, 'server').status, 'degraded')
+  assert.match(row(leftOver, 'server').detail, new RegExp(`pid ${process.pid}`))
+  assert.match(row(leftOver, 'server').fix ?? '', new RegExp(`^kill ${process.pid}\\b`))
+})
+
+test("another tool on UiAutomation is blocked, DEVICE_NOT_READY, which names it; mobilecli's own DeviceServer is not one", async () => {
+  const agentDevice = await examine(
+    deps(project(), {
+      adb: adbOf({ [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE }),
+    }),
+  )
+  assert.equal(agentDevice.error?.code, 'DEVICE_NOT_READY')
+  assert.equal(row(agentDevice, 'uiautomation').status, 'blocked')
+  // Once, as am names it
+  assert.equal(
+    row(agentDevice, 'uiautomation').detail,
+    `${SERIAL}: agent-device (instrumentation com.callstack.agentdevice.snapshothelper/.SnapshotInstrumentation) holds UiAutomation, which turtle drives the device through`,
+  )
+  assert.match(row(agentDevice, 'uiautomation').fix ?? '', /turtle stops no/)
+
+  const uiautomator = await examine(
+    deps(project(), {
+      adb: adbOf({
+        [`-s ${SERIAL} shell ps -A -o NAME,ARGS`]: `${PS}uiautomator                 uiautomator events\n`,
+      }),
+    }),
+  )
+  assert.equal(row(uiautomator, 'uiautomation').status, 'blocked')
+  assert.match(row(uiautomator, 'uiautomation').detail, /uiautomator/)
+
+  const finished = await examine(
+    deps(project(), {
+      adb: adbOf({
+        [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE.replaceAll(
+          '} 1 procs}',
+          '} FINISHED 0 procs}',
+        ),
+      }),
+    }),
+  )
+  assert.equal(row(finished, 'uiautomation').status, 'ok')
+})
+
+test('a tunnel that does not answer, or something else at adminUrl, is blocked, TUNNEL_UNREACHABLE, and says how to start one; with no net, no tunnel is checked', async () => {
+  const nowhere = await examine(deps(project({ adminUrl: `http://127.0.0.1:${CLOSED}` })))
+  assert.equal(nowhere.error?.code, 'TUNNEL_UNREACHABLE')
+  assert.equal(EXIT_CODES[nowhere.error!.code], 4)
+  assert.equal(row(nowhere, 'tunnel').status, 'blocked')
+  assert.match(row(nowhere, 'tunnel').fix ?? '', /npx tunnel serve --background/)
+  // What needs the tunnel's health is left out
+  assert.deepEqual(
+    ['recordings', 'proxy', 'ca'].filter((name) => nowhere.checks.some((c) => c.name === name)),
+    [],
+  )
+
+  const proxyPort = await examine(
+    deps(project({ adminUrl: `http://127.0.0.1:${tunnel.proxyPort}` })),
+  )
+  assert.equal(proxyPort.error?.code, 'TUNNEL_UNREACHABLE')
+  assert.match(row(proxyPort, 'tunnel').detail, /not tunnel's admin port/)
+
+  const offline = await examine(deps(project(false)))
+  assert.equal(offline.verdict, 'ready')
+  assert.deepEqual(
+    offline.checks.map(({ name }) => name),
+    ['config', 'node', 'adb', 'device', 'mobilecli', 'server', 'uiautomation'],
+  )
+})
+
+test("a session the tunnel has no recordings in is degraded: a case's requests get no answer under replay", async () => {
+  const examined = await examine(deps(project({ adminUrl, session: 'nowhere' })))
+
+  assert.equal(examined.verdict, 'degraded')
+  assert.equal(row(examined, 'recordings').status, 'degraded')
+  assert.match(row(examined, 'recordings').detail, /nowhere/)
+  assert.match(row(examined, 'recordings').fix ?? '', /clean \(1\)/)
+})
+
+test("a device whose proxy is not tunnel's is degraded, with the command that points it there", async () => {
+  for (const proxy of ['null', ':0', '10.0.2.2:8888']) {
+    const examined = await examine(
+      deps(project(), {
+        adb: adbOf({ [`-s ${SERIAL} shell settings get global http_proxy`]: `${proxy}\n` }),
+      }),
+    )
+
+    assert.equal(row(examined, 'proxy').status, 'degraded', proxy)
+    assert.equal(
+      row(examined, 'proxy').fix,
+      `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${tunnel.proxyPort}`,
+    )
+  }
+})
+
+test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says whether any is", async () => {
+  const listed = (answers: Record<string, string | Buffer | Error>) =>
+    examine(
+      deps(project(), {
+        adb: adbOf({ [`-s ${SERIAL} shell ls ${CERTS}`]: 'a1b2c3d4.0\n6dcac88d.0\n', ...answers }),
+      }),
+    )
+  const other = Buffer.from(rootCertificates[0]!.replace(/-----[^-]+-----|\s/g, ''), 'base64')
+  const cat = (name: string) => `-s ${SERIAL} exec-out cat ${CERTS}/${name}`
+
+  const installed = await listed({ [cat('a1b2c3d4.0')]: other, [cat('6dcac88d.0')]: TUNNEL_CA })
+  assert.equal(row(installed, 'ca').status, 'ok')
+  assert.match(row(installed, 'ca').detail, /tunnel's CA is installed/)
+
+  const absent = await listed({ [cat('a1b2c3d4.0')]: other, [cat('6dcac88d.0')]: other })
+  assert.equal(row(absent, 'ca').status, 'degraded')
+  assert.match(row(absent, 'ca').fix ?? '', /tunnel ca install --android/)
+
+  // A Play image: adb is not let in
+  const unknown = await examine(deps(project()))
+  assert.equal(row(unknown, 'ca').status, 'ok')
+  assert.match(row(unknown, 'ca').detail, /cannot tell which/)
+
+  const none = await examine(
+    deps(project(), { adb: adbOf({ [`-s ${SERIAL} shell dumpsys notification`]: '' }) }),
+  )
+  assert.equal(row(none, 'ca').status, 'degraded')
+  assert.match(row(none, 'ca').detail, /no user CA/)
+})
+
+test('turtle doctor on the command line: the table, the verdict, and the code of the first check blocked', async () => {
+  let out = ''
+  let err = ''
+  const sink = (keep: (text: string) => void) =>
+    new Writable({
+      write(chunk, _encoding, done) {
+        keep(String(chunk))
+        done()
+      },
+    })
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+
+  const code = await main(
+    ['doctor'],
+    { stdout: sink((text) => (out += text)), stderr: sink((text) => (err += text)) },
+    { cwd, adb: adbOf() },
+  )
+
+  assert.equal(code, 2)
+  assert.equal(out, '')
+  assert.match(err, /^blocked +config +no turtle\.config\.ts/)
+  assert.match(err, /\nblocked: config\nCONFIG_INVALID: /)
+})
+
+test("turtle run checks the project's device before it starts anything: another tool on UiAutomation is DEVICE_NOT_READY, which names it", async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false)
+  const busy = adbOf({ [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE })
+
+  await assert.rejects(
+    run({ case: 'DEMO-001' }, { launch, json: false, cwd, adb: busy, driver: driverOf() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.match(error.message, /agent-device/)
+      assert.match(error.message, /emulator-5554/)
+      return true
+    },
+  )
+  assert.deepEqual(launched, [])
+  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+
+  await run({ case: 'DEMO-001' }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() })
+  assert.equal(launched.length, 1)
+})
