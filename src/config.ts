@@ -53,6 +53,11 @@ const CASE_TIMEOUT = 300_000
 /** The globalSetup that connects to the tunnel: the module beside this one, as source or as built */
 const NET_SETUP = join(import.meta.dirname, `net-setup${extname(import.meta.filename)}`)
 
+/** turtle's reporter, in place of Playwright's list: report/reporter, as source or as built */
+const REPORTER: [string] = [
+  join(import.meta.dirname, 'report', `reporter${extname(import.meta.filename)}`),
+]
+
 function invalid(message: string, hint?: string): TurtleError {
   return new TurtleError('CONFIG_INVALID', message, { hint })
 }
@@ -124,6 +129,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     // Playwright empties its outputDir at the start of every run: a directory of its own
     outputDir: resolve(runs, 'test-results'),
     workers: 1,
+    reporter: [REPORTER],
     expect: { timeout: timeouts.expect },
     use: { actionTimeout: timeouts.action },
     // Mobilewright's defineConfig runs it after its device pool's (A§6.10)

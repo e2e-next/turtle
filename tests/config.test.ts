@@ -27,7 +27,7 @@ const EVERYTHING: TurtleConfig = {
 }
 
 test('each field lands where Playwright or Mobilewright reads it, and turtle keeps its own', () => {
-  const { globalSetup, globalTeardown, ...config } = defineConfig(EVERYTHING)
+  const { globalSetup, globalTeardown, reporter: _reporter, ...config } = defineConfig(EVERYTHING)
 
   assert.deepEqual(config, {
     testDir: resolve('ts'),
@@ -71,6 +71,14 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
   assert.match(String(globalSetup[0]), /device-pool[/\\]setup\.js$/)
   assert.equal(globalSetup[1], fileURLToPath(new URL('../src/net-setup.ts', import.meta.url)))
   assert.match(String(globalTeardown), /device-pool[/\\]teardown\.js$/)
+})
+
+test("turtle's reporter in place of Playwright's list: the module beside config.ts, as source or as built", () => {
+  for (const config of [EVERYTHING, { projects: [PROJECT] }]) {
+    assert.deepEqual(defineConfig(config).reporter, [
+      [fileURLToPath(new URL('../src/report/reporter.ts', import.meta.url))],
+    ])
+  }
 })
 
 test('a device by id', () => {

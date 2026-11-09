@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 /**
  * The one list of codes, so that a code cannot exist without an exit code. Exit code 3, a timeout,
- * has no row: A§7.7 gives it no error code.
+ * has no row: A§7.7 gives it no error code, and turtle run gives it as a TurtleError's exitCode.
  */
 export const EXIT_CODES = {
   // The case failed
@@ -63,17 +63,20 @@ export class TurtleError extends Error {
   /** The data written out for a person, which the CLI prints in its place: lint's problems, a line
    *  each, read better than their JSON */
   readonly text?: string
+  /** The exit code, where it is not the code's: turtle run's, which its run.json gives, 3 included */
+  readonly exitCode?: number
 
   constructor(
     code: ErrorCode,
     message: string,
-    details: { hint?: string; data?: unknown; text?: string } = {},
+    details: { hint?: string; data?: unknown; text?: string; exitCode?: number } = {},
   ) {
     super(message)
     this.code = code
     this.hint = details.hint
     this.data = details.data
     this.text = details.text
+    this.exitCode = details.exitCode
     this.stack = fromCaller(this.stack)
   }
 }

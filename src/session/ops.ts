@@ -607,7 +607,7 @@ export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps
  *  transcript with whether it started Playwright */
 export function recordRun(
   { session, ...args }: RunOptions,
-  run: (launch: Launch) => Output,
+  run: (launch: Launch) => Promise<Output>,
   { launch, ...deps }: Deps & { launch: Launch },
 ): Promise<Output> {
   const more = { started: false }

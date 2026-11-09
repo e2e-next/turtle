@@ -68,7 +68,7 @@ function project(net: unknown = false, interrupts = REGISTRY): string {
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
-    `export default { metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'android-emu', use: ${use} }] }\n`,
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'android-emu', use: ${use} }] }\n`,
   )
   return cwd
 }

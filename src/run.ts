@@ -1,10 +1,12 @@
 // turtle run (A§6.6): the selection as Playwright's command line, and Playwright's test runner in a
 // process of its own, on the turtle.config.ts here, which is itself the Playwright config (A§4.12).
+// turtle's reporter reports the run, and its run.json says how the run ends (A§7.7).
 import { spawnSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TurtleError } from './errors.ts'
+import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
+import type { RunError, RunRecord } from './report/reporter.ts'
 
 /** turtle run's options, by the names of its flags */
 export interface RunOptions {
@@ -57,12 +59,84 @@ function runDirectory(cwd: string): string {
   }
 }
 
-/** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns the run's directory,
- *  which the cases write their evidence in; a run that fails names it too */
-export function run(
+/** What a run ends with: run.json in brief, which has the rest */
+export interface RunSummary {
+  runDir: string
+  trace: string
+  totals: RunRecord['totals']
+  failures: {
+    id: string
+    project: string
+    step: number | null
+    code: ErrorCode | null
+    timedOut: boolean
+    message: string
+  }[]
+  /** The cases whose ts is behind their md (AC 11) */
+  tsBehindMd: string[]
+  /** Failures outside every case */
+  errors: RunError[]
+  exitCode: number
+}
+
+function summary(run: RunRecord): RunSummary {
+  return {
+    runDir: run.runDir,
+    trace: join(run.runDir, 'trace.md'),
+    totals: run.totals,
+    failures: run.cases.flatMap(({ id, project, status, failure }) =>
+      failure === null
+        ? []
+        : [
+            {
+              id,
+              project,
+              step: failure.step,
+              code: failure.code,
+              timedOut: status === 'timedOut',
+              message: failure.message,
+            },
+          ],
+    ),
+    tsBehindMd: run.cases.filter(({ tsBehindMd }) => tsBehindMd).map(({ id }) => id),
+    errors: run.errors,
+    exitCode: run.exitCode,
+  }
+}
+
+/** A run that did not pass, at a glance: each case that failed and where. Exit code 4 has the
+ *  environment's code; any other is ASSERTION_FAILED, with run.json's exit code, since 3, a case
+ *  that timed out, has no code (A§7.7) */
+function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
+  const where = data.failures.map(
+    ({ id, step, timedOut }) =>
+      `${id} ${step === null ? 'outside its steps' : `step ${step}`}${timedOut ? ' (timed out)' : ''}`,
+  )
+  const [error] = run.errors
+  const message =
+    where.length > 0
+      ? `${where.length} of ${run.cases.length} cases failed: ${where.join(', ')}`
+      : `the run failed outside its cases: ${error?.message ?? 'Playwright stopped it'}`
+  const environment = [...run.errors, ...data.failures].find(
+    ({ code }) => code !== null && EXIT_CODES[code] === 4,
+  )
+  const code = run.exitCode === 4 ? (environment?.code ?? 'ASSERTION_FAILED') : 'ASSERTION_FAILED'
+  const trace = `trace.md has each failure, step by step: ${relative(cwd, data.trace)}`
+  return new TurtleError(code, message, {
+    // An error outside every case, the setup's say, knows best what to do about it
+    hint: where.length > 0 ? trace : (error?.hint ?? trace),
+    data,
+    exitCode: run.exitCode,
+  })
+}
+
+/** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns run.json in brief: the
+ *  run's directory, which the cases write their evidence in, and how they went. A run that fails
+ *  throws it as its data */
+export async function run(
   options: RunOptions,
   { launch, json, cwd }: { launch: Launch; json: boolean; cwd: string },
-): { runDir: string } {
+): Promise<RunSummary | { runDir: string }> {
   const selected = [options.case !== undefined, options.tags !== undefined, options.all === true]
   if (selected.filter(Boolean).length !== 1) {
     throw new TurtleError('USAGE', 'turtle run takes one of --case <id>, --tags a,b or --all', {
@@ -96,7 +170,12 @@ export function run(
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
 
+  // As the files are when the run starts: the reporter marks a case whose ts is behind its md, and
+  // runs it all the same. sync reads ts with Babel, which only this command waits for
+  const { syncStates } = await import('./case/sync.ts')
+  const states = Object.fromEntries(await syncStates(cwd))
   const runDir = runDirectory(cwd)
+  writeFileSync(join(runDir, 'sync.json'), `${JSON.stringify(states, null, 2)}\n`)
   const env: Record<string, string> = {
     MOBILEWRIGHT_DISABLE_TELEMETRY: '1',
     TURTLE_RUN_DIR: runDir,
@@ -104,11 +183,17 @@ export function run(
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
 
   const exitCode = launch(args, env, json)
-  if (exitCode !== 0) {
+  const report = join(runDir, 'run.json')
+  // A Playwright that never got to the reporter, as one that cannot load the config: its exit code
+  if (!existsSync(report)) {
+    if (exitCode === 0) return { runDir }
     throw new TurtleError('ASSERTION_FAILED', `playwright test exited with ${exitCode}`, {
       hint: "Playwright's output says which test failed, and why",
       data: { runDir },
     })
   }
-  return { runDir }
+  const record = JSON.parse(readFileSync(report, 'utf8')) as RunRecord
+  const data = summary(record)
+  if (record.exitCode !== 0) throw failed(record, data, cwd)
+  return data
 }

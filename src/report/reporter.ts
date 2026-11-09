@@ -1,0 +1,331 @@
+// turtle's Playwright reporter (A§4.7), which defineConfig puts in place of Playwright's list. The
+// console has each case as it ends, a line for each of its steps in the md's sentence. Once the run
+// is over, its directory gets run.json, for machines, and trace.md, for people (A§6.9): from what
+// the workers left there, the case.json of each case, and from Playwright's results for what a case
+// did not leave, as one that failed before turtle's fixtures did, or one that did not run.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import type { Writable } from 'node:stream'
+import type {
+  FullConfig,
+  FullResult,
+  Reporter,
+  Suite,
+  TestCase,
+  TestError,
+  TestResult,
+} from '@playwright/test/reporter'
+import { readCase } from '../case/load.ts'
+import type { SyncState } from '../case/sync.ts'
+import type { TurtleMetadata } from '../config.ts'
+import type { CaseResult, Gate } from '../contracts.ts'
+import { deviceNotReady } from '../engine/mobilewright.ts'
+import { type ErrorCode, EXIT_CODES } from '../errors.ts'
+import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
+import { SETUP_FAILURE } from '../net-setup.ts'
+import { CASE } from '../test.ts'
+import { seconds, traceMd } from './trace.ts'
+
+/** A case in run.json */
+export interface CaseEntry {
+  id: string
+  /** The md's */
+  title: string | null
+  project: string
+  /** Its ts, from the directory of turtle.config.ts */
+  file: string
+  result: CaseResult
+  /** Playwright's: timedOut for a case its timeout stopped, skipped for one that did not run */
+  status: TestResult['status']
+  durationMs: number
+  /** The steps that ran, as case.json has them */
+  steps: StepRecord[]
+  /** How many interrupts its steps handled */
+  interrupts: number
+  /** Where it stood against its md as the run started: null outside turtle run */
+  sync: SyncState | null
+  /** sync is stale: the ts that ran was translated from an md that has changed since (AC 11) */
+  tsBehindMd: boolean
+  /** Its first failure, with the md's sentence of the step and what the md expects of it */
+  failure: (CaseFailure & { action: string | null; expect: string | null }) | null
+  /** Its evidence, from the run's directory */
+  dir: string
+}
+
+/** A failure outside every case: the setup's, the loading of the cases', a teardown's */
+export interface RunError {
+  code: ErrorCode | null
+  message: string
+  hint?: string
+}
+
+/** run.json */
+export interface RunRecord {
+  startedAt: string
+  durationMs: number
+  runDir: string
+  config: { projects: string[]; workers: number; timeouts: { case: number }; gate: Gate }
+  /** Each project's, as Mobilewright's fixture annotates a test with it: id, platform, type … */
+  devices: Record<string, Record<string, string>>
+  tunnel: { adminUrl: string; session: string | null } | null
+  cases: CaseEntry[]
+  totals: { cases: number } & Record<CaseResult, number>
+  errors: RunError[]
+  /** A§7.7 */
+  exitCode: number
+  /** What the run spent on models: nothing, in this version */
+  modelUsage: null
+}
+
+/** Playwright's text without its colours */
+const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, '')
+
+const errorText = (error: TestError | undefined) => plain(error?.message ?? error?.value ?? '')
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+/** Text for the console, which ends in its own newline */
+const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
+
+function readJson<T>(path: string): T | undefined {
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : undefined
+}
+
+/** The ts a test is in, by its file's suite, whose title is its path from rootDir. Not by location:
+ *  a test's is turtle's own module, where test.case called Playwright, and so is the file suite's,
+ *  since Playwright takes a .js that all the tests of a .ts are in for the file it compiled to */
+function fileOf(test: TestCase, rootDir: string): string {
+  let suite = test.parent
+  while (suite.type !== 'file') suite = suite.parent!
+  return join(rootDir, suite.title)
+}
+
+/** The step a case stopped in, as Playwright saw it: the last of its steps that did not end, as one
+ *  its timeout cuts short does not, or that ended in an error. step() titles a step `n. …` */
+function stoppedIn({ steps }: TestResult): number | null {
+  const last = steps.findLast(
+    ({ category, duration, error }) =>
+      category === 'test.step' && (duration === -1 || error !== undefined),
+  )
+  const n = last === undefined ? undefined : /^(\d+)\. /.exec(last.title)?.[1]
+  return n === undefined ? null : Number(n)
+}
+
+/** A failure's code: its own, else DEVICE_NOT_READY for the plain error Mobilewright gives when no
+ *  device answers. Outside a step, Playwright writes an error with its name first */
+function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
+  return code ?? deviceNotReady(new Error(message.replace(/^\w*Error: /, '')), '')?.code ?? null
+}
+
+/** A§7.7, the first that holds: 4 for a failure of the environment, 3 for a case its timeout
+ *  stopped, 1 for any other failure */
+function exitCodeOf(cases: CaseEntry[], errors: RunError[], status: FullResult['status']): number {
+  const failures = [...errors, ...cases.flatMap(({ failure }) => failure ?? [])]
+  if (failures.some(({ code }) => code !== null && EXIT_CODES[code] === 4)) return 4
+  if (cases.some((entry) => entry.status === 'timedOut')) return 3
+  return status === 'passed' ? 0 : 1
+}
+
+/** A case on the console: a line, then a line for each step it ran, with its error under the step
+ *  it failed in */
+function caseLines({ id, title, project, durationMs, steps, failure, tsBehindMd }: CaseEntry) {
+  const head = [title === null ? id : `${id} ${title}`, project, seconds(durationMs)]
+  if (tsBehindMd) head.push('ts behind its md')
+  const lines = [head.join('  ')]
+  const error = () => {
+    const said = failure?.code ? `${failure.code}: ${failure.message}` : (failure?.message ?? '')
+    return said.split('\n').map((line) => `      ${line}`)
+  }
+  for (const { n, title: sentence, ok, durationMs: ms } of steps) {
+    lines.push(`  ${ok ? '✓' : '✗'} ${n}. ${sentence}  ${seconds(ms)}`)
+    if (failure?.step === n) lines.push(...error())
+  }
+  // Outside every step, or in one that did not end, as a step its timeout cut short
+  if (failure !== null && !steps.some(({ n }) => n === failure.step)) {
+    lines.push(
+      failure.step === null
+        ? '  ✗ outside the steps'
+        : `  ✗ ${failure.step}. ${failure.action ?? ''}`.trimEnd(),
+    )
+    lines.push(...error())
+  }
+  return lines
+}
+
+export default class TurtleReporter implements Reporter {
+  readonly #runDir: string | undefined
+  readonly #out: Writable
+  readonly #err: Writable
+  #config!: FullConfig
+  #suite!: Suite
+  /** Each case's, by id, as turtle run found them before the run */
+  #sync: Record<string, SyncState> = {}
+  /** By the test's id */
+  readonly #entries = new Map<string, CaseEntry>()
+  readonly #devices: RunRecord['devices'] = {}
+  readonly #errors: RunError[] = []
+
+  /** Playwright gives none of these: the run's directory is the TURTLE_RUN_DIR turtle run sets,
+   *  where there is one, and the console the process's */
+  constructor({
+    runDir = process.env.TURTLE_RUN_DIR,
+    out = process.stdout,
+    err = process.stderr,
+  }: { runDir?: string; out?: Writable; err?: Writable } = {}) {
+    this.#runDir = runDir
+    this.#out = out
+    this.#err = err
+  }
+
+  onBegin(config: FullConfig, suite: Suite): void {
+    this.#config = config
+    this.#suite = suite
+    if (this.#runDir !== undefined) this.#sync = readJson(join(this.#runDir, 'sync.json')) ?? {}
+  }
+
+  onTestEnd(test: TestCase, result: TestResult): void {
+    const entry = this.#entry(test, result)
+    this.#entries.set(test.id, entry)
+    const device = result.annotations.flatMap(({ type, description }) =>
+      type.startsWith('device.') && description !== undefined
+        ? [[type.slice('device.'.length), description]]
+        : [],
+    )
+    if (device.length > 0) this.#devices[entry.project] ??= Object.fromEntries(device)
+    this.#out.write(text(caseLines(entry)))
+  }
+
+  onError(error: TestError): void {
+    const message = errorText(error)
+    const setup = process.env[SETUP_FAILURE]
+    const failure = setup === undefined ? undefined : (JSON.parse(setup) as RunError)
+    // The setup's failure, as Playwright writes an error: its name, then its message
+    const entry =
+      failure !== undefined && message === `TurtleError: ${failure.message}`
+        ? failure
+        : { code: codeOf(null, message), message }
+    this.#errors.push(entry)
+    this.#out.write(text([entry.code === null ? message : `${entry.code}: ${entry.message}`]))
+  }
+
+  onStdOut(chunk: string | Buffer): void {
+    this.#out.write(chunk)
+  }
+
+  onStdErr(chunk: string | Buffer): void {
+    this.#err.write(chunk)
+  }
+
+  async onEnd({ status, startTime, duration }: FullResult): Promise<void> {
+    const cases = this.#suite
+      .allTests()
+      .map((test) => this.#entries.get(test.id) ?? this.#entry(test, undefined))
+    const totals = { cases: cases.length, passed: 0, 'passed-by-ai': 0, failed: 0, skipped: 0 }
+    for (const { result } of cases) totals[result] += 1
+    const exitCode = exitCodeOf(cases, this.#errors, status)
+
+    const summary = [
+      count(cases.length, 'case'),
+      `${totals.passed} passed`,
+      `${totals.failed} failed`,
+    ]
+    for (const result of ['skipped', 'passed-by-ai'] as const) {
+      if (totals[result] > 0) summary.push(`${totals[result]} ${result}`)
+    }
+    summary.push(seconds(duration))
+    const runDir = this.#runDir
+    if (runDir !== undefined) {
+      const { projects, workers, metadata } = this.#config
+      const { net } = metadata.turtle as TurtleMetadata
+      const run: RunRecord = {
+        startedAt: startTime.toISOString(),
+        durationMs: Math.round(duration),
+        runDir,
+        config: {
+          projects: projects.map(({ name }) => name),
+          workers,
+          // turtle.config.ts gives every project the same
+          timeouts: { case: projects[0]?.timeout ?? 0 },
+          gate: 'strict',
+        },
+        devices: this.#devices,
+        tunnel: net === false ? null : { adminUrl: net.adminUrl, session: net.session ?? null },
+        cases,
+        totals,
+        errors: this.#errors,
+        exitCode,
+        modelUsage: null,
+      }
+      const trace = join(runDir, 'trace.md')
+      writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
+      writeFileSync(trace, traceMd(run, this.#root))
+      summary.push(relative(this.#root, runDir))
+      if (exitCode !== 0) summary.push(`trace.md: ${relative(this.#root, trace)}`)
+    }
+    this.#out.write(text([summary.join(', ')]))
+  }
+
+  /** The directory of turtle.config.ts, which turtle runs in */
+  get #root(): string {
+    return dirname(this.#config.configFile!)
+  }
+
+  #entry(test: TestCase, result: TestResult | undefined): CaseEntry {
+    // A test that test.case did not declare has no md: its title stands for the id
+    const declared = test.annotations.find(({ type }) => type === CASE)?.description
+    const id = declared ?? test.title
+    const project = test.parent.project()?.name ?? ''
+    const dir = join(id, project)
+    const record =
+      this.#runDir === undefined
+        ? undefined
+        : readJson<CaseRecord>(join(this.#runDir, dir, 'case.json'))
+    const status = result?.status ?? 'skipped'
+    const steps = record?.steps ?? []
+    const sync = this.#sync[id] ?? null
+    return {
+      id,
+      title: test.title.startsWith(`${id} `) ? test.title.slice(id.length + 1) : null,
+      project,
+      file: relative(this.#root, fileOf(test, this.#config.rootDir)),
+      result: status === 'passed' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed',
+      status,
+      durationMs: Math.round(result?.duration ?? 0),
+      steps,
+      interrupts: steps.reduce((n, { interrupts }) => n + interrupts.length, 0),
+      sync,
+      tsBehindMd: sync === 'stale',
+      failure:
+        result === undefined || status === 'passed' || status === 'skipped'
+          ? null
+          : this.#failure(declared, result, record),
+      dir,
+    }
+  }
+
+  /** A case's first failure. One its timeout stopped failed of that, in the step it was in:
+   *  whatever its steps did as the fixtures were torn down under them, the device gone say, is not
+   *  why. A case whose case.json has no failure gets Playwright's */
+  #failure(
+    id: string | undefined,
+    result: TestResult,
+    record: CaseRecord | undefined,
+  ): NonNullable<CaseEntry['failure']> {
+    const own = result.status === 'timedOut' ? undefined : record?.failure
+    const failure = own ?? {
+      step: stoppedIn(result),
+      code: null,
+      message: errorText(result.errors[0]),
+    }
+    const { cases } = this.#config.metadata.turtle as TurtleMetadata
+    const md = id === undefined || failure.step === null ? undefined : readCase(cases, id)
+    const step = md?.steps[(failure.step ?? 0) - 1]
+    return {
+      ...failure,
+      code: codeOf(failure.code, failure.message),
+      message: plain(failure.message),
+      action: step?.action ?? null,
+      expect: step?.expect ?? null,
+    }
+  }
+}

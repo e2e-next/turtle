@@ -1,11 +1,12 @@
 // turtle run as Playwright's command line and environment, with Playwright's runner faked so that
 // nothing starts.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
-import { EXIT_CODES, TurtleError } from '../src/errors.ts'
+import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
+import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import { type Launch, type RunOptions, run } from '../src/run.ts'
 
 interface Launched {
@@ -14,24 +15,55 @@ interface Launched {
   stdoutToStderr: boolean
 }
 
-/** A directory to run turtle in, so that a run's directory goes nowhere else */
-const project = () => mkdtempSync(join(tmpdir(), 'turtle-run-'))
+/** A directory to run turtle in, so that a run's directory goes nowhere else: turtle.config.ts as
+ *  defineConfig returns it, as far as turtle run reads it before Playwright starts, and the files
+ *  given */
+function project(files: Record<string, string> = {}): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const turtle = { cases: join(cwd, 'cases'), net: false }
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle } })}\n`,
+  )
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(cwd, name)), { recursive: true })
+    writeFileSync(join(cwd, name), content)
+  }
+  return cwd
+}
 
-/** run() in `cwd` on a fake runner that exits with exitCode: what it returned, and what was
- *  launched */
-function runFaked(options: RunOptions, { json = false, exitCode = 0, cwd = project() } = {}) {
+/** run() in `cwd` on a fake runner that exits with exitCode, having written `report` as run.json
+ *  when there is one, as turtle's reporter does: what it returned, and what was launched */
+async function runFaked(
+  options: RunOptions,
+  {
+    json = false,
+    exitCode = 0,
+    cwd = project(),
+    report,
+  }: {
+    json?: boolean
+    exitCode?: number
+    cwd?: string
+    report?: (runDir: string) => RunRecord
+  } = {},
+) {
   const launched: Launched[] = []
   const launch: Launch = (args, env, stdoutToStderr) => {
     launched.push({ args, env, stdoutToStderr })
+    const runDir = env.TURTLE_RUN_DIR!
+    if (report !== undefined)
+      writeFileSync(join(runDir, 'run.json'), JSON.stringify(report(runDir)))
     return exitCode
   }
-  return { result: run(options, { launch, json, cwd }), launched, cwd }
+  return { result: await run(options, { launch, json, cwd }), launched, cwd }
 }
 
 /** The one launch of a run that got that far, and Playwright's test command on the
  *  turtle.config.ts of the directory it ran in */
-function launchOf(options: RunOptions): Launched & { config: string[] } {
-  const { launched, cwd } = runFaked(options)
+async function launchOf(options: RunOptions): Promise<Launched & { config: string[] }> {
+  const { launched, cwd } = await runFaked(options)
   assert.equal(launched.length, 1)
   return { ...launched[0]!, config: ['test', '-c', join(cwd, 'turtle.config.ts')] }
 }
@@ -42,8 +74,8 @@ function greps(pattern: string | undefined, title: string): boolean {
   return new RegExp(pattern!, 'gi').test(title)
 }
 
-test('--case picks the test with that id, as a whole word', () => {
-  const { args, config } = launchOf({ case: 'APP-NAV-001' })
+test('--case picks the test with that id, as a whole word', async () => {
+  const { args, config } = await launchOf({ case: 'APP-NAV-001' })
 
   assert.deepEqual(args.slice(0, 4), [...config, '--grep'])
   assert.equal(args.length, 5)
@@ -54,15 +86,15 @@ test('--case picks the test with that id, as a whole word', () => {
   assert.ok(!greps(args[4], ' android-emu APP-NAV-001.test.ts APP-NAV-002 Tab Two @p0'))
 })
 
-test('an id is taken as written, not as a pattern', () => {
-  const { args } = launchOf({ case: 'A.1' })
+test('an id is taken as written, not as a pattern', async () => {
+  const { args } = await launchOf({ case: 'A.1' })
 
   assert.ok(greps(args[4], ' android-emu a.test.ts A.1 Title'))
   assert.ok(!greps(args[4], ' android-emu a.test.ts AX1 Title'))
 })
 
-test('--tags picks the tests with any of the tags', () => {
-  const { args, config } = launchOf({ tags: 'p0,nav' })
+test('--tags picks the tests with any of the tags', async () => {
+  const { args, config } = await launchOf({ tags: 'p0,nav' })
 
   assert.deepEqual(args.slice(0, 4), [...config, '--grep'])
   assert.equal(args.length, 5)
@@ -72,30 +104,30 @@ test('--tags picks the tests with any of the tags', () => {
   assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title'))
 })
 
-test('a tag is the whole tag, not the start of a longer one', () => {
+test('a tag is the whole tag, not the start of a longer one', async () => {
   for (const [tag, longer] of [
     ['beta', '@beta-two'],
     ['p1', '@p10'],
     ['smoke', '@smoke-extended'],
   ] as const) {
-    const pattern = launchOf({ tags: tag }).args[4]
+    const pattern = (await launchOf({ tags: tag })).args[4]
 
     assert.ok(!greps(pattern, ` android-emu a.test.ts A-1 Title ${longer}`), tag)
     assert.ok(greps(pattern, ` android-emu a.test.ts A-1 Title ${longer} @${tag}`), tag)
   }
 })
 
-test('an empty tag is left out: p0, picks @p0 alone', () => {
-  const pattern = launchOf({ tags: 'p0,' }).args[4]
+test('an empty tag is left out: p0, picks @p0 alone', async () => {
+  const pattern = (await launchOf({ tags: 'p0,' })).args[4]
 
   assert.ok(greps(pattern, ' android-emu a.test.ts A-1 Title @p0'))
   assert.ok(!greps(pattern, ' android-emu a.test.ts A-1 Title @p1'))
 })
 
-test('--tags with no tag in it is a usage error, and nothing starts', () => {
+test('--tags with no tag in it is a usage error, and nothing starts', async () => {
   for (const tags of ['', ',', ' , ']) {
     const launched: unknown[] = []
-    assert.throws(
+    await assert.rejects(
       () =>
         run({ tags }, { launch: (...args) => launched.push(args), json: false, cwd: project() }),
       { name: 'TurtleError', code: 'USAGE', message: /--tags/ },
@@ -105,29 +137,33 @@ test('--tags with no tag in it is a usage error, and nothing starts', () => {
   }
 })
 
-test('--all picks every test', () => {
-  const { args, config } = launchOf({ all: true })
+test('--all picks every test', async () => {
+  const { args, config } = await launchOf({ all: true })
 
   assert.deepEqual(args, config)
 })
 
-test('--project goes to Playwright as it is, and --stop-at-failure stops at the first failure', () => {
-  const { args, config } = launchOf({ all: true, project: 'android-emu', 'stop-at-failure': true })
+test('--project goes to Playwright as it is, and --stop-at-failure stops at the first failure', async () => {
+  const { args, config } = await launchOf({
+    all: true,
+    project: 'android-emu',
+    'stop-at-failure': true,
+  })
 
   assert.deepEqual(args, [...config, '--project', 'android-emu', '-x', '--retries=0'])
 })
 
-test('the environment: no telemetry, a directory under runs for this run, and the last step', () => {
-  const { env } = launchOf({ all: true })
+test('the environment: no telemetry, a directory under runs for this run, and the last step', async () => {
+  const { env } = await launchOf({ all: true })
 
   assert.deepEqual(Object.keys(env), ['MOBILEWRIGHT_DISABLE_TELEMETRY', 'TURTLE_RUN_DIR'])
   assert.equal(env.MOBILEWRIGHT_DISABLE_TELEMETRY, '1')
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 
-  assert.equal(launchOf({ case: 'APP-NAV-001', 'to-step': '2' }).env.TURTLE_TO_STEP, '2')
+  assert.equal((await launchOf({ case: 'APP-NAV-001', 'to-step': '2' })).env.TURTLE_TO_STEP, '2')
 })
 
-test('a run makes a directory of its own under runs/ before Playwright starts, and names it whether it passes or not', () => {
+test('a run makes a directory of its own under runs/ before Playwright starts, and names it whether it passes or not', async () => {
   const cwd = project()
   const made: boolean[] = []
   const exiting =
@@ -137,8 +173,8 @@ test('a run makes a directory of its own under runs/ before Playwright starts, a
       return exitCode
     }
 
-  const { runDir } = run({ all: true }, { launch: exiting(0), json: false, cwd })
-  assert.throws(
+  const { runDir } = await run({ all: true }, { launch: exiting(0), json: false, cwd })
+  await assert.rejects(
     () => run({ all: true }, { launch: exiting(1), json: false, cwd }),
     (error) => {
       assert.ok(error instanceof TurtleError)
@@ -152,7 +188,7 @@ test('a run makes a directory of its own under runs/ before Playwright starts, a
   assert.deepEqual(made, [true, true])
 })
 
-test('a run that starts in the same second as one before gets a directory of its own', () => {
+test('a run that starts in the same second as one before gets a directory of its own', async () => {
   const cwd = project()
   // This second's runs and the next one's, whichever second this run starts in
   const now = Date.now()
@@ -164,7 +200,7 @@ test('a run that starts in the same second as one before gets a directory of its
       mkdirSync(join(cwd, 'runs', name), { recursive: true })
   }
 
-  const { runDir } = runFaked({ all: true }, { cwd }).result
+  const { runDir } = (await runFaked({ all: true }, { cwd })).result
 
   assert.ok(
     stamps.some((stamp) => basename(runDir) === `${stamp}-3`),
@@ -173,9 +209,9 @@ test('a run that starts in the same second as one before gets a directory of its
   assert.equal(readdirSync(join(cwd, 'runs')).length, 5)
 })
 
-test('a run that does not pass fails with exit code 1, whatever Playwright exited with', () => {
+test('without run.json, as when Playwright cannot load the config, a run that does not pass fails with exit code 1, whatever Playwright exited with', async () => {
   for (const exitCode of [1, 2, 130]) {
-    assert.throws(
+    await assert.rejects(
       () => runFaked({ all: true }, { exitCode }),
       (error) =>
         error instanceof TurtleError &&
@@ -185,12 +221,12 @@ test('a run that does not pass fails with exit code 1, whatever Playwright exite
   }
 })
 
-test("with --json, Playwright's stdout goes to stderr, which leaves stdout to the envelope", () => {
-  assert.equal(runFaked({ all: true }, { json: true }).launched[0]!.stdoutToStderr, true)
-  assert.equal(runFaked({ all: true }).launched[0]!.stdoutToStderr, false)
+test("with --json, Playwright's stdout goes to stderr, which leaves stdout to the envelope", async () => {
+  assert.equal((await runFaked({ all: true }, { json: true })).launched[0]!.stdoutToStderr, true)
+  assert.equal((await runFaked({ all: true })).launched[0]!.stdoutToStderr, false)
 })
 
-test('one selector it is: none, or two, is a usage error, and nothing starts', () => {
+test('one selector it is: none, or two, is a usage error, and nothing starts', async () => {
   const cases: RunOptions[] = [
     {},
     { project: 'android-emu', 'to-step': '2', session: 'S' },
@@ -199,7 +235,7 @@ test('one selector it is: none, or two, is a usage error, and nothing starts', (
   ]
   for (const options of cases) {
     const launched: unknown[] = []
-    assert.throws(
+    await assert.rejects(
       () => run(options, { launch: (...args) => launched.push(args), json: false, cwd: project() }),
       { name: 'TurtleError', code: 'USAGE', message: /--case <id>, --tags a,b or --all/ },
       JSON.stringify(options),
@@ -208,12 +244,229 @@ test('one selector it is: none, or two, is a usage error, and nothing starts', (
   }
 })
 
-test('--to-step takes a step number', () => {
+test('--to-step takes a step number', async () => {
   for (const step of ['0', 'two', '-1', '1.5']) {
-    assert.throws(() => runFaked({ all: true, 'to-step': step }), {
+    await assert.rejects(() => runFaked({ all: true, 'to-step': step }), {
       name: 'TurtleError',
       code: 'USAGE',
       message: /--to-step/,
     })
   }
+})
+
+/** A case in run.json, passed */
+const entry = (id: string, more: Partial<CaseEntry> = {}): CaseEntry => ({
+  id,
+  title: `合成用例 ${id}`,
+  project: 'android-emu',
+  file: `tests/${id}.test.ts`,
+  result: 'passed',
+  status: 'passed',
+  durationMs: 20_000,
+  steps: [],
+  interrupts: 0,
+  sync: 'synced',
+  tsBehindMd: false,
+  failure: null,
+  dir: `${id}/android-emu`,
+  ...more,
+})
+
+/** A case in run.json that failed at `step` with `code` */
+const failedAt = (
+  id: string,
+  step: number | null,
+  code: ErrorCode | null,
+  more: Partial<CaseEntry> = {},
+) =>
+  entry(id, {
+    result: 'failed',
+    status: 'failed',
+    failure: { step, action: null, expect: null, code, message: `${id} went wrong` },
+    ...more,
+  })
+
+/** run.json as turtle's reporter writes it, of these cases, with the exit code the reporter gives
+ *  them */
+const report =
+  (
+    cases: CaseEntry[],
+    { errors = [], exitCode }: Partial<Pick<RunRecord, 'errors' | 'exitCode'>> = {},
+  ) =>
+  (runDir: string): RunRecord => {
+    const totals = { cases: cases.length, passed: 0, 'passed-by-ai': 0, failed: 0, skipped: 0 }
+    for (const { result } of cases) totals[result] += 1
+    return {
+      startedAt: '2026-11-10T08:00:00.000Z',
+      durationMs: 84_210,
+      runDir,
+      config: {
+        projects: ['android-emu'],
+        workers: 1,
+        timeouts: { case: 300_000 },
+        gate: 'strict',
+      },
+      devices: {},
+      tunnel: null,
+      cases,
+      totals,
+      errors,
+      exitCode: exitCode ?? (totals.failed > 0 || errors.length > 0 ? 1 : 0),
+      modelUsage: null,
+    }
+  }
+
+/** What a run threw, which it has to have */
+async function thrown(run: Promise<unknown>): Promise<TurtleError> {
+  try {
+    await run
+  } catch (error) {
+    assert.ok(error instanceof TurtleError, String(error))
+    return error
+  }
+  assert.fail('the run passed')
+}
+
+test("before Playwright starts, turtle run hands the reporter each case's sync state in the run's directory; a case whose ts is behind its md runs all the same", async () => {
+  const cwd = project({
+    'cases/DEMO-001.md': '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n',
+    // Locked to an md that has changed since
+    'tests/DEMO-001.test.ts': [
+      '// turtle-lock: DEMO-001 ctx=000000 s1=000000',
+      "import { test } from 'turtle-use'",
+      "test.case('DEMO-001', async ({ app, step }) => {",
+      '  await step(1, async () => {',
+      '    await app.launch()',
+      '  })',
+      '})',
+      '',
+    ].join('\n'),
+  })
+  let states: unknown
+  const launch: Launch = (_args, env) => {
+    states = JSON.parse(readFileSync(join(env.TURTLE_RUN_DIR!, 'sync.json'), 'utf8'))
+    return 0
+  }
+
+  await run({ all: true }, { launch, json: false, cwd })
+
+  assert.deepEqual(states, { 'DEMO-001': 'stale' })
+})
+
+test('without turtle.config.ts there is nothing to run: CONFIG_INVALID, before anything starts', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const launched: unknown[] = []
+
+  await assert.rejects(
+    () => run({ all: true }, { launch: (...args) => launched.push(args), json: false, cwd }),
+    { name: 'TurtleError', code: 'CONFIG_INVALID' },
+  )
+  assert.deepEqual([launched, readdirSync(cwd)], [[], []])
+})
+
+test('run.json says how the run went: a run that passed hands on run.json in brief', async () => {
+  const cases = [entry('DEMO-001'), entry('DEMO-002', { sync: 'stale', tsBehindMd: true })]
+
+  const { result } = await runFaked({ all: true }, { report: report(cases) })
+
+  const runDir = result.runDir
+  assert.deepEqual(result, {
+    runDir,
+    trace: join(runDir, 'trace.md'),
+    totals: { cases: 2, passed: 2, 'passed-by-ai': 0, failed: 0, skipped: 0 },
+    failures: [],
+    tsBehindMd: ['DEMO-002'],
+    errors: [],
+    exitCode: 0,
+  })
+})
+
+test('a run that failed is ASSERTION_FAILED, naming each case that failed and its step; the hint is where trace.md is, the data run.json in brief', async () => {
+  const cwd = project()
+  const cases = [
+    entry('DEMO-001'),
+    failedAt('DEMO-002', 3, 'ASSERTION_FAILED'),
+    failedAt('DEMO-003', null, null),
+    entry('DEMO-004', { result: 'skipped', status: 'skipped' }),
+  ]
+
+  const error = await thrown(runFaked({ all: true }, { cwd, report: report(cases), exitCode: 1 }))
+
+  const { runDir } = error.data as { runDir: string }
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.equal(error.message, '2 of 4 cases failed: DEMO-002 step 3, DEMO-003 outside its steps')
+  assert.equal(
+    error.hint,
+    `trace.md has each failure, step by step: ${join(relative(cwd, runDir), 'trace.md')}`,
+  )
+  assert.deepEqual(error.data, {
+    runDir,
+    trace: join(runDir, 'trace.md'),
+    totals: { cases: 4, passed: 1, 'passed-by-ai': 0, failed: 2, skipped: 1 },
+    failures: [
+      {
+        id: 'DEMO-002',
+        project: 'android-emu',
+        step: 3,
+        code: 'ASSERTION_FAILED',
+        timedOut: false,
+        message: 'DEMO-002 went wrong',
+      },
+      {
+        id: 'DEMO-003',
+        project: 'android-emu',
+        step: null,
+        code: null,
+        timedOut: false,
+        message: 'DEMO-003 went wrong',
+      },
+    ],
+    tsBehindMd: [],
+    errors: [],
+    exitCode: 1,
+  })
+  assert.equal(error.exitCode, 1)
+})
+
+test("exit code 4 has the environment's code: a case's, or that of the run's setup, with its hint", async () => {
+  const cases = [
+    failedAt('DEMO-001', 1, 'ASSERTION_FAILED'),
+    failedAt('DEMO-002', 1, 'DEVICE_NOT_READY'),
+  ]
+  const device = await thrown(runFaked({ all: true }, { report: report(cases, { exitCode: 4 }) }))
+
+  assert.deepEqual([device.code, device.exitCode], ['DEVICE_NOT_READY', 4])
+  assert.equal(device.message, '2 of 2 cases failed: DEMO-001 step 1, DEMO-002 step 1')
+
+  const errors = [
+    {
+      code: 'TUNNEL_UNREACHABLE' as const,
+      message: 'no tunnel answers at http://127.0.0.1:9',
+      hint: 'start it',
+    },
+  ]
+  const tunnel = await thrown(
+    runFaked({ all: true }, { report: report([], { errors, exitCode: 4 }) }),
+  )
+
+  assert.deepEqual(
+    [tunnel.code, tunnel.message, tunnel.hint, tunnel.exitCode],
+    [
+      'TUNNEL_UNREACHABLE',
+      'the run failed outside its cases: no tunnel answers at http://127.0.0.1:9',
+      'start it',
+      4,
+    ],
+  )
+})
+
+test('exit code 3, a case its timeout stopped, has no code of its own (A§7.7): ASSERTION_FAILED, with exit code 3', async () => {
+  const cases = [failedAt('DEMO-001', 2, null, { status: 'timedOut' })]
+
+  const error = await thrown(runFaked({ all: true }, { report: report(cases, { exitCode: 3 }) }))
+
+  assert.deepEqual(
+    [error.code, error.message, error.exitCode],
+    ['ASSERTION_FAILED', '1 of 1 cases failed: DEMO-001 step 2 (timed out)', 3],
+  )
 })

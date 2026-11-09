@@ -1,0 +1,640 @@
+// turtle's reporter on a fake Playwright: the results Playwright would hand it, and the evidence a
+// run's workers would have left in its directory, all of it synthetic. What it writes: the console,
+// run.json and trace.md, which tests/report/trace.test.ts reads closely.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { test } from 'node:test'
+import type {
+  FullConfig,
+  FullResult,
+  Suite,
+  TestCase,
+  TestError,
+  TestResult,
+} from '@playwright/test/reporter'
+import type { NetConfig } from '../../src/config.ts'
+import type { CaseRecord, StepRecord } from '../../src/evidence.ts'
+import type { Tier0Failure } from '../../src/expect.ts'
+import setup from '../../src/net-setup.ts'
+import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
+
+const MDS: Record<string, string> = {
+  'DEMO-001': `---
+id: DEMO-001
+title: 合成用例一
+---
+## 步骤
+1. 点底部导航的 "Home"
+   期望：页面标题是 "Home"
+2. 点 "Alpha" 这一行
+`,
+  'DEMO-002': `---
+id: DEMO-002
+title: 合成用例二
+---
+## 步骤
+1. 冷启动 App
+   期望：底部出现 Home 标签
+2. 点 "Alpha" 这一行
+   期望：详情页标题是 "Alpha"
+3. 点左上角的返回按钮
+`,
+  'DEMO-003': `---
+id: DEMO-003
+title: 合成用例三
+---
+## 步骤
+1. 冷启动 App
+`,
+}
+
+const TIER0: Tier0Failure = {
+  kind: 'mismatch',
+  matcher: 'toHaveText',
+  expected: 'Alpha',
+  actual: 'Beta',
+  locator: "getByTestId('title')",
+  elapsed: 5_004,
+}
+
+const step = (n: number, title: string, more: Partial<StepRecord> = {}): StepRecord => ({
+  n,
+  title,
+  durationMs: 1_000 * n,
+  ok: true,
+  interrupts: [],
+  ...more,
+})
+
+const TUNNEL: NetConfig = { adminUrl: 'http://127.0.0.1:8001', session: 'recorded' }
+
+/** A project with the md of every case, and a directory for a run: what turtle run makes before
+ *  Playwright starts, sync.json with the states it hands in */
+function project(sync: Record<string, string> = {}): { root: string; runDir: string } {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-report-'))
+  mkdirSync(join(root, 'cases'))
+  for (const [id, md] of Object.entries(MDS)) writeFileSync(join(root, 'cases', `${id}.md`), md)
+  const runDir = join(root, 'runs', '2026-11-10T08-00-00')
+  mkdirSync(runDir, { recursive: true })
+  writeFileSync(join(runDir, 'sync.json'), JSON.stringify(sync))
+  return { root, runDir }
+}
+
+/** case.json, as a case's evidence leaves it once it is over */
+function caseJson(
+  runDir: string,
+  record: Pick<CaseRecord, 'id' | 'result' | 'steps'> & Partial<CaseRecord>,
+) {
+  const dir = join(runDir, record.id, 'android-emu')
+  mkdirSync(dir, { recursive: true })
+  const full: CaseRecord = {
+    title: null,
+    tags: [],
+    status: null,
+    lock: {},
+    project: 'android-emu',
+    durationMs: 0,
+    ...record,
+  }
+  writeFileSync(join(dir, 'case.json'), JSON.stringify(full))
+}
+
+/** The config Playwright hands a reporter, as far as turtle's reads it */
+function fullConfig(root: string, net: NetConfig = TUNNEL): FullConfig {
+  return {
+    configFile: join(root, 'turtle.config.ts'),
+    rootDir: join(root, 'tests'),
+    workers: 1,
+    projects: [{ name: 'android-emu', timeout: 300_000, use: {} }],
+    metadata: {
+      turtle: {
+        cases: join(root, 'cases'),
+        runs: join(root, 'runs'),
+        snapshots: join(root, '.turtle', 'snapshots'),
+        net,
+        projects: { 'android-emu': {} },
+      },
+    },
+  } as unknown as FullConfig
+}
+
+/** Where test.case calls Playwright from: turtle's own module */
+const TURTLE_TEST = '/project/node_modules/turtle-use/dist/test.js'
+
+/** A test as test.case declares it: titled with the id and the md's title, the id in an
+ *  annotation, in the file suite of its ts, which is titled with its path from rootDir. The test's
+ *  location is turtle's own module, where test.case called Playwright, and so is its file suite's:
+ *  Playwright takes a .js all the tests of a .ts are in for the file it was compiled to */
+function declared(id: string): TestCase {
+  const project = { name: 'android-emu' }
+  const file = {
+    type: 'file',
+    title: `${id}.test.ts`,
+    location: { file: TURTLE_TEST, line: 0, column: 0 },
+    parent: { type: 'project', title: 'android-emu', project: () => project },
+    project: () => project,
+  }
+  const title = /^title: (.*)$/m.exec(MDS[id]!)![1]
+  return {
+    id: `android-emu ${id}`,
+    title: `${id} ${title}`,
+    annotations: [{ type: 'turtle.case', description: id }],
+    location: { file: TURTLE_TEST, line: 74, column: 3 },
+    parent: file,
+    results: [],
+  } as unknown as TestCase
+}
+
+/** A result as Playwright hands it to onTestEnd */
+function outcome(status: TestResult['status'], more: Partial<TestResult> = {}): TestResult {
+  return {
+    status,
+    duration: 20_000,
+    errors: [],
+    steps: [],
+    annotations: [],
+    attachments: [],
+    ...more,
+  } as unknown as TestResult
+}
+
+/** Mobilewright's fixture annotates a test with the device it got */
+const DEVICE = [
+  { type: 'device.type', description: 'emulator' },
+  { type: 'device.platform', description: 'android' },
+  { type: 'device.id', description: 'Pixel_8_API_35' },
+]
+
+const START = new Date('2026-11-10T08:00:00.000Z')
+
+/** A run through the reporter: Playwright begins, reports `errors` outside every case, ends each
+ *  test that has a result, and ends the run. What the console got, and the run's files */
+async function report(
+  root: string,
+  runDir: string | undefined,
+  tests: [TestCase, TestResult | undefined][],
+  {
+    errors = [],
+    status,
+    net,
+  }: { errors?: TestError[]; status?: FullResult['status']; net?: NetConfig } = {},
+) {
+  let out = ''
+  let err = ''
+  const sink = (keep: (text: string) => void) =>
+    new Writable({
+      write(chunk, _encoding, callback) {
+        keep(String(chunk))
+        callback()
+      },
+    })
+  const reporter = new TurtleReporter({
+    runDir,
+    out: sink((text) => (out += text)),
+    err: sink((text) => (err += text)),
+  })
+  reporter.onBegin(fullConfig(root, net), {
+    allTests: () => tests.map(([declared]) => declared),
+  } as unknown as Suite)
+  for (const error of errors) reporter.onError(error)
+  for (const [declared, result] of tests) if (result) reporter.onTestEnd(declared, result)
+  const passed = tests.every(
+    ([, result]) => result?.status !== 'failed' && result?.status !== 'timedOut',
+  )
+  await reporter.onEnd({
+    status: status ?? (passed && errors.length === 0 ? 'passed' : 'failed'),
+    startTime: START,
+    duration: 84_210,
+  })
+  const read = (name: string) =>
+    runDir !== undefined && existsSync(join(runDir, name))
+      ? readFileSync(join(runDir, name), 'utf8')
+      : undefined
+  const runJson = read('run.json')
+  return {
+    out,
+    err,
+    run: runJson === undefined ? undefined : (JSON.parse(runJson) as RunRecord),
+    trace: read('trace.md'),
+  }
+}
+
+/** DEMO-001 passed, a dialog handled in its first step; DEMO-002 failed a matcher in step 2 */
+function mixedRun(runDir: string) {
+  caseJson(runDir, {
+    id: 'DEMO-001',
+    result: 'passed',
+    steps: [
+      step(1, '点底部导航的 "Home"', { interrupts: ['rate-us'] }),
+      step(2, '点 "Alpha" 这一行'),
+    ],
+  })
+  caseJson(runDir, {
+    id: 'DEMO-002',
+    result: 'failed',
+    steps: [step(1, '冷启动 App'), step(2, '点 "Alpha" 这一行', { ok: false })],
+    failure: {
+      step: 2,
+      code: 'ASSERTION_FAILED',
+      message:
+        "expect(screen.getByTestId('title')).toHaveText('Alpha'): got \"Beta\" after 5000 ms",
+      tier0: TIER0,
+    },
+  })
+}
+
+test('run.json: the config in brief, the device, the tunnel; each case with its ts, its result, its steps from case.json, its sync state and its failure; the totals and the exit code; no model usage', async () => {
+  const { root, runDir } = project({ 'DEMO-001': 'synced', 'DEMO-002': 'stale' })
+  mixedRun(runDir)
+
+  const { run } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('passed', { duration: 23_810.4, annotations: DEVICE })],
+    [declared('DEMO-002'), outcome('failed', { duration: 18_300, annotations: DEVICE })],
+  ])
+
+  assert.deepEqual(run, {
+    startedAt: '2026-11-10T08:00:00.000Z',
+    durationMs: 84_210,
+    runDir,
+    config: {
+      projects: ['android-emu'],
+      workers: 1,
+      timeouts: { case: 300_000 },
+      gate: 'strict',
+    },
+    devices: { 'android-emu': { type: 'emulator', platform: 'android', id: 'Pixel_8_API_35' } },
+    tunnel: { adminUrl: 'http://127.0.0.1:8001', session: 'recorded' },
+    cases: [
+      {
+        id: 'DEMO-001',
+        title: '合成用例一',
+        project: 'android-emu',
+        file: join('tests', 'DEMO-001.test.ts'),
+        result: 'passed',
+        status: 'passed',
+        durationMs: 23_810,
+        steps: [
+          step(1, '点底部导航的 "Home"', { interrupts: ['rate-us'] }),
+          step(2, '点 "Alpha" 这一行'),
+        ],
+        interrupts: 1,
+        sync: 'synced',
+        tsBehindMd: false,
+        failure: null,
+        dir: join('DEMO-001', 'android-emu'),
+      },
+      {
+        id: 'DEMO-002',
+        title: '合成用例二',
+        project: 'android-emu',
+        file: join('tests', 'DEMO-002.test.ts'),
+        result: 'failed',
+        status: 'failed',
+        durationMs: 18_300,
+        steps: [step(1, '冷启动 App'), step(2, '点 "Alpha" 这一行', { ok: false })],
+        interrupts: 0,
+        sync: 'stale',
+        tsBehindMd: true,
+        failure: {
+          step: 2,
+          action: '点 "Alpha" 这一行',
+          expect: '详情页标题是 "Alpha"',
+          code: 'ASSERTION_FAILED',
+          message:
+            "expect(screen.getByTestId('title')).toHaveText('Alpha'): got \"Beta\" after 5000 ms",
+          tier0: TIER0,
+        },
+        dir: join('DEMO-002', 'android-emu'),
+      },
+    ],
+    totals: { cases: 2, passed: 1, 'passed-by-ai': 0, failed: 1, skipped: 0 },
+    errors: [],
+    exitCode: 1,
+    modelUsage: null,
+  })
+})
+
+test('without a tunnel or a device annotation, run.json has none', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })
+
+  const { run } = await report(root, runDir, [[declared('DEMO-003'), outcome('passed')]], {
+    net: false,
+  })
+
+  assert.deepEqual([run?.tunnel, run?.devices, run?.cases[0]?.sync], [null, {}, null])
+})
+
+test('a case that left no case.json, as one that fails before turtle has its evidence, is filled in from Playwright', async () => {
+  const { root, runDir } = project()
+  const error = { message: 'Error: the registry did not load\n    at interrupts.ts:3:9' }
+
+  const { run } = await report(root, runDir, [
+    [declared('DEMO-003'), outcome('failed', { errors: [error] })],
+  ])
+
+  assert.deepEqual(run?.cases[0], {
+    id: 'DEMO-003',
+    title: '合成用例三',
+    project: 'android-emu',
+    file: join('tests', 'DEMO-003.test.ts'),
+    result: 'failed',
+    status: 'failed',
+    durationMs: 20_000,
+    steps: [],
+    interrupts: 0,
+    sync: null,
+    tsBehindMd: false,
+    failure: { step: null, action: null, expect: null, code: null, message: error.message },
+    dir: join('DEMO-003', 'android-emu'),
+  })
+})
+
+test('after --stop-at-failure stops the run, the cases it did not get to are skipped, and Playwright saying so is an error outside the cases', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, {
+    id: 'DEMO-001',
+    result: 'failed',
+    steps: [step(1, '点底部导航的 "Home"', { ok: false })],
+    failure: { step: 1, code: 'ASSERTION_FAILED', message: 'nothing matched after 5000 ms' },
+  })
+  const stopped = {
+    message: '\u001b[31mTesting stopped early after 1 maximum allowed failures.\u001b[39m',
+  }
+
+  const { run } = await report(
+    root,
+    runDir,
+    [
+      [declared('DEMO-001'), outcome('failed')],
+      // Playwright gives a test it did not run no result at all
+      [declared('DEMO-002'), undefined],
+      [declared('DEMO-003'), undefined],
+    ],
+    { errors: [stopped] },
+  )
+
+  assert.deepEqual(
+    run?.cases.map(({ id, result, status, durationMs, failure }) => [
+      id,
+      result,
+      status,
+      durationMs,
+      failure?.step,
+    ]),
+    [
+      ['DEMO-001', 'failed', 'failed', 20_000, 1],
+      ['DEMO-002', 'skipped', 'skipped', 0, undefined],
+      ['DEMO-003', 'skipped', 'skipped', 0, undefined],
+    ],
+  )
+  assert.deepEqual(run?.totals, { cases: 3, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 2 })
+  assert.deepEqual(run?.errors, [
+    { code: null, message: 'Testing stopped early after 1 maximum allowed failures.' },
+  ])
+  assert.equal(run?.exitCode, 1)
+})
+
+test('the console: each case as it ends, a line for each step in its md sentence, the error under the step that failed, a ts behind its md marked; then a summary in English', async () => {
+  const { root, runDir } = project({ 'DEMO-001': 'synced', 'DEMO-002': 'stale' })
+  mixedRun(runDir)
+
+  const { out } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('passed', { duration: 23_810 })],
+    [declared('DEMO-002'), outcome('failed', { duration: 18_300 })],
+  ])
+
+  assert.equal(
+    out,
+    [
+      'DEMO-001 合成用例一  android-emu  23.8 s',
+      '  ✓ 1. 点底部导航的 "Home"  1.0 s',
+      '  ✓ 2. 点 "Alpha" 这一行  2.0 s',
+      'DEMO-002 合成用例二  android-emu  18.3 s  ts behind its md',
+      '  ✓ 1. 冷启动 App  1.0 s',
+      '  ✗ 2. 点 "Alpha" 这一行  2.0 s',
+      "      ASSERTION_FAILED: expect(screen.getByTestId('title')).toHaveText('Alpha'): got \"Beta\" after 5000 ms",
+      `2 cases, 1 passed, 1 failed, 84.2 s, ${join('runs', '2026-11-10T08-00-00')}, trace.md: ${join('runs', '2026-11-10T08-00-00', 'trace.md')}`,
+      '',
+    ].join('\n'),
+  )
+})
+
+test('a run that passed: no trace.md path in the summary, and the counts of the other results only when there are some', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })
+
+  const { out, run } = await report(root, runDir, [
+    [declared('DEMO-003'), outcome('passed')],
+    [declared('DEMO-001'), outcome('skipped', { duration: 0 })],
+  ])
+
+  assert.equal(
+    out.split('\n').at(-2),
+    `2 cases, 1 passed, 0 failed, 1 skipped, 84.2 s, ${join('runs', '2026-11-10T08-00-00')}`,
+  )
+  assert.equal(run?.exitCode, 0)
+})
+
+test('a case its timeout stopped failed of that, in the step it was in, whatever its steps left as they were torn down: exit code 3', async () => {
+  const { root, runDir } = project()
+  // The device went as the fixtures were torn down, under the step the timeout cut short: that is
+  // not why the case failed
+  caseJson(runDir, {
+    id: 'DEMO-002',
+    result: 'failed',
+    steps: [step(1, '冷启动 App', { ok: false })],
+    failure: { step: 1, code: null, message: 'WebSocket is not connected' },
+  })
+  const timedOut = outcome('timedOut', {
+    errors: [{ message: '\u001b[31mTest timeout of 5000ms exceeded.\u001b[39m' }],
+    steps: [
+      { title: 'Before Hooks', category: 'hook', duration: 30, steps: [] },
+      { title: '1. 冷启动 App', category: 'test.step', duration: -1, steps: [] },
+      { title: 'After Hooks', category: 'hook', duration: 900, steps: [] },
+    ] as unknown as TestResult['steps'],
+  })
+
+  const { run, out } = await report(root, runDir, [[declared('DEMO-002'), timedOut]])
+
+  assert.deepEqual(run?.cases[0]?.failure, {
+    step: 1,
+    action: '冷启动 App',
+    expect: '底部出现 Home 标签',
+    code: null,
+    message: 'Test timeout of 5000ms exceeded.',
+  })
+  assert.equal(run?.cases[0]?.status, 'timedOut')
+  assert.equal(run?.exitCode, 3)
+  assert.match(out, /^ {2}✗ 1\. 冷启动 App {2}1\.0 s\n {6}Test timeout of 5000ms exceeded\.\n/m)
+})
+
+test('a failure in a step whose sentence is not known, as a test test.case did not declare, shows the step alone', async () => {
+  const { root } = project()
+  const plain = { ...declared('DEMO-001'), annotations: [], title: 'a plain test' }
+  const failedIn2 = outcome('failed', {
+    errors: [{ message: 'Error: boom' }],
+    steps: [
+      { title: '2. two', category: 'test.step', duration: 5, error: { message: 'Error: boom' } },
+    ] as unknown as TestResult['steps'],
+  })
+
+  const { out } = await report(root, undefined, [[plain as TestCase, failedIn2]])
+
+  assert.match(out, /^ {2}✗ 2\.\n {6}Error: boom$/m)
+})
+
+test('a step its timeout cut short before it ended, with nothing in case.json of it, shows under its md sentence', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-002', result: 'failed', steps: [step(1, '冷启动 App')] })
+  const timedOut = outcome('timedOut', {
+    errors: [{ message: 'Test timeout of 5000ms exceeded.' }],
+    steps: [
+      { title: '1. 冷启动 App', category: 'test.step', duration: 1_000, steps: [] },
+      { title: '2. 点 "Alpha" 这一行', category: 'test.step', duration: -1, steps: [] },
+    ] as unknown as TestResult['steps'],
+  })
+
+  const { run, out } = await report(root, runDir, [[declared('DEMO-002'), timedOut]])
+
+  assert.equal(run?.cases[0]?.failure?.step, 2)
+  assert.match(
+    out,
+    /^ {2}✓ 1\. 冷启动 App {2}1\.0 s\n {2}✗ 2\. 点 "Alpha" 这一行\n {6}Test timeout of 5000ms exceeded\.\n/m,
+  )
+})
+
+test('a failure of the environment is exit code 4, before a timeout: its own code, or the plain error Mobilewright gives when no device answers', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, {
+    id: 'DEMO-001',
+    result: 'failed',
+    steps: [step(1, '点底部导航的 "Home"', { ok: false })],
+    failure: { step: 1, code: null, message: 'RPC call "device.dump" timed out after 30000ms' },
+  })
+  caseJson(runDir, { id: 'DEMO-002', result: 'failed', steps: [] })
+
+  const { run } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('failed')],
+    [
+      declared('DEMO-002'),
+      outcome('timedOut', { errors: [{ message: 'Test timeout of 5000ms exceeded.' }] }),
+    ],
+  ])
+
+  assert.equal(run?.cases[0]?.failure?.code, 'DEVICE_NOT_READY')
+  assert.equal(run?.cases[0]?.failure?.message, 'RPC call "device.dump" timed out after 30000ms')
+  assert.equal(run?.exitCode, 4)
+
+  // Outside every step, Playwright writes the error with its name first
+  const other = project()
+  const { run: outside } = await report(other.root, other.runDir, [
+    [
+      declared('DEMO-003'),
+      outcome('failed', { errors: [{ message: 'Error: WebSocket is not connected' }] }),
+    ],
+  ])
+  assert.deepEqual([outside?.cases[0]?.failure?.code, outside?.exitCode], ['DEVICE_NOT_READY', 4])
+
+  // A code of its own
+  const own = project()
+  caseJson(own.runDir, {
+    id: 'DEMO-003',
+    result: 'failed',
+    steps: [step(1, '冷启动 App', { ok: false })],
+    failure: {
+      step: 1,
+      code: 'TUNNEL_UNREACHABLE',
+      message: 'no tunnel answers at http://127.0.0.1:9',
+    },
+  })
+  const { run: tunnel } = await report(own.root, own.runDir, [
+    [declared('DEMO-003'), outcome('failed')],
+  ])
+  assert.equal(tunnel?.exitCode, 4)
+})
+
+test("the run's setup that finds no tunnel is exit code 4: Playwright hands its error on as text, and its code and hint come from net-setup", async () => {
+  const { root, runDir } = project()
+  const nowhere = 'http://127.0.0.1:9'
+  let thrown: Error | undefined
+  try {
+    await setup({ metadata: { turtle: { net: { adminUrl: nowhere } } } })
+  } catch (error) {
+    thrown = error as Error
+  }
+  // What Playwright makes of an error a globalSetup throws
+  const serialized = { message: `${thrown?.name}: ${thrown?.message}`, stack: thrown?.stack }
+
+  try {
+    const { run, out } = await report(root, runDir, [], { errors: [serialized] })
+
+    assert.deepEqual(
+      run?.errors.map(({ code, message }) => [code, message]),
+      [['TUNNEL_UNREACHABLE', `no tunnel answers at ${nowhere}`]],
+    )
+    assert.match(run?.errors[0]?.hint ?? '', /never starts one/)
+    assert.deepEqual([run?.cases, run?.exitCode], [[], 4])
+    assert.match(out, /^TUNNEL_UNREACHABLE: no tunnel answers at http:\/\/127\.0\.0\.1:9$/m)
+  } finally {
+    delete process.env.TURTLE_SETUP_FAILURE
+  }
+})
+
+test('outside turtle run, with no run directory, the console alone', async () => {
+  const { root } = project()
+
+  const { out, run, trace } = await report(root, undefined, [
+    [declared('DEMO-003'), outcome('passed')],
+  ])
+
+  assert.deepEqual([run, trace], [undefined, undefined])
+  assert.equal(
+    out,
+    ['DEMO-003 合成用例三  android-emu  20.0 s', '1 case, 1 passed, 0 failed, 84.2 s', ''].join(
+      '\n',
+    ),
+  )
+})
+
+test('what a case writes to stdout and stderr goes on to the console, as Playwright shows it: turtle warns there of a snapshot of another App version', async () => {
+  const { root, runDir } = project()
+  let out = ''
+  let err = ''
+  const sink = (keep: (text: string) => void) =>
+    new Writable({
+      write(chunk, _encoding, callback) {
+        keep(String(chunk))
+        callback()
+      },
+    })
+  const reporter = new TurtleReporter({
+    runDir,
+    out: sink((text) => (out += text)),
+    err: sink((text) => (err += text)),
+  })
+  reporter.onBegin(fullConfig(root), { allTests: () => [] } as unknown as Suite)
+
+  reporter.onStdOut('a line\n')
+  reporter.onStdErr(Buffer.from('snapshot logged-in is of 2.10.0\n'))
+
+  assert.deepEqual([out, err], ['a line\n', 'snapshot logged-in is of 2.10.0\n'])
+})
+
+test('trace.md: the run, every case in a table, and a section for each failure', async () => {
+  const { root, runDir } = project({ 'DEMO-002': 'stale' })
+  mixedRun(runDir)
+
+  const { trace } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('passed')],
+    [declared('DEMO-002'), outcome('failed')],
+  ])
+
+  assert.match(trace ?? '', /^# turtle run\n/)
+  assert.match(trace ?? '', /^\| DEMO-001 \| 合成用例一 \| android-emu \| 通过 \|/m)
+  assert.match(trace ?? '', /^## DEMO-002 合成用例二$/m)
+  assert.doesNotMatch(trace ?? '', /^## DEMO-001/m)
+})

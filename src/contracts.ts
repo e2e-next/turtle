@@ -65,8 +65,9 @@ export type JudgeMode = 'file' | 'command' | 'api'
  *  case passed-by-ai; trust: passed. This version is strict alone */
 export type Gate = 'strict' | 'advisory' | 'trust'
 
-/** A case's result in run.json (A§3). passed-by-ai is a pass that rests on a verdict */
-export type CaseResult = 'passed' | 'passed-by-ai' | 'failed'
+/** A case's result in run.json (A§3). passed-by-ai is a pass that rests on a verdict; skipped, a
+ *  case that did not run, as those after the first failure under --stop-at-failure */
+export type CaseResult = 'passed' | 'passed-by-ai' | 'failed' | 'skipped'
 
 /** What an executor may spend on a task: the harness holds it to these (A§4.10) */
 export interface Budget {

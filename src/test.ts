@@ -47,7 +47,7 @@ export interface CaseFixtures {
 export type CaseFunction = (fixtures: CaseFixtures) => Promise<void>
 
 /** The annotation with the case id, by which the fixtures and the report find the md */
-const CASE = 'turtle.case'
+export const CASE = 'turtle.case'
 /** The annotation that says where --to-step stopped the case */
 const TO_STEP = 'turtle.to-step'
 

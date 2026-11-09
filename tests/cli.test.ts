@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { main } from '../src/cli.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
+import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import type { Launch } from '../src/run.ts'
 import { TOOLS } from '../src/tools.ts'
 import { version } from '../src/version.ts'
@@ -20,9 +21,23 @@ interface Launched {
   stdoutToStderr: boolean
 }
 
+/** A directory to run turtle in: turtle.config.ts as defineConfig returns it, as far as turtle run
+ *  reads it before Playwright starts */
+function project(): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-cli-'))
+  const turtle = { cases: join(cwd, 'cases'), net: false }
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle } })}\n`,
+  )
+  return cwd
+}
+
 /** main() in process, in a directory of its own, on a fake Playwright that exits with
- *  playwrightExit: its exit code, what it wrote as text, and what it launched */
-async function cli(argv: string[], playwrightExit = 0) {
+ *  playwrightExit, and writes `report` as run.json when there is one, as turtle's reporter does:
+ *  its exit code, what it wrote as text, and what it launched */
+async function cli(argv: string[], playwrightExit = 0, report?: (runDir: string) => RunRecord) {
   let out = ''
   let err = ''
   // The callback is called at once, so everything written is here by the time main() resolves
@@ -36,14 +51,18 @@ async function cli(argv: string[], playwrightExit = 0) {
   const launched: Launched[] = []
   const launch: Launch = (args, env, stdoutToStderr) => {
     launched.push({ args, env, stdoutToStderr })
+    const runDir = env.TURTLE_RUN_DIR!
+    if (report !== undefined)
+      writeFileSync(join(runDir, 'run.json'), JSON.stringify(report(runDir)))
     return playwrightExit
   }
+  const cwd = project()
   const code = await main(
     argv,
     { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) },
-    { launch, cwd: mkdtempSync(join(tmpdir(), 'turtle-cli-')) },
+    { launch, cwd },
   )
-  return { code, out, err, launched }
+  return { code, out, err, launched, cwd }
 }
 
 /** main() in process: its exit code, and what it wrote as text */
@@ -199,6 +218,135 @@ test('a run that fails exits 1, and names its directory all the same', async () 
   const { error } = JSON.parse(json.out)
   assert.equal(error.code, 'ASSERTION_FAILED')
   assert.deepEqual(error.data, { runDir: json.launched[0]!.env.TURTLE_RUN_DIR })
+})
+
+/** run.json of a run of DEMO-001, which passed, and DEMO-002, whose ts is behind its md: passed,
+ *  or failed in step 2, or stopped there by its timeout */
+function runOf(how: 'passed' | 'failed' | 'timedOut') {
+  return (runDir: string): RunRecord => {
+    const demo2: CaseEntry = {
+      id: 'DEMO-002',
+      title: '合成用例二',
+      project: 'android-emu',
+      file: 'tests/DEMO-002.test.ts',
+      result: how === 'passed' ? 'passed' : 'failed',
+      status: how,
+      durationMs: 18_300,
+      steps: [],
+      interrupts: 0,
+      sync: 'stale',
+      tsBehindMd: true,
+      failure:
+        how === 'passed'
+          ? null
+          : {
+              step: 2,
+              action: '点 "Alpha" 这一行',
+              expect: '详情页标题是 "Alpha"',
+              code: how === 'failed' ? 'ASSERTION_FAILED' : null,
+              message:
+                how === 'failed'
+                  ? 'got "Beta" after 5000 ms'
+                  : 'Test timeout of 300000ms exceeded.',
+            },
+      dir: 'DEMO-002/android-emu',
+    }
+    const demo1: CaseEntry = {
+      ...demo2,
+      id: 'DEMO-001',
+      title: '合成用例一',
+      file: 'tests/DEMO-001.test.ts',
+      result: 'passed',
+      status: 'passed',
+      sync: 'synced',
+      tsBehindMd: false,
+      failure: null,
+      dir: 'DEMO-001/android-emu',
+    }
+    const failed = how === 'passed' ? 0 : 1
+    return {
+      startedAt: '2026-11-10T08:00:00.000Z',
+      durationMs: 84_210,
+      runDir,
+      config: {
+        projects: ['android-emu'],
+        workers: 1,
+        timeouts: { case: 300_000 },
+        gate: 'strict',
+      },
+      devices: {},
+      tunnel: null,
+      cases: [demo1, demo2],
+      totals: { cases: 2, passed: 2 - failed, 'passed-by-ai': 0, failed, skipped: 0 },
+      errors: [],
+      exitCode: { passed: 0, failed: 1, timedOut: 3 }[how],
+      modelUsage: null,
+    }
+  }
+}
+
+test('run --json, a run that passed: the envelope has run.json in brief', async () => {
+  const { code, out, launched } = await cli(['run', '--all', '--json'], 0, runOf('passed'))
+  const runDir = launched[0]!.env.TURTLE_RUN_DIR!
+
+  assert.equal(code, 0)
+  assert.deepEqual(JSON.parse(out), {
+    ok: true,
+    data: {
+      runDir,
+      trace: join(runDir, 'trace.md'),
+      totals: { cases: 2, passed: 2, 'passed-by-ai': 0, failed: 0, skipped: 0 },
+      failures: [],
+      tsBehindMd: ['DEMO-002'],
+      errors: [],
+      exitCode: 0,
+    },
+    warnings: [],
+  })
+})
+
+test('run --json, a run that failed: the envelope says which case failed where, and where trace.md is', async () => {
+  const { code, out, launched, cwd } = await cli(['run', '--all', '--json'], 1, runOf('failed'))
+  const runDir = launched[0]!.env.TURTLE_RUN_DIR!
+
+  assert.equal(code, 1)
+  assert.deepEqual(JSON.parse(out), {
+    ok: false,
+    error: {
+      code: 'ASSERTION_FAILED',
+      message: '1 of 2 cases failed: DEMO-002 step 2',
+      hint: `trace.md has each failure, step by step: ${join(relative(cwd, runDir), 'trace.md')}`,
+      data: {
+        runDir,
+        trace: join(runDir, 'trace.md'),
+        totals: { cases: 2, passed: 1, 'passed-by-ai': 0, failed: 1, skipped: 0 },
+        failures: [
+          {
+            id: 'DEMO-002',
+            project: 'android-emu',
+            step: 2,
+            code: 'ASSERTION_FAILED',
+            timedOut: false,
+            message: 'got "Beta" after 5000 ms',
+          },
+        ],
+        tsBehindMd: ['DEMO-002'],
+        errors: [],
+        exitCode: 1,
+      },
+    },
+  })
+})
+
+test('a case its timeout stopped exits 3, which has no code of its own: the envelope says ASSERTION_FAILED', async () => {
+  const json = await cli(['run', '--all', '--json'], 1, runOf('timedOut'))
+  const { error } = JSON.parse(json.out)
+
+  assert.deepEqual(
+    [json.code, error.code, error.message],
+    [3, 'ASSERTION_FAILED', '1 of 2 cases failed: DEMO-002 step 2 (timed out)'],
+  )
+  assert.equal((await cli(['run', '--all'], 1, runOf('timedOut'))).code, 3)
 })
 
 test('run without a selector exits 2 and starts nothing', async () => {
