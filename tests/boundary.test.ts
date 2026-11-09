@@ -126,3 +126,34 @@ test('engine/index.ts has the façade, and hands on what the rest takes from Mob
   assert.equal(engine.defineConfig, defineConfig)
   assert.equal(engine.expect, playwrightExpect)
 })
+
+/** A model SDK, by its name or its scope. turtle calls no model in this version, and once it does,
+ *  judge.ts is where (A§4.13) */
+const MODEL_SDKS = [
+  'ai',
+  '@ai-sdk/*',
+  '@anthropic-ai/*',
+  'openai',
+  '@openai/*',
+  '@google/genai',
+  '@google/generative-ai',
+  '@mistralai/*',
+  'cohere-ai',
+  'ollama',
+  'langchain',
+  '@langchain/*',
+]
+
+const isModelSdk = (name: string) =>
+  MODEL_SDKS.some((sdk) => (sdk.endsWith('/*') ? name.startsWith(sdk.slice(0, -1)) : name === sdk))
+
+test('no model SDK among the dependencies, nor the dev dependencies', () => {
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+  const names = [...Object.keys(dependencies), ...Object.keys(devDependencies)]
+
+  assert.deepEqual(names.filter(isModelSdk), [])
+  // Seeing the packages that are there is what shows that the check would see one more
+  assert.ok(names.includes('mobilewright') && names.includes('typescript'), names.join('\n'))
+})

@@ -16,6 +16,7 @@ import {
   wrapApp,
 } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 
 /** step(n, fn): step n of the md */
@@ -129,15 +130,10 @@ export function createStep({ id, md, hook, toStep, annotations, run }: StepConte
   }
 }
 
-function noExecutor(call: string): never {
-  throw new TurtleError('NO_EXECUTOR', `agent.${call}() takes an executor: there is none yet`, {
-    hint: 'Write the step as code: locators, actions and expect',
-  })
-}
-
+/** On the executor socket, where none is the one executor there is */
 export const agent: CaseFixtures['agent'] = {
-  act: () => noExecutor('act'),
-  explore: () => noExecutor('explore'),
+  act: (goal) => none.act(goal),
+  explore: (goal) => none.explore(goal),
 }
 
 /** Mobilewright's device behind the façade's members: what the device fixture hands on.

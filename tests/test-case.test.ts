@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import { parseCase } from '../src/case/load.ts'
 import type { TurtleMetadata } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
+import { none } from '../src/executor.ts'
 import {
   agent,
   caseIdOf,
@@ -181,9 +182,20 @@ test('TURTLE_TO_STEP does not hide a step the md does not have, nor stop a case 
   assert.deepEqual(annotations, [])
 })
 
-test('agent.act() and agent.explore() fail at once with NO_EXECUTOR', () => {
+test('agent.act() and agent.explore() go to executor none, which fails them at once with NO_EXECUTOR', (t) => {
+  const act = t.mock.method(none, 'act')
+  const explore = t.mock.method(none, 'explore')
+
   assert.throws(() => agent.act('like the first profile'), failsWith('NO_EXECUTOR'))
   assert.throws(() => agent.explore('the settings page'), failsWith('NO_EXECUTOR'))
+  assert.deepEqual(
+    act.mock.calls.map((call) => call.arguments),
+    [['like the first profile']],
+  )
+  assert.deepEqual(
+    explore.mock.calls.map((call) => call.arguments),
+    [['the settings page']],
+  )
 })
 
 test("the device fixture's value has the façade's members first, and the rest from Mobilewright's device", () => {
