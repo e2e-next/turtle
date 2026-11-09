@@ -105,6 +105,7 @@ const HEALTHY: Record<string, string | Buffer | Error> = {
   [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
   [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
   [`-s ${SERIAL} shell dumpsys notification`]: CA_NOTIFIED,
+  [`-s ${SERIAL} shell pm list packages com.example.app`]: 'package:com.example.app\n',
 }
 
 /** adb as on the healthy phone, save for `answers`: an Error fails the call, as adb fails it */
@@ -238,6 +239,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['node', 'ok'],
     ['adb', 'ok'],
     ['device', 'ok'],
+    ['app', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
     ['uiautomation', 'ok'],
@@ -247,6 +249,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['ca', 'ok'],
   ])
   assert.match(row(examined, 'device').detail, /android-emu: Pixel_8_API_35, adb's emulator-5554/)
+  assert.match(row(examined, 'app').detail, /android-emu: com\.example\.app on emulator-5554/)
   assert.match(row(examined, 'mobilecli').detail, /mobilecli version 1\.0\.22/)
   assert.match(row(examined, 'uiautomation').detail, /mobilecli's DeviceServer/)
   assert.match(row(examined, 'recordings').detail, /session clean: 1 recording/)
@@ -317,6 +320,20 @@ test('without its device online, doctor still runs: the device is blocked, and t
     ['recordings', 'ok'],
   ])
   assert.match(row(examined, 'device').detail, /no device of project android-emu is online/)
+})
+
+test("the project's App not on its device is blocked, DEVICE_NOT_READY: a bundleId to change, or an App to install", async () => {
+  const listing = `-s ${SERIAL} shell pm list packages com.example.app`
+  // pm lists each package with the App's id in its own: the App's tests as well
+  for (const listed of ['', 'package:com.example.app.test\n']) {
+    const examined = await examine(deps(project(), { adb: adbOf({ [listing]: listed }) }))
+
+    assert.equal(examined.error?.code, 'DEVICE_NOT_READY')
+    assert.equal(row(examined, 'app').status, 'blocked')
+    assert.match(row(examined, 'app').detail, /com\.example\.app is not installed on emulator-5554/)
+    assert.match(row(examined, 'app').fix ?? '', /bundleId in turtle\.config\.ts/)
+    assert.match(row(examined, 'app').fix ?? '', /install/)
+  }
 })
 
 test('mobilecli that does not run, or cannot write its state directory, is blocked; for Codex, the permission profile that lets it', async () => {
@@ -423,7 +440,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
   assert.equal(offline.verdict, 'ready')
   assert.deepEqual(
     offline.checks.map(({ name }) => name),
-    ['config', 'node', 'adb', 'device', 'mobilecli', 'server', 'uiautomation'],
+    ['config', 'node', 'adb', 'device', 'app', 'mobilecli', 'server', 'uiautomation'],
   )
 })
 

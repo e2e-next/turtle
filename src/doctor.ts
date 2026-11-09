@@ -60,6 +60,8 @@ const CODES: Record<string, ErrorCode> = {
 
 type Found = Omit<Check, 'name'>
 
+type Project = LoadedConfig['projects'][number]
+
 const ok = (detail: string): Found => ({ status: 'ok', detail })
 const degraded = (detail: string, fix: string): Found => ({ status: 'degraded', detail, fix })
 const blocked = (detail: string, fix: string | undefined): Found => ({
@@ -194,6 +196,18 @@ async function occupancy(
     others: [...instrumentations, ...(uiautomator ? ['the uiautomator command'] : [])],
     mobilecli: rows.some((row) => row.includes('com.mobilenext.mobilecli.DeviceServer')),
   }
+}
+
+/** The project's App is on its device, as what the cases launch. pm lists each package with the
+ *  App's id in its own, the App's tests as well, so it is the line of that id alone */
+async function app(adb: Adb, serial: string, { name, use }: Project): Promise<Found> {
+  const listed = String(await adb(['-s', serial, 'shell', 'pm', 'list', 'packages', use.bundleId]))
+  const installed = listed.split('\n').some((line) => line.trim() === `package:${use.bundleId}`)
+  if (installed) return ok(`${name}: ${use.bundleId} on ${serial}`)
+  return blocked(
+    `${name}: ${use.bundleId} is not installed on ${serial}`,
+    "change bundleId in turtle.config.ts to the App's, or install the App first",
+  )
 }
 
 const STOP = "stop it, then check again: turtle stops no other tool's process"
@@ -331,6 +345,7 @@ export async function doctor(
   // The devices of the projects, by their serials: what the checks of a device look at
   const serials = new Set<string>()
   for (const project of config?.projects ?? []) {
+    let serial: string | undefined
     checks.push(
       await check('device', async () => {
         const hint = 'mobilecli devices lists the devices it sees'
@@ -340,12 +355,15 @@ export async function doctor(
         })
         const device = deviceOf(listed, project)
         if (device.platform !== 'android') return ok(`${project.name}: ${device.id}`)
-        const serial = await serialOf(adb, device.id)
+        serial = await serialOf(adb, device.id)
         serials.add(serial)
         const adbs = serial === device.id ? '' : `, adb's ${serial}`
         return ok(`${project.name}: ${device.id}${adbs}`)
       }),
     )
+    // Where the device is online: one that is not, the device's own check says so
+    const online = serial
+    if (online !== undefined) checks.push(await check('app', () => app(adb, online, project)))
   }
   checks.push(
     await check('mobilecli', () =>

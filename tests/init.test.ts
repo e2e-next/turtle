@@ -1,0 +1,200 @@
+// turtle init through main(), in process, each time in an empty directory of the test's own: what
+// it writes from assets/templates, what it adds to .gitignore and AGENTS.md, and what it leaves as
+// it found it.
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { test } from 'node:test'
+import { lintCase } from '../src/case/lint.ts'
+import { main } from '../src/cli.ts'
+
+const template = (name: string) =>
+  readFileSync(new URL(`../assets/templates/${name}`, import.meta.url), 'utf8')
+
+/** The line AGENTS.md sends Codex to the guide with */
+const POINTER =
+  'Working on turtle cases, cases/*.md and their tests? Run `npx turtle agents` first, and ' +
+  'follow the guide it prints.'
+
+/** main() in process, in `cwd`: its exit code, and what it wrote as text */
+async function turtle(cwd: string, ...argv: string[]) {
+  let out = ''
+  let err = ''
+  const collect = (keep: (text: string) => void): Writable =>
+    new Writable({
+      write(chunk, _encoding, callback) {
+        keep(String(chunk))
+        callback()
+      },
+    })
+  const io = { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) }
+  const code = await main(argv, io, { cwd })
+  return { code, out, err }
+}
+
+const empty = () => mkdtempSync(join(tmpdir(), 'turtle-init-'))
+const read = (cwd: string, path: string) => readFileSync(join(cwd, path), 'utf8')
+
+test('in an empty directory: the config and the interrupt registry to fill in, an example case, tests/ and scenarios/, and .gitignore; the next step last', async () => {
+  const cwd = empty()
+
+  const { code, out, err } = await turtle(cwd, 'init')
+
+  assert.deepEqual([code, err], [0, ''])
+  assert.equal(read(cwd, 'turtle.config.ts'), template('turtle.config.ts'))
+  assert.equal(read(cwd, 'interrupts.ts'), template('interrupts.ts'))
+  assert.equal(read(cwd, 'cases/EXAMPLE-001.md'), template('EXAMPLE-001.md'))
+  assert.ok(existsSync(join(cwd, 'tests')) && existsSync(join(cwd, 'scenarios')))
+  assert.equal(read(cwd, '.gitignore'), '.turtle/\nruns/\n')
+  // No agent's files without --claude or --codex
+  for (const path of ['.claude', '.agents', '.codex', 'AGENTS.md']) {
+    assert.equal(existsSync(join(cwd, path)), false, path)
+  }
+  const lines = out.trimEnd().split('\n')
+  assert.deepEqual(lines.slice(0, -1), [
+    'created turtle.config.ts',
+    'created interrupts.ts',
+    'created cases/EXAMPLE-001.md',
+    'created tests/',
+    'created scenarios/',
+    'created .gitignore',
+  ])
+  assert.match(lines.at(-1)!, /turtle\.config\.ts.*then run npx turtle doctor$/)
+})
+
+test('--json: what init created, added to and skipped', async () => {
+  const cwd = empty()
+  writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n')
+  writeFileSync(join(cwd, 'interrupts.ts'), 'mine\n')
+
+  const { code, out } = await turtle(cwd, 'init', '--json')
+
+  assert.equal(code, 0)
+  const { ok, data } = JSON.parse(out)
+  assert.equal(ok, true)
+  assert.deepEqual(data, {
+    created: ['turtle.config.ts', 'cases/EXAMPLE-001.md', 'tests/', 'scenarios/'],
+    appended: ['.gitignore'],
+    skipped: ['interrupts.ts'],
+  })
+})
+
+test('a file or directory there already stays as it is, and init says it skipped it', async () => {
+  const cwd = empty()
+  writeFileSync(join(cwd, 'turtle.config.ts'), 'mine\n')
+  mkdirSync(join(cwd, 'cases'))
+  writeFileSync(join(cwd, 'cases', 'EXAMPLE-001.md'), 'mine too\n')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(join(cwd, 'tests', 'A-001.test.ts'), 'a test\n')
+
+  const { code, out } = await turtle(cwd, 'init')
+
+  assert.equal(code, 0)
+  assert.equal(read(cwd, 'turtle.config.ts'), 'mine\n')
+  assert.equal(read(cwd, 'cases/EXAMPLE-001.md'), 'mine too\n')
+  assert.equal(read(cwd, 'tests/A-001.test.ts'), 'a test\n')
+  assert.equal(read(cwd, 'interrupts.ts'), template('interrupts.ts'))
+  assert.match(out, /^skipped turtle\.config\.ts: it exists, and init overwrites nothing$/m)
+  assert.match(out, /^skipped cases\/EXAMPLE-001\.md: /m)
+  assert.match(out, /^skipped tests\/: /m)
+  assert.match(out, /^created interrupts\.ts$/m)
+})
+
+test('.gitignore and AGENTS.md get the lines they lack, at their end after a blank line, and once', async () => {
+  const cwd = empty()
+  // Without a newline at its end
+  writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n.turtle/')
+  writeFileSync(join(cwd, 'AGENTS.md'), '# Agents\n\nBe brief.\n')
+
+  const first = await turtle(cwd, 'init', '--codex')
+
+  assert.equal(first.code, 0)
+  assert.equal(read(cwd, '.gitignore'), 'node_modules/\n.turtle/\n\nruns/\n')
+  assert.equal(read(cwd, 'AGENTS.md'), `# Agents\n\nBe brief.\n\n${POINTER}\n`)
+  assert.match(first.out, /^added to \.gitignore: runs\/$/m)
+  assert.match(first.out, /^added to AGENTS\.md: /m)
+
+  const again = await turtle(cwd, 'init', '--codex')
+
+  assert.equal(again.code, 0)
+  assert.equal(read(cwd, '.gitignore'), 'node_modules/\n.turtle/\n\nruns/\n')
+  assert.equal(read(cwd, 'AGENTS.md'), `# Agents\n\nBe brief.\n\n${POINTER}\n`)
+  assert.match(again.out, /^skipped \.gitignore: it has \.turtle\/ and runs\/ already$/m)
+  assert.match(again.out, /^skipped AGENTS\.md: it has the line already$/m)
+})
+
+test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line that sends the agent to turtle's guide", async () => {
+  const cwd = empty()
+
+  const { code, out } = await turtle(cwd, 'init', '--claude')
+
+  assert.equal(code, 0)
+  const skill = read(cwd, '.claude/skills/turtle/SKILL.md')
+  assert.equal(skill, template('SKILL.md'))
+  const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skill) ?? []
+  assert.match(front ?? '', /^name: turtle$/m)
+  assert.match(front ?? '', /^description: .*cases\/\*\.md.*run and fix/m)
+  // A pointer, not a copy of the guide (spec, revision 7)
+  assert.equal(body?.trim(), 'Run `npx turtle agents` first, and follow the guide it prints.')
+  assert.match(out, /^created \.claude\/skills\/turtle\/SKILL\.md$/m)
+  for (const path of ['.agents', '.codex', 'AGENTS.md']) {
+    assert.equal(existsSync(join(cwd, path)), false, path)
+  }
+})
+
+test("--codex: the same Skill in .agents/skills, the line in AGENTS.md, and mobilecli's permission profile in .codex/config.toml, which Codex reads in a project it trusts", async () => {
+  const cwd = empty()
+
+  const { code, out } = await turtle(cwd, 'init', '--codex')
+
+  assert.equal(code, 0)
+  assert.equal(read(cwd, '.agents/skills/turtle/SKILL.md'), template('SKILL.md'))
+  assert.equal(read(cwd, 'AGENTS.md'), `${POINTER}\n`)
+  // The profile T11b runs Codex with: the workspace, the network, and ~/.mobilecli to write
+  const config = read(cwd, '.codex/config.toml')
+  assert.match(config, /^default_permissions = "turtle"$/m)
+  assert.match(config, /^\[permissions\.turtle\]\nextends = ":workspace"$/m)
+  assert.match(config, /^\[permissions\.turtle\.network\]\nenabled = true$/m)
+  assert.match(config, /^\[permissions\.turtle\.filesystem\]\n"~\/\.mobilecli" = "write"$/m)
+  assert.match(out, /^created \.agents\/skills\/turtle\/SKILL\.md$/m)
+  assert.match(out, /^created AGENTS\.md$/m)
+  assert.match(out, /^created \.codex\/config\.toml$/m)
+  assert.match(out, /only in a project it trusts/)
+  assert.equal(existsSync(join(cwd, '.claude')), false)
+})
+
+test("the config's placeholders say what to change: the project's device and App, launchActivity if need be, the interrupt registry; net is an example in a comment", () => {
+  const config = template('turtle.config.ts')
+
+  assert.match(config, /^import \{ defineConfig \} from 'turtle-use'$/m)
+  assert.match(config, /\/\/ .*device.*\n\s+device: \{ type: 'emulator', name: \/Pixel\/ \},/)
+  assert.match(config, /\/\/ .*package name\n\s+bundleId: 'com\.example\.app',/)
+  assert.match(config, /\/\/ Optional: .*\n\s+\/\/ launchActivity: /)
+  assert.match(
+    config,
+    /\/\/ .*interrupt registry.*\n(?:\s+\/\/.*\n)*\s+interrupts: 'interrupts\.ts',/,
+  )
+  assert.match(
+    config,
+    /^\s+\/\/ net: \{ adminUrl: 'http:\/\/127\.0\.0\.1:8000', session: '[^']+' \},$/m,
+  )
+
+  const registry = template('interrupts.ts')
+  assert.match(registry, /^import type \{ Interrupt \} from 'turtle-use'$/m)
+  assert.match(registry, /^export const interrupts: Interrupt\[\] = \[\n(?:\s+\/\/.*\n)*\]\n$/m)
+})
+
+test("the example case passes lint against the config's project, with no warning either", () => {
+  const [, project] = /name: '([^']+)'/.exec(template('turtle.config.ts')) ?? []
+
+  assert.deepEqual(
+    lintCase(template('EXAMPLE-001.md'), {
+      name: 'EXAMPLE-001',
+      projects: [project!],
+      root: empty(),
+    }),
+    [],
+  )
+})

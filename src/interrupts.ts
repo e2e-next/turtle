@@ -4,6 +4,7 @@
 import { pathToFileURL } from 'node:url'
 import type { Interrupt } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { willImport } from './load-config.ts'
 
 /** The registry the file exports, and none without a file. One that does not load is
  *  CONFIG_INVALID, with why: a session loads it as Node does, which strips its types and
@@ -11,6 +12,7 @@ import { TurtleError } from './errors.ts'
 export async function loadInterrupts(file: string | undefined): Promise<readonly Interrupt[]> {
   if (file === undefined) return []
   let loaded: { interrupts?: unknown }
+  willImport(file)
   try {
     loaded = await import(pathToFileURL(file).href)
   } catch (error) {

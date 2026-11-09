@@ -1,0 +1,13 @@
+# turtle drives the device through mobilecli, which writes its lock and its server's state in
+# ~/.mobilecli and reaches the device over the network: the workspace sandbox, with those two.
+# Codex reads this file only in a project it trusts.
+default_permissions = "turtle"
+
+[permissions.turtle]
+extends = ":workspace"
+
+[permissions.turtle.network]
+enabled = true
+
+[permissions.turtle.filesystem]
+"~/.mobilecli" = "write"

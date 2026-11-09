@@ -1,7 +1,7 @@
 // turtle.config.ts outside a run, for the commands that read it. Node strips its types, by default
 // since 22.18, and what it exports is what turtle's defineConfig returned: the Playwright config,
 // with turtle's own fields in metadata.turtle.
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { TurtleMetadata } from './config.ts'
@@ -22,6 +22,17 @@ export interface LoadedConfig {
       deviceId?: string
     }
   }[]
+}
+
+/** The user's modules turtle has Node import itself, by their real paths, as Node names them:
+ *  turtle.config.ts and the interrupt registry. Where the package.json above one names no "type",
+ *  Node warns that it parsed the module twice; the CLI drops that (cli.ts), which every command
+ *  reading them, every call of a session, would print otherwise */
+export const userModules = new Set<string>()
+
+/** Notes a module of the user's that turtle is about to import, where it is there to import */
+export function willImport(file: string): void {
+  if (existsSync(file)) userModules.add(realpathSync(file))
 }
 
 /** What Node said, and where it stopped when it says: a syntax error's stack starts with the file
@@ -47,6 +58,7 @@ export async function loadConfig(dir: string): Promise<LoadedConfig> {
     })
   }
   let exported: { default?: Partial<LoadedConfig> | null }
+  willImport(file)
   try {
     exported = await import(pathToFileURL(file).href)
   } catch (error) {

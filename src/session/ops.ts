@@ -151,7 +151,7 @@ async function call(
 type Project = LoadedConfig['projects'][number]
 
 /** The project named, else the one there is */
-function projectOf({ projects }: LoadedConfig, name: string | undefined): Project {
+export function projectOf({ projects }: LoadedConfig, name: string | undefined): Project {
   const project =
     name === undefined
       ? projects.length === 1

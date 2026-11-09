@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { main } from '../src/cli.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
@@ -474,6 +474,48 @@ test("the CLI drops Node's warning that type stripping is experimental, and Node
       '',
     ].join('\n'),
   )
+})
+
+/** A package of its own whose package.json names no "type", with one ESM module in it: Node warns
+ *  that it parsed the module twice, once a package */
+function typeless(name: string, source: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-typeless-'))
+  writeFileSync(join(dir, 'package.json'), '{}\n')
+  writeFileSync(join(dir, name), source)
+  return dir
+}
+
+test("the CLI drops Node's warning of a package.json without a type for turtle.config.ts and the interrupt registry, which turtle loads itself, and for no other module", () => {
+  const config = typeless('turtle.config.ts', 'export default { metadata: { turtle: {} } }\n')
+  const registry = join(typeless('registry.ts', 'export const interrupts = []\n'), 'registry.ts')
+  const other = join(typeless('other.ts', 'export const other = 1\n'), 'other.ts')
+  const src = (module: string) => new URL(`../src/${module}`, import.meta.url).href
+  const stderr = (drop: boolean) => {
+    const script = [
+      "const node = process.listeners('warning')",
+      "process.removeAllListeners('warning')",
+      `const { dropTypeStrippingWarning } = await import('${src('cli.ts')}')`,
+      `const { loadConfig } = await import('${src('load-config.ts')}')`,
+      `const { loadInterrupts } = await import('${src('interrupts.ts')}')`,
+      'await new Promise((resolve) => setTimeout(resolve))',
+      "for (const handler of node) process.on('warning', handler)",
+      drop ? 'dropTypeStrippingWarning()' : '',
+      `await loadConfig(${JSON.stringify(config)})`,
+      `await loadInterrupts(${JSON.stringify(registry)})`,
+      `await import(${JSON.stringify(pathToFileURL(other).href)})`,
+    ].join('\n')
+    return spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+      encoding: 'utf8',
+    }).stderr
+  }
+  const warned = (text: string) =>
+    [...text.matchAll(/\[MODULE_TYPELESS_PACKAGE_JSON\] Warning: Module type of (\S+)/g)].map(
+      ([, url]) => basename(fileURLToPath(url!)),
+    )
+
+  // Without the filter, Node warns of each, as their packages are three
+  assert.deepEqual(warned(stderr(false)), ['turtle.config.ts', 'registry.ts', 'other.ts'])
+  assert.deepEqual(warned(stderr(true)), ['other.ts'])
 })
 
 test('the turtle command ends once its output is out, whatever it leaves open', () => {

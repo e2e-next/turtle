@@ -4,10 +4,13 @@
 // options it takes.
 import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import type { SyncOptions } from './case/sync.ts'
 import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
+import { type InitOptions, init } from './init.ts'
+import { userModules } from './load-config.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
 import type { ActParams, Deps as SessionDeps } from './session/ops.ts'
 import { type SnapshotOptions, snapshot } from './snapshot.ts'
@@ -64,6 +67,8 @@ const syncModule = () => import('./case/sync.ts')
 const triageModule = () => import('./report/triage.ts')
 /** doctor, by its command alone: it lists the devices through Mobilewright's driver */
 const doctorModule = () => import('./doctor.ts')
+/** device, by its command alone: it finds the device through Mobilewright's driver as well */
+const deviceModule = () => import('./device.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -84,6 +89,14 @@ interface SessionOptions {
 }
 
 const COMMANDS: readonly Command[] = [
+  {
+    name: 'init',
+    summary:
+      '[--claude] [--codex]: start a project here: the config to fill in, an example case, and a ' +
+      'Skill for the agent named',
+    options: { claude: { type: 'boolean' }, codex: { type: 'boolean' } },
+    run: (values, { deps }) => init(values as InitOptions, deps),
+  },
   {
     name: 'doctor',
     summary: 'whether turtle can work here, check by check: ready, degraded or blocked',
@@ -149,6 +162,16 @@ const COMMANDS: readonly Command[] = [
     options: { serial: { type: 'string' }, force: { type: 'boolean' } },
     takesArgs: true,
     run: (values, { deps, args }) => snapshot(args, values as SnapshotOptions, deps),
+  },
+  {
+    name: 'device',
+    summary:
+      "prepare [--project p]: point the device's proxy at tunnel, and put tunnel's CA in its " +
+      'Downloads, to install from Settings',
+    options: { project: { type: 'string' } },
+    takesArgs: true,
+    run: async (values, { deps, args }) =>
+      (await deviceModule()).device(args, values as { project?: string }, deps),
   },
   {
     name: 'session',
@@ -364,15 +387,22 @@ export async function main(
 
 /** Node warns, once, that its type stripping is experimental, the first time it loads a .ts file:
  *  turtle.config.ts, for the commands that read it. The warning is about Node, and nothing the user
- *  can act on, so it is dropped; every other warning goes on to the handlers Node installed, which
+ *  can act on, so it is dropped. So is the one that the package.json above turtle.config.ts or the
+ *  interrupt registry names no "type": `npm i turtle-use` writes one without, and setting it could
+ *  break a project's CommonJS. Every other warning goes on to the handlers Node installed, which
  *  print it as ever */
 export function dropTypeStrippingWarning(): void {
   const handlers = process.listeners('warning')
   process.removeAllListeners('warning')
-  process.on('warning', (warning) => {
+  process.on('warning', (warning: Error & { code?: string }) => {
     const typeStripping =
       warning.name === 'ExperimentalWarning' && warning.message.startsWith('Type Stripping ')
-    if (!typeStripping) for (const handler of handlers) handler(warning)
+    const [url] = /file:\/\/\S+/.exec(warning.message) ?? []
+    const typeless =
+      warning.code === 'MODULE_TYPELESS_PACKAGE_JSON' &&
+      url !== undefined &&
+      userModules.has(fileURLToPath(url))
+    if (!typeStripping && !typeless) for (const handler of handlers) handler(warning)
   })
 }
 
