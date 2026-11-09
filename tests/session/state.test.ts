@@ -107,8 +107,11 @@ test('-s names a session: one that is not there is SESSION_NOT_FOUND, and so is 
   assert.throws(() => findSession(cwd, 'abcdef'), failsWith('SESSION_NOT_FOUND'))
   assert.throws(() => findSession(cwd, session.id), failsWith('SESSION_NOT_FOUND'))
   assert.equal(findSession(cwd, session.id, { closed: true }).id, session.id)
-  // Without -s, closed ones never count
-  assert.throws(() => findSession(cwd, undefined, { closed: true }), failsWith('SESSION_NOT_FOUND'))
+  // Without -s and none open, a closed one counts only where closed ones do: the one closed last
+  assert.throws(() => findSession(cwd, undefined), failsWith('SESSION_NOT_FOUND'))
+  const later = createSession(cwd, { ...OPENED, startedAt: '2026-11-09T05:00:00.000Z' })
+  saveSession(cwd, { ...later, closedAt: '2026-11-09T06:40:00.000Z' })
+  assert.equal(findSession(cwd, undefined, { closed: true }).id, later.id)
 })
 
 test("refs.json is the last observe's refs: a ref not in it is STALE_REF, whose hint is to observe again", () => {

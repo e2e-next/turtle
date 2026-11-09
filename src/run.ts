@@ -38,11 +38,12 @@ export const launchPlaywright: Launch = (args, env, stdoutToStderr) => {
 /** text as a pattern that matches it and nothing else */
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Runs the selected cases, and returns the run's directory */
+/** Runs the selected cases. The cases are told the directory their evidence goes in, which none
+ *  writes yet: till one does, the run does not name a directory that is not there */
 export function run(
   options: RunOptions,
   { launch, json }: { launch: Launch; json: boolean },
-): { runDir: string } {
+): void {
   const selected = [options.case !== undefined, options.tags !== undefined, options.all === true]
   if (selected.filter(Boolean).length !== 1) {
     throw new TurtleError('USAGE', 'turtle run takes one of --case <id>, --tags a,b or --all', {
@@ -79,8 +80,6 @@ export function run(
   if (exitCode !== 0) {
     throw new TurtleError('ASSERTION_FAILED', `playwright test exited with ${exitCode}`, {
       hint: "Playwright's output says which test failed, and why",
-      data: { runDir },
     })
   }
-  return { runDir }
 }

@@ -5,6 +5,14 @@ export { defineConfig } from 'mobilewright'
 // Playwright's own, for plain values: Mobilewright's takes its own locators, not the façade's
 export { expect } from '@playwright/test'
 export type { Hook } from './hook.ts'
-export { type AppTarget, literal, wrap, wrapApp, type Wrapped } from './mobilewright.ts'
+export {
+  type AppTarget,
+  escapeInvisible,
+  literal,
+  wrap,
+  wrapApp,
+  type Wrapped,
+} from './mobilewright.ts'
 export { expectTimeout, failSoftly } from './playwright.ts'
+export { isTextField } from './tree.ts'
 export type * from './types.ts'

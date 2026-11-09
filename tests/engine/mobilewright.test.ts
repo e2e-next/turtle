@@ -10,7 +10,15 @@ import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import type { Adb } from '../../src/engine/android.ts'
-import { connect, type Driver, listDevices, wrap, wrapApp } from '../../src/engine/mobilewright.ts'
+import {
+  connect,
+  deviceNotReady,
+  type Driver,
+  listDevices,
+  literal,
+  wrap,
+  wrapApp,
+} from '../../src/engine/mobilewright.ts'
 import type { Locator } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
@@ -96,6 +104,37 @@ test('describe() is the code that built the locator', async () => {
   ]
 
   for (const [locator, code] of expected) assert.equal(locator.describe(), code)
+})
+
+test('literal() writes what nobody can see as an escape, and is still a literal of the same string', () => {
+  const values = [
+    'Tap me\uFE0F',
+    'zero\u200Bwidth',
+    'joiner\u200D',
+    '\uFEFFmark',
+    'soft\u00ADhyphen',
+    'variant\u{E0100}',
+    'next line\u0085',
+    'line\u2028separator',
+    `it's "new"\n\\`,
+  ]
+
+  assert.deepEqual(values.map(literal), [
+    "'Tap me\\uFE0F'",
+    "'zero\\u200Bwidth'",
+    "'joiner\\u200D'",
+    "'\\uFEFFmark'",
+    "'soft\\u00ADhyphen'",
+    "'variant\\u{E0100}'",
+    "'next line\\u0085'",
+    "'line\\u2028separator'",
+    `'it\\'s "new"\\n\\\\'`,
+  ])
+  for (const value of values) assert.equal(new Function(`return ${literal(value)}`)(), value)
+  // What one sees stays as it is: an accent that combines, an emoji, Chinese
+  for (const value of ['Cafe\u0301', 'Delta 🙂', '中文字']) {
+    assert.equal(literal(value), `'${value}'`)
+  }
 })
 
 test('a composed locator matches what the same Mobilewright locator matches', async () => {
@@ -619,4 +658,52 @@ test('listDevices() is what the driver lists for the platform', async () => {
   driver.devices = [pixel, { ...pixel, id: 'iPhone', name: 'iPhone', platform: 'ios' }]
 
   assert.deepEqual(await listDevices('android', driver as unknown as Driver), [pixel])
+})
+
+test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READY, with what it said; nothing else is", () => {
+  const hint = 'Open the session again'
+  for (const said of [
+    'RPC call "device.dump.ui" timed out after 30000ms',
+    'Connection to ws://localhost:12000/ws timed out',
+    'Failed to connect to ws://localhost:12000/ws: connect ECONNREFUSED 127.0.0.1:12000',
+    'WebSocket connection closed (code=1006, reason=no reason)',
+    'WebSocket is not connected',
+  ]) {
+    const error = deviceNotReady(new Error(said), hint)
+
+    assert.ok(error instanceof TurtleError, said)
+    assert.deepEqual(
+      [error.code, error.hint, error.data],
+      ['DEVICE_NOT_READY', hint, { error: said }],
+    )
+  }
+  for (const failure of [
+    new TypeError("Cannot read properties of undefined (reading 'children')"),
+    new Error('RPC call "device.dump.ui" failed'),
+    new Error('device server dump.ui: agent error -32000: no window'),
+    new Error('Locator: no matching element found after 5000ms'),
+    new TurtleError('STALE_REF', 'e3 is not a ref of the last observe'),
+    'RPC call "device.dump.ui" timed out after 30000ms',
+  ]) {
+    assert.equal(deviceNotReady(failure, hint), undefined, String(failure))
+  }
+})
+
+test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVICE_NOT_READY that says what it needs', () => {
+  const said = [
+    'Command failed: /p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64 devices',
+    'claim spawn lock: mkdir /Users/ada/.mobilecli/spawn.lock: operation not permitted',
+    '',
+  ].join('\n')
+
+  const error = deviceNotReady(new Error(said), 'Open the session again')
+
+  assert.ok(error instanceof TurtleError)
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.deepEqual(error.data, { error: said })
+  assert.match(error.hint ?? '', /write access to ~\/\.mobilecli/)
+  assert.match(error.hint ?? '', /danger-full-access/)
+  // Before mobilecli has ever run, its directory is not there to put the lock in
+  const first = 'create daemon dir: mkdir /Users/ada/.mobilecli: operation not permitted'
+  assert.equal(deviceNotReady(new Error(first), 'Open the session again')?.hint, error.hint)
 })

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { main } from '../../src/cli.ts'
@@ -69,15 +70,18 @@ function project(): string {
 }
 
 /** The phone and what a call reaches it with: each call gets a driver of its own, on the screen as
- *  the last call left it; a tap shows `afterTap`, when there is one */
+ *  the last call left it; a tap shows `afterTap`, when there is one, and `broken` breaks the
+ *  driver, as a device out of reach does */
 function phone(screen: ViewNode[] = VIEWS) {
   const state = {
     screen,
     afterTap: undefined as ViewNode[] | undefined,
+    broken: undefined as ((driver: FakeDriver) => void) | undefined,
     listed: [...OTHERS, PIXEL],
     /** Every call's driver, in order */
     drivers: [] as FakeDriver[],
-    server: { ensured: [] as string[], stops: 0 },
+    /** `running`, the pid of a server turtle started and cannot stop */
+    server: { ensured: [] as string[], stops: 0, running: undefined as number | undefined },
   }
   const adb = fakeAdb({
     devices: devices('emulator-5554 device'),
@@ -93,6 +97,7 @@ function phone(screen: ViewNode[] = VIEWS) {
         state.screen = state.afterTap
         driver.show(state.screen)
       }
+      state.broken?.(driver)
       state.drivers.push(driver)
       return driver as unknown as Driver
     },
@@ -102,7 +107,8 @@ function phone(screen: ViewNode[] = VIEWS) {
       },
       stop: async () => {
         state.server.stops += 1
-        return true
+        const { running } = state.server
+        return running === undefined ? ('stopped' as const) : { running }
       },
     },
   }
@@ -252,7 +258,47 @@ test("session open with no device of the project's online is DEVICE_NOT_READY, a
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
 })
 
-test('observe: the outline with its refs and its hash, and refs.json; the same screen again is unchanged, without the outline, unless --full', async () => {
+test('session open: a driver that cannot reach the device is DEVICE_NOT_READY, whose hint has no session to close; mobilecli kept out of ~/.mobilecli says what it needs', async () => {
+  const cwd = project()
+  const on = phone()
+  const refused =
+    'Failed to connect to ws://localhost:12000/ws: connect ECONNREFUSED 127.0.0.1:12000'
+  on.state.broken = (driver) => {
+    driver.connect = async () => {
+      throw new Error(refused)
+    }
+  }
+
+  const { code, error } = await json(cwd, on, 'session', 'open')
+
+  assert.deepEqual([code, error.code, error.data], [4, 'DEVICE_NOT_READY', { error: refused }])
+  assert.match(error.hint, /turtle session open again/)
+  assert.doesNotMatch(error.hint, /session close/)
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+
+  const sandboxed = phone()
+  const lock = [
+    'Command failed: /m/mobilecli-darwin-arm64 devices',
+    'claim spawn lock: mkdir /Users/ada/.mobilecli/spawn.lock: operation not permitted',
+    '',
+  ].join('\n')
+  sandboxed.state.broken = (driver) => {
+    driver.listDevices = async () => {
+      throw new Error(lock)
+    }
+  }
+
+  const blocked = await json(project(), sandboxed, 'session', 'open')
+
+  assert.deepEqual(
+    [blocked.code, blocked.error.code, blocked.error.data],
+    [4, 'DEVICE_NOT_READY', { error: lock }],
+  )
+  assert.match(blocked.error.hint, /~\/\.mobilecli/)
+  assert.deepEqual(sandboxed.state.server.ensured, [])
+})
+
+test('observe: the outline with its refs and its hash, and refs.json; the same screen again is unchanged, with its refs but without the outline, unless --full', async () => {
   const { cwd, on, id } = await opened()
 
   const first = await json(cwd, on, 'observe')
@@ -277,7 +323,7 @@ test('observe: the outline with its refs and its hash, and refs.json; the same s
   assert.equal(sessionFile(cwd, id).hash, hash)
 
   const again = await json(cwd, on, 'observe')
-  assert.deepEqual(again.data, { hash, unchanged: true, interrupted: [], screenshot: null })
+  assert.deepEqual(again.data, { hash, unchanged: true, interrupted: [], refs, screenshot: null })
   const full = await json(cwd, on, 'observe', '--full')
   assert.deepEqual([full.data.unchanged, full.data.outline], [false, outline])
 
@@ -294,6 +340,20 @@ test('observe: the outline with its refs and its hash, and refs.json; the same s
   )
   assert.deepEqual(lines[2]?.args, {})
   assert.deepEqual(lines[3]?.args, { full: true })
+})
+
+test('observe of a screen with nothing to list says so, and to observe again, the same screen again too; with --json the outline is empty, and so are the refs', async () => {
+  const { cwd, on } = await opened()
+  // A root with nothing to say, as the tree is while the screen changes
+  on.state.screen = screenOf()
+  const empty = 'empty: nothing to list, the screen may be changing: observe again'
+  // The hash of an outline with no lines
+  const hash = 'e3b0c44298fc'
+
+  assert.equal((await turtle(cwd, on, 'observe')).out, `${empty}\nhash: ${hash}\n`)
+  assert.equal((await turtle(cwd, on, 'observe')).out, `${empty}\nhash: ${hash}\n`)
+  const { data } = await json(cwd, on, 'observe', '--full')
+  assert.deepEqual([data.outline, data.refs, data.hash], ['', {}, hash])
 })
 
 test('observe handles the interrupts it finds, says which, and outlines the screen behind them', async () => {
@@ -497,6 +557,47 @@ test('a ref the last observe did not give is STALE_REF: recorded, and no device 
   assert.equal((await json(cwd, on, 'act', 'tap', CHATS)).error.code, 'STALE_REF')
 })
 
+test('a device that stops answering mid-call is DEVICE_NOT_READY, with what the driver said, recorded, and its hint starts a new session', async () => {
+  const { cwd, on, id } = await opened()
+  const said = 'RPC call "device.dump.ui" timed out after 30000ms'
+  on.state.broken = (driver) => {
+    driver.getViewHierarchy = async () => {
+      throw new Error(said)
+    }
+  }
+
+  const { code, error } = await json(cwd, on, 'observe')
+  const text = await turtle(cwd, on, 'observe')
+
+  assert.deepEqual([code, error.code, error.data], [4, 'DEVICE_NOT_READY', { error: said }])
+  assert.match(error.hint, new RegExp(`^turtle session close -s ${id}, then turtle session open`))
+  assert.equal(text.code, 4)
+  assert.match(text.err, /^DEVICE_NOT_READY: /)
+  assert.doesNotMatch(text.err, /^\s+at /m)
+  assert.deepEqual(
+    transcript(cwd, id)
+      .slice(-2)
+      .map(({ op, ok, code }) => [op, ok, code]),
+    [
+      ['observe', false, 'DEVICE_NOT_READY'],
+      ['observe', false, 'DEVICE_NOT_READY'],
+    ],
+  )
+})
+
+test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
+  const { cwd, on, id } = await opened()
+  on.state.broken = (driver) => {
+    driver.getViewHierarchy = async () => {
+      throw new TypeError("Cannot read properties of undefined (reading 'children')")
+    }
+  }
+
+  await assert.rejects(json(cwd, on, 'observe'), TypeError)
+  const { op, ok, code } = transcript(cwd, id).at(-1)!
+  assert.deepEqual([op, ok, code], ['observe', false, null])
+})
+
 test('expect: one check through the matchers, whose expect line is echoed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
@@ -522,10 +623,15 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
     await echo('containText', TITLE, 'Tab'),
     "await expect(screen.getByTestId('heading_text')).toContainText('Tab')",
   )
+  // A row has no text of its own: it reads the texts it holds
+  assert.equal(
+    await echo('containText', 'e7', 'Ada'),
+    "await expect(screen.getByTestId('row').nth(0)).toContainText('Ada')",
+  )
   assert.deepEqual(transcript(cwd, id).at(-1)?.args, {
     matcher: 'containText',
-    ref: TITLE,
-    expected: 'Tab',
+    ref: 'e7',
+    expected: 'Ada',
   })
 })
 
@@ -618,6 +724,30 @@ test('session close: the session is closed, and the server turtle started stops 
   )
 })
 
+test('session close: a server turtle started and cannot stop, as from a sandbox without network, it names with its pid and what to do; the session closes all the same', async () => {
+  const { cwd, on, id } = await opened()
+  on.state.server.running = 4242
+
+  const text = await turtle(cwd, on, 'session', 'close')
+
+  assert.equal(text.code, 0)
+  assert.equal(
+    text.out,
+    `closed ${id}, but the mobilecli server turtle started still runs, pid 4242\n` +
+      'hint: kill 4242, from outside any sandbox\n',
+  )
+  assert.notEqual(sessionFile(cwd, id).closedAt, null)
+
+  const other = (await json(cwd, on, 'session', 'open')).data.sessionId
+  const { data } = await json(cwd, on, 'session', 'close')
+
+  assert.deepEqual(data, {
+    sessionId: other,
+    serverStopped: false,
+    serverRunning: { pid: 4242, hint: 'kill 4242, from outside any sandbox' },
+  })
+})
+
 test('session list: every session, open or closed', async () => {
   const { cwd, on, id } = await opened()
   const other = (await json(cwd, on, 'session', 'open')).data.sessionId
@@ -647,7 +777,7 @@ function runIn(cwd: string, on: Phone, launch: Launch, ...argv: string[]): Promi
   return main(argv, { stdout: drop(), stderr: drop() }, { cwd, launch, ...on.deps })
 }
 
-test('turtle run -s records the run in the transcript, with its run directory, passed or failed; an unknown session runs nothing', async () => {
+test('turtle run -s records the run in the transcript, passed or failed, and no run directory, which nothing writes yet; an unknown session runs nothing', async () => {
   const { cwd, on, id } = await opened()
   let exit = 1
   let launched = 0
@@ -671,10 +801,10 @@ test('turtle run -s records the run in the transcript, with its run directory, p
       [{ case: 'APP-NAV-001', 'stop-at-failure': true }, true, null, null, null],
     ],
   )
-  for (const { runDir } of runs) assert.match(runDir ?? '', /\/runs\/\d{4}-\d\d-\d\dT/)
+  for (const line of runs) assert.equal('runDir' in line, false)
 })
 
-test('session report: the time from the first call to the last, the calls by command, whether the first run passed', async () => {
+test('session report: the time from the first call to the last, the calls by command, whether the first whole run passed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
   await json(cwd, on, 'act', 'tap', CHATS)
@@ -696,11 +826,25 @@ test('session report: the time from the first call to the last, the calls by com
   assert.match(
     out,
     new RegExp(
-      `^session ${id}: \\d+ s from the first call to the last\ncalls: open 1, observe 1, act 2, run 1, close 1\nfirst run: passed\n$`,
+      `^session ${id}: \\d+ s from the first call to the last\ncalls: open 1, observe 1, act 2, run 1, close 1\nfirst whole run \\(without --to-step\\): passed\n$`,
     ),
   )
   // The report is no call of the session's
   assert.equal(transcript(cwd, id).length, lines.length)
+})
+
+test('session report without -s reads the one session open, else the one closed last', async () => {
+  const { cwd, on, id } = await opened()
+  const other = (await json(cwd, on, 'session', 'open')).data.sessionId
+  await json(cwd, on, 'session', 'close', '-s', other)
+  // Each call is a process of its own, so no two close in the same millisecond, as these could
+  await sleep(5)
+  await json(cwd, on, 'session', 'close', '-s', id)
+
+  assert.equal((await json(cwd, on, 'session', 'report')).data.sessionId, id)
+
+  const third = (await json(cwd, on, 'session', 'open')).data.sessionId
+  assert.equal((await json(cwd, on, 'session', 'report')).data.sessionId, third)
 })
 
 test('what a session command does not take is USAGE', async () => {

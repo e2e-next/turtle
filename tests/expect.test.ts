@@ -313,6 +313,74 @@ test('the text is the text, else the label, else the value, and runs of whitespa
   await expect(screen.getByTestId('empty')).toHaveText('')
 })
 
+test('an element with no text of its own reads the texts inside it, in order, with a space between them', async () => {
+  const { expect, screen } = await setup(
+    screenOf(
+      node({
+        identifier: 'com.example:id/row',
+        children: [
+          node({ identifier: 'com.example:id/title', text: 'Placeholder text' }),
+          node({
+            children: [
+              node({ text: '' }),
+              node({ label: 'Team', children: [node({ value: 'Falcon' })] }),
+            ],
+          }),
+        ],
+      }),
+      node({
+        identifier: 'com.example:id/card',
+        text: 'Card',
+        children: [node({ text: 'inside' })],
+      }),
+    ),
+  )
+  const row = screen.getByTestId('row')
+
+  await expect(row).toHaveText('Placeholder text Team Falcon')
+  await expect(row).toContainText('Team Falcon')
+  await expect(row).not.toContainText('Ada')
+  // So a row that shows the text fails .not, as in Playwright
+  await assert.rejects(
+    expect(row).not.toContainText('Falcon'),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toContainText',
+      expected: 'Falcon',
+      actual: 'Placeholder text Team Falcon',
+      locator: "getByTestId('row')",
+    }),
+  )
+  // Text of its own is all an element reads, whatever it holds
+  await expect(screen.getByTestId('card')).toHaveText('Card')
+})
+
+test('a text field reads only what was typed into it, never the label it holds', async () => {
+  // Compose keeps a field's floating label in a child of the field
+  const { expect, screen } = await setup(
+    screenOf(
+      node({
+        identifier: 'com.example:id/name',
+        type: 'android.widget.EditText',
+        children: [node({ text: 'Display name' })],
+      }),
+    ),
+  )
+  const field = screen.getByTestId('name')
+
+  await expect(field).toHaveText('')
+  await assert.rejects(
+    expect(field).toContainText('Display name'),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toContainText',
+      expected: 'Display name',
+      actual: '',
+      locator: "getByTestId('name')",
+    }),
+  )
+})
+
 test('a pattern is tested against the text with its whitespace runs as one space', async () => {
   const { expect, screen } = await setup(
     screenOf(node({ identifier: 'com.example:id/title', text: ' Tab \n Two' })),
@@ -436,6 +504,7 @@ test('the message is the expect call as the case wrote it, and what went wrong',
       node({ identifier: 'com.example:id/row', text: 'Ada' }),
       node({ identifier: 'com.example:id/row', text: 'Grace' }),
       node({ identifier: 'com.example:id/name', raw: { hint: 'Your name' } }),
+      node({ identifier: 'com.example:id/button_c', text: 'Tap me\uFE0F' }),
     ),
   )
   const title = screen.getByTestId('heading_text')
@@ -464,6 +533,11 @@ test('the message is the expect call as the case wrote it, and what went wrong',
     [
       () => expect(screen.getByTestId('name')).toHaveAttribute('hint', "it's"),
       `expect(screen.getByTestId('name')).toHaveAttribute('hint', 'it\\'s'): got "Your name" after 20 ms`,
+    ],
+    [
+      // What nobody sees is part of the text: the message shows it
+      () => expect(screen.getByTestId('button_c')).toHaveText('Tap me'),
+      `expect(screen.getByTestId('button_c')).toHaveText('Tap me'): got "Tap me\\uFE0F" after 20 ms`,
     ],
     [
       () => expect(rows.filter({ hasText: /a/ })).toHaveText('Ada'),

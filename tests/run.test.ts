@@ -86,10 +86,15 @@ test('the environment: no telemetry, a directory under runs for this run, and th
   assert.equal(launchOf({ case: 'APP-NAV-001', 'to-step': '2' }).env.TURTLE_TO_STEP, '2')
 })
 
-test('a run that passes returns its directory', () => {
+test('a run names no directory, which nothing writes yet, though the cases are told where it goes', () => {
   const { result, launched } = runFaked({ all: true })
 
-  assert.deepEqual(result, { runDir: launched[0]!.env.TURTLE_RUN_DIR })
+  assert.equal(result, undefined)
+  assert.ok(launched[0]!.env.TURTLE_RUN_DIR)
+  assert.throws(
+    () => runFaked({ all: true }, { exitCode: 1 }),
+    (error) => error instanceof TurtleError && error.data === undefined,
+  )
 })
 
 test('a run that does not pass fails with exit code 1, whatever Playwright exited with', () => {

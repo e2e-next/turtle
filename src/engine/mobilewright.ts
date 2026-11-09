@@ -48,12 +48,27 @@ const GAVE_UP: Record<string, string> = {
   'element found but not enabled': 'the element is not enabled',
 }
 
+/** What nobody sees in a text, yet is part of it: control and format characters, the ones past
+ *  U+001F that JSON leaves as they are among them, the line and paragraph separators, and the
+ *  variation selectors, such as the U+FE0F that follows an emoji's text. Not combining marks in
+ *  general: those belong to the letters they are written with */
+const INVISIBLE = /[\p{Cc}\p{Cf}\u2028\u2029\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu
+
+/** The text with each character nobody sees as its escape, `\uFE0F`, which a JS string reads back
+ *  as the character: for text in quotes, a literal's or JSON's, whose backslashes are escaped */
+export function escapeInvisible(text: string): string {
+  return text.replace(INVISIBLE, (char) => {
+    const hex = char.codePointAt(0)!.toString(16).toUpperCase()
+    return hex.length > 4 ? `\\u{${hex}}` : `\\u${hex.padStart(4, '0')}`
+  })
+}
+
 /** A value as code, in the quotes Prettier leaves in this repo. '' for nothing, which drops it */
 export function literal(value: unknown): string {
   if (value === undefined) return ''
   if (typeof value === 'string') {
     const escaped = JSON.stringify(value).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")
-    return `'${escaped}'`
+    return `'${escapeInvisible(escaped)}'`
   }
   if (value instanceof RegExp || typeof value !== 'object' || value === null) return String(value)
   if (value instanceof TurtleLocator) return value.describe()
@@ -444,4 +459,42 @@ export async function connect(
     app: wrapApp(connected, app, adb),
     disconnect: () => connected.disconnect(),
   }
+}
+
+/** How Mobilewright's driver says it cannot reach the device: a plain Error, which only its message
+ *  tells apart (rpc-client.js). A call that timed out, as a UI dump that hangs does; a connection to
+ *  the mobilecli server that timed out, failed or closed */
+const UNREACHABLE = [
+  /^RPC call "[^"]*" timed out after \d+ms$/,
+  /^Connection to \S+ timed out$/,
+  /^Failed to connect to \S+: /,
+  /^WebSocket connection closed \(code=/,
+  /^WebSocket is not connected$/,
+]
+
+/** How mobilecli says it cannot write its state directory, ~/.mobilecli: the lock it takes before
+ *  it talks to its daemon, or the directory itself on its first run. A sandbox that lets a process
+ *  write only its working directory, as Codex's does, keeps it out */
+const NO_STATE_DIR =
+  /(?:claim spawn lock|create daemon dir): mkdir .+: (?:operation not permitted|permission denied)/
+
+/** A failure of Mobilewright's driver, or of the mobilecli it runs, that means there is no device to
+ *  talk to, as DEVICE_NOT_READY with what it said; `hint` is what to do about a device that stopped
+ *  answering. Anything else, a bug of turtle's say, is not one: undefined */
+export function deviceNotReady(error: unknown, hint: string): TurtleError | undefined {
+  if (!(error instanceof Error) || error instanceof TurtleError) return undefined
+  const data = { error: error.message }
+  if (NO_STATE_DIR.test(error.message)) {
+    return new TurtleError('DEVICE_NOT_READY', 'mobilecli cannot write its state directory', {
+      hint:
+        'turtle drives the device through mobilecli, which needs write access to ~/.mobilecli: ' +
+        'run with that access, or outside the sandbox (Codex: --sandbox danger-full-access)',
+      data,
+    })
+  }
+  if (!UNREACHABLE.some((pattern) => pattern.test(error.message))) return undefined
+  return new TurtleError('DEVICE_NOT_READY', 'the device did not answer through mobilecli', {
+    hint,
+    data,
+  })
 }

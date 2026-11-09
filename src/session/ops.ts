@@ -12,6 +12,7 @@ import {
   type Connection,
   connect,
   type DeviceSpec,
+  deviceNotReady,
   type Driver,
   type ListedDevice,
   listDevices,
@@ -25,7 +26,7 @@ import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import type { RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
-import { ensureServer, stopServer } from './mobilecli.ts'
+import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
 import {
   createSession,
   findSession,
@@ -47,8 +48,7 @@ export interface Output {
 /** The mobilecli server a session keeps up */
 export interface Server {
   ensure(dir: string): Promise<void>
-  /** Resolves with whether it stopped one */
-  stop(dir: string): Promise<boolean>
+  stop(dir: string): Promise<Stopped>
 }
 
 /** What the commands work in, and reach the device with */
@@ -84,6 +84,12 @@ function check(tool: string, params: Record<string, unknown>): void {
   }
 }
 
+/** What to do when the device stops answering in a call: a UI dump that hangs went on hanging
+ *  till the session started over, which starts a new mobilecli server */
+const startOver = (id: string) =>
+  `turtle session close -s ${id}, then turtle session open: a new session starts a new mobilecli ` +
+  'server. Report it if it happens again'
+
 /** One call on an open session, recorded in its transcript whether it fails or not. It reaches
  *  the device, with the App's interrupts installed, once `body` asks: a call that fails before
  *  then, on a stale ref say, reaches none */
@@ -113,11 +119,11 @@ async function call(
     output = await body(session, device)
     return output
   } catch (error) {
-    failure = error
-    throw error
+    failure = deviceNotReady(error, startOver(session.id)) ?? error
+    throw failure
   } finally {
     const tree = connection?.hook.lastTree
-    // turtle run names its directory, whether the run passed or not
+    // The run directory a run gives in its data, whether it passed or not: none gives one yet
     const { runDir } = ((failure instanceof TurtleError ? failure.data : output?.data) ?? {}) as {
       runDir?: string
     }
@@ -185,7 +191,15 @@ export interface OpenParams {
 
 /** session open: the project's device, a mobilecli server that outlives the calls, the snapshot put
  *  back and the App launched, as asked. Only then is there a session, and its first line */
-export async function open(params: OpenParams, deps: Deps): Promise<Output> {
+export function open(params: OpenParams, deps: Deps): Promise<Output> {
+  return opening(params, deps).catch((error: unknown) => {
+    // No session to close yet
+    const again = 'turtle session open again, and report it if it fails the same way'
+    throw deviceNotReady(error, again) ?? error
+  })
+}
+
+async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const ts = new Date().toISOString()
   const started = performance.now()
   if (params.attach && params.snapshot !== undefined) {
@@ -250,7 +264,8 @@ export interface ObserveParams {
 }
 
 /** observe: the screen as an outline with eN refs, which refs.json keeps till the next observe. A
- *  screen whose outline the last observe sent is `unchanged`, and not sent again */
+ *  screen whose outline the last observe sent is `unchanged`, and its outline not sent again: its
+ *  refs are, which spares an agent that reads them alone a second call */
 export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'observe', args, async (session, device) => {
     const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
@@ -277,8 +292,13 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
     const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
     if (screenshot !== null) await screen.screenshot({ path: screenshot })
     const interrupted = [...hook.handled]
+    // An empty outline, the same screen again or not, is mostly a screen on its way to the next
     const lines = [
-      unchanged ? 'unchanged: the screen is as the last observe saw it' : text,
+      text === ''
+        ? 'empty: nothing to list, the screen may be changing: observe again'
+        : unchanged
+          ? 'unchanged: the screen is as the last observe saw it'
+          : text,
       ...seen(interrupted),
       ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
       `hash: ${hash}`,
@@ -288,7 +308,8 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
         hash,
         unchanged,
         interrupted,
-        ...(!unchanged && { outline: text, refs }),
+        ...(!unchanged && { outline: text }),
+        refs,
         screenshot,
       },
       text: `${lines.join('\n')}\n`,
@@ -481,12 +502,21 @@ export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
 }
 
 /** session close: the session closes, and with no other session open, so does the mobilecli
- *  server, if turtle started it */
+ *  server, if turtle started it. One that would not stop, it names, for a person to stop */
 export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'close', {}, async (session) => {
     saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
     const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
-    const serverStopped = !others && (await (deps.server ?? SERVER).stop(turtleDir(deps.cwd)))
+    const server = others ? 'none' : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
+    if (typeof server === 'object') {
+      const pid = server.running
+      const hint = `kill ${pid}, from outside any sandbox`
+      return {
+        data: { sessionId: session.id, serverStopped: false, serverRunning: { pid, hint } },
+        text: `closed ${session.id}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
+      }
+    }
+    const serverStopped = server === 'stopped'
     const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
     return {
       data: { sessionId: session.id, serverStopped },
@@ -511,7 +541,7 @@ export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps
   const lines = [
     `session ${session.id}: ${duration(summary.durationMs)} from the first call to the last`,
     `calls: ${calls.join(', ')}`,
-    `first run: ${firstRun}`,
+    `first whole run (without --to-step): ${firstRun}`,
   ]
   return { data: { sessionId: session.id, ...summary }, text: `${lines.join('\n')}\n` }
 }

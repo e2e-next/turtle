@@ -62,8 +62,8 @@ Three rules hold everywhere:
    App stays on the screen where it failed: `npx turtle observe` shows what the step saw. Fix the
    ts and run again. `--to-step <n>` runs steps 1 to n only, to check the first steps while you work
    on the rest.
-6. **Finish**: once the run passes, `npx turtle session close -s <session>`. Then report: the ts you
-   wrote, and every question for the author (see below).
+6. **Finish**: once the run passes, `npx turtle session close -s <session>`. Then report, in the
+   form below.
 
 A session at work:
 
@@ -126,7 +126,8 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
   the fixtures). A case gets turtle's façade, not Mobilewright's or Playwright's objects: their
   types do not describe it.
 - **Preconditions turtle cannot set up** (what the account holds, say) come with the snapshot. Look
-  at them in the session; when one does not hold, report it rather than working around it.
+  at them in the session; when one does not hold, report it under `environment and preconditions`
+  rather than working around it.
 
 **When the md and the screen disagree, stop.** The md says one text and the screen shows another;
 the md names an element, a page or a state the screen does not have; or an expectation would hold
@@ -135,20 +136,30 @@ write the assertion the screen would pass. Write the assertion as the md states 
 failing at that step if it does, and report: the step, the md's words, what the screen shows, and
 what the author has to decide: whether the md is wrong, or the App.
 
-**Report at the end**, whether or not the run passed: the ts you wrote; whether the last run passed;
-and every open question: md and screen disagreeing, an expectation the ts does not check, in full or
-in part, an element you could only reach with `nth()` or not at all (it needs a testID), a dialog the
-registry does not know. What the ts cannot assert, a colour or an image say, is such an expectation:
-looking at a screenshot while you translate checks nothing when the case runs.
+**Report at the end**, whether or not the run passed, in this form. Fill in every line, with `none`
+where there is nothing to report; when there are several, give each a line of its own under it.
+
+```
+ts: tests/<id>.test.ts
+last run: <the command>: passed | failed at step <n>: <the error>
+environment and preconditions: none | <the App's own error on the screen, or a precondition that does not hold>
+md and screen disagree: none | step <n>: the md says "<its words>", the screen shows "<what it shows>"
+not checked, or in part: none | step <n>: "<the md's words>": <what the ts leaves out, and why>
+needs a testID: none | step <n>: <the element>: picked with nth() | out of reach
+dialogs the registry does not know: none | <the dialog's text>: <the testID or text that finds it>
+```
+
+What the ts cannot assert, a colour or an image say, goes under `not checked`: looking at a
+screenshot while you translate checks nothing when the case runs.
 
 ## Locators
 
 Every ref in an outline carries a locator: `act` and `expect` print it inside the line of code, and
-`observe --json --full` lists them under `refs`, each with its `code`. **Use the locator the session
+`observe --json` lists them under `refs`, each with its `code`. **Use the locator the session
 suggests.** turtle picks it from the whole screen in this order: the element's testID (its Android
-resource id), chained from an ancestor's testID when the bare one repeats; its role and name; its
-text. The first of these that matches the element alone is the suggestion; when none does, see
-`ambiguous` below.
+resource id), chained from an ancestor's testID when the bare one repeats; a field's hint
+(`getByPlaceholder`); its role and name; its text. The first of these that matches the element
+alone is the suggestion; when none does, see `ambiguous` below.
 
 ```ts
 screen.getByTestId('save_button')                 // a resource id, without the package: prefix
@@ -157,7 +168,7 @@ screen.getByRole('button', { name: 'Save' })      // roles: button, textfield, t
                                                   // checkbox, radio, tab, link, header, list, listitem, …
 screen.getByText('Save', { exact: true })         // the whole text; a RegExp works too
 screen.getByLabel('Close')                        // the content description
-screen.getByPlaceholder('Search')                 // an empty field, by the hint it shows
+screen.getByPlaceholder('Search')                 // a field, by its hint
 locator.first()  locator.last()  locator.nth(i)   // by position among the matches
 locator.filter({ hasText: 'Email' })  locator.filter({ has: other })  a.or(b)
 ```
@@ -179,10 +190,11 @@ needing a testID. A position the md itself names is different: "the first item i
 The session prints only its own suggestions. A locator you write yourself is checked by running the
 case: `npx turtle run --case <id> --to-step <n> --stop-at-failure -s <session>`.
 
-**`-` and `[needs a testID]`** in an outline mark an element with no testID, text or name to find it
-by: it has no ref, and nothing can act on it. Never reach for coordinates: no `adb shell input`, no
-taps at a point. When a clickable container has no ref but a child with text has one, tap the child;
-the tap lands on the container. Otherwise stop and report the element as needing a testID.
+**`-` and `[needs a testID]`** in an outline mark an element with no testID, text, hint or name to
+find it by: it has no ref, and nothing can act on it. Never reach for coordinates: no `adb shell
+input`, no taps at a point. When a clickable container has no ref but a child with text has one,
+tap the child; the tap lands on the container. Otherwise stop and report the element as needing a
+testID.
 
 **Lists:** an element below the fold is not in the tree at all. In a session, swipe the list with
 `npx turtle act swipe <list ref> up` and observe until the element shows. In the ts, write
@@ -209,6 +221,7 @@ it is false:
 | the title is "X" | `await expect(title).toHaveText('X')` |
 | it shows "X", among other text | `await expect(el).toContainText('X')` |
 | X is shown | `await expect(el).toBeVisible()` |
+| X shows in Y | `await expect(Y.getByText('X', { exact: true })).toBeVisible()` |
 | X is gone, the sheet closed | `await expect(el).toBeHidden()` |
 | the field shows "X" | `await expect(field).toHaveText('X')` |
 | the field is empty | `await expect(field).toHaveText('')` |
@@ -228,9 +241,10 @@ it is false:
 - **Text:** `toHaveText` compares the whole text, else the label, else the value, with runs of
   whitespace as one space. When the md quotes a text that is part of a longer one, use
   `toContainText` with the md's words. Never copy a string off the screen in place of the md's.
-- **The text matchers read the element itself, not its children.** A row or any other container
-  reads `""`, so assert on the element in it that holds the text; `.not.toContainText('X')` on a
-  container passes whatever the row shows.
+- **An element with no text of its own**, a row or a card, reads the texts of the elements in it,
+  in order, joined by a space: `toContainText('X')` on a row holds when X is anywhere in the row,
+  on screen or not, and `.not.toContainText('X')` fails then; a text field reads only what was
+  typed into it.
 - **Timeouts, not sleeps.** A matcher reads the screen every 100 ms until it holds, for 5 s by
   default; an action waits up to 5 s for its element to be visible, enabled and still. When the App
   needs longer, pass `{ timeout }`. After `app.launch()` a cold start takes 15–20 s: give the first
@@ -251,7 +265,7 @@ npx turtle --help                                   every command and option
 npx turtle session open [--snapshot name] [--attach] [--project p]
 npx turtle session list
 npx turtle session close [-s S]
-npx turtle session report [-s S]                    duration, calls, whether the first run passed
+npx turtle session report [-s S]                    duration, calls, whether the first whole run passed
 
 npx turtle observe [-s S] [--scope eN] [--screenshot path] [--full]
 npx turtle act [-s S] tap <ref>
@@ -273,22 +287,26 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 ```
 
 - **`-s S`** names the session. It can be left out while exactly one session is open, but name it
-  on `run`: that is what records the run in the session's transcript.
+  on `run`: that is what records the run in the session's transcript. `session report` without it
+  reads the one open, else the one closed last.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
 - **`session open`** without `--snapshot` cold-starts the App on its current data; `--attach`
   starts nothing and takes the screen as it is.
 - **`observe`** prints one line an element, indented by depth: ref, type, `"text"`, `label=`,
-  `value=`, `id=` (its testID), the states that apply (`hidden`, `disabled`, `clickable`,
-  `checked`, `selected`, `focused`) and its bounds. `unchanged: …` means the screen is as the last
-  observe saw it: its refs still hold, and `--full` prints the outline anyway; with `--json`, the
-  outline and the refs come only when the screen changed, or with `--full`. `--scope eN` outlines
-  that element's part of the screen, with refs of its own. `interrupted: <name>` means the registry
+  `value=`, `placeholder=` (a field's hint, the grey text it shows while empty), `id=` (its
+  testID), the states that apply (`hidden`, `disabled`, `clickable`, `checked`, `selected`,
+  `focused`) and its bounds. `unchanged: …` means the screen is as the last observe saw it: its
+  refs still hold, and `--full` prints the outline anyway; with `--json`, `refs` is always there,
+  and the outline only when the screen changed, or with `--full`. `--scope eN` outlines that
+  element's part of the screen, with refs of its own. `interrupted: <name>` means the registry
   closed a dialog during the call. An observe right after an action may catch the screen half
   changed: when it looks incomplete, observe again.
-- **The outline leaves out a field's hint**, the grey text an empty field shows (its placeholder).
-  `npx turtle screenshot` shows it; `npx turtle expect attribute <ref> "<hint>" --attribute
-  placeholder` checks it, as `toHaveAttribute('placeholder', '<hint>')`.
+- **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
+  as `toHaveAttribute('placeholder', '<hint>')`.
+- **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
+  in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
+  "Tap me" is part of a longer one there: `toContainText('Tap me')`.
 - **`act` and `expect`** print the line of code, and `ambiguous: …` under it when its locator needs
   `nth()`. `expect` waits up to 5 s, as in a case.
 - **`run`** prints Playwright's report: one line for a case that passed, every step it calls
@@ -311,8 +329,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, adb failed, or the mobilecli server did not start | Do not repair the device or its environment yourself: report what the message and its hint say |
-| none: a Node stack ending in `RPC call "device.dump.ui" timed out after 30000ms` | 1 | The device's UI dump hung. This version does not turn it into a turtle error yet | `npx turtle session close -s S`, then `session open` again: a new session starts a new mobilecli server. Report it if it comes back |
-| none: `mkdir …/.mobilecli/spawn.lock: operation not permitted` | 1 | A sandbox keeps mobilecli from its state directory in the home directory | Nothing turtle does works there: stop, and ask the person to run you with write access to `~/.mobilecli`, or without the sandbox |
+| `DEVICE_NOT_READY`: the device did not answer through mobilecli | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms` | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
+| `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: `data.error` says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop, and ask the person to run you with write access to `~/.mobilecli`, or without the sandbox (Codex: `--sandbox danger-full-access`) |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong | `npx turtle --help` |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md` | The id is the md's file name |
@@ -334,7 +352,8 @@ When `turtle run` fails:
    - **The App's or the md's**, which you report and fix in neither: the App does not do what the md
      says, or does what it says it should not; a different text, page or state than the md's.
    - **The environment's**: `DEVICE_NOT_READY`, the App crashed or closed, an error screen of the
-     App's own about the network. Report it; do not repair it.
+     App's own about the network. Report it under `environment and preconditions`; do not
+     repair it.
 4. Never make an App or md problem pass by changing the ts.
 
 ## Never

@@ -50,7 +50,8 @@ export interface Summary {
   durationMs: number
   /** By command, in the order each was first called */
   calls: Record<string, number>
-  /** Whether the first run passed: null before any */
+  /** Whether the first run of the whole case passed, the first without --to-step: null before
+   *  any. A run of the first steps alone, while the rest is still being written, is no try at it */
   firstRunPassed: boolean | null
 }
 
@@ -60,5 +61,6 @@ export function summarize(lines: readonly Line[]): Summary {
   const durationMs = first && last ? Date.parse(last.ts) + last.ms - Date.parse(first.ts) : 0
   const calls: Record<string, number> = {}
   for (const { op } of lines) calls[op] = (calls[op] ?? 0) + 1
-  return { durationMs, calls, firstRunPassed: lines.find(({ op }) => op === 'run')?.ok ?? null }
+  const firstRun = lines.find(({ op, args }) => op === 'run' && args['to-step'] === undefined)
+  return { durationMs, calls, firstRunPassed: firstRun?.ok ?? null }
 }

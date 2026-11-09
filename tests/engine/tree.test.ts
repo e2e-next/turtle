@@ -17,6 +17,8 @@ const COMPOSE = fixture('compose')
 const TAB_BAR = fixture('tab-bar')
 /** Rows of one type, each with an id, and no id inside them in common */
 const INFO_ROWS = fixture('info-rows')
+/** Text fields with a hint: one with an id, one empty, one filled in */
+const FIELDS = fixture('fields')
 
 test('toText is a line a node, numbered in preorder and indented by depth, system UI included', () => {
   assert.equal(
@@ -96,6 +98,18 @@ test('toText quotes text as JSON does, so that a line stays one line', () => {
   root.text = 'Date for\nsomething "real"'
 
   assert.match(toText([root]), /^#n1 framelayout "Date for\\nsomething \\"real\\"" id=content /)
+})
+
+test('what nobody sees in a text is written as its escape, and a combining accent as it is', () => {
+  const [root] = structuredClone(COMPOSE)
+  assert.ok(root)
+  root.text = 'Tap me\uFE0F'
+  root.label = 'zero\u200Bwidth'
+  root.value = 'Cafe\u0301'
+
+  const said = '"Tap me\\uFE0F" label="zero\\u200Bwidth" value="Cafe\u0301" id=content'
+  assert.ok(outline([root]).outline.startsWith(`e1 framelayout ${said} `), outline([root]).outline)
+  assert.ok(toText([root]).startsWith(`#n1 framelayout ${said} `), toText([root]))
 })
 
 /** Each ref's suggestion as code */
@@ -319,6 +333,36 @@ test('Compose: a control by its role and the name its text gives it, a text by t
   })
 })
 
+test("a field's hint is in its line, placeholder=, and a field with nothing but a hint is listed", () => {
+  assert.equal(
+    outline(FIELDS).outline,
+    [
+      'e1 framelayout id=content (0,74,1080,2326)',
+      '  e2 edittext placeholder="Your name" id=name_input clickable focused (42,200,996,120)',
+      '  e3 edittext placeholder="Search" (42,400,996,120)',
+      '  e4 edittext "Team Falcon" placeholder="Placeholder text" clickable (42,600,996,120)',
+    ].join('\n'),
+  )
+  assert.match(toText(FIELDS), /^ {2}#n3 edittext placeholder="Search" \(/m)
+})
+
+test('a field without an id is found by its hint, which stays as it is once the field is filled in', () => {
+  const result = outline(FIELDS)
+
+  assert.deepEqual(codes(result), {
+    e1: "getByTestId('content')",
+    // An id comes first, hint or not
+    e2: "getByTestId('name_input')",
+    e3: "getByPlaceholder('Search', { exact: true })",
+    // Ahead of its role and name: a field with no label is named by its own text, what was typed
+    e4: "getByPlaceholder('Placeholder text', { exact: true })",
+  })
+  assert.deepEqual(result.refs.e3, {
+    locator: [{ placeholder: 'Search' }],
+    code: "getByPlaceholder('Search', { exact: true })",
+  })
+})
+
 test('with no locator that is unique, the first one picks the node with nth() and is ambiguous', () => {
   assert.deepEqual(ambiguous(outline(VIEWS)), ['e7', 'e9', 'e10', 'e12'])
   assert.deepEqual(ambiguous(outline(COMPOSE)), ['e9', 'e10', 'e11', 'e12'])
@@ -341,7 +385,7 @@ test('a node with no id, no text and no label has no ref: no tap by coordinates'
 })
 
 test("each ref, through refs.json and rebuilt on the façade's screen, matches its node alone, and describe() is its code", async () => {
-  for (const tree of [VIEWS, COMPOSE, TAB_BAR, INFO_ROWS]) {
+  for (const tree of [VIEWS, COMPOSE, TAB_BAR, INFO_ROWS, FIELDS]) {
     const result = outline(tree)
     const refs: Record<string, Suggestion> = JSON.parse(JSON.stringify(result.refs))
     const { device } = await fakeDevice(tree)

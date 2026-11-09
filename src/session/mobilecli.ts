@@ -17,23 +17,30 @@ const STOP_TIMEOUT = 3_000
 
 const pidFile = (dir: string) => join(dir, 'mobilecli.pid')
 
-function listening(port: number): Promise<boolean> {
+/** What a connection to the port meets. Only a refusal says that nothing listens: a sandbox
+ *  without network fails every connection with EPERM, whatever listens */
+function probe(port: number): Promise<'listening' | 'refused' | 'unknown'> {
   return new Promise((resolve) => {
     const socket = connect({ host: 'localhost', port })
     socket.once('connect', () => {
       socket.destroy()
-      resolve(true)
+      resolve('listening')
     })
-    socket.once('error', () => resolve(false))
+    socket.once('error', ({ code }: NodeJS.ErrnoException) =>
+      resolve(code === 'ECONNREFUSED' ? 'refused' : 'unknown'),
+    )
   })
 }
 
-function alive(pid: number): boolean {
+const listening = async (port: number) => (await probe(port)) === 'listening'
+
+/** Only ESRCH says the process is gone: a sandbox answers EPERM for one it did not start */
+function alive(pid: number, kill: typeof process.kill): boolean {
   try {
-    process.kill(pid, 0)
+    kill(pid, 0)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
   }
 }
 
@@ -65,18 +72,32 @@ export async function ensureServer(dir: string, binary: string, port = PORT): Pr
   writeFileSync(pidFile(dir), `${child.pid}\n`)
 }
 
-/** Stops the server ensureServer() started, if it did and it is still running, and waits for it
- *  to go, so that the next session does not take it for running. Resolves with whether it did */
-export async function stopServer(dir: string): Promise<boolean> {
-  if (!existsSync(pidFile(dir))) return false
+/** What stopServer() did: stopped the server turtle started; found none of turtle's running; or
+ *  could not stop it, which still runs with this pid */
+export type Stopped = 'stopped' | 'none' | { running: number }
+
+/** Stops the server ensureServer() started, if it did and it still runs. It asks the server, over
+ *  mobilecli's own JSON-RPC, rather than sending it a signal: a sandbox keeps signals from a
+ *  process another sandbox started, and each command of a Codex session has a sandbox of its own.
+ *  The server has stopped once the port refuses connections, and only then does its pid file go,
+ *  so that a server left running is still turtle's to stop. Resolves with what it did */
+export async function stopServer(dir: string, port = PORT, kill = process.kill): Promise<Stopped> {
+  if (!existsSync(pidFile(dir))) return 'none'
   const pid = Number(readFileSync(pidFile(dir), 'utf8'))
-  rmSync(pidFile(dir))
-  if (!alive(pid)) return false
-  process.kill(pid, 'SIGTERM')
-  const deadline = performance.now() + STOP_TIMEOUT
-  while (alive(pid)) {
-    if (performance.now() > deadline) process.kill(pid, 'SIGKILL')
-    await sleep(50)
+  // Its process gone, or nothing on the port: what listens there now is someone else's
+  const running = alive(pid, kill) && (await probe(port)) !== 'refused'
+  if (running) {
+    const deadline = performance.now() + STOP_TIMEOUT
+    await fetch(`http://localhost:${port}/rpc`, {
+      method: 'POST',
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server.shutdown' }),
+      signal: AbortSignal.timeout(STOP_TIMEOUT),
+    }).catch(() => undefined)
+    while ((await probe(port)) !== 'refused') {
+      if (performance.now() > deadline) return { running: pid }
+      await sleep(50)
+    }
   }
-  return true
+  rmSync(pidFile(dir))
+  return running ? 'stopped' : 'none'
 }

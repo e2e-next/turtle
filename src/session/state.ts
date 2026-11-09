@@ -63,15 +63,22 @@ export function listSessions(cwd: string): Session[] {
 const HINT = 'turtle session list lists the sessions; turtle session open opens one'
 
 /** The session `id` names, which has to be open unless `closed`; without an id, the one session
- *  open, so that -s is only needed while more than one is */
+ *  open, so that -s is only needed while more than one is. With `closed` and none open, the one
+ *  closed last: what session report reads right after session close */
 export function findSession(
   cwd: string,
   id: string | undefined,
   { closed = false }: { closed?: boolean } = {},
 ): Session {
   if (id === undefined) {
-    const open = listSessions(cwd).filter((session) => session.closedAt === null)
+    const sessions = listSessions(cwd)
+    const open = sessions.filter((session) => session.closedAt === null)
     if (open.length === 1) return open[0]!
+    const last = sessions
+      .filter((session) => session.closedAt !== null)
+      .sort((a, b) => a.closedAt!.localeCompare(b.closedAt!))
+      .at(-1)
+    if (closed && open.length === 0 && last !== undefined) return last
     const message =
       open.length === 0
         ? 'no session is open'

@@ -1,17 +1,17 @@
 // The view tree as text (A§4.1): every node a line for the evidence of a failed step, and the
 // outline an agent reads in a session, whose eN refs each carry a locator for their node. That
 // locator is what the session echoes into the case, so it is the best one the tree allows: the
-// first, in Playwright's order of preference, that matches the node alone, judged with
-// Mobilewright's own queryAll, as the case's locator will be matched when it runs.
+// first, in Playwright's order of preference save for a field's hint, that matches the node alone,
+// judged with Mobilewright's own queryAll, as the case's locator will be matched when it runs.
 import { createHash } from 'node:crypto'
 import { bareTypeName, type LocatorStrategy, queryAll, ROLE_TYPE_MAP } from '@mobilewright/core'
-import { literal } from './mobilewright.ts'
+import { escapeInvisible, literal } from './mobilewright.ts'
 import type { Locator, Role, Screen, ViewNode } from './types.ts'
 
 /** One level of a locator, a call on the screen or on the level before it, as JSON: refs.json
  *  keeps it, and rebuild() makes it the locator again */
 export type LocatorLevel = (
-  { testId: string } | { role: Role; name: string } | { text: string }
+  { testId: string } | { placeholder: string } | { role: Role; name: string } | { text: string }
 ) & {
   nth?: number
 }
@@ -53,14 +53,19 @@ const FLAGS: [string, (node: ViewNode) => boolean | undefined][] = [
   ['focused', (node) => node.isFocused],
 ]
 
-/** A node without its place. Text in JSON's quotes, so that a line stays one line */
+/** Text in JSON's quotes, so that a line stays one line, and with what nobody sees escaped */
+const quote = (text: string) => escapeInvisible(JSON.stringify(text))
+
+/** A node without its place. A field's hint is its placeholder */
 function describe(node: ViewNode): string {
   const id = shortId(node)
+  const { text, label, value, placeholder } = node
   return [
     bareTypeName(node.type),
-    node.text && JSON.stringify(node.text),
-    node.label && node.label !== node.text && `label=${JSON.stringify(node.label)}`,
-    node.value && node.value !== node.text && `value=${JSON.stringify(node.value)}`,
+    text && quote(text),
+    label && label !== text && `label=${quote(label)}`,
+    value && value !== text && `value=${quote(value)}`,
+    placeholder && placeholder !== text && `placeholder=${quote(placeholder)}`,
     id && `id=${id}`,
     ...FLAGS.filter(([, on]) => on(node)).map(([flag]) => flag),
   ]
@@ -72,7 +77,9 @@ const box = ({ bounds: { x, y, width, height } }: ViewNode) => `(${x},${y},${wid
 
 /** What the outline lists: something to find a node by, or a tap */
 const outlined = (node: ViewNode) =>
-  Boolean(node.text || node.label || node.value || shortId(node) || clickable(node))
+  Boolean(
+    node.text || node.label || node.value || node.placeholder || shortId(node) || clickable(node),
+  )
 
 /** Anything to say beyond a type and a place */
 const informative = (node: ViewNode) =>
@@ -94,6 +101,10 @@ export function toText(tree: ViewNode[]): string {
   for (const root of tree) visit(root, 0)
   return lines.join('\n')
 }
+
+/** Whether a node is a text field, as Mobilewright's textfield role reads its type */
+export const isTextField = (node: ViewNode): boolean =>
+  (ROLE_TYPE_MAP.textfield as readonly string[]).includes(bareTypeName(node.type))
 
 /** The roles a name says something about, in Mobilewright's order. A text's name is its text,
  *  which getByText finds as well and reads better: Playwright's advice is role locators for
@@ -135,6 +146,12 @@ function call(level: LocatorLevel): { strategy: LocatorStrategy; code: string } 
     return {
       strategy: { kind: 'testId', value: level.testId },
       code: `getByTestId(${literal(level.testId)})`,
+    }
+  }
+  if ('placeholder' in level) {
+    return {
+      strategy: { kind: 'placeholder', value: level.placeholder, exact: true },
+      code: `getByPlaceholder(${literal(level.placeholder)}, ${literal({ exact: true })})`,
     }
   }
   if ('role' in level) {
@@ -189,13 +206,16 @@ const specOf = ({ anchor, own }: Candidate): LocatorSpec =>
 
 /**
  * The locator for a node, given its ancestors, nearest first: the first of these that matches it
- * alone in the whole tree. Its id; its id under the nearest ancestor whose id is unique; its role
- * and name; its text; its text under that ancestor. Ids come first, chained ones too, as in the
- * scores of Playwright's codegen: under a tab, the badge's id holds when its count changes, and
- * the count is unique on the screen more often than not. When that ancestor is one of a group,
- * the chain comes before the bare id: the id is unique only while the badge is on one tab alone.
- * With none unique, the first that matches it, made to pick it with nth(), and ambiguous. With no
- * id, text or name, none: an agent gets no tap by coordinates, and reports the missing testID.
+ * alone in the whole tree. Its id; its id under the nearest ancestor whose id is unique; a field's
+ * hint; its role and name; its text; its text under that ancestor. Ids come first, chained ones
+ * too, as in the scores of Playwright's codegen: under a tab, the badge's id holds when its count
+ * changes, and the count is unique on the screen more often than not. When that ancestor is one
+ * of a group, the chain comes before the bare id: the id is unique only while the badge is on one
+ * tab alone. The hint comes before the role and name, where Playwright's codegen has it after:
+ * Mobilewright names a field without a label by its own text, what was typed into it, which
+ * changes as the case fills it in, and the hint does not. With none unique, the first that
+ * matches it, made to pick it with nth(), and ambiguous. With no id, text, hint or name, none: an
+ * agent gets no tap by coordinates, and reports the missing testID.
  */
 function suggester(
   tree: ViewNode[],
@@ -251,6 +271,7 @@ function suggester(
       const chained = anchor === undefined ? [] : [{ anchor: anchor.id, own }]
       candidates.push(...(anchor?.grouped ? [...chained, { own }] : [{ own }, ...chained]))
     }
+    if (node.placeholder) candidates.push({ own: { placeholder: node.placeholder } })
     for (const role of roles.get(node) ?? []) {
       const name = roleName(node, role)
       if (name !== '') candidates.push({ own: { role, name } })
@@ -315,9 +336,11 @@ function apply(on: Screen | Locator, level: LocatorLevel): Locator {
   const locator =
     'testId' in level
       ? on.getByTestId(level.testId)
-      : 'role' in level
-        ? on.getByRole(level.role, { name: level.name })
-        : on.getByText(level.text, { exact: true })
+      : 'placeholder' in level
+        ? on.getByPlaceholder(level.placeholder, { exact: true })
+        : 'role' in level
+          ? on.getByRole(level.role, { name: level.name })
+          : on.getByText(level.text, { exact: true })
   return level.nth === undefined ? locator : locator.nth(level.nth)
 }
 

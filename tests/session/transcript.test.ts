@@ -104,6 +104,24 @@ test('the report: from the start of the first call to the end of the last, the c
   )
 })
 
+test('the first run that counts is the first of the whole case: one with --to-step is not', () => {
+  const lines = [
+    line({ op: 'open' }),
+    line({ ts: '2026-11-09T06:01:00.000Z', op: 'run', args: { case: 'X', 'to-step': '3' } }),
+    line({
+      ts: '2026-11-09T06:02:00.000Z',
+      op: 'run',
+      args: { case: 'X', 'stop-at-failure': true },
+      ok: false,
+      code: 'ASSERTION_FAILED',
+    }),
+    line({ ts: '2026-11-09T06:03:00.000Z', op: 'run', args: { case: 'X' } }),
+  ]
+
+  assert.equal(summarize(lines).firstRunPassed, false)
+  assert.equal(summarize(lines.slice(0, 2)).firstRunPassed, null)
+})
+
 test('a session with no run has no first run, and one with no call no duration', () => {
   assert.deepEqual(summarize([line({ op: 'open' })]), {
     durationMs: 50,

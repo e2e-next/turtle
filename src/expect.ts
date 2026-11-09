@@ -6,8 +6,10 @@
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
+  escapeInvisible,
   expectTimeout,
   failSoftly,
+  isTextField,
   literal,
   type Locator,
   expect as playwrightExpect,
@@ -48,7 +50,9 @@ export interface LocatorAssertions {
   toBeVisible(opts?: MatcherOptions): Promise<void>
   /** Nothing matches, or nothing that matches is visible */
   toBeHidden(opts?: MatcherOptions): Promise<void>
-  /** The text, else the label, else the value, with runs of whitespace as one space */
+  /** The text, else the label, else the value, with runs of whitespace as one space. An element
+   *  with none of these, a row say, has the texts of the elements in it, in order, joined by a
+   *  space; a text field has only what was typed into it */
   toHaveText(text: string | RegExp, opts?: MatcherOptions): Promise<void>
   toContainText(text: string | RegExp, opts?: MatcherOptions): Promise<void>
   /** As it is, whitespace and all */
@@ -114,7 +118,23 @@ const AMBIGUOUS_HINT =
   'Make it match one: chain it from a parent, filter() it, or pick one with nth()'
 
 /** The text, else the label, else the value, as getText() reads it */
-const textOf = (node: ViewNode): string => node.text ?? node.label ?? node.value ?? ''
+const ownText = (node: ViewNode): string => node.text ?? node.label ?? node.value ?? ''
+
+/** The texts of the nodes under a node, in preorder */
+const textsUnder = (node: ViewNode): string[] =>
+  node.children.flatMap((child) => [ownText(child), ...textsUnder(child)])
+
+/** What the text matchers read: an element's own text, or with none, the texts in it, joined by a
+ *  space, as Playwright reads a container's. Else .not.toContainText() on a row would pass whatever
+ *  the row shows. A text field's text is what was typed into it, empty or not: what it holds is
+ *  its label, which Compose keeps in a child */
+function textOf(node: ViewNode): string {
+  const own = ownText(node)
+  if (own !== '' || isTextField(node)) return own
+  return textsUnder(node)
+    .filter((text) => text !== '')
+    .join(' ')
+}
 
 /** Runs of whitespace as one space, and none at either end */
 const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
@@ -302,7 +322,7 @@ class Assertions implements LocatorAssertions {
       if (pass !== undefined && pass !== this.#negated) return
       if (elapsed >= timeout) {
         const found = nodes.length > 0
-        const got = spec.state ? String(actual) : JSON.stringify(actual)
+        const got = spec.state ? String(actual) : escapeInvisible(JSON.stringify(actual))
         const what = `${found ? `got ${got}` : 'nothing matched'} after ${timeout} ms`
         return this.#fail(spec, found ? 'mismatch' : 'not-found', actual, elapsed, what)
       }

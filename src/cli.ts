@@ -91,7 +91,10 @@ const COMMANDS: readonly Command[] = [
     run: async (values, { json, deps }) => {
       const options = values as RunOptions
       // Playwright reports the run itself, on the terminal
-      const runs = () => ({ data: run(options, { launch: deps.launch, json }), text: '' })
+      const runs = () => {
+        run(options, { launch: deps.launch, json })
+        return { data: {}, text: '' }
+      }
       if (options.session === undefined) return runs()
       return (await sessionOps()).recordRun(options, runs, deps)
     },
@@ -325,9 +328,16 @@ export function dropTypeStrippingWarning(): void {
   })
 }
 
+/** Resolves once what was written to the stream before has gone out */
+const flushed = (stream: Writable) => new Promise((resolve) => stream.write('', resolve))
+
 // Run as the turtle command, rather than imported: a test imports main() and calls it. argv[1]
 // through realpath, since npm's bin is a symlink and import.meta.filename has its symlinks resolved
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   dropTypeStrippingWarning()
-  process.exitCode = await main(process.argv.slice(2), process)
+  const code = await main(process.argv.slice(2), process)
+  // The command is done, so the process ends, even where Mobilewright's driver has left its
+  // connection to mobilecli open, as it does when it fails to connect to the device
+  await Promise.all([flushed(process.stdout), flushed(process.stderr)])
+  process.exit(code)
 }

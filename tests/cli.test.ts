@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { main } from '../src/cli.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { Launch } from '../src/run.ts'
@@ -172,11 +173,8 @@ test("run --json: Playwright's output goes to stderr, and stdout has the envelop
     const [{ env, stdoutToStderr }] = launched as [Launched]
 
     assert.deepEqual([code, stdoutToStderr], [0, true])
-    assert.deepEqual(JSON.parse(out), {
-      ok: true,
-      data: { runDir: env.TURTLE_RUN_DIR },
-      warnings: [],
-    })
+    assert.ok(env.TURTLE_RUN_DIR)
+    assert.deepEqual(JSON.parse(out), { ok: true, data: {}, warnings: [] })
   }
 })
 
@@ -187,6 +185,7 @@ test('a run that fails exits 1', async () => {
 
   const json = await cli(['run', '--all', '--json'], 1)
   assert.equal(json.code, 1)
+  assert.deepEqual(Object.keys(JSON.parse(json.out).error), ['code', 'message', 'hint'])
   assert.equal(JSON.parse(json.out).error.code, 'ASSERTION_FAILED')
 })
 
@@ -314,4 +313,21 @@ test("the CLI drops Node's warning that type stripping is experimental, and Node
       '',
     ].join('\n'),
   )
+})
+
+test('the turtle command ends once its output is out, whatever it leaves open', () => {
+  // A server listening and a connection to it, as Mobilewright's driver leaves its connection to
+  // mobilecli when it fails to connect: either would keep the process alive
+  const leftOpen = [
+    "import { connect, createServer } from 'node:net'",
+    'const server = createServer().listen(0, () => connect(server.address().port))',
+  ].join('\n')
+  const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
+  const { status, stdout } = spawnSync(
+    process.execPath,
+    ['--import', `data:text/javascript,${encodeURIComponent(leftOpen)}`, cli, '--version'],
+    { encoding: 'utf8', timeout: 10_000 },
+  )
+
+  assert.deepEqual([status, stdout], [0, `${version}\n`])
 })
