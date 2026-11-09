@@ -2,7 +2,9 @@
 // driver that plays synthetic trees back: the last tree and the read counts, and the interrupts,
 // which every read checks in the tree it returned.
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import type { Interrupt, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
@@ -197,4 +199,83 @@ test('a handler that fails fails the read, and the next read checks again', asyn
   await assert.rejects(screen.viewTree(), /no button to tap/)
   await assert.rejects(screen.viewTree(), /no button to tap/)
   assert.equal(attempts, 2)
+})
+
+test('the first tree read in a step is kept as the screen the step started on, till the next step', async () => {
+  const discover = screenOf(node({ text: 'Screen A' }))
+  const { screen, hook } = await setup([], HOME, discover, SHEET)
+  assert.equal(hook.firstTree, null)
+
+  await screen.viewTree()
+  await screen.viewTree()
+  assert.deepEqual([hook.firstTree, hook.lastTree], [HOME, discover])
+
+  hook.resetStep()
+  assert.equal(hook.firstTree, null)
+  await screen.viewTree()
+  assert.equal(hook.firstTree, SHEET)
+})
+
+test('the screen a step started on is the one read, an interrupt on it and all', async () => {
+  const { driver, screen, hook } = await setup([VERIFY_SHEET], SHEET)
+  driver.onTap = () => driver.show(HOME)
+
+  hook.resetStep()
+  await screen.viewTree()
+
+  assert.deepEqual([hook.firstTree, hook.lastTree], [SHEET, HOME])
+})
+
+test('each interrupt handled is logged to the step under way, as it is handled, a handler that fails too', async () => {
+  const failing: Interrupt = {
+    ...FIRST_LIKE,
+    handle: async () => {
+      throw new Error('no button to tap')
+    },
+  }
+  const { driver, screen, hook } = await setup([VERIFY_SHEET, failing], SHEET)
+  driver.onTap = () => driver.show(screenOf(LIKE, MAYBE_LATER))
+  const logged: unknown[] = []
+  hook.log = (entry) => logged.push(entry)
+
+  const before = performance.now()
+  await screen.viewTree()
+  await assert.rejects(screen.viewTree(), /no button to tap/)
+
+  // With the tap verify-sheet's handler makes, which the façade logs
+  const handled = logged.filter((entry) => Object.hasOwn(entry as object, 'interrupt'))
+  assert.deepEqual(
+    handled.map((entry) => (entry as { interrupt: string }).interrupt),
+    ['verify-sheet', 'popup-a'],
+  )
+  const [first, second] = handled as { at: number }[]
+  assert.ok(before <= first!.at && first!.at <= second!.at && second!.at <= performance.now())
+})
+
+test('logged() logs what it does to the step under way: when it started, how long it took, and why it failed', async () => {
+  const { hook } = await setup([], HOME)
+  const logged: { at: number; code: string; ms: number; error?: unknown }[] = []
+
+  // Nowhere to log to, as in a session: it does its work all the same
+  assert.equal(await hook.logged('app.terminate()', async () => 'done'), 'done')
+  hook.log = (entry) => void logged.push(entry as (typeof logged)[number])
+  const before = performance.now()
+  await hook.logged("app.deeplink('example://list')", () => sleep(20))
+  const lost = new Error('device gone')
+  await assert.rejects(
+    hook.logged('app.launch()', async () => {
+      throw lost
+    }),
+    (error) => error === lost,
+  )
+
+  assert.deepEqual(
+    logged.map(({ code, error }) => [code, error]),
+    [
+      ["app.deeplink('example://list')", undefined],
+      ['app.launch()', lost],
+    ],
+  )
+  assert.equal('error' in logged[0]!, false)
+  assert.ok(logged[0]!.at >= before && logged[0]!.ms >= 19 && logged[1]!.at >= logged[0]!.at)
 })

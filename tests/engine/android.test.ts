@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
+  type Adb,
+  appLog,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -224,4 +226,44 @@ test('grantPermissions: pm grant, one permission at a time', async () => {
     `-s ${SERIAL} shell pm grant ${PKG} android.permission.POST_NOTIFICATIONS`,
     `-s ${SERIAL} shell pm grant ${PKG} android.permission.CAMERA`,
   ])
+})
+
+/** An adb whose device runs its clock `behind` ms after the host's, and logs `logged`: the App's
+ *  uid is 10207, and a package whose name starts with the App's has another */
+function loggingAdb(behind: number, logged: string) {
+  const calls: string[] = []
+  const adb: Adb = async (args) => {
+    const line = args.join(' ')
+    calls.push(line)
+    if (line === `-s ${SERIAL} shell pm list packages -U ${PKG}`) {
+      return Buffer.from(`package:${PKG}.test uid:10300\npackage:${PKG} uid:10207\n`)
+    }
+    if (line === `-s ${SERIAL} shell date +%s.%N`) {
+      return Buffer.from(`${((Date.now() - behind) / 1000).toFixed(9)}\n`)
+    }
+    return Buffer.from(line.startsWith(`-s ${SERIAL} logcat `) ? logged : '')
+  }
+  return { adb, calls }
+}
+
+test("appLog: the App's lines of the device's log, by its uid, since a time of the host's in the device's clock", async () => {
+  const { adb, calls } = loggingAdb(19_000, '11-09 23:48:55.593 24607 24818 D Tag: one\n')
+  const since = Date.now() - 5_000
+
+  const log = await appLog(adb, SERIAL, PKG, since)
+
+  assert.equal(log, '11-09 23:48:55.593 24607 24818 D Tag: one\n')
+  const logcat = calls.find((line) => line.includes(' logcat '))!
+  const [, from] = /^-s emulator-5556 logcat -d -t (\d+\.\d{3}) --uid=10207$/.exec(logcat) ?? []
+  assert.ok(from !== undefined, logcat)
+  assert.ok(Math.abs(Number(from) * 1000 - (since - 19_000)) < 200, `${from} for ${since}`)
+})
+
+test('appLog keeps the last 1000 lines, nearest the failure', async () => {
+  const lines = Array.from({ length: 1500 }, (_, i) => `line ${i}`)
+  const { adb } = loggingAdb(0, `${lines.join('\n')}\n`)
+
+  const log = await appLog(adb, SERIAL, PKG, Date.now())
+
+  assert.equal(log, `${lines.slice(500).join('\n')}\n`)
 })

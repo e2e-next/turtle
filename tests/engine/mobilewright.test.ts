@@ -5,11 +5,13 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import type { Adb } from '../../src/engine/android.ts'
+import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
 import {
   connect,
   deviceNotReady,
@@ -412,6 +414,105 @@ for (const { name, ours, theirs } of ACTIONS) {
   })
 }
 
+/** What the hook logs to the step under way, as [code, error] for an action and the interrupt's
+ *  name for an interrupt; `entries` the entries as they are */
+function logOf(hook: Hook) {
+  const entries: (Done | Handled)[] = []
+  hook.log = (entry) => void entries.push(entry)
+  const lines = () =>
+    entries.map((entry) => ('interrupt' in entry ? entry.interrupt : [entry.code, entry.error]))
+  return { entries, lines }
+}
+
+test('each action logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {
+  const { device } = await fakeDevice(SETTINGS)
+  const { screen, hook } = wrap({ device })
+  const { entries, lines } = logOf(hook)
+  const like = screen.getByTestId('button_a')
+
+  const before = performance.now()
+  await like.tap()
+  await like.tap({ timeout: 1000 })
+  await like.longPress()
+  await like.fill("it's me")
+  await like.clear()
+  await like.swipe('left')
+  await like.scrollIntoView({ maxSwipes: 2 })
+  await screen.getByText('Ada').nth(0).screenshot()
+
+  assert.deepEqual(lines(), [
+    ["screen.getByTestId('button_a').tap()", undefined],
+    ["screen.getByTestId('button_a').tap({ timeout: 1000 })", undefined],
+    ["screen.getByTestId('button_a').longPress()", undefined],
+    ["screen.getByTestId('button_a').fill('it\\'s me')", undefined],
+    ["screen.getByTestId('button_a').clear()", undefined],
+    ["screen.getByTestId('button_a').swipe('left')", undefined],
+    ["screen.getByTestId('button_a').scrollIntoView({ maxSwipes: 2 })", undefined],
+    ["screen.getByText('Ada').nth(0).screenshot()", undefined],
+  ])
+  const done = entries as Done[]
+  assert.ok(done[0]!.at >= before && done.every(({ ms }) => ms >= 0))
+  assert.ok(done.every((entry, i) => i === 0 || entry.at >= done[i - 1]!.at + done[i - 1]!.ms))
+})
+
+test('an action that fails is logged with the failure the case gets', async () => {
+  const { device } = await fakeDevice(SETTINGS)
+  const { screen, hook } = wrap({ device })
+  const { lines } = logOf(hook)
+
+  const failure = await screen
+    .getByTestId('gone')
+    .tap({ timeout: 10 })
+    .then(
+      () => assert.fail('it tapped'),
+      (error: unknown) => error,
+    )
+
+  assert.deepEqual(lines(), [["screen.getByTestId('gone').tap({ timeout: 10 })", failure]])
+})
+
+test("an interrupt's handler logs its actions after the interrupt, in the action they stopped", async () => {
+  const { driver, device } = await fakeDevice(
+    screenOf(LIKE, node({ text: 'Not now', bounds: { x: 400, y: 1800, width: 280, height: 100 } })),
+  )
+  const { screen, hook } = wrap({ device })
+  hook.install([
+    { name: 'verify-sheet', when: (s) => s.getByText('Not now'), handle: (l) => l.tap() },
+  ])
+  driver.onTap = () => {
+    driver.show(SETTINGS)
+    driver.onTap = undefined
+  }
+  const { entries, lines } = logOf(hook)
+
+  await screen.getByTestId('button_a').tap()
+
+  assert.deepEqual(lines(), [
+    'verify-sheet',
+    ["screen.getByText('Not now').tap()", undefined],
+    ["screen.getByTestId('button_a').tap()", undefined],
+  ])
+  const [handled, handler, tap] = entries as [Handled, Done, Done]
+  assert.ok(tap.at <= handled.at && handled.at <= handler.at)
+})
+
+test("the screen's swipe and pressButton are logged as actions; its reads are not", async () => {
+  const { device } = await fakeDevice(SETTINGS)
+  const { screen, hook } = wrap({ device })
+  const { lines } = logOf(hook)
+
+  await screen.viewTree()
+  await screen.screenshot()
+  await screen.swipe('up', { distance: 300 })
+  await screen.pressButton('BACK')
+  await screen.getByTestId('button_a').count()
+
+  assert.deepEqual(lines(), [
+    ["screen.swipe('up', { distance: 300 })", undefined],
+    ["screen.pressButton('BACK')", undefined],
+  ])
+})
+
 test('with nothing matching yet, an action waits for it as Mobilewright does', async () => {
   const { driver, device } = await fakeDevice(screenOf(), screenOf(), SETTINGS)
 
@@ -613,7 +714,7 @@ async function appOn(platform: 'android' | 'ios', answers: Record<string, string
   }
   const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
   const app = wrapApp(device, { bundleId: PKG, launchActivity: '.Login', snapshots }, adb)
-  return { driver, app, snapshots }
+  return { driver, app, snapshots, device }
 }
 
 test('app.launch() stops the App first, then starts it with its launch activity', async () => {
@@ -725,6 +826,28 @@ test('app.grantPermissions() grants them to the App', async () => {
   assert.deepEqual(driver.calls, [
     ['adb', 'devices'],
     ['adb', `-s emulator-5554 shell pm grant ${PKG} android.permission.POST_NOTIFICATIONS`],
+  ])
+})
+
+test("the App's calls are logged to the step under way as the case writes them, a failure with it", async () => {
+  const { app, device } = await appOn('android')
+  const { lines } = logOf(wrap({ device }).hook)
+
+  await app.launch()
+  await app.terminate()
+  await app.deeplink('example://list')
+  await app.grantPermissions(['android.permission.POST_NOTIFICATIONS'])
+  const missing = await app.launch({ snapshot: 'logged-in' }).then(
+    () => assert.fail('it launched'),
+    (error: unknown) => error,
+  )
+
+  assert.deepEqual(lines(), [
+    ['app.launch()', undefined],
+    ['app.terminate()', undefined],
+    ["app.deeplink('example://list')", undefined],
+    ["app.grantPermissions(['android.permission.POST_NOTIFICATIONS'])", undefined],
+    ["app.launch({ snapshot: 'logged-in' })", missing],
   ])
 })
 

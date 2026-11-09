@@ -11,7 +11,12 @@ import { expect as playwrightExpect } from '../src/engine/index.ts'
 import { wrap } from '../src/engine/mobilewright.ts'
 import type { Interrupt, ViewNode } from '../src/engine/types.ts'
 import { TurtleError } from '../src/errors.ts'
-import { createExpect, type LocatorAssertions, type Tier0Failure } from '../src/expect.ts'
+import {
+  type Checked,
+  createExpect,
+  type LocatorAssertions,
+  type Tier0Failure,
+} from '../src/expect.ts'
 import { expect as turtleExpect } from '../src/index.ts'
 import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
 
@@ -24,17 +29,19 @@ const item = (fields: Partial<ViewNode> = {}) =>
   node({ identifier: 'com.example:id/it', ...fields })
 
 /** expect on a device that shows the trees, through the façade a case gets. expect.soft's
- *  failures land in `soft` */
+ *  failures land in `soft`, and what the matchers log to the step in `logged` */
 async function setup(...trees: ViewNode[][]) {
   const { driver, device } = await fakeDevice(...trees)
   const { screen, hook } = wrap({ device })
   const soft: TurtleError[] = []
+  const logged: Checked[] = []
   const expect = createExpect({
     timeout: () => TIMEOUT,
     failSoftly: (error) => void soft.push(error as TurtleError),
     expect: playwrightExpect,
+    log: (checked) => void logged.push(checked),
   })
-  return { driver, screen, hook, expect, soft, it: screen.getByTestId('it') }
+  return { driver, screen, hook, expect, soft, logged, it: screen.getByTestId('it') }
 }
 
 /** A failure with this code and this Tier0Failure, its elapsed aside, for assert.rejects */
@@ -655,6 +662,68 @@ test('expect.soft takes an ambiguous locator as a failure too, but not a device 
     /device offline/,
   )
   assert.deepEqual(soft, [])
+})
+
+test('each matcher logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {
+  const { expect, it, logged } = await setup(screenOf(item({ text: 'Tab Two' })))
+
+  const before = performance.now()
+  await expect(it).toHaveText('Tab Two')
+  await expect(it).not.toBeHidden()
+  await expect.soft(it).toHaveCount(1)
+
+  assert.deepEqual(
+    logged.map(({ code, error, tier0, soft }) => [code, error, tier0, soft]),
+    [
+      ["expect(screen.getByTestId('it')).toHaveText('Tab Two')", undefined, undefined, undefined],
+      ["expect(screen.getByTestId('it')).not.toBeHidden()", undefined, undefined, undefined],
+      ["expect(screen.getByTestId('it')).toHaveCount(1)", undefined, undefined, undefined],
+    ],
+  )
+  assert.ok(logged[0]!.at >= before && logged.every(({ ms }) => ms >= 0))
+})
+
+test('a matcher that fails logs the failure the case gets, with its Tier0Failure; expect.soft logs it as soft', async () => {
+  const { expect, it, logged, soft } = await setup(screenOf(item({ text: 'Tab Two' })))
+
+  const thrown = await expect(it)
+    .toHaveText('Screen A')
+    .then(
+      () => assert.fail('it held'),
+      (error: unknown) => error as TurtleError,
+    )
+  await expect.soft(it).toBeHidden()
+
+  const [hard, softly] = logged as [Checked, Checked]
+  assert.equal(hard.code, "expect(screen.getByTestId('it')).toHaveText('Screen A')")
+  assert.deepEqual([hard.error, hard.tier0, 'soft' in hard], [thrown, thrown.data, false])
+  assert.equal(softly.code, "expect(screen.getByTestId('it')).toBeHidden()")
+  assert.deepEqual([softly.error, softly.tier0, softly.soft], [soft[0], soft[0]!.data, true])
+  assert.ok(hard.ms >= TIMEOUT)
+})
+
+test('a read the device fails is logged with what the device said, and no Tier0Failure', async () => {
+  const { driver, device } = await fakeDevice(screenOf())
+  const lost = new Error('device offline')
+  driver.getViewHierarchy = async () => {
+    throw lost
+  }
+  const logged: Checked[] = []
+  const expect = createExpect({
+    timeout: () => TIMEOUT,
+    failSoftly: () => assert.fail('a device that fails is no soft failure'),
+    log: (checked) => void logged.push(checked),
+  })
+
+  await assert.rejects(
+    expect.soft(wrap({ device }).screen.getByTestId('it')).toBeVisible(),
+    (error) => error === lost,
+  )
+
+  assert.deepEqual(
+    logged.map(({ code, error, tier0 }) => [code, error, tier0]),
+    [["expect(screen.getByTestId('it')).toBeVisible()", lost, undefined]],
+  )
 })
 
 test("any other value goes to Playwright's expect, soft or not", async () => {

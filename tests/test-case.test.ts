@@ -203,6 +203,69 @@ test('a step that runs first marks where its requests start, for the net fixture
   ])
 })
 
+test('a step that runs is recorded as a whole, the start of its requests in it; one past --to-step, or one the md does not have, is not', async () => {
+  const order: string[] = []
+  const step = createStep({
+    id: 'DEMO-001',
+    md: parseCase(MD),
+    hook: { resetStep: () => void order.push('reset') },
+    toStep: '2',
+    annotations: [],
+    run: async (title, body) => {
+      order.push(title)
+      await body()
+    },
+    begin: async () => void order.push('begin'),
+    recordStep: async (n, body) => {
+      order.push(`record ${n}`)
+      await body()
+      order.push(`recorded ${n}`)
+    },
+  })
+
+  await step(1, async () => void order.push('body 1'))
+  await step(3, async () => assert.fail('step 3 ran'))
+  await assert.rejects(
+    step(4, async () => {}),
+    failsWith('STEP_MISMATCH'),
+  )
+
+  assert.deepEqual(order, [
+    'reset',
+    'record 1',
+    'begin',
+    '1. 点底部导航的 "Home"',
+    'body 1',
+    'recorded 1',
+  ])
+})
+
+test('a step that fails fails as its body did, recorded or not', async () => {
+  const failure = new TurtleError('ASSERTION_FAILED', 'got "Beta"')
+  const recorded: unknown[] = []
+  const step = createStep({
+    id: 'DEMO-001',
+    md: parseCase(MD),
+    hook: { resetStep: () => {} },
+    toStep: undefined,
+    annotations: [],
+    run: (_title, body) => body(),
+    recordStep: (n, body) =>
+      body().catch((error: unknown) => {
+        recorded.push([n, error])
+        throw error
+      }),
+  })
+
+  await assert.rejects(
+    step(2, async () => {
+      throw failure
+    }),
+    (error) => error === failure,
+  )
+  assert.deepEqual(recorded, [[2, failure]])
+})
+
 test('agent.act() and agent.explore() go to executor none, which fails them at once with NO_EXECUTOR', (t) => {
   const act = t.mock.method(none, 'act')
   const explore = t.mock.method(none, 'explore')

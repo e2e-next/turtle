@@ -1,7 +1,8 @@
 // turtle run (A§6.6): the selection as Playwright's command line, and Playwright's test runner in a
 // process of its own, on the turtle.config.ts here, which is itself the Playwright config (A§4.12).
 import { spawnSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TurtleError } from './errors.ts'
 
@@ -13,7 +14,7 @@ export interface RunOptions {
   project?: string
   'to-step'?: string
   'stop-at-failure'?: boolean
-  /** -s: the session whose transcript gets the run. Nothing records it yet */
+  /** -s: the session whose transcript gets the run */
   session?: string
 }
 
@@ -38,12 +39,30 @@ export const launchPlaywright: Launch = (args, env, stdoutToStderr) => {
 /** text as a pattern that matches it and nothing else */
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** Runs the selected cases. The cases are told the directory their evidence goes in, which none
- *  writes yet: till one does, the run does not name a directory that is not there */
+/** A directory of its own for the run's evidence, under runs/ in `cwd`: named for when the run
+ *  started, in UTC, so that the names sort as the runs started, whatever the clock changes did. A
+ *  run that starts in the same second as one before gets -2, -3 … */
+function runDirectory(cwd: string): string {
+  const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-')
+  mkdirSync(join(cwd, 'runs'), { recursive: true })
+  for (let n = 1; ; n += 1) {
+    const dir = join(cwd, 'runs', n === 1 ? stamp : `${stamp}-${n}`)
+    try {
+      // Without recursive, mkdir fails on a directory there already: making it is the check
+      mkdirSync(dir)
+      return dir
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+}
+
+/** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns the run's directory,
+ *  which the cases write their evidence in; a run that fails names it too */
 export function run(
   options: RunOptions,
-  { launch, json }: { launch: Launch; json: boolean },
-): void {
+  { launch, json, cwd }: { launch: Launch; json: boolean; cwd: string },
+): { runDir: string } {
   const selected = [options.case !== undefined, options.tags !== undefined, options.all === true]
   if (selected.filter(Boolean).length !== 1) {
     throw new TurtleError('USAGE', 'turtle run takes one of --case <id>, --tags a,b or --all', {
@@ -64,7 +83,7 @@ export function run(
     })
   }
 
-  const args = ['test', '-c', resolve('turtle.config.ts')]
+  const args = ['test', '-c', join(cwd, 'turtle.config.ts')]
   if (options.case !== undefined) {
     // Playwright greps a line of the project, the file, the title and the tags. A word of its own,
     // so that APP-NAV-001 is neither APP-NAV-0012 nor the file APP-NAV-001.test.ts
@@ -77,8 +96,7 @@ export function run(
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
 
-  // UTC, so that the names sort as the runs started, whatever the clock changes did
-  const runDir = resolve('runs', new Date().toISOString().slice(0, 19).replaceAll(':', '-'))
+  const runDir = runDirectory(cwd)
   const env: Record<string, string> = {
     MOBILEWRIGHT_DISABLE_TELEMETRY: '1',
     TURTLE_RUN_DIR: runDir,
@@ -89,6 +107,8 @@ export function run(
   if (exitCode !== 0) {
     throw new TurtleError('ASSERTION_FAILED', `playwright test exited with ${exitCode}`, {
       hint: "Playwright's output says which test failed, and why",
+      data: { runDir },
     })
   }
+  return { runDir }
 }

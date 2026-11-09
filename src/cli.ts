@@ -112,10 +112,10 @@ const COMMANDS: readonly Command[] = [
     run: async (values, { json, deps }) => {
       const options = values as RunOptions
       // Playwright reports the run itself, on the terminal
-      const runs = (launch: Launch) => {
-        run(options, { launch, json })
-        return { data: {}, text: '' }
-      }
+      const runs = (launch: Launch) => ({
+        data: run(options, { launch, json, cwd: deps.cwd }),
+        text: '',
+      })
       if (options.session === undefined) return runs(deps.launch)
       return (await sessionOps()).recordRun(options, runs, deps)
     },

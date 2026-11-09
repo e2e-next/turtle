@@ -127,7 +127,7 @@ async function call(
     throw failure
   } finally {
     const tree = connection?.hook.lastTree
-    // The run directory a run gives in its data, whether it passed or not: none gives one yet
+    // The run directory a run gives in its data, whether it passed or not
     const { runDir } = ((failure instanceof TurtleError ? failure.data : output?.data) ?? {}) as {
       runDir?: string
     }

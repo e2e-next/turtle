@@ -176,3 +176,34 @@ export async function grantPermissions(
 ): Promise<void> {
   for (const perm of perms) await adb(['-s', serial, 'shell', 'pm', 'grant', pkg, perm])
 }
+
+/** The most lines of the App's log that a failure keeps: the last ones, nearest the failure */
+const LOG_LINES = 1000
+
+/** The App's lines of the device's log since `since`, ms since the epoch by the host's clock, the
+ *  last LOG_LINES of them. By the App's uid, which every process of it logs under, so that one that
+ *  died, as a crash's does, is in it too. The device keeps a clock of its own, the emulator's 19 s
+ *  behind the host's, so `since` is moved to it */
+export async function appLog(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+  since: number,
+): Promise<string> {
+  const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
+  // pm lists each package with the App's name in its own: com.example.app.test as well
+  const listed = String(await shell('pm', 'list', 'packages', '-U', pkg)).split('\n')
+  const uid = listed
+    .map((line) => /^package:(\S+) uid:(\d+)/.exec(line.trim()))
+    .find((match) => match?.[1] === pkg)?.[2]
+  const asked = Date.now()
+  const deviceNow = Number(String(await shell('date', '+%s.%N'))) * 1000
+  const behind = (asked + Date.now()) / 2 - deviceNow
+  const from = ((since - behind) / 1000).toFixed(3)
+  const log = String(await adb(['-s', serial, 'logcat', '-d', '-t', from, `--uid=${uid}`]))
+  // The last of the split is what follows the final newline: nothing
+  return log
+    .split('\n')
+    .slice(-(LOG_LINES + 1))
+    .join('\n')
+}

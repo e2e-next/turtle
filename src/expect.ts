@@ -3,9 +3,10 @@
 // same reads. expect() on net.request() or net.requests() reads tunnel's request log the same way.
 // Any other value goes to Playwright's expect. A failure says what was expected, what the last read
 // showed, and of which locator or request: in its message for people, and in a Tier0Failure for the
-// evidence and triage.
+// evidence and triage. Each matcher logs itself to the step under way, for action.log.
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { Done } from './engine/hook.ts'
 // Not through engine/index.ts, which loads Playwright: a session asserts without it, and a case
 // hands in Playwright's runner, with its expect
 import type { expect as playwrightExpect } from './engine/index.ts'
@@ -42,6 +43,14 @@ export interface Tier0Failure {
   elapsed: number
 }
 
+/** A matcher, as the step under way logs it for action.log */
+export interface Checked extends Done {
+  /** A failed matcher's */
+  tier0?: Tier0Failure
+  /** expect.soft's failure, which fails the step and lets it go on */
+  soft?: true
+}
+
 export interface LocatorAssertions {
   /** The opposite. A matcher that reads an element still needs one: with nothing matching,
    *  .not.toHaveText() fails too, as in Playwright */
@@ -74,9 +83,11 @@ export interface RequestAssertions {
   /** The status tunnel answered the request with */
   toHaveStatus(status: number, opts?: MatcherOptions): Promise<void>
   /** The JSON body the App sent has these fields: an object's in part, at any depth, an array's
-   *  elements one by one, every one of them, any other value equal */
+   *  elements one by one, every one of them, any other value equal. As redacted: a sensitive
+   *  key's value reads [REDACTED] */
   toHaveJson(json: object, opts?: MatcherOptions): Promise<void>
-  /** A header the App sent, by its name in any case. One tunnel redacts reads [REDACTED] */
+  /** A header the App sent, by its name in any case. A sensitive one, tunnel's or one with a word
+   *  such as token, auth or cookie in its name, reads [REDACTED] */
   toHaveHeader(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
   /** Query parameters with these values, compared as text; the rest of the query is free */
   toHaveQuery(
@@ -102,6 +113,8 @@ export interface Runner {
   /** The runner's own expect, for any value but a locator or a request: none in a session, which
    *  asserts on refs alone */
   expect?: typeof playwrightExpect
+  /** Where the step under way logs each matcher: nowhere in a session */
+  log?(checked: Checked): void
 }
 
 /** expect() and expect.soft(): turtle's matchers for a façade locator, and Playwright's for any
@@ -146,6 +159,30 @@ interface Spec {
 
 const AMBIGUOUS_HINT =
   'Make it match one: chain it from a parent, filter() it, or pick one with nth()'
+
+/** Runs a matcher's reads, which resolve with its failure, if any; logs the matcher, as `code`, to
+ *  the step under way; and fails it as it was called: thrown, or for expect.soft handed to the
+ *  runner. A read the device or the tunnel fails is no failure of the matcher's, soft or not */
+async function judged(
+  code: string,
+  { soft, runner }: { soft: boolean; runner: Runner },
+  reads: () => Promise<TurtleError | undefined>,
+): Promise<void> {
+  const at = performance.now()
+  let failure: TurtleError | undefined
+  try {
+    failure = await reads()
+  } catch (error) {
+    runner.log?.({ at, code, ms: performance.now() - at, error })
+    throw error
+  }
+  const ms = performance.now() - at
+  if (failure === undefined) return runner.log?.({ at, code, ms })
+  const tier0 = failure.data as Tier0Failure
+  runner.log?.({ at, code, ms, error: failure, tier0, ...(soft && { soft: true as const }) })
+  if (!soft) throw failure
+  runner.failSoftly(failure)
+}
 
 /** The text, else the label, else the value, as getText() reads it */
 const ownText = (node: ViewNode): string => node.text ?? node.label ?? node.value ?? ''
@@ -334,11 +371,26 @@ class Assertions implements LocatorAssertions {
     return this.#element(opts, name, [], yes, read, true)
   }
 
-  /** Reads until the spec holds, or fails once the time is up; reads at most every INTERVAL ms,
-   *  and once more at the deadline */
-  async #expect(opts: MatcherOptions | undefined, spec: Spec): Promise<void> {
+  /** The matcher, as the case calls it, on what it reads */
+  #expect(opts: MatcherOptions | undefined, spec: Spec): Promise<void> {
+    const matcher = `${this.#negated ? 'not.' : ''}${spec.name}`
+    const code = `expect(screen.${this.#locator.describe()}).${matcher}(${spec.args.map(literal).join(', ')})`
+    const how = { soft: this.#soft, runner: this.#runner }
+    return judged(code, how, () => this.#reads(opts, spec, code, matcher))
+  }
+
+  /** Reads until the spec holds, or once the time is up resolves with the failure; reads at most
+   *  every INTERVAL ms, and once more at the deadline */
+  async #reads(
+    opts: MatcherOptions | undefined,
+    spec: Spec,
+    code: string,
+    matcher: string,
+  ): Promise<TurtleError | undefined> {
     const timeout = opts?.timeout ?? this.#runner.timeout()
     const started = performance.now()
+    const failure = (kind: Tier0Failure['kind'], actual: Actual, elapsed: number, what: string) =>
+      this.#failure(spec, code, matcher, { kind, actual, elapsed }, what)
     for (;;) {
       const readAt = performance.now()
       const nodes = await this.#locator.nodes()
@@ -346,40 +398,41 @@ class Assertions implements LocatorAssertions {
       const visible = nodes.filter((node) => node.isVisible)
       if (spec.one && visible.length > 1) {
         const what = `${visible.length} visible elements match`
-        return this.#fail(spec, 'ambiguous', visible.length, elapsed, what)
+        return failure('ambiguous', visible.length, elapsed, what)
       }
       const { pass, actual } = spec.read(nodes, visible[0] ?? nodes[0])
-      if (pass !== undefined && pass !== this.#negated) return
+      if (pass !== undefined && pass !== this.#negated) return undefined
       if (elapsed >= timeout) {
         const found = nodes.length > 0
         const got = spec.state ? String(actual) : escapeInvisible(JSON.stringify(actual))
         const what = `${found ? `got ${got}` : 'nothing matched'} after ${timeout} ms`
-        return this.#fail(spec, found ? 'mismatch' : 'not-found', actual, elapsed, what)
+        return failure(found ? 'mismatch' : 'not-found', actual, elapsed, what)
       }
       const wait = Math.min(INTERVAL - (performance.now() - readAt), timeout - elapsed)
       if (wait > 0) await sleep(wait)
     }
   }
 
-  /** Throws the failure, or for expect.soft hands it to the runner */
-  #fail(spec: Spec, kind: Tier0Failure['kind'], actual: Actual, elapsed: number, what: string) {
-    const locator = this.#locator.describe()
-    const matcher = `${this.#negated ? 'not.' : ''}${spec.name}`
-    const message = `expect(screen.${locator}).${matcher}(${spec.args.map(literal).join(', ')}): ${what}`
+  /** The failure the case gets: its message the code of the matcher and what went wrong */
+  #failure(
+    spec: Spec,
+    code: string,
+    matcher: string,
+    { kind, actual, elapsed }: Pick<Tier0Failure, 'kind' | 'actual' | 'elapsed'>,
+    what: string,
+  ): TurtleError {
     const data: Tier0Failure = {
       kind,
       matcher,
       expected: spec.expected,
       actual,
-      locator,
+      locator: this.#locator.describe(),
       elapsed: Math.round(elapsed),
     }
-    const error =
-      kind === 'ambiguous'
-        ? new TurtleError('AMBIGUOUS_LOCATOR', message, { hint: AMBIGUOUS_HINT, data })
-        : new TurtleError('ASSERTION_FAILED', message, { data })
-    if (!this.#soft) throw error
-    this.#runner.failSoftly(error)
+    const message = `${code}: ${what}`
+    return kind === 'ambiguous'
+      ? new TurtleError('AMBIGUOUS_LOCATOR', message, { hint: AMBIGUOUS_HINT, data })
+      : new TurtleError('ASSERTION_FAILED', message, { data })
   }
 }
 
@@ -412,33 +465,33 @@ interface How {
 
 /** Reads the request log till the spec holds, as a screen matcher reads the screen: at most every
  *  INTERVAL ms, and once more at the deadline; then fails with what it read last */
-async function expectNet<T>(spec: NetSpec<T>, { negated, soft, runner, opts }: How): Promise<void> {
-  const timeout = opts?.timeout ?? runner.timeout()
-  const started = performance.now()
-  for (;;) {
-    const readAt = performance.now()
-    const { pass, actual, shown, found } = spec.judge(await spec.read())
-    const elapsed = performance.now() - started
-    if (pass !== undefined && pass !== negated) return
-    if (elapsed >= timeout) {
-      const matcher = `${negated ? 'not.' : ''}${spec.name}`
-      const what = `${shown === null ? 'nothing matched' : `got ${shown}`} after ${timeout} ms`
-      const message = `expect(${spec.code}).${matcher}(${spec.args.map(literal).join(', ')}): ${what}`
-      const data: Tier0Failure = {
-        kind: found ? 'mismatch' : 'not-found',
-        matcher,
-        expected: spec.expected,
-        actual,
-        locator: spec.code,
-        elapsed: Math.round(elapsed),
+function expectNet<T>(spec: NetSpec<T>, { negated, soft, runner, opts }: How): Promise<void> {
+  const matcher = `${negated ? 'not.' : ''}${spec.name}`
+  const code = `expect(${spec.code}).${matcher}(${spec.args.map(literal).join(', ')})`
+  return judged(code, { soft, runner }, async () => {
+    const timeout = opts?.timeout ?? runner.timeout()
+    const started = performance.now()
+    for (;;) {
+      const readAt = performance.now()
+      const { pass, actual, shown, found } = spec.judge(await spec.read())
+      const elapsed = performance.now() - started
+      if (pass !== undefined && pass !== negated) return undefined
+      if (elapsed >= timeout) {
+        const what = `${shown === null ? 'nothing matched' : `got ${shown}`} after ${timeout} ms`
+        const data: Tier0Failure = {
+          kind: found ? 'mismatch' : 'not-found',
+          matcher,
+          expected: spec.expected,
+          actual,
+          locator: spec.code,
+          elapsed: Math.round(elapsed),
+        }
+        return new TurtleError('ASSERTION_FAILED', `${code}: ${what}`, { data })
       }
-      const error = new TurtleError('ASSERTION_FAILED', message, { data })
-      if (!soft) throw error
-      return runner.failSoftly(error)
+      const wait = Math.min(INTERVAL - (performance.now() - readAt), timeout - elapsed)
+      if (wait > 0) await sleep(wait)
     }
-    const wait = Math.min(INTERVAL - (performance.now() - readAt), timeout - elapsed)
-    if (wait > 0) await sleep(wait)
-  }
+  })
 }
 
 /** A value as the message shows it: JSON, with what nobody sees escaped */

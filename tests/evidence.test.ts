@@ -1,0 +1,458 @@
+// The evidence a case leaves in its run's directory (A§6.9), from what its steps log and what a
+// failure gathers, all of it fakes here: a hook's counts and trees, a tunnel's exchanges, a log, a
+// screenshot, and a clock that moves only when a test moves it.
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { parseCase } from '../src/case/load.ts'
+import type { Exchange, Scene } from '../src/contracts.ts'
+import { toText } from '../src/engine/tree.ts'
+import type { ViewNode } from '../src/engine/types.ts'
+import { TurtleError } from '../src/errors.ts'
+import { CaseEvidence, type StepSources } from '../src/evidence.ts'
+import type { Tier0Failure } from '../src/expect.ts'
+import { redaction } from '../src/redact.ts'
+import { node, screenOf } from './support/fake-driver.ts'
+
+const MD = parseCase(`---
+id: DEMO-001
+title: 合成用例
+tags: [demo, p0]
+---
+## 前置
+- 账号已登录
+
+## 步骤
+1. 点底部导航的 "Home"
+   期望：页面标题是 "Home"
+2. 点 "Alpha" 这一行
+   期望：详情页标题是 "Alpha"
+3. 点左上角的返回按钮
+`)
+
+const HOME = screenOf(node({ identifier: 'com.example:id/title', text: 'Home' }))
+const DETAIL = screenOf(node({ identifier: 'com.example:id/title', text: 'Beta' }))
+
+const EXCHANGE: Exchange = {
+  seq: 41,
+  request: {
+    method: 'GET',
+    host: 'api.example.test',
+    path: '/list_two',
+    query: {},
+    url: 'https://api.example.test/list_two',
+    headers: { authorization: '[REDACTED]' },
+    body: null,
+    body_encoding: null,
+  },
+  response: { status: 200, headers: {}, body: { tabs: [] }, body_encoding: 'json' },
+  matched_by: 'GET:api.example.test/list_two',
+  mode: 'json',
+  unmatched: false,
+}
+
+const TIER0: Tier0Failure = {
+  kind: 'mismatch',
+  matcher: 'toHaveText',
+  expected: 'Alpha',
+  actual: 'Beta',
+  locator: "getByTestId('title')",
+  elapsed: 5003,
+}
+
+/** A matcher's failure, as expect throws it */
+const mismatch = () =>
+  new TurtleError(
+    'ASSERTION_FAILED',
+    `expect(screen.getByTestId('title')).toHaveText('Alpha'): got "Beta" after 5000 ms`,
+    { data: TIER0 },
+  )
+
+/** A case's evidence in a directory of its own, on a clock that starts at 1000 ms */
+function setup() {
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-evidence-')), 'DEMO-001', 'android-emu')
+  const clock = { ms: 1000 }
+  const evidence = new CaseEvidence({
+    dir,
+    id: 'DEMO-001',
+    project: 'android-emu',
+    md: MD,
+    now: () => clock.ms,
+  })
+  return { dir, clock, evidence }
+}
+
+/** What a step records from: a hook that has read nothing yet, a tunnel with one exchange, a log
+ *  that says since when it was asked for, and a screenshot. `since` has what the log was asked for */
+function sources(more: Partial<StepSources> = {}) {
+  const since: number[] = []
+  const hook = {
+    dumps: 7,
+    dumpMs: 900,
+    firstTree: null as ViewNode[] | null,
+    lastTree: null as ViewNode[] | null,
+  }
+  const given: StepSources = {
+    hook,
+    net: async () => [EXCHANGE],
+    logs: async (from) => {
+      since.push(from)
+      return '11-09 23:48:55.593 24607 24818 D Tag: liked\n'
+    },
+    screenshot: async () => Buffer.from('png of now'),
+    ...more,
+  }
+  return { ...given, hook, since }
+}
+
+const read = (dir: string, file: string) => readFileSync(join(dir, file), 'utf8')
+
+test('a step that passes leaves its action.log alone: each action and expect with when it started in the step, how long it took and how it went, each interrupt handled, and the reads', async () => {
+  const { dir, clock, evidence } = setup()
+  const from = sources()
+
+  await evidence.step(1, from, async () => {
+    // Logged as each ends: an interrupt's handler acts inside the action it stopped
+    evidence.record({ at: 1000, code: 'app.launch()', ms: 18_214 })
+    evidence.record({ at: 19_215.4, interrupt: 'popup-a' })
+    evidence.record({ at: 19_220, code: "screen.getByTestId('maybe_later').tap()", ms: 402 })
+    evidence.record({ at: 19_214.6, code: "screen.getByTestId('tab_home').tap()", ms: 1_301 })
+    evidence.record({
+      at: 20_516,
+      code: "expect(screen.getByTestId('title')).toHaveText('Home')",
+      ms: 120,
+    })
+    from.hook.dumps += 12
+    from.hook.dumpMs += 2_301.4
+    clock.ms = 20_640
+  })
+
+  assert.deepEqual(readdirSync(join(dir, 'step-1')), ['action.log'])
+  assert.equal(
+    read(dir, 'step-1/action.log'),
+    [
+      '1. 点底部导航的 "Home"',
+      '  +0.000s   18.214s  ok      app.launch()',
+      " +18.215s    1.301s  ok      screen.getByTestId('tab_home').tap()",
+      ' +18.215s            interrupt popup-a',
+      " +18.220s    0.402s  ok      screen.getByTestId('maybe_later').tap()",
+      " +19.516s    0.120s  ok      expect(screen.getByTestId('title')).toHaveText('Home')",
+      'step 1: 19.640s, 12 reads in 2.301s',
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(from.since, [])
+})
+
+test("a step a matcher fails leaves the screens as it started and as it was read last, the network and the App's log since it started, and the Scene a judge would get", async () => {
+  const { dir, clock, evidence } = setup()
+  const from = sources()
+  const failure = mismatch()
+  const before = Date.now()
+
+  const step = evidence.step(2, from, async () => {
+    from.hook.firstTree = HOME
+    evidence.record({ at: 1000, code: "screen.getByText('Alpha').tap()", ms: 300 })
+    from.hook.lastTree = DETAIL
+    evidence.record({
+      at: 1300,
+      code: "expect(screen.getByTestId('title')).toHaveText('Alpha')",
+      ms: 5_004,
+      error: failure,
+      tier0: TIER0,
+    })
+    clock.ms = 6_310
+    throw failure
+  })
+
+  await assert.rejects(step, (error) => error === failure)
+  const step2 = join(dir, 'step-2')
+  // The screenshot is Mobilewright's, which it takes once the case has failed
+  assert.deepEqual(readdirSync(step2), [
+    'action.log',
+    'logs.txt',
+    'net.jsonl',
+    'scene.json',
+    'tree.after.txt',
+    'tree.before.txt',
+  ])
+  assert.equal(
+    read(step2, 'action.log'),
+    [
+      '2. 点 "Alpha" 这一行',
+      "  +0.000s    0.300s  ok      screen.getByText('Alpha').tap()",
+      "  +0.300s    5.004s  failed  expect(screen.getByTestId('title')).toHaveText('Alpha')  ASSERTION_FAILED",
+      'step 2: 5.310s, 0 reads in 0.000s',
+      '',
+    ].join('\n'),
+  )
+  assert.equal(read(step2, 'tree.before.txt'), `${toText(HOME)}\n`)
+  assert.equal(read(step2, 'tree.after.txt'), `${toText(DETAIL)}\n`)
+  assert.equal(read(step2, 'net.jsonl'), `${JSON.stringify(EXCHANGE)}\n`)
+  assert.equal(read(step2, 'logs.txt'), '11-09 23:48:55.593 24607 24818 D Tag: liked\n')
+  assert.ok(from.since.length === 1 && before <= from.since[0]! && from.since[0]! <= Date.now())
+
+  const scene = JSON.parse(read(step2, 'scene.json')) as Scene
+  assert.deepEqual(scene, {
+    case: { id: 'DEMO-001', title: '合成用例' },
+    step: {
+      n: 2,
+      title: '点 "Alpha" 这一行',
+      actions: ["  +0.000s    0.300s  ok      screen.getByText('Alpha').tap()"],
+    },
+    question: '详情页标题是 "Alpha"',
+    tree: toText(DETAIL),
+    treeBefore: toText(HOME),
+    net: [EXCHANGE],
+    logs: '11-09 23:48:55.593 24607 24818 D Tag: liked\n',
+  })
+  assert.equal(scene.net?.[0]?.request.headers.authorization, '[REDACTED]')
+})
+
+test('a step expect.soft fails goes on, and leaves its evidence once it ends, with a screenshot of its own', async () => {
+  const { dir, evidence } = setup()
+  const from = sources()
+  const failure = mismatch()
+
+  await evidence.step(2, from, async () => {
+    from.hook.firstTree = HOME
+    evidence.record({
+      at: 1000,
+      code: "expect(screen.getByTestId('title')).toHaveText('Alpha')",
+      ms: 5_004,
+      error: failure,
+      tier0: TIER0,
+      soft: true,
+    })
+    evidence.record({ at: 6_004, code: "screen.getByText('Back').tap()", ms: 200 })
+    from.hook.lastTree = DETAIL
+  })
+
+  const step2 = join(dir, 'step-2')
+  assert.deepEqual(readdirSync(step2), [
+    'action.log',
+    'logs.txt',
+    'net.jsonl',
+    'scene.json',
+    'screenshot.png',
+    'tree.after.txt',
+    'tree.before.txt',
+  ])
+  assert.equal(read(step2, 'screenshot.png'), 'png of now')
+  const scene = JSON.parse(read(step2, 'scene.json')) as Scene
+  // What came before the failed matcher, and nothing after it
+  assert.deepEqual(scene.step.actions, [])
+})
+
+test("an action that fails leaves the evidence but no Scene, which is a matcher's; without a tunnel, no net.jsonl", async () => {
+  const { dir, evidence } = setup()
+  const { net: _net, ...offline } = sources()
+  const failure = new TurtleError(
+    'ASSERTION_FAILED',
+    "getByText('Alpha').tap(): no matching element",
+  )
+
+  const step = evidence.step(2, offline, async () => {
+    offline.hook.firstTree = HOME
+    offline.hook.lastTree = HOME
+    evidence.record({
+      at: 1000,
+      code: "screen.getByText('Alpha').tap()",
+      ms: 5_001,
+      error: failure,
+    })
+    throw failure
+  })
+
+  await assert.rejects(step, (error) => error === failure)
+  assert.deepEqual(readdirSync(join(dir, 'step-2')), [
+    'action.log',
+    'logs.txt',
+    'tree.after.txt',
+    'tree.before.txt',
+  ])
+})
+
+test('an action the case catches fails no step: action.log says it failed, and that is all', async () => {
+  const { dir, evidence } = setup()
+  const from = sources()
+
+  await evidence.step(1, from, async () => {
+    const failure = new TurtleError(
+      'ASSERTION_FAILED',
+      "getByText('Not now').tap(): no matching element",
+    )
+    evidence.record({
+      at: 1000,
+      code: "screen.getByText('Not now').tap()",
+      ms: 2_000,
+      error: failure,
+    })
+  })
+  evidence.end({ passed: true })
+
+  assert.deepEqual(readdirSync(join(dir, 'step-1')), ['action.log'])
+  assert.match(read(dir, 'step-1/action.log'), /failed  screen\.getByText\('Not now'\)\.tap\(\)/)
+  const { steps } = JSON.parse(read(dir, 'case.json'))
+  assert.equal(steps[0].ok, true)
+})
+
+test('what a failure cannot gather it leaves out, and the step fails with its own error', async () => {
+  const { dir, evidence } = setup()
+  const from = sources({
+    net: async () => {
+      throw new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers')
+    },
+    logs: async () => {
+      throw new TurtleError('DEVICE_NOT_READY', 'adb: device offline')
+    },
+  })
+  const failure = mismatch()
+
+  const step = evidence.step(2, from, async () => {
+    from.hook.lastTree = DETAIL
+    evidence.record({ at: 1000, code: 'expect(…)', ms: 5_004, error: failure, tier0: TIER0 })
+    throw failure
+  })
+
+  await assert.rejects(step, (error) => error === failure)
+  assert.deepEqual(readdirSync(join(dir, 'step-2')), ['action.log', 'scene.json', 'tree.after.txt'])
+  const scene = JSON.parse(read(join(dir, 'step-2'), 'scene.json')) as Scene
+  assert.deepEqual(
+    [scene.tree, 'treeBefore' in scene, 'net' in scene, 'logs' in scene],
+    [toText(DETAIL), false, false, false],
+  )
+})
+
+test("the App's log is kept redacted, by the names tunnel redacts as well; with no names to be had, by turtle's own", async () => {
+  const log = [
+    'D OkHttpClient: Authorization: Bearer made-up-token',
+    'D OkHttpClient: X-Signed-Id: made-up',
+    'D Net: fine',
+    '',
+  ].join('\n')
+  const failed = async (more: Partial<StepSources>) => {
+    const { dir, evidence } = setup()
+    const from = sources({ logs: async () => log, ...more })
+    const failure = mismatch()
+    await assert.rejects(
+      evidence.step(2, from, async () => {
+        from.hook.lastTree = DETAIL
+        evidence.record({ at: 1000, code: 'expect(…)', ms: 5_004, error: failure, tier0: TIER0 })
+        throw failure
+      }),
+    )
+    const step2 = join(dir, 'step-2')
+    const scene = JSON.parse(read(step2, 'scene.json')) as Scene
+    assert.equal(scene.logs, read(step2, 'logs.txt'))
+    return read(step2, 'logs.txt')
+  }
+
+  assert.equal(
+    await failed({ redactor: async () => redaction(['x-signed-id']) }),
+    'D OkHttpClient: Authorization: [REDACTED]\nD OkHttpClient: X-Signed-Id: [REDACTED]\nD Net: fine\n',
+  )
+  const unreachable = async () => {
+    throw new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers')
+  }
+  assert.equal(
+    await failed({ redactor: unreachable }),
+    'D OkHttpClient: Authorization: [REDACTED]\nD OkHttpClient: X-Signed-Id: made-up\nD Net: fine\n',
+  )
+})
+
+test("case.json: the md's metadata and its hashes now, the project, the result, and each step that ran", async () => {
+  const { dir, clock, evidence } = setup()
+  const from = sources()
+
+  await evidence.step(1, from, async () => {
+    evidence.record({ at: 1000, interrupt: 'verify-sheet' })
+    clock.ms = 3_500.4
+  })
+  await evidence.step(2, from, async () => {
+    clock.ms = 4_000
+  })
+  clock.ms = 4_100
+  evidence.end({ passed: true })
+
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')), {
+    id: 'DEMO-001',
+    title: '合成用例',
+    tags: ['demo', 'p0'],
+    status: null,
+    lock: { ctx: MD.ctxHash, s1: MD.steps[0]!.hash, s2: MD.steps[1]!.hash, s3: MD.steps[2]!.hash },
+    project: 'android-emu',
+    result: 'passed',
+    durationMs: 3_100,
+    steps: [
+      {
+        n: 1,
+        title: '点底部导航的 "Home"',
+        durationMs: 2_500,
+        ok: true,
+        interrupts: ['verify-sheet'],
+      },
+      { n: 2, title: '点 "Alpha" 这一行', durationMs: 500, ok: true, interrupts: [] },
+    ],
+  })
+})
+
+test("case.json of a failed case: the first failure, with its step, code, message and Tier0Failure; the step that threw gets Mobilewright's screenshot", async () => {
+  const { dir, evidence } = setup()
+  const from = sources()
+  const failure = mismatch()
+
+  await evidence.step(1, from, async () => {})
+  await assert.rejects(
+    evidence.step(2, from, async () => {
+      evidence.record({ at: 1000, code: 'expect(…)', ms: 5_004, error: failure, tier0: TIER0 })
+      throw failure
+    }),
+  )
+  evidence.end({ passed: false, screenshot: Buffer.from('png of the failure') })
+
+  const json = JSON.parse(read(dir, 'case.json'))
+  assert.equal(json.result, 'failed')
+  assert.deepEqual(
+    json.steps.map(({ n, ok }: { n: number; ok: boolean }) => [n, ok]),
+    [
+      [1, true],
+      [2, false],
+    ],
+  )
+  assert.deepEqual(json.failure, {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: failure.message,
+    tier0: TIER0,
+  })
+  assert.equal(read(dir, 'step-2/screenshot.png'), 'png of the failure')
+})
+
+test('case.json of a case that failed outside its steps: no step, the code of a TurtleError alone, and the message', async () => {
+  const outside = setup()
+  outside.evidence.end({ passed: false, error: { message: 'Test timeout of 300000ms exceeded.' } })
+
+  assert.deepEqual(JSON.parse(read(outside.dir, 'case.json')).failure, {
+    step: null,
+    code: null,
+    message: 'Test timeout of 300000ms exceeded.',
+  })
+
+  // A failure that is no TurtleError, in a step: its message, and no code
+  const { dir, evidence } = setup()
+  const crash = new TypeError("Cannot read properties of undefined (reading 'tap')")
+  await assert.rejects(
+    evidence.step(1, sources(), async () => {
+      throw crash
+    }),
+  )
+  evidence.end({ passed: false })
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')).failure, {
+    step: 1,
+    code: null,
+    message: crash.message,
+  })
+})

@@ -1,0 +1,306 @@
+// The evidence of a run (A§6.9): under TURTLE_RUN_DIR, a directory for each case in each project,
+// <id>/<project>/, with step-<n>/ for each step that ran and case.json once the case is over. Every
+// step leaves its action.log, what it did as the case wrote it. A step that fails leaves as well the
+// screen as it started and as it was read last, the network and the App's log since it started, a
+// screenshot, and for a failed matcher the Scene a judge would be given. Nothing here reads the
+// screen: the trees are the ones the hook kept, and the rest is asked for once a step has failed.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
+import type { ParsedCase } from './case/load.ts'
+import type { CaseResult, Exchange, Scene } from './contracts.ts'
+import type { Handled, Hook } from './engine/hook.ts'
+import { toText } from './engine/tree.ts'
+import { type ErrorCode, TurtleError } from './errors.ts'
+import type { Checked, Tier0Failure } from './expect.ts'
+import { type Redaction, redaction } from './redact.ts'
+
+/** A line of action.log: an action or a matcher, or an interrupt handled */
+export type Entry = Checked | Handled
+
+/** What a step's evidence comes from */
+export interface StepSources {
+  /** The reads of the device, as the hook counts them, and the trees it kept */
+  hook: Pick<Hook, 'dumps' | 'dumpMs' | 'firstTree' | 'lastTree'>
+  /** The exchanges since the step started: none without a tunnel */
+  net?: () => Promise<Exchange[]>
+  /** The App's log since `since`, ms since the epoch */
+  logs: (since: number) => Promise<string>
+  /** What redacts the App's log by the names tunnel redacts as well: none without a tunnel, which
+   *  leaves turtle's own */
+  redactor?: () => Promise<Redaction>
+  /** The screen now, as a PNG */
+  screenshot: () => Promise<Buffer>
+}
+
+/** A step that ran, in case.json */
+export interface StepRecord {
+  n: number
+  /** The md sentence */
+  title: string
+  durationMs: number
+  ok: boolean
+  /** The interrupts handled in it, in order */
+  interrupts: string[]
+}
+
+/** What failed a case, in case.json */
+export interface CaseFailure {
+  /** The step it failed in: null for a failure outside every step */
+  step: number | null
+  /** A TurtleError's: null for any other error */
+  code: ErrorCode | null
+  message: string
+  /** A failed matcher's */
+  tier0?: Tier0Failure
+}
+
+/** case.json: a case as run.json and triage read it */
+export interface CaseRecord {
+  id: string
+  title: string | null
+  tags: string[]
+  status: string | null
+  /** The md's hashes now, as a lock names them: ctx, s1, s2 … */
+  lock: Record<string, string>
+  project: string
+  result: CaseResult
+  durationMs: number
+  /** The steps that ran, in order */
+  steps: StepRecord[]
+  /** The first failure of a case that failed */
+  failure?: CaseFailure
+}
+
+/** A step under way */
+interface Running {
+  n: number
+  title: string
+  sources: StepSources
+  /** By the evidence's clock */
+  started: number
+  /** ms since the epoch, which the App's log is asked for since */
+  startedAt: number
+  /** The hook's counts as it started */
+  dumps: number
+  dumpMs: number
+  entries: Entry[]
+}
+
+/** What failed a step: an error, and the matcher that failed with it, if one did */
+interface StepFailure {
+  error: unknown
+  entry?: Checked
+}
+
+/** Seconds, to the ms: 18.215s */
+const seconds = (ms: number) => `${(ms / 1000).toFixed(3)}s`
+
+/** How a failure is named at the end of its line: its code, or the name of an error turtle has no
+ *  code for */
+const named = (error: unknown) =>
+  error instanceof TurtleError ? error.code : ((error as Error | null)?.name ?? 'error')
+
+/** A line of action.log: when it started in the step, how long it took and how it went, and what it
+ *  was, as the case writes it. An interrupt has its name where that would be */
+function line(entry: Entry, started: number): string {
+  const at = `+${seconds(entry.at - started)}`.padStart(9)
+  if ('interrupt' in entry) return `${at}  ${' '.repeat(8)}  interrupt ${entry.interrupt}`
+  const took = seconds(entry.ms).padStart(8)
+  if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}`
+  return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}`
+}
+
+/** The first failure of a step: an expect.soft's, which the step went on after, else what the step
+ *  threw, with the matcher that threw it. An action the case caught failed no step */
+function failureOf(
+  entries: Entry[],
+  threw: { error: unknown } | undefined,
+): StepFailure | undefined {
+  const done = entries.filter((entry): entry is Checked => 'code' in entry)
+  const soft = done.find((entry) => entry.soft)
+  if (soft !== undefined) return { error: soft.error, entry: soft }
+  if (threw === undefined) return undefined
+  return { error: threw.error, entry: done.find((entry) => entry.error === threw.error) }
+}
+
+/** The text of a file, which ends in a newline */
+const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
+
+/** The evidence of one case in one project */
+export class CaseEvidence {
+  /** <run>/<id>/<project> */
+  readonly dir: string
+  readonly #id: string
+  readonly #project: string
+  readonly #md: ParsedCase
+  readonly #now: () => number
+  readonly #started: number
+  readonly #steps: StepRecord[] = []
+  #running: Running | undefined
+  #failure: CaseFailure | undefined
+  /** The step whose failure ended the case: Mobilewright's screenshot of the failure is its */
+  #threw: number | undefined
+
+  /** `now` is the clock of the durations, performance.now() but in tests */
+  constructor({
+    dir,
+    id,
+    project,
+    md,
+    now = () => performance.now(),
+  }: {
+    dir: string
+    id: string
+    project: string
+    md: ParsedCase
+    now?: () => number
+  }) {
+    this.dir = dir
+    this.#id = id
+    this.#project = project
+    this.#md = md
+    this.#now = now
+    this.#started = now()
+  }
+
+  /** What the hook and expect log as the case runs, for the step under way: outside every step,
+   *  nothing */
+  record(entry: Entry): void {
+    this.#running?.entries.push(entry)
+  }
+
+  /** Runs `body` as step n, which leaves its action.log once it ends, and the rest of its evidence
+   *  when it fails */
+  async step(n: number, sources: StepSources, body: () => Promise<void>): Promise<void> {
+    const running: Running = {
+      n,
+      title: this.#md.steps[n - 1]!.action,
+      sources,
+      started: this.#now(),
+      startedAt: Date.now(),
+      dumps: sources.hook.dumps,
+      dumpMs: sources.hook.dumpMs,
+      entries: [],
+    }
+    this.#running = running
+    let threw: { error: unknown } | undefined
+    try {
+      await body()
+    } catch (error) {
+      threw = { error }
+      throw error
+    } finally {
+      this.#running = undefined
+      await this.#ended(running, threw)
+    }
+  }
+
+  async #ended(step: Running, threw: { error: unknown } | undefined): Promise<void> {
+    const ms = this.#now() - step.started
+    const { hook } = step.sources
+    const entries = step.entries.toSorted((a, b) => a.at - b.at)
+    const lines = entries.map((entry) => line(entry, step.started))
+    const reads = `${hook.dumps - step.dumps} reads in ${seconds(hook.dumpMs - step.dumpMs)}`
+    const dir = join(this.dir, `step-${step.n}`)
+    mkdirSync(dir, { recursive: true })
+    const summary = `step ${step.n}: ${seconds(ms)}, ${reads}`
+    writeFileSync(join(dir, 'action.log'), text([`${step.n}. ${step.title}`, ...lines, summary]))
+
+    const failure = failureOf(entries, threw)
+    this.#steps.push({
+      n: step.n,
+      title: step.title,
+      durationMs: Math.round(ms),
+      ok: failure === undefined,
+      interrupts: entries.flatMap((entry) => ('interrupt' in entry ? [entry.interrupt] : [])),
+    })
+    if (failure === undefined) return
+    const { error, entry } = failure
+    this.#failure ??= {
+      step: step.n,
+      code: error instanceof TurtleError ? error.code : null,
+      message: error instanceof Error ? error.message : String(error),
+      ...(entry?.tier0 && { tier0: entry.tier0 }),
+    }
+    if (threw !== undefined) this.#threw = step.n
+    const actions = entry === undefined ? lines : lines.slice(0, entries.indexOf(entry))
+    // A step that threw ended the case: Mobilewright takes a screenshot of that failure
+    await this.#failed(dir, step, { ...failure, actions }, threw === undefined)
+  }
+
+  /** The evidence of a failed step. Gathered as well as it can be: what a tunnel or a device that
+   *  fails now cannot give is left out, and the step fails with its own error all the same. The
+   *  network comes redacted; the App's log is redacted here, by turtle's names at least */
+  async #failed(
+    dir: string,
+    step: Running,
+    { entry, actions }: StepFailure & { actions: string[] },
+    shoot: boolean,
+  ): Promise<void> {
+    const { hook, net, logs, redactor, screenshot } = step.sources
+    const [exchanges, raw, redact, shot] = await Promise.all([
+      net?.().catch(() => undefined),
+      logs(step.startedAt).catch(() => undefined),
+      (redactor?.() ?? Promise.resolve(redaction())).catch(() => redaction()),
+      shoot ? screenshot().catch(() => undefined) : undefined,
+    ])
+    const log = raw === undefined ? undefined : redact.text(raw)
+    const before = hook.firstTree && toText(hook.firstTree)
+    const after = hook.lastTree && toText(hook.lastTree)
+    if (before !== null) writeFileSync(join(dir, 'tree.before.txt'), text([before]))
+    if (after !== null) writeFileSync(join(dir, 'tree.after.txt'), text([after]))
+    if (exchanges !== undefined) {
+      writeFileSync(join(dir, 'net.jsonl'), text(exchanges.map((one) => JSON.stringify(one))))
+    }
+    if (log !== undefined) writeFileSync(join(dir, 'logs.txt'), log)
+    if (shot !== undefined) writeFileSync(join(dir, 'screenshot.png'), shot)
+    if (entry?.tier0 === undefined) return
+    const scene: Scene = {
+      case: { id: this.#id, title: this.#md.title ?? this.#id },
+      step: { n: step.n, title: step.title, actions },
+      question: this.#md.steps[step.n - 1]?.expect ?? entry.code,
+      tree: after ?? '',
+      ...(before !== null && { treeBefore: before }),
+      ...(exchanges !== undefined && { net: exchanges }),
+      ...(log !== undefined && { logs: log }),
+    }
+    writeFileSync(join(dir, 'scene.json'), `${JSON.stringify(scene, null, 2)}\n`)
+  }
+
+  /** case.json, once the case is over. `screenshot` is the one Mobilewright takes of a failed case,
+   *  which goes to the step that threw; `error` is the case's first, for a failure outside every
+   *  step */
+  end({
+    passed,
+    error,
+    screenshot,
+  }: {
+    passed: boolean
+    error?: { message?: string }
+    screenshot?: Buffer
+  }): void {
+    mkdirSync(this.dir, { recursive: true })
+    if (screenshot !== undefined && this.#threw !== undefined) {
+      writeFileSync(join(this.dir, `step-${this.#threw}`, 'screenshot.png'), screenshot)
+    }
+    const md = this.#md
+    const outside: CaseFailure = { step: null, code: null, message: error?.message ?? '' }
+    const record: CaseRecord = {
+      id: this.#id,
+      title: md.title,
+      tags: md.tags ?? [],
+      status: md.status,
+      lock: Object.fromEntries([
+        ['ctx', md.ctxHash],
+        ...md.steps.map(({ hash }, i) => [`s${i + 1}`, hash]),
+      ]),
+      project: this.#project,
+      result: passed ? 'passed' : 'failed',
+      durationMs: Math.round(this.#now() - this.#started),
+      steps: this.#steps,
+      ...(!passed && { failure: this.#failure ?? outside }),
+    }
+    writeFileSync(join(this.dir, 'case.json'), `${JSON.stringify(record, null, 2)}\n`)
+  }
+}

@@ -1,20 +1,25 @@
 // test.case, step and the fixtures (A§4.3, §6.2): what a case file imports. Playwright runs the
 // case; turtle takes the title, the tags and each step's sentence from its md, and hands the case
-// the façade in place of Mobilewright's screen and device.
-import { dirname } from 'node:path'
+// the façade in place of Mobilewright's screen and device. Under turtle run, each case leaves its
+// evidence in the run's directory.
+import { dirname, join } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
 import { type ParsedCase, readCase } from './case/load.ts'
 import type { TurtleMetadata } from './config.ts'
 import {
+  adb,
   type App,
   type AppTarget,
+  appLog,
   type Device,
   test as mobilewright,
   type Screen,
+  serialOf,
   wrap,
   wrapApp,
 } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 import { type CaseNet, type Net, openNet } from './net.ts'
@@ -91,9 +96,20 @@ export interface StepContext {
   run: (title: string, body: () => Promise<void>) => Promise<void>
   /** As a step that runs starts: the net fixture counts the step's requests from there */
   begin?: () => Promise<void>
+  /** Runs a step that runs as its evidence records it: none when the run keeps no evidence */
+  recordStep?: (n: number, body: () => Promise<void>) => Promise<void>
 }
 
-export function createStep({ id, md, hook, toStep, annotations, run, begin }: StepContext): Step {
+export function createStep({
+  id,
+  md,
+  hook,
+  toStep,
+  annotations,
+  run,
+  begin,
+  recordStep,
+}: StepContext): Step {
   const count = md.steps.length
   return async (n, fn) => {
     const action = md.steps[n - 1]?.action
@@ -111,9 +127,21 @@ export function createStep({ id, md, hook, toStep, annotations, run, begin }: St
       return
     }
     hook.resetStep()
-    await begin?.()
-    await run(`${n}. ${action}`, fn)
+    const body = async () => {
+      await begin?.()
+      await run(`${n}. ${action}`, fn)
+    }
+    await (recordStep === undefined ? body() : recordStep(n, body))
   }
+}
+
+/** The evidence of the case running in this worker, which runs one case at a time */
+let recording: CaseEvidence | undefined
+
+/** What the hook and expect log as a case runs, for its step under way: nothing when the run keeps
+ *  no evidence */
+export function logToStep(entry: Entry): void {
+  recording?.record(entry)
 }
 
 /** On the executor socket, where none is the one executor there is */
@@ -154,10 +182,37 @@ export function launchTarget(
   }
 }
 
-/** The fixtures as turtle makes them: net is a case's, which its steps mark */
-type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & { net: CaseNet | undefined }
+/** The fixtures as turtle makes them: net is a case's, which its steps mark, and the evidence is
+ *  turtle's alone */
+type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & {
+  net: CaseNet | undefined
+  /** None when the case does not run under turtle run, which names no directory for it */
+  evidence: CaseEvidence | undefined
+}
 
 const playwright = mobilewright.extend<Fixtures>({
+  // The first of turtle's own: set up before the others, so torn down after them, when the rules
+  // are back and Mobilewright's screen fixture has taken its screenshot of a failure
+  evidence: [
+    async ({}, use, testInfo) => {
+      const runDir = process.env.TURTLE_RUN_DIR
+      if (runDir === undefined) return use(undefined)
+      const id = caseIdOf(testInfo.annotations)
+      const project = testInfo.project.name
+      const md = readCase(process.env.TURTLE_CASES_DIR, id)
+      const evidence = new CaseEvidence({ dir: join(runDir, id, project), id, project, md })
+      recording = evidence
+      await use(evidence)
+      recording = undefined
+      const shot = testInfo.attachments.find(({ name }) => name === 'screenshot-on-failure')
+      evidence.end({
+        passed: testInfo.status === 'passed',
+        error: testInfo.errors[0],
+        screenshot: shot?.body,
+      })
+    },
+    { auto: true },
+  ],
   device: async ({ device }, use) => {
     await use(facadeFirst(wrap({ device }).device, device))
   },
@@ -191,16 +246,27 @@ const playwright = mobilewright.extend<Fixtures>({
     },
     { auto: true },
   ],
-  step: async ({ device, net }, use, testInfo) => {
+  step: async ({ device, net, evidence, bundleId }, use, testInfo) => {
     const id = caseIdOf(testInfo.annotations)
+    const { screen, hook } = wrap({ device })
+    hook.log = logToStep
+    // What a step that fails gathers, besides the trees the hook kept
+    const sources: StepSources = {
+      hook,
+      ...(net && { net: () => net.stepExchanges() }),
+      logs: async (since) => appLog(adb, await serialOf(adb, device.id), bundleId!, since),
+      ...(net && { redactor: () => net.redaction() }),
+      screenshot: () => screen.screenshot(),
+    }
     const step = createStep({
       id,
       md: readCase(process.env.TURTLE_CASES_DIR, id),
-      hook: wrap({ device }).hook,
+      hook,
       toStep: process.env.TURTLE_TO_STEP,
       annotations: testInfo.annotations,
       run: mobilewright.step,
       begin: net && (() => net.stepStarted()),
+      recordStep: evidence && ((n, body) => evidence.step(n, sources, body)),
     })
     await use(step)
   },

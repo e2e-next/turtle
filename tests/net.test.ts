@@ -13,7 +13,7 @@ import { after, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { defineConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
-import { createExpect, type Tier0Failure } from '../src/expect.ts'
+import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
 import { type CaseNet, openNet, prepareTunnel, restoreRules } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 
@@ -40,13 +40,19 @@ function project(files: Record<string, string> = {}): string {
 
 const json = (value: unknown) => JSON.stringify(value)
 
-/** A request from the App, through the proxy port: its status */
+/** A request from the App, through the proxy port: its status. `body` goes as JSON, `text` as
+ *  plain text */
 function send(
   method: string,
   path: string,
-  { body, headers = {} }: { body?: unknown; headers?: Record<string, string> } = {},
+  {
+    body,
+    text,
+    headers = {},
+  }: { body?: unknown; text?: string; headers?: Record<string, string> } = {},
 ): Promise<number> {
-  const payload = body === undefined ? undefined : json(body)
+  const payload = body === undefined ? text : json(body)
+  const type = body === undefined ? 'text/plain' : 'application/json'
   return new Promise((resolve, reject) => {
     const req = httpRequest(
       {
@@ -56,7 +62,7 @@ function send(
         path: `http://${HOST}${path}`,
         headers: {
           host: HOST,
-          ...(payload !== undefined && { 'content-type': 'application/json' }),
+          ...(payload !== undefined && { 'content-type': type }),
           ...headers,
         },
         agent: false,
@@ -436,6 +442,78 @@ test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', a
   await net.restore()
 })
 
+test("stepExchanges() is the step's exchanges, oldest first, each in full and redacted, as a failed step keeps them", async () => {
+  const net = await seeded()
+  await send('GET', '/list_two')
+  await net.stepStarted()
+  await send('PUT', '/item/1', {
+    body: { action: 3 },
+    headers: { authorization: 'Bearer secret' },
+  })
+  await send('GET', '/list_two?tab=all')
+
+  const exchanges = await net.stepExchanges()
+
+  assert.deepEqual(
+    exchanges.map(({ request, response }) => [request.method, request.path, response?.status]),
+    [
+      ['PUT', '/item/1', 200],
+      ['GET', '/list_two', 200],
+    ],
+  )
+  assert.deepEqual(exchanges[0]!.request.body, { action: 3 })
+  assert.equal(exchanges[0]!.request.headers.authorization, '[REDACTED]')
+  assert.doesNotMatch(JSON.stringify(exchanges), /secret/)
+  await net.stepStarted()
+  assert.deepEqual(await net.stepExchanges(), [])
+  await net.restore()
+})
+
+test('an exchange is redacted wherever a token can be: headers by name, JSON by key, text bodies and the URL as text, and the answer too; matchers read it so', async () => {
+  const jwt = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl'
+  const scenario = {
+    mocks: [
+      { key: `POST:${HOST}/login`, mode: 'json', json_response: { token: 'made-up', user: 'Ada' } },
+      { key: `POST:${HOST}/log`, mode: 'json', json_response: {} },
+    ],
+  }
+  const net = await caseNet({ 'scenarios/login.json': json(scenario) }, 'scenarios/login.json')
+  const { expect } = matchers()
+  await send('POST', `/login?access_token=made-up&tab=all`, {
+    body: { appInstanceIdToken: jwt, action: 3 },
+    headers: { 'x-goog-firebase-installations-auth': 'made-up-fis', 'x-app': '10.11' },
+  })
+  await send('POST', '/log', { text: 'grant=x&client_secret=made-up' })
+
+  const [login, log] = await net.stepExchanges()
+
+  assert.deepEqual(
+    [
+      login?.request.headers['x-goog-firebase-installations-auth'],
+      login?.request.headers['x-app'],
+      login?.request.body,
+      login?.request.query,
+      login?.request.url,
+      login?.response?.body,
+    ],
+    [
+      '[REDACTED]',
+      '10.11',
+      { appInstanceIdToken: '[REDACTED]', action: 3 },
+      { access_token: '[REDACTED]', tab: 'all' },
+      `http://${HOST}/login?access_token=[REDACTED]&tab=all`,
+      { token: '[REDACTED]', user: 'Ada' },
+    ],
+  )
+  assert.equal(log?.request.body, 'grant=x&client_secret=[REDACTED]')
+  assert.doesNotMatch(JSON.stringify([login, log]), /made-up|eyJ/)
+  const request = net.request(`POST:${HOST}/login`)
+  await expect(request).toHaveHeader('x-goog-firebase-installations-auth', '[REDACTED]')
+  await expect(request).toHaveJson({ appInstanceIdToken: '[REDACTED]', action: 3 })
+  await expect(request).toHaveQuery({ access_token: '[REDACTED]' })
+  await net.restore()
+})
+
 test('wait resolves with the seqs once the requests have come, and is ASSERTION_FAILED when they do not', async () => {
   const net = await seeded()
   const waiting = net.wait(LIKES, { count: 2, timeout: 2_000 })
@@ -493,11 +571,13 @@ const TIMEOUT = 50
 
 function matchers() {
   const soft: TurtleError[] = []
+  const logged: Checked[] = []
   const expect = createExpect({
     timeout: () => TIMEOUT,
     failSoftly: (error) => void soft.push(error as TurtleError),
+    log: (checked) => void logged.push(checked),
   })
-  return { expect, soft }
+  return { expect, soft, logged }
 }
 
 /** A failure with this code and this Tier0Failure, its elapsed aside */
@@ -781,6 +861,25 @@ test('expect.soft hands a network failure to the runner and goes on', async () =
       ['ASSERTION_FAILED', 'not.toHaveLength'],
     ],
   )
+  await net.restore()
+})
+
+test('a network matcher logs itself to the step under way as the case writes it, a failure with its Tier0Failure', async () => {
+  const net = await seeded()
+  const { expect, logged, soft } = matchers()
+  await send('GET', '/list_two')
+
+  await expect(net.request(LIKES)).toHaveStatus(200)
+  await expect.soft(net.requests({ key: LIKES })).toHaveLength(2)
+
+  assert.deepEqual(
+    logged.map(({ code, error, tier0, soft }) => [code, error, tier0, soft]),
+    [
+      [`expect(net.request('${LIKES}')).toHaveStatus(200)`, undefined, undefined, undefined],
+      [`expect(net.requests({ key: '${LIKES}' })).toHaveLength(2)`, soft[0], soft[0]!.data, true],
+    ],
+  )
+  assert.ok(logged[1]!.ms >= TIMEOUT)
   await net.restore()
 })
 

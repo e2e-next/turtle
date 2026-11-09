@@ -2,9 +2,10 @@
 // of it stays the same (A§2.2): what a judge is given and answers, the gate, a case's result, and
 // the tasks an executor runs. Types alone: in this version nothing judges and nothing runs a task,
 // and a Scene is written for a failed tier 0 matcher alone.
+import type { Exchange } from './net.ts'
 
-/** One exchange as tunnel records it, redacted: a line of net.jsonl. Its fields are tunnel's */
-export type Exchange = Record<string, unknown>
+/** One exchange as tunnel records it, redacted: a line of net.jsonl */
+export type { Exchange }
 
 /**
  * Everything a verdict is made from (B§4.7.3). It needs no device, so a Scene kept in the evidence

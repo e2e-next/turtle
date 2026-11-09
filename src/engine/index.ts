@@ -4,6 +4,7 @@ export { test } from '@mobilewright/test'
 export { defineConfig } from 'mobilewright'
 // Playwright's own, for plain values: Mobilewright's takes its own locators, not the façade's
 export { expect } from '@playwright/test'
+export { adb, appLog, serialOf } from './android.ts'
 export type { Hook } from './hook.ts'
 export {
   type AppTarget,

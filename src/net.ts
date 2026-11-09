@@ -9,8 +9,12 @@ import { dirname, resolve } from 'node:path'
 import { networkFile } from './case/load.ts'
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
+import { type Redaction, redaction } from './redact.ts'
 
-/** A request in tunnel's log and its answer, as GET /requests/{seq} has it: what turtle reads */
+type BodyEncoding = 'json' | 'text' | 'base64' | null
+
+/** A request in tunnel's log and its answer, as GET /requests/{seq} has it, redacted: what turtle
+ *  reads. A header or a key of a JSON body that redact.ts takes for sensitive reads [REDACTED] */
 export interface Exchange {
   seq: number
   request: {
@@ -18,14 +22,21 @@ export interface Exchange {
     host: string
     path: string
     query: Record<string, string>
-    /** By their names in lower case; the ones tunnel redacts read [REDACTED] */
+    /** The path and the query */
+    url: string
+    /** By their names in lower case */
     headers: Record<string, string>
     /** The value itself when body_encoding is json */
     body: unknown
-    body_encoding: 'json' | 'text' | 'base64' | null
+    body_encoding: BodyEncoding
   }
   /** null for a tunnel nobody decrypted */
-  response: { status: number; headers: Record<string, string>; body: unknown } | null
+  response: {
+    status: number
+    headers: Record<string, string>
+    body: unknown
+    body_encoding: BodyEncoding
+  } | null
   /** The key of the rule that answered, null when the global mode did */
   matched_by: string | null
   mode: string | null
@@ -349,8 +360,8 @@ export class CaseNet implements Net {
   readonly #root: string
   /** The last seq as the step running now started: request() and requests() count from there */
   #stepSince: number
-  /** The headers tunnel redacts, asked once */
-  #redacted: Promise<Set<string>> | undefined
+  /** By the headers tunnel redacts, which it is asked for once */
+  #redaction: Promise<Redaction> | undefined
 
   constructor(adminUrl: string, root: string, since: number) {
     this.adminUrl = adminUrl
@@ -434,6 +445,23 @@ export class CaseNet implements Net {
     })
   }
 
+  /** The exchanges since the step started, oldest first, redacted as request() reads them: a
+   *  failed step's net.jsonl */
+  async stepExchanges(): Promise<Exchange[]> {
+    const rows = await this.#rows({ since: this.#stepSince })
+    const exchanges = await Promise.all(rows.map(({ seq }) => this.#exchange(seq)))
+    return exchanges.filter((exchange) => exchange !== null)
+  }
+
+  /** What redacts an exchange, and the App's log: turtle's sensitive names, and the headers
+   *  tunnel redacts */
+  redaction(): Promise<Redaction> {
+    this.#redaction ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
+      ({ redact_headers }) => redaction(redact_headers),
+    )
+    return this.#redaction
+  }
+
   /** Puts back what this case changed */
   restore(): Promise<void> {
     return restoreRules(this.adminUrl, this.touched)
@@ -455,8 +483,8 @@ export class CaseNet implements Net {
     return (await call<{ requests: Row[] }>(this.adminUrl, 'GET', `/requests?${query}`)).requests
   }
 
-  /** One exchange, with the headers tunnel redacts as [REDACTED]: no token gets out of the log
-   *  through a case, its failures or its evidence (A§6.3) */
+  /** One exchange, redacted wherever a token can be: no token gets out of the log through a case,
+   *  its failures or its evidence (A§6.3), and a matcher compares what is left */
   async #exchange(seq: number): Promise<Exchange | null> {
     const exchange = await call<Exchange | null>(
       this.adminUrl,
@@ -466,22 +494,23 @@ export class CaseNet implements Net {
       { gone: true },
     )
     if (exchange === null) return null
-    this.#redacted ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
-      ({ redact_headers }) => new Set(redact_headers.map((name) => name.toLowerCase())),
-    )
-    const hidden = await this.#redacted
-    const redact = (headers: Record<string, string>) =>
-      Object.fromEntries(
-        Object.entries(headers).map(([name, value]) => [
-          name,
-          hidden.has(name.toLowerCase()) ? '[REDACTED]' : value,
-        ]),
-      )
+    const redact = await this.redaction()
     const { request, response } = exchange
     return {
       ...exchange,
-      request: { ...request, headers: redact(request.headers) },
-      response: response && { ...response, headers: redact(response.headers) },
+      request: {
+        ...request,
+        path: redact.text(request.path),
+        query: redact.json(request.query) as Record<string, string>,
+        url: redact.text(request.url),
+        headers: redact.headers(request.headers),
+        body: redact.body(request.body, request.body_encoding),
+      },
+      response: response && {
+        ...response,
+        headers: redact.headers(response.headers),
+        body: redact.body(response.body, response.body_encoding),
+      },
     }
   }
 }

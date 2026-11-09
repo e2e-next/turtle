@@ -9,14 +9,37 @@ import type { Interrupt, Locator, Screen, ViewNode } from './types.ts'
 /** One interrupt handled more often in one step is a loop: its handle() does not get rid of it */
 const MAX_PER_STEP = 5
 
+/** An action on the façade, as the step under way logs it for action.log */
+export interface Done {
+  /** When it started, as performance.now() */
+  at: number
+  /** As a case writes it: screen.getByTestId('button_a').tap() */
+  code: string
+  ms: number
+  /** Why it failed: none when it did not */
+  error?: unknown
+}
+
+/** An interrupt handled, as the step under way logs it */
+export interface Handled {
+  /** As performance.now() */
+  at: number
+  interrupt: string
+}
+
 export class Hook {
   /** The last tree read from the device, which a failure reports without reading again */
   lastTree: ViewNode[] | null = null
+  /** The first tree read from the device since resetStep(): the screen the step started on, which
+   *  its failure reports, kept rather than read again */
+  firstTree: ViewNode[] | null = null
   /** Reads that went to the device, and their time in all, in ms */
   dumps = 0
   dumpMs = 0
   /** The interrupts handled, by name and in order, for action.log and observe */
   readonly handled: string[] = []
+  /** Where the step under way logs the actions and the interrupts in it: nowhere in a session */
+  log: ((entry: Done | Handled) => void) | undefined = undefined
   /** What the action under way does with each tree a read hands on, a reused one too: it aims anew
    *  at its element. Not with a tree an interrupt's handler reads, which shows the dialog */
   onTree: ((tree: ViewNode[]) => void) | undefined = undefined
@@ -54,6 +77,20 @@ export class Hook {
 
   resetStep(): void {
     this.#perStep.clear()
+    this.firstTree = null
+  }
+
+  /** Does `work`, and logs it as `code` to the step under way, done or failed */
+  async logged<T>(code: string, work: () => Promise<T>): Promise<T> {
+    const at = performance.now()
+    try {
+      const result = await work()
+      this.log?.({ at, code, ms: performance.now() - at })
+      return result
+    } catch (error) {
+      this.log?.({ at, code, ms: performance.now() - at, error })
+      throw error
+    }
   }
 
   /** The next read returns this tree instead of reading the device: an action starts from the
@@ -105,6 +142,7 @@ export class Hook {
     this.#perStep.set(interrupt.name, count)
     // Before the handler runs, so that one which fails is on record too
     this.handled.push(interrupt.name)
+    this.log?.({ at: performance.now(), interrupt: interrupt.name })
     this.#handling = true
     try {
       await interrupt.handle(locator, screen)
@@ -119,6 +157,7 @@ export class Hook {
     this.dumps += 1
     this.dumpMs += performance.now() - started
     this.lastTree = tree
+    this.firstTree ??= tree
     return tree
   }
 }

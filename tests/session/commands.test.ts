@@ -954,12 +954,12 @@ function runIn(cwd: string, on: Phone, launch: Launch, ...argv: string[]): Promi
   return main(argv, { stdout: drop(), stderr: drop() }, { cwd, launch, ...on.deps })
 }
 
-test('turtle run -s records the run in the transcript, passed or failed, and no run directory, which nothing writes yet; an unknown session runs nothing', async () => {
+test('turtle run -s records the run in the transcript, passed or failed, with its directory; an unknown session runs nothing', async () => {
   const { cwd, on, id } = await opened()
   let exit = 1
-  let launched = 0
-  const launch: Launch = () => {
-    launched += 1
+  const runDirs: string[] = []
+  const launch: Launch = (_args, env) => {
+    runDirs.push(env.TURTLE_RUN_DIR!)
     return exit
   }
 
@@ -968,17 +968,23 @@ test('turtle run -s records the run in the transcript, passed or failed, and no 
   const again = ['run', '--case', 'APP-NAV-001', '--stop-at-failure', '-s', id, '--json']
   assert.equal(await runIn(cwd, on, launch, ...again), 0)
   assert.equal(await runIn(cwd, on, launch, 'run', '--all', '-s', 'abcdef'), 2)
-  assert.equal(launched, 2)
+  assert.equal(runDirs.length, 2)
 
   const runs = transcript(cwd, id).filter(({ op }) => op === 'run')
   assert.deepEqual(
-    runs.map(({ args, ok, code, treeHash, interrupts }) => [args, ok, code, treeHash, interrupts]),
+    runs.map(({ args, ok, code, treeHash, interrupts, runDir }) => [
+      args,
+      ok,
+      code,
+      treeHash,
+      interrupts,
+      runDir,
+    ]),
     [
-      [{ case: 'APP-NAV-001' }, false, 'ASSERTION_FAILED', null, null],
-      [{ case: 'APP-NAV-001', 'stop-at-failure': true }, true, null, null, null],
+      [{ case: 'APP-NAV-001' }, false, 'ASSERTION_FAILED', null, null, runDirs[0]],
+      [{ case: 'APP-NAV-001', 'stop-at-failure': true }, true, null, null, null, runDirs[1]],
     ],
   )
-  for (const line of runs) assert.equal('runDir' in line, false)
 })
 
 test('a run refused before Playwright starts, as one without a selector is, is recorded as not started, and is no first run for session report', async () => {

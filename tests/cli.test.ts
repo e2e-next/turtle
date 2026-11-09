@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -18,8 +20,8 @@ interface Launched {
   stdoutToStderr: boolean
 }
 
-/** main() in process, on a fake Playwright that exits with playwrightExit: its exit code, what it
- *  wrote as text, and what it launched */
+/** main() in process, in a directory of its own, on a fake Playwright that exits with
+ *  playwrightExit: its exit code, what it wrote as text, and what it launched */
 async function cli(argv: string[], playwrightExit = 0) {
   let out = ''
   let err = ''
@@ -39,7 +41,7 @@ async function cli(argv: string[], playwrightExit = 0) {
   const code = await main(
     argv,
     { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) },
-    { launch },
+    { launch, cwd: mkdtempSync(join(tmpdir(), 'turtle-cli-')) },
   )
   return { code, out, err, launched }
 }
@@ -173,20 +175,30 @@ test("run --json: Playwright's output goes to stderr, and stdout has the envelop
     const [{ env, stdoutToStderr }] = launched as [Launched]
 
     assert.deepEqual([code, stdoutToStderr], [0, true])
-    assert.ok(env.TURTLE_RUN_DIR)
-    assert.deepEqual(JSON.parse(out), { ok: true, data: {}, warnings: [] })
+    assert.deepEqual(JSON.parse(out), {
+      ok: true,
+      data: { runDir: env.TURTLE_RUN_DIR },
+      warnings: [],
+    })
   }
 })
 
-test('a run that fails exits 1', async () => {
+test('a run that fails exits 1, and names its directory all the same', async () => {
   const text = await cli(['run', '--all'], 1)
   assert.deepEqual([text.code, text.out], [1, ''])
-  assert.match(text.err, /^ASSERTION_FAILED: playwright test exited with 1\n/)
+  const runDir = text.launched[0]!.env.TURTLE_RUN_DIR
+  assert.equal(
+    text.err,
+    'ASSERTION_FAILED: playwright test exited with 1\n' +
+      "hint: Playwright's output says which test failed, and why\n" +
+      `data: ${JSON.stringify({ runDir })}\n`,
+  )
 
   const json = await cli(['run', '--all', '--json'], 1)
   assert.equal(json.code, 1)
-  assert.deepEqual(Object.keys(JSON.parse(json.out).error), ['code', 'message', 'hint'])
-  assert.equal(JSON.parse(json.out).error.code, 'ASSERTION_FAILED')
+  const { error } = JSON.parse(json.out)
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.deepEqual(error.data, { runDir: json.launched[0]!.env.TURTLE_RUN_DIR })
 })
 
 test('run without a selector exits 2 and starts nothing', async () => {

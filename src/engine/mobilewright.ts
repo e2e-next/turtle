@@ -121,6 +121,13 @@ export function literal(value: unknown): string {
   return fields.length === 0 ? '' : `{ ${fields.join(', ')} }`
 }
 
+/** A call as code, `fill('Ada')`: its arguments as literals, without the ones left out */
+const callCode = (method: string, args: unknown[]): string =>
+  `${method}(${args
+    .map(literal)
+    .filter((arg) => arg !== '')
+    .join(', ')})`
+
 /** Building locators, which Screen and Locator share: on Mobilewright's screen or locator, and on
  *  the code so far, '' for the screen */
 class Finder<Source extends MwScreen | MwLocator> {
@@ -156,11 +163,8 @@ class Finder<Source extends MwScreen | MwLocator> {
 
   /** A locator on this one, with its call added to the code */
   protected locator(raw: MwLocator, method: string, ...args: unknown[]): Locator {
-    const call = `${method}(${args
-      .map(literal)
-      .filter((arg) => arg !== '')
-      .join(', ')})`
-    return new TurtleLocator(raw, this.code === '' ? call : `${this.code}.${call}`, this.hook)
+    const code = callCode(method, args)
+    return new TurtleLocator(raw, this.code === '' ? code : `${this.code}.${code}`, this.hook)
   }
 }
 
@@ -192,31 +196,31 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   }
 
   tap(opts?: ActionOptions): Promise<void> {
-    return this.#act('tap', (raw) => raw.tap(opts))
+    return this.#act('tap', [opts], (raw) => raw.tap(opts))
   }
 
   longPress(opts?: ActionOptions): Promise<void> {
-    return this.#act('longPress', (raw) => raw.longPress(opts))
+    return this.#act('longPress', [opts], (raw) => raw.longPress(opts))
   }
 
   fill(text: string, opts?: ActionOptions): Promise<void> {
-    return this.#act('fill', (raw) => raw.fill(text, opts))
+    return this.#act('fill', [text, opts], (raw) => raw.fill(text, opts))
   }
 
   clear(opts?: ActionOptions): Promise<void> {
-    return this.#act('clear', (raw) => raw.clear(opts))
+    return this.#act('clear', [opts], (raw) => raw.clear(opts))
   }
 
   swipe(direction: Direction, opts?: ActionOptions): Promise<void> {
-    return this.#act('swipe', (raw) => raw.swipe({ direction, ...opts }))
+    return this.#act('swipe', [direction, opts], (raw) => raw.swipe({ direction, ...opts }))
   }
 
   scrollIntoView(opts?: ScrollOptions): Promise<void> {
-    return this.#act('scrollIntoView', (raw) => raw.scrollIntoViewIfNeeded(opts))
+    return this.#act('scrollIntoView', [opts], (raw) => raw.scrollIntoViewIfNeeded(opts))
   }
 
   screenshot(): Promise<Buffer> {
-    return this.#act('screenshot', (raw) => raw.screenshot())
+    return this.#act('screenshot', [], (raw) => raw.screenshot())
   }
 
   async nodes(): Promise<ViewNode[]> {
@@ -287,8 +291,15 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
    *  each tree Mobilewright reads while it waits for the element and for it to stay put, since a
    *  screen that loads or moves changes where that match comes: after the next page, which a
    *  ViewPager lays out off screen ahead of the shown one, say. When Mobilewright gives up, the case
-   *  fails as an assertion does, rather than with Mobilewright's error */
-  async #act<T>(name: string, action: (raw: MwLocator) => Promise<T>): Promise<T> {
+   *  fails as an assertion does, rather than with Mobilewright's error. The step logs the action as
+   *  the case wrote it, with `args` */
+  #act<T>(name: string, args: unknown[], action: (raw: MwLocator) => Promise<T>): Promise<T> {
+    return this.hook.logged(`screen.${this.code}.${callCode(name, args)}`, () =>
+      this.#acting(name, action),
+    )
+  }
+
+  async #acting<T>(name: string, action: (raw: MwLocator) => Promise<T>): Promise<T> {
     const started = performance.now()
     const target = this.source.nth(0)
     const aimed = internals(target).strategy as Extract<LocatorStrategy, { kind: 'nth' }>
@@ -371,11 +382,14 @@ class TurtleScreen extends Finder<MwScreen> implements Screen {
   }
 
   swipe(direction: Direction, opts?: SwipeOptions): Promise<void> {
-    return this.source.swipe(direction, opts)
+    const code = `screen.${callCode('swipe', [direction, opts])}`
+    return this.hook.logged(code, () => this.source.swipe(direction, opts))
   }
 
   pressButton(name: 'BACK' | 'HOME' | 'ENTER' | 'VOLUME_UP' | 'VOLUME_DOWN'): Promise<void> {
-    return this.source.pressButton(name)
+    return this.hook.logged(`screen.${callCode('pressButton', [name])}`, () =>
+      this.source.pressButton(name),
+    )
   }
 }
 
@@ -425,12 +439,15 @@ export interface AppTarget {
 }
 
 /** The façade over the App on a device Mobilewright connected. Its data and its permissions, which
- *  mobilecli does not reach, go through adb */
+ *  mobilecli does not reach, go through adb. The step logs each call as the case wrote it */
 export function wrapApp(
   device: MwDevice,
   { bundleId, launchActivity, snapshots }: AppTarget,
   adb: android.Adb = android.adb,
 ): App {
+  const { hook } = wrap({ device })
+  const logged = <T>(method: string, args: unknown[], work: () => Promise<T>) =>
+    hook.logged(`app.${callCode(method, args)}`, work)
   const terminate = () => terminateAppIfRunning(device, bundleId)
   /** The serial adb knows the device by, which mobilecli's id is not for an emulator */
   const serialFor = (call: string): Promise<string> => {
@@ -441,26 +458,29 @@ export function wrapApp(
   }
   const files = (name: string) => android.snapshotFiles(snapshots, name)
   return {
-    async launch({ snapshot } = {}) {
-      if (snapshot !== undefined) {
-        const serial = await serialFor('app.launch({ snapshot })')
-        const warning = await android.restoreSnapshot(adb, serial, bundleId, files(snapshot))
-        // Playwright shows what a test writes to stderr with the test
-        if (warning !== undefined) console.warn(warning)
-      }
-      await terminate()
-      await device.launchApp(bundleId, { activity: launchActivity })
-    },
-    terminate,
-    deeplink: (url) => device.openUrl(url),
-    async snapshot(name, { force } = {}) {
-      const serial = await serialFor('app.snapshot()')
-      await android.saveSnapshot(adb, serial, bundleId, files(name), { force })
-    },
-    async grantPermissions(perms) {
-      const serial = await serialFor('app.grantPermissions()')
-      await android.grantPermissions(adb, serial, bundleId, perms)
-    },
+    launch: (opts = {}) =>
+      logged('launch', [opts], async () => {
+        if (opts.snapshot !== undefined) {
+          const serial = await serialFor('app.launch({ snapshot })')
+          const warning = await android.restoreSnapshot(adb, serial, bundleId, files(opts.snapshot))
+          // Playwright shows what a test writes to stderr with the test
+          if (warning !== undefined) console.warn(warning)
+        }
+        await terminate()
+        await device.launchApp(bundleId, { activity: launchActivity })
+      }),
+    terminate: () => logged('terminate', [], terminate),
+    deeplink: (url) => logged('deeplink', [url], () => device.openUrl(url)),
+    snapshot: (name, opts = {}) =>
+      logged('snapshot', [name, opts], async () => {
+        const serial = await serialFor('app.snapshot()')
+        await android.saveSnapshot(adb, serial, bundleId, files(name), opts)
+      }),
+    grantPermissions: (perms) =>
+      logged('grantPermissions', [perms], async () => {
+        const serial = await serialFor('app.grantPermissions()')
+        await android.grantPermissions(adb, serial, bundleId, perms)
+      }),
   }
 }
 
