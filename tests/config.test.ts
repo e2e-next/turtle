@@ -124,6 +124,26 @@ test("the case timeout is every project's and not the config's, which Mobilewrig
   }
 })
 
+test("net.adminUrl is the admin port's URL, without a / at its end or tunnel's /__admin__: turtle adds that to each path", () => {
+  for (const written of [
+    'http://127.0.0.1:8001',
+    'http://127.0.0.1:8001/',
+    'http://127.0.0.1:8001/__admin__',
+    'http://127.0.0.1:8001/__admin__/',
+  ]) {
+    const { metadata } = defineConfig({
+      net: { adminUrl: written, session: 'clean' },
+      projects: [PROJECT],
+    })
+
+    assert.deepEqual(
+      metadata?.turtle.net,
+      { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
+      written,
+    )
+  }
+})
+
 test('TURTLE_CASES_DIR is the cases directory, for test.case to read the md before any fixture', () => {
   defineConfig({ cases: 'md', projects: [PROJECT] })
   assert.equal(process.env.TURTLE_CASES_DIR, resolve('md'))

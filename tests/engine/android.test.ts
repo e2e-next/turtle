@@ -56,9 +56,9 @@ function saved(meta?: object): SnapshotFiles {
 /** What a restore of `files` runs, after reading the version when it compares one */
 function restoreLines(files: SnapshotFiles): string[] {
   return [
+    `-s ${SERIAL} push ${files.tar} /data/local/tmp/turtle-snapshot.tar`,
     `-s ${SERIAL} shell am force-stop ${PKG}`,
     `-s ${SERIAL} shell run-as ${PKG} find /data/data/${PKG} -mindepth 1 -maxdepth 1 ! -name lib -exec rm -rf {} +`,
-    `-s ${SERIAL} push ${files.tar} /data/local/tmp/turtle-snapshot.tar`,
     `-s ${SERIAL} shell run-as ${PKG} tar -x -f /data/local/tmp/turtle-snapshot.tar -C /data/data/${PKG}`,
     `-s ${SERIAL} shell rm /data/local/tmp/turtle-snapshot.tar`,
   ]
@@ -190,6 +190,18 @@ test('restore: a snapshot with no json, saved before turtle kept one, is restore
 
   assert.equal(await restoreSnapshot(adb, SERIAL, PKG, files), undefined)
   assert.deepEqual(calls, restoreLines(files))
+})
+
+test('restore: a push that fails leaves the App and its data be', async () => {
+  const files = saved()
+  const { adb, calls } = fakeAdb()
+  const failing: typeof adb = async (args) => {
+    if (args.includes('push')) throw new TurtleError('DEVICE_NOT_READY', 'adb push: no space left')
+    return adb(args)
+  }
+
+  await assert.rejects(restoreSnapshot(failing, SERIAL, PKG, files), failsWith('DEVICE_NOT_READY'))
+  assert.deepEqual(calls, [])
 })
 
 test('restore: a snapshot that is not there is USAGE, before anything happens to the App', async () => {

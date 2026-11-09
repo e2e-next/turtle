@@ -5,8 +5,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
-import { lint } from './case/lint.ts'
-import { type SyncOptions, sync } from './case/sync.ts'
+import type { SyncOptions } from './case/sync.ts'
 import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
@@ -57,6 +56,11 @@ interface Command {
  *  do not wait for */
 const sessionOps = () => import('./session/ops.ts')
 
+/** lint and sync, each loaded by its command alone: they read md with yaml, and sync reads ts with
+ *  Babel, which no other command waits for */
+const lintModule = () => import('./case/lint.ts')
+const syncModule = () => import('./case/sync.ts')
+
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
 
@@ -81,14 +85,15 @@ const COMMANDS: readonly Command[] = [
     name: 'lint',
     summary: '[paths]: check the case md files, all of the cases directory without paths',
     takesArgs: true,
-    run: (_values, { deps, args }) => lint(args, deps),
+    run: async (_values, { deps, args }) => (await lintModule()).lint(args, deps),
   },
   {
     name: 'sync',
     summary: '--check | --accept [id]: whether each ts follows its md, or write the locks',
     options: { check: { type: 'boolean' }, accept: { type: 'boolean' } },
     takesArgs: true,
-    run: (values, { deps, args }) => sync(args, values as SyncOptions, deps),
+    run: async (values, { deps, args }) =>
+      (await syncModule()).sync(args, values as SyncOptions, deps),
   },
   {
     name: 'run',
@@ -107,11 +112,11 @@ const COMMANDS: readonly Command[] = [
     run: async (values, { json, deps }) => {
       const options = values as RunOptions
       // Playwright reports the run itself, on the terminal
-      const runs = () => {
-        run(options, { launch: deps.launch, json })
+      const runs = (launch: Launch) => {
+        run(options, { launch, json })
         return { data: {}, text: '' }
       }
-      if (options.session === undefined) return runs()
+      if (options.session === undefined) return runs(deps.launch)
       return (await sessionOps()).recordRun(options, runs, deps)
     },
   },

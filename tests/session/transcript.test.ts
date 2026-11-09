@@ -71,6 +71,7 @@ test("a run's line has its run directory too", () => {
     treeHash: null,
     interrupts: null,
     runDir: '/p/runs/2026-11-09T06-00-00',
+    started: true,
   })
 
   appendLine(cwd, run)
@@ -89,8 +90,14 @@ test('the report: from the start of the first call to the end of the last, the c
     line({ ts: '2026-11-09T06:00:20.000Z', op: 'act', ok: false, code: 'STALE_REF' }),
     line({ ts: '2026-11-09T06:00:30.000Z' }),
     line({ ts: '2026-11-09T06:00:40.000Z', op: 'act' }),
-    line({ ts: '2026-11-09T06:01:00.000Z', op: 'run', ok: false, code: 'ASSERTION_FAILED' }),
-    line({ ts: '2026-11-09T06:02:00.000Z', op: 'run', ms: 25_000 }),
+    line({
+      ts: '2026-11-09T06:01:00.000Z',
+      op: 'run',
+      ok: false,
+      code: 'ASSERTION_FAILED',
+      started: true,
+    }),
+    line({ ts: '2026-11-09T06:02:00.000Z', op: 'run', ms: 25_000, started: true }),
   ]
 
   assert.deepEqual(summarize(lines), {
@@ -107,19 +114,60 @@ test('the report: from the start of the first call to the end of the last, the c
 test('the first run that counts is the first of the whole case: one with --to-step is not', () => {
   const lines = [
     line({ op: 'open' }),
-    line({ ts: '2026-11-09T06:01:00.000Z', op: 'run', args: { case: 'X', 'to-step': '3' } }),
+    line({
+      ts: '2026-11-09T06:01:00.000Z',
+      op: 'run',
+      args: { case: 'X', 'to-step': '3' },
+      started: true,
+    }),
     line({
       ts: '2026-11-09T06:02:00.000Z',
       op: 'run',
       args: { case: 'X', 'stop-at-failure': true },
       ok: false,
       code: 'ASSERTION_FAILED',
+      started: true,
     }),
-    line({ ts: '2026-11-09T06:03:00.000Z', op: 'run', args: { case: 'X' } }),
+    line({ ts: '2026-11-09T06:03:00.000Z', op: 'run', args: { case: 'X' }, started: true }),
   ]
 
   assert.equal(summarize(lines).firstRunPassed, false)
   assert.equal(summarize(lines.slice(0, 2)).firstRunPassed, null)
+})
+
+test('nor is a run refused before it started Playwright, as a USAGE refuses one: it tried nothing of the case', () => {
+  const lines = [
+    line({ op: 'open' }),
+    line({
+      ts: '2026-11-09T06:01:00.000Z',
+      op: 'run',
+      args: { case: 'X', tags: 'p0' },
+      ok: false,
+      code: 'USAGE',
+      started: false,
+    }),
+    line({ ts: '2026-11-09T06:02:00.000Z', op: 'run', args: { case: 'X' }, started: true }),
+  ]
+
+  assert.equal(summarize(lines).firstRunPassed, true)
+  assert.equal(summarize(lines.slice(0, 2)).firstRunPassed, null)
+})
+
+test('a run line from before turtle wrote started counts as it did then: a whole run is the first run', () => {
+  const lines = [
+    line({ op: 'open' }),
+    line({
+      ts: '2026-11-09T06:01:00.000Z',
+      op: 'run',
+      args: { case: 'X' },
+      ok: false,
+      code: 'ASSERTION_FAILED',
+      treeHash: null,
+      interrupts: null,
+    }),
+  ]
+
+  assert.equal(summarize(lines).firstRunPassed, false)
 })
 
 test('a session with no run has no first run, and one with no call no duration', () => {

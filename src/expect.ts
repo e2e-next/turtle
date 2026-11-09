@@ -6,16 +6,12 @@
 // evidence and triage.
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
-import {
-  escapeInvisible,
-  expectTimeout,
-  failSoftly,
-  isTextField,
-  literal,
-  type Locator,
-  expect as playwrightExpect,
-  type ViewNode,
-} from './engine/index.ts'
+// Not through engine/index.ts, which loads Playwright: a session asserts without it, and a case
+// hands in Playwright's runner, with its expect
+import type { expect as playwrightExpect } from './engine/index.ts'
+import { escapeInvisible, literal } from './engine/mobilewright.ts'
+import { isTextField } from './engine/tree.ts'
+import type { Locator, ViewNode } from './engine/types.ts'
 import { TurtleError } from './errors.ts'
 import { type Exchange, hasQuery, matchesPartly, NetRequest, NetRequests } from './net.ts'
 
@@ -103,6 +99,9 @@ export interface Runner {
   timeout(): number
   /** Fails the running test with the error, and lets it go on */
   failSoftly(error: Error): void
+  /** The runner's own expect, for any value but a locator or a request: none in a session, which
+   *  asserts on refs alone */
+  expect?: typeof playwrightExpect
 }
 
 /** expect() and expect.soft(): turtle's matchers for a façade locator, and Playwright's for any
@@ -585,7 +584,7 @@ export function createExpect(runner: Runner): Expect {
       const how = { negated: false, soft, runner, opts: undefined }
       if (target instanceof NetRequest) return new RequestMatchers(target, how)
       if (target instanceof NetRequests) return new RequestsMatchers(target, how)
-      return soft ? playwrightExpect.soft(target) : playwrightExpect(target)
+      return soft ? runner.expect!.soft(target) : runner.expect!(target)
     }) as Matchers
   return Object.assign(matchers(false), {
     soft: matchers(true),
@@ -596,6 +595,3 @@ export function createExpect(runner: Runner): Expect {
     },
   })
 }
-
-/** What a case imports */
-export const expect: Expect = createExpect({ timeout: expectTimeout, failSoftly })

@@ -531,6 +531,17 @@ const UNREACHABLE = [
   /^WebSocket is not connected$/,
 ]
 
+/** What else of Mobilewright's says the device is out of reach, a plain Error as well, and how
+ *  turtle says it: a mobilecli server it started, finding none, that did not come up (server.js);
+ *  an App launched that did not come to the foreground in time (device.js) */
+const OTHERWISE: [RegExp, string][] = [
+  [/^mobilecli server did not become ready within \d+s\./, 'the mobilecli server did not start'],
+  [
+    /^launchApp: timed out waiting for ".*" to be in foreground$/,
+    'the App did not come to the foreground',
+  ],
+]
+
 /** How mobilecli says it cannot write its state directory, ~/.mobilecli: the lock it takes before
  *  it talks to its daemon, or the directory itself on its first run. A sandbox that lets a process
  *  write only its working directory, as Codex's does, keeps it out */
@@ -551,6 +562,8 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
       data,
     })
   }
+  const [, message] = OTHERWISE.find(([pattern]) => pattern.test(error.message)) ?? []
+  if (message !== undefined) return new TurtleError('DEVICE_NOT_READY', message, { hint, data })
   if (!UNREACHABLE.some((pattern) => pattern.test(error.message))) return undefined
   return new TurtleError('DEVICE_NOT_READY', 'the device did not answer through mobilecli', {
     hint,

@@ -3,6 +3,7 @@
 // now. The project directory is a temporary one, with turtle.config.ts as defineConfig returns it;
 // adb and the mobilecli server are fakes too.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,15 +50,17 @@ const OTHERS: DeviceInfo[] = [
   { ...PIXEL, id: 'Pixel_7_API_34', name: 'Pixel 7 API 34' },
 ]
 
+const REGISTRY = fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url))
+
 /** A project directory: turtle.config.ts with one Android project of a Pixel 8 emulator, and the
- *  interrupt registry of tests/fixtures; net: false, or the tunnel given */
-function project(net: unknown = false): string {
+ *  interrupt registry of tests/fixtures, or the one given; net: false, or the tunnel given */
+function project(net: unknown = false, interrupts = REGISTRY): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
-    interrupts: fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url)),
+    interrupts,
     net,
     projects: { 'android-emu': { launchActivity: '.Login' } },
   }
@@ -376,6 +379,33 @@ test('session open --case with network: in the md and no tunnel in turtle.config
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
 })
 
+test('an interrupt registry Node cannot load is CONFIG_INVALID, which says why: session open opens nothing, and a call records it', async () => {
+  const broken = join(mkdtempSync(join(tmpdir(), 'turtle-registry-')), 'interrupts.ts')
+  writeFileSync(broken, 'enum Kind { Dialog }\nexport const interrupts = [Kind.Dialog]\n')
+  const cwd = project(false, broken)
+  const on = phone()
+
+  const refused = await json(cwd, on, 'session', 'open')
+
+  assert.deepEqual([refused.code, refused.error.code], [2, 'CONFIG_INVALID'])
+  assert.match(refused.error.message, /enum is not supported/)
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+
+  // A registry that went missing once the session was open
+  const { cwd: open, on: phoneOf, id } = await opened()
+  const file = join(open, '.turtle', 'sessions', id, 'session.json')
+  writeFileSync(
+    file,
+    JSON.stringify({ ...sessionFile(open, id), interrupts: join(open, 'gone.ts') }),
+  )
+
+  const observed = await json(open, phoneOf, 'observe')
+
+  assert.deepEqual([observed.code, observed.error.code], [2, 'CONFIG_INVALID'])
+  assert.equal(transcript(open, id).at(-1)?.code, 'CONFIG_INVALID')
+})
+
 test("session open with no device of the project's online is DEVICE_NOT_READY, and opens nothing", async () => {
   const cwd = project()
   const on = phone()
@@ -529,6 +559,23 @@ test('observe --scope outlines what a ref holds; --screenshot saves the screen a
   )
   assert.equal(data.screenshot, shot)
   assert.deepEqual(readFileSync(shot), Buffer.from('png'))
+})
+
+test('an observe whose screenshot cannot be saved changes nothing: the refs and the hash stay the last observe’s, so the next one sends its outline', async () => {
+  const { cwd, on, id } = await opened()
+  await json(cwd, on, 'observe')
+  const refs = join(cwd, '.turtle', 'sessions', id, 'refs.json')
+  const before = { refs: readFileSync(refs, 'utf8'), hash: sessionFile(cwd, id).hash }
+  on.state.screen = screenOf(node({ text: 'Settings', identifier: 'com.example:id/title' }))
+  // A file where the screenshot's directory would be
+  writeFileSync(join(cwd, 'shots'), '')
+
+  await assert.rejects(turtle(cwd, on, 'observe', '--screenshot', 'shots/screen.png'))
+
+  assert.deepEqual({ refs: readFileSync(refs, 'utf8'), hash: sessionFile(cwd, id).hash }, before)
+  const { data } = await json(cwd, on, 'observe')
+  assert.equal(data.unchanged, false)
+  assert.match(data.outline, /Settings/)
 })
 
 test("act tap: the ref's locator, rebuilt, taps through the façade, and the call echoes its line of code", async () => {
@@ -934,6 +981,30 @@ test('turtle run -s records the run in the transcript, passed or failed, and no 
   for (const line of runs) assert.equal('runDir' in line, false)
 })
 
+test('a run refused before Playwright starts, as one without a selector is, is recorded as not started, and is no first run for session report', async () => {
+  const { cwd, on, id } = await opened()
+  let launched = 0
+  const launch: Launch = () => {
+    launched += 1
+    return 0
+  }
+
+  assert.equal(await runIn(cwd, on, launch, 'run', '-s', id), 2)
+  assert.equal(await runIn(cwd, on, launch, 'run', '--all', '-s', id), 0)
+
+  assert.equal(launched, 1)
+  assert.deepEqual(
+    transcript(cwd, id)
+      .filter(({ op }) => op === 'run')
+      .map(({ ok, code, started }) => [ok, code, started]),
+    [
+      [false, 'USAGE', false],
+      [true, null, true],
+    ],
+  )
+  assert.equal((await json(cwd, on, 'session', 'report', '-s', id)).data.firstRunPassed, true)
+})
+
 test('session report: the time from the first call to the last, the calls by command, whether the first whole run passed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
@@ -1002,6 +1073,43 @@ test('what a session command does not take is USAGE', async () => {
     const { code, error } = await json(cwd, on, ...argv)
 
     assert.deepEqual([code, error.code], [2, 'USAGE'], argv.join(' '))
+  }
+})
+
+/** Babel, which only lint and sync need, and Playwright, which only a run needs */
+const HEAVY = /^(?:@babel\/parser|@playwright\/test|playwright|playwright-core)$/
+
+test('a session call, a process of its own as every CLI call is, loads neither Babel nor Playwright: a call has 500 ms', async () => {
+  const { cwd, on } = await opened()
+  await json(cwd, on, 'observe')
+  const call = fileURLToPath(new URL('../support/session-call.ts', import.meta.url))
+  const loads = (...argv: string[]) => {
+    const node = ['--disable-warning=ExperimentalWarning', call, cwd, ...argv]
+    const { stdout, stderr } = spawnSync(process.execPath, node, { encoding: 'utf8' })
+    const { code, packages } = JSON.parse(stdout || '{}') as { code?: number; packages?: string[] }
+    assert.equal(code, 0, `${argv.join(' ')}: ${stderr}`)
+    return packages!
+  }
+
+  // Not session open: it loads turtle.config.ts, and turtle-use with it, once a session
+  for (const argv of [
+    ['observe'],
+    ['act', 'tap', CHATS],
+    ['expect', 'visible', TITLE],
+    ['screenshot', '-o', join(cwd, 'screen.png')],
+    ['session', 'list'],
+    ['session', 'report'],
+    ['session', 'close'],
+  ]) {
+    const packages = loads(...argv)
+
+    // Seeing the device's packages is what shows that the list would have the others
+    if (argv[0] === 'observe') assert.ok(packages.includes('mobilewright'), packages.join(' '))
+    assert.deepEqual(
+      packages.filter((name) => HEAVY.test(name)),
+      [],
+      argv.join(' '),
+    )
   }
 })
 

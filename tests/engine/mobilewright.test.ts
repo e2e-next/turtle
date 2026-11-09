@@ -312,7 +312,9 @@ test('an action whose element has gone is ASSERTION_FAILED, not-found, with what
       locator: "getByTestId('button_a')",
       reason: 'Locator: no matching element found after 50ms',
     })
-    assert.ok(elapsed >= 50, String(elapsed))
+    // Mobilewright's deadline counts whole ms of Date.now(), so its wait can end a little short of
+    // the 50 ms performance.now() measures: 49, once rounded
+    assert.ok(elapsed >= 45, String(elapsed))
     return true
   })
 
@@ -646,12 +648,12 @@ test('app.launch({ snapshot }) puts the snapshot in place of the App data on the
 
   assert.deepEqual(driver.calls, [
     ['adb', 'devices'],
+    ['adb', `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`],
     ['adb', `-s emulator-5554 shell am force-stop ${PKG}`],
     [
       'adb',
       `-s emulator-5554 shell run-as ${PKG} find /data/data/${PKG} -mindepth 1 -maxdepth 1 ! -name lib -exec rm -rf {} +`,
     ],
-    ['adb', `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`],
     [
       'adb',
       `-s emulator-5554 shell run-as ${PKG} tar -x -f /data/local/tmp/turtle-snapshot.tar -C /data/data/${PKG}`,
@@ -813,6 +815,29 @@ test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READ
     'RPC call "device.dump.ui" timed out after 30000ms',
   ]) {
     assert.equal(deviceNotReady(failure, hint), undefined, String(failure))
+  }
+})
+
+test("a mobilecli server Mobilewright cannot start, and an App that does not come to the foreground, are DEVICE_NOT_READY as well, with the caller's hint", () => {
+  const hint = 'Open the session again'
+  for (const [said, message] of [
+    // server.js of @mobilewright/driver-mobilecli, which starts one when none answers
+    [
+      'mobilecli server did not become ready within 10s.\n' +
+        'Try starting it manually with: /m/mobilecli-darwin-arm64 server start',
+      /mobilecli server did not start/,
+    ],
+    // device.js of @mobilewright/core, after launchApp
+    ['launchApp: timed out waiting for "com.example.app" to be in foreground', /foreground/],
+  ] as const) {
+    const error = deviceNotReady(new Error(said), hint)
+
+    assert.ok(error instanceof TurtleError, said)
+    assert.deepEqual(
+      [error.code, error.hint, error.data],
+      ['DEVICE_NOT_READY', hint, { error: said }],
+    )
+    assert.match(error.message, message)
   }
 })
 

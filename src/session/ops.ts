@@ -23,10 +23,11 @@ import {
 import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
 import type { Direction, Screen, ViewNode } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
+import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import { openNet, restoreRules } from '../net.ts'
-import type { RunOptions } from '../run.ts'
+import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
 import {
@@ -39,7 +40,7 @@ import {
   sessionDir,
   writeRefs,
 } from './state.ts'
-import { appendLine, readTranscript, summarize } from './transcript.ts'
+import { appendLine, type Line, readTranscript, summarize } from './transcript.ts'
 
 /** What a command ends with: its data for --json, and the same as text */
 export interface Output {
@@ -92,15 +93,16 @@ const startOver = (id: string) =>
   `turtle session close -s ${id}, then turtle session open: a new session starts a new mobilecli ` +
   'server. Report it if it happens again'
 
-/** One call on an open session, recorded in its transcript whether it fails or not. It reaches
- *  the device, with the App's interrupts installed, once `body` asks: a call that fails before
- *  then, on a stale ref say, reaches none */
+/** One call on an open session, recorded in its transcript whether it fails or not, with what
+ *  `more` holds once it ends. It reaches the device, with the App's interrupts installed, once
+ *  `body` asks: a call that fails before then, on a stale ref say, reaches none */
 async function call(
   deps: Deps,
   sessionId: string | undefined,
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
+  more: Pick<Line, 'started'> = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
   const ts = new Date().toISOString()
@@ -140,6 +142,7 @@ async function call(
       treeHash: tree ? outline(tree).hash : null,
       interrupts: connection ? [...connection.hook.handled] : null,
       runDir,
+      ...more,
     })
     await connection?.disconnect()
   }
@@ -215,6 +218,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const config = await loadConfig(deps.cwd)
   const project = projectOf(config, params.project)
   const { turtle } = config.metadata
+  // Every call of the session loads the registry: one that does not load opens none
+  await loadInterrupts(turtle.interrupts)
   // Before the device: a case that is not there, or a scenario with no tunnel, needs none
   const scenario = params.case === undefined ? null : readCase(turtle.cases, params.case).network
   const net =
@@ -318,10 +323,12 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
     }
     const { outline: text, refs, hash } = outline(tree, node)
     const unchanged = hash === session.hash && !args.full
+    const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
+    // Before the refs and the hash change: an observe that fails, which the agent saw nothing of,
+    // leaves them the last one's
+    if (screenshot !== null) await screen.screenshot({ path: screenshot })
     writeRefs(deps.cwd, session.id, refs)
     saveSession(deps.cwd, { ...session, hash })
-    const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
-    if (screenshot !== null) await screen.screenshot({ path: screenshot })
     const interrupted = [...hook.handled]
     // An empty outline, the same screen again or not, is mostly a screen on its way to the next
     const lines = [
@@ -460,13 +467,21 @@ const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
   attribute: ['toHaveAttribute', 'attribute', 'expected'],
 }
 
+/** turtle's expect outside a run: Playwright's default timeout, as a case has it when the config
+ *  sets none. A session asserts on refs, never softly, so neither Playwright's runner nor its
+ *  expect is loaded */
+const outsideRun = createExpect({
+  timeout: () => 5_000,
+  failSoftly: (error) => {
+    throw error
+  },
+})
+
 /** expect: one assertion through turtle's expect, with the timeout it has outside a run, and the
  *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure */
 export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'expect', args, async (session, device) => {
-    // It loads Playwright, for which none of the other commands waits
-    const turtle = await import('../expect.ts')
-    if (args.ai !== undefined) await turtle.expect.ai(args.ai)
+    if (args.ai !== undefined) await outsideRun.ai(args.ai)
     check('expect', args)
     const [name, ...takes] = MATCHERS[args.matcher!]!
     if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {
@@ -485,7 +500,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
     const suggestion = readRef(deps.cwd, session.id, args.ref)
     const { screen, hook } = await device()
     const locator = rebuild(screen, suggestion.locator)
-    const matchers = turtle.expect(locator) as unknown as Record<
+    const matchers = outsideRun(locator) as unknown as Record<
       string,
       (...values: unknown[]) => Promise<void>
     >
@@ -588,11 +603,17 @@ export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps
   return { data: { sessionId: session.id, ...summary }, text: `${lines.join('\n')}\n` }
 }
 
-/** turtle run -s S: the run, as `run` makes it, recorded in the session's transcript */
+/** turtle run -s S: the run, as `run` makes it with `launch`, recorded in the session's
+ *  transcript with whether it started Playwright */
 export function recordRun(
   { session, ...args }: RunOptions,
-  run: () => Output,
-  deps: Deps,
+  run: (launch: Launch) => Output,
+  { launch, ...deps }: Deps & { launch: Launch },
 ): Promise<Output> {
-  return call(deps, session, 'run', { ...args }, async () => run())
+  const more = { started: false }
+  const starting: Launch = (...given) => {
+    more.started = true
+    return launch(...given)
+  }
+  return call(deps, session, 'run', { ...args }, async () => run(starting), more)
 }

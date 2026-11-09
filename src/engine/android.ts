@@ -153,6 +153,8 @@ export async function restoreSnapshot(
     }
   }
   const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
+  // First: a push that fails leaves the App's data as it was
+  await adb(['-s', serial, 'push', files.tar, ON_DEVICE])
   await shell('am', 'force-stop', pkg)
   // Emptied rather than pm clear, which would revoke the App's runtime permissions as well, and the
   // App would ask for them again. lib is not the App's: it is the system's link to its native code
@@ -160,7 +162,6 @@ export async function restoreSnapshot(
     ...['run-as', pkg, 'find', dataDir(pkg), '-mindepth', '1', '-maxdepth', '1'],
     ...['!', '-name', 'lib', '-exec', 'rm', '-rf', '{}', '+'],
   )
-  await adb(['-s', serial, 'push', files.tar, ON_DEVICE])
   await shell('run-as', pkg, 'tar', '-x', '-f', ON_DEVICE, '-C', dataDir(pkg))
   await shell('rm', ON_DEVICE)
   return warning

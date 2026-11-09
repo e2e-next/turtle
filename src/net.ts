@@ -129,10 +129,14 @@ function detail(answer: unknown): string {
     .join('; ')
 }
 
-/** One call of the admin API, and its JSON: null for a 404, which a seq gone from the log and a
- *  rule deleted already both are. A tunnel that does not answer is TUNNEL_UNREACHABLE; a call it
- *  refuses is USAGE, in its words */
-async function call<T>(adminUrl: string, method: Method, path: string, body?: unknown): Promise<T> {
+/** One request to the admin API, and its answer as text. A tunnel that does not answer is
+ *  TUNNEL_UNREACHABLE */
+async function ask(
+  adminUrl: string,
+  method: Method,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; ok: boolean; text: string }> {
   let response: Response
   try {
     response = await fetch(`${adminUrl}/__admin__${path}`, {
@@ -151,10 +155,37 @@ async function call<T>(adminUrl: string, method: Method, path: string, body?: un
       data: { adminUrl, error: cause?.message ?? String(error) },
     })
   }
-  const text = await response.text()
-  if (response.status === 404) return null as T
+  return { status: response.status, ok: response.ok, text: await response.text() }
+}
+
+/** Something answers at adminUrl, and not as tunnel's admin port does: its proxy port, another
+ *  server, or the admin port with a path after it */
+function notTunnel(adminUrl: string, said: string): TurtleError {
+  return new TurtleError('TUNNEL_UNREACHABLE', `${adminUrl} is not tunnel's admin port: ${said}`, {
+    hint:
+      "net.adminUrl in turtle.config.ts is tunnel's admin port and nothing after it, as " +
+      'http://127.0.0.1:8000: npx tunnel status shows it as the panel',
+    data: { adminUrl },
+  })
+}
+
+/** One call of the admin API, and its JSON. A 404 is a path the API does not have, where adminUrl
+ *  is not its port, save where the caller says it means `gone`, which resolves with null: a seq
+ *  gone from the log, a rule deleted already. A call tunnel refuses is USAGE, in its words */
+async function call<T>(
+  adminUrl: string,
+  method: Method,
+  path: string,
+  body?: unknown,
+  { gone = false } = {},
+): Promise<T> {
+  const { status, ok, text } = await ask(adminUrl, method, path, body)
+  if (status === 404) {
+    if (gone) return null as T
+    throw notTunnel(adminUrl, `it has no ${method} /__admin__${path.replace(/\?.*/, '')}`)
+  }
   const answer: unknown = text === '' ? null : JSON.parse(text)
-  if (!response.ok) {
+  if (!ok) {
     throw new TurtleError('USAGE', `tunnel refused ${method} ${path}: ${detail(answer)}`)
   }
   return answer as T
@@ -175,17 +206,33 @@ export async function restoreRules(adminUrl: string, touched: Touched): Promise<
   const back = Object.values(touched).filter((rule) => rule !== null)
   if (back.length > 0) await call(adminUrl, 'POST', '/mocks/apply', { mocks: back })
   for (const [key, rule] of Object.entries(touched)) {
-    if (rule === null) await call(adminUrl, 'DELETE', `/mocks?${new URLSearchParams({ key })}`)
+    if (rule === null) {
+      await call(adminUrl, 'DELETE', `/mocks?${new URLSearchParams({ key })}`, undefined, {
+        gone: true,
+      })
+    }
+  }
+}
+
+/** Whether a health answer is tunnel's: JSON with status ok */
+function healthy(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { status?: unknown } | null)?.status === 'ok'
+  } catch {
+    return false
   }
 }
 
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session
- *  turtle.config.ts names. Its health first, which says whether there is a tunnel at all */
+ *  turtle.config.ts names. Its health first, which says whether it is a tunnel that answers */
 export async function prepareTunnel({
   adminUrl,
   session,
 }: Exclude<NetConfig, false>): Promise<void> {
-  await call(adminUrl, 'GET', '/health')
+  const { status, text } = await ask(adminUrl, 'GET', '/health')
+  if (status !== 200 || !healthy(text)) {
+    throw notTunnel(adminUrl, `GET /__admin__/health answers ${status}: ${text.slice(0, 200)}`)
+  }
   await call(adminUrl, 'PATCH', '/config', {
     default_mode: 'replay',
     ...(session !== undefined && { session }),
@@ -411,7 +458,13 @@ export class CaseNet implements Net {
   /** One exchange, with the headers tunnel redacts as [REDACTED]: no token gets out of the log
    *  through a case, its failures or its evidence (A§6.3) */
   async #exchange(seq: number): Promise<Exchange | null> {
-    const exchange = await call<Exchange | null>(this.adminUrl, 'GET', `/requests/${seq}`)
+    const exchange = await call<Exchange | null>(
+      this.adminUrl,
+      'GET',
+      `/requests/${seq}`,
+      undefined,
+      { gone: true },
+    )
     if (exchange === null) return null
     this.#redacted ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
       ({ redact_headers }) => new Set(redact_headers.map((name) => name.toLowerCase())),

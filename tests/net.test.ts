@@ -4,13 +4,14 @@
 // .test, which never resolve: under replay, nothing leaves this machine.
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
-import { request as httpRequest } from 'node:http'
-import { createServer } from 'node:net'
+import { createServer as createHttpServer, request as httpRequest } from 'node:http'
+import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { after, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
+import { defineConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { createExpect, type Tier0Failure } from '../src/expect.ts'
 import { type CaseNet, openNet, prepareTunnel, restoreRules } from '../src/net.ts'
@@ -264,6 +265,70 @@ test('a tunnel that does not answer is TUNNEL_UNREACHABLE, naming where turtle l
     failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }),
   )
   await assert.rejects(prepareTunnel({ adminUrl: nowhere }), failsWith('TUNNEL_UNREACHABLE'))
+})
+
+/** A server that answers every request with this status and body: something other than tunnel's
+ *  admin port, at an adminUrl */
+async function answering(status: number, body: string): Promise<string> {
+  const server = createHttpServer((_request, response) => response.writeHead(status).end(body))
+  server.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  after(() => server.close())
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+}
+
+/** TUNNEL_UNREACHABLE at this adminUrl, with a hint that says what an adminUrl looks like */
+function notTunnelAt(url: string) {
+  return (error: unknown) =>
+    failsWith('TUNNEL_UNREACHABLE', { adminUrl: url })(error) &&
+    /adminUrl/.test(String((error as TurtleError).hint)) &&
+    /http:\/\/127\.0\.0\.1:8000/.test(String((error as TurtleError).hint))
+}
+
+test("the run's setup checks that tunnel's admin port answers at adminUrl: whatever else answers is TUNNEL_UNREACHABLE, and nothing is set", async () => {
+  await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
+
+  for (const url of [
+    // The base of tunnel's README, whose /__admin__ turtle adds itself
+    `${adminUrl}/__admin__`,
+    `http://127.0.0.1:${tunnel.proxyPort}`,
+    await answering(200, '<!DOCTYPE html><title>a panel</title>'),
+    await answering(200, json({ status: 'up' })),
+  ]) {
+    await assert.rejects(prepareTunnel({ adminUrl: url }), notTunnelAt(url), url)
+  }
+
+  assert.equal((await tunnel.getConfig()).default_mode, 'passthrough')
+  await tunnel.setConfig({ default_mode: 'replay' })
+})
+
+test('a 404 is nothing only for a seq gone from the log and a rule deleted already: anywhere else adminUrl is not the admin port', async () => {
+  const url = `${adminUrl}/__admin__`
+
+  await assert.rejects(
+    openNet({ adminUrl: url }, null, { id: 'DEMO-001', root: project() }),
+    notTunnelAt(url),
+  )
+  const net = await caseNet()
+  assert.equal(await net.request(10_000_000).read(), null)
+  await restoreRules(adminUrl, { [LIKES]: null })
+  await net.restore()
+})
+
+test("defineConfig takes adminUrl as tunnel's README writes it, or with a / at its end: the run's setup reaches the tunnel all the same", async () => {
+  const project = { name: 'android-emu', bundleId: 'com.example.app' }
+  for (const written of [`${adminUrl}/`, `${adminUrl}/__admin__`, `${adminUrl}/__admin__/`]) {
+    await tunnel.setConfig({ default_mode: 'passthrough' })
+    const config = defineConfig({
+      net: { adminUrl: written, session: 'recorded' },
+      projects: [{ ...project, platform: 'android', device: { type: 'emulator' } }],
+    })
+
+    await setup(config as Parameters<typeof setup>[0])
+
+    assert.equal((await tunnel.getConfig()).default_mode, 'replay', written)
+  }
+  await tunnel.setConfig({ session: 'default' })
 })
 
 test("the run's setup sets replay and the session turtle.config.ts names, and with no tunnel does nothing", async () => {

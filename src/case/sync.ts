@@ -427,8 +427,16 @@ export async function sync(
   if (args.length > 1) throw usage('sync --accept takes one id at most')
   const project = await loadProject(cwd)
   const [id] = args
-  const found = checkAll(project).filter((entry) => id === undefined || entry.id === id)
-  if (found.length === 0) {
+  /** Whether a ts that does not parse, and so declares no case anyone can tell, may be this one's:
+   *  its source has the id in quotes, as test.case takes it */
+  const namesId = (file: string | null) => {
+    const source = project.tss.find((ts) => ts.file === file)?.source ?? ''
+    return ["'", '"', '`'].some((quote) => source.includes(`${quote}${id}${quote}`))
+  }
+  const found = checkAll(project).filter(
+    (entry) => id === undefined || entry.id === id || (entry.id === null && namesId(entry.ts)),
+  )
+  if (id !== undefined && found.length === 0) {
     throw new TurtleError('CASE_NOT_FOUND', `no md and no ts of ${id}`, {
       hint: 'A case is <id>.md in the cases directory, and the ts whose test.case has its id',
     })

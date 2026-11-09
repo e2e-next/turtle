@@ -87,6 +87,12 @@ function check(config: TurtleConfig): void {
   }
 }
 
+/** The admin port's URL as turtle adds each path to it: tunnel's README writes it with /__admin__,
+ *  which turtle adds itself, and a / at its end would make each path start with two */
+function adminPort(net: NetConfig): NetConfig {
+  return net && { ...net, adminUrl: net.adminUrl.replace(/(?:\/__admin__)?\/*$/, '') }
+}
+
 export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
   check(config)
   // Relative to the directory turtle runs in: turtle run hands Playwright the turtle.config.ts in
@@ -98,7 +104,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     runs,
     snapshots: resolve('.turtle', 'snapshots'),
     ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
-    net: config.net ?? false,
+    net: adminPort(config.net ?? false),
     projects: Object.fromEntries(
       config.projects.map(({ name, app, launchActivity }) => [
         name,

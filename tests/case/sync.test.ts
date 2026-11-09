@@ -556,6 +556,63 @@ test('a ts that does not parse is SYNC_DRIFT at the line Babel names, and binds 
   })
 })
 
+test('--accept <id> on a ts that does not parse and names the id in quotes says so at its line, as --check does, and writes nothing', async () => {
+  for (const quoted of [`'${ID}'`, `"${ID}"`, `\`${ID}\``]) {
+    const broken = edit(edit(TS, `'${ID}'`, quoted), 'await app.launch()', 'await app.launch())')
+    const dir = project({ [MD_FILE]: MD, [TS_FILE]: broken })
+
+    const { code, err } = await turtle(dir, 'sync', '--accept', ID)
+
+    assert.equal(code, 5, quoted)
+    assert.ok(
+      err.includes(
+        `${TS_FILE}:${lineOf(broken, 'launch())')}: error the ts does not parse: Missing semicolon. [ts-parse]\n`,
+      ),
+      err,
+    )
+    assert.equal(read(dir), broken)
+  }
+})
+
+test('--accept <id> passes over a ts that does not parse and does not name the id: --check reports it all the same', async () => {
+  const other = 'tests/DEMO-002.test.ts'
+  const dir = project({
+    [MD_FILE]: MD,
+    [TS_FILE]: TS,
+    'cases/DEMO-002.md': as('DEMO-002', MD),
+    // DEMO-001 unquoted, as a comment may name it
+    [other]: `// after ${ID}\n${edit(as('DEMO-002', TS), 'await app.launch()', 'await app.launch())')}`,
+  })
+
+  assert.deepEqual(await turtle(dir, 'sync', '--accept', ID), {
+    code: 0,
+    out: '1 case, 0 errors, 0 warnings, 1 lock written\n',
+    err: '',
+  })
+  assert.equal(read(dir), LOCKED)
+  const { code, found } = await check(dir)
+  assert.equal(code, 5)
+  assert.ok(
+    found.includes(`${other}:${lineOf(read(dir, other), 'launch())')} error ts-parse`),
+    found.join('\n'),
+  )
+})
+
+test('a project with no case yet has nothing out of sync: --check and --accept exit 0, as lint does', async () => {
+  const dir = project({})
+
+  assert.deepEqual(await turtle(dir, 'sync', '--check'), {
+    code: 0,
+    out: '0 cases, 0 errors, 0 warnings\n',
+    err: '',
+  })
+  assert.deepEqual(await turtle(dir, 'sync', '--accept'), {
+    code: 0,
+    out: '0 cases, 0 errors, 0 warnings, 0 locks written\n',
+    err: '',
+  })
+})
+
 test('turtle sync --check catches the three drifts, each at its step, and --accept locks none of them that breaks the structure (AC 9)', async () => {
   // A step taken out of the md, and the one after it renumbered
   const fewer = synced({

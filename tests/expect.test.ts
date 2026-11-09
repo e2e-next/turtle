@@ -7,15 +7,12 @@ import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { expect as playwrightExpect } from '../src/engine/index.ts'
 import { wrap } from '../src/engine/mobilewright.ts'
 import type { Interrupt, ViewNode } from '../src/engine/types.ts'
 import { TurtleError } from '../src/errors.ts'
-import {
-  createExpect,
-  expect as turtleExpect,
-  type LocatorAssertions,
-  type Tier0Failure,
-} from '../src/expect.ts'
+import { createExpect, type LocatorAssertions, type Tier0Failure } from '../src/expect.ts'
+import { expect as turtleExpect } from '../src/index.ts'
 import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
 
 /** The runner's timeout here, in ms: a matcher that never holds reads at 0 and at 20 ms */
@@ -35,6 +32,7 @@ async function setup(...trees: ViewNode[][]) {
   const expect = createExpect({
     timeout: () => TIMEOUT,
     failSoftly: (error) => void soft.push(error as TurtleError),
+    expect: playwrightExpect,
   })
   return { driver, screen, hook, expect, soft, it: screen.getByTestId('it') }
 }

@@ -1,7 +1,7 @@
 // A session's files, in a temporary project directory: session.json and refs.json under
 // .turtle/sessions/<id>/, and which session a call without -s means.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -74,6 +74,19 @@ test('saveSession() keeps what changed, and listSessions() has every session, cl
     ],
   )
   assert.deepEqual(listSessions(project()), [])
+})
+
+test("listSessions() passes over what is no session: a file, as Finder's .DS_Store, and a directory with no session.json yet", () => {
+  const cwd = project()
+  const session = createSession(cwd, OPENED)
+  writeFileSync(join(cwd, '.turtle', 'sessions', '.DS_Store'), 'Bud1')
+  mkdirSync(join(cwd, '.turtle', 'sessions', 'b0b0b0'))
+
+  assert.deepEqual(
+    listSessions(cwd).map(({ id }) => id),
+    [session.id],
+  )
+  assert.equal(findSession(cwd, undefined).id, session.id)
 })
 
 test('without -s, a call is on the one open session; with none open or more than one, it is SESSION_NOT_FOUND', () => {

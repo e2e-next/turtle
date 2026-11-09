@@ -24,14 +24,17 @@ export interface Line {
   interrupts: string[] | null
   /** A run's directory */
   runDir?: string
+  /** A run's: whether it started Playwright. One refused before, as USAGE refuses one, tried
+   *  nothing of the case. A line written before turtle kept it has none */
+  started?: boolean
 }
 
 const file = (cwd: string, id: string) => join(sessionDir(cwd, id), 'transcript.jsonl')
 
 export function appendLine(cwd: string, line: Line): void {
-  const { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir } = line
+  const { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started } = line
   // In the spec's order, whichever order the line was built in
-  const ordered = { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir }
+  const ordered = { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }
 
@@ -50,8 +53,9 @@ export interface Summary {
   durationMs: number
   /** By command, in the order each was first called */
   calls: Record<string, number>
-  /** Whether the first run of the whole case passed, the first without --to-step: null before
-   *  any. A run of the first steps alone, while the rest is still being written, is no try at it */
+  /** Whether the first run of the whole case passed, the first without --to-step that started
+   *  Playwright: null before any. A run of the first steps alone, while the rest is still being
+   *  written, is no try at it, nor is one refused before it started */
   firstRunPassed: boolean | null
 }
 
@@ -61,6 +65,9 @@ export function summarize(lines: readonly Line[]): Summary {
   const durationMs = first && last ? Date.parse(last.ts) + last.ms - Date.parse(first.ts) : 0
   const calls: Record<string, number> = {}
   for (const { op } of lines) calls[op] = (calls[op] ?? 0) + 1
-  const firstRun = lines.find(({ op, args }) => op === 'run' && args['to-step'] === undefined)
+  // started false alone rules a run out: a line without it counts as it did when it was written
+  const firstRun = lines.find(
+    ({ op, args, started }) => op === 'run' && started !== false && args['to-step'] === undefined,
+  )
   return { durationMs, calls, firstRunPassed: firstRun?.ok ?? null }
 }

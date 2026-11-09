@@ -56,10 +56,12 @@ export function createSession(
   return session
 }
 
-/** Every session of the directory, open or closed, the oldest first */
+/** Every session of the directory, open or closed, the oldest first. What has no session.json is
+ *  none: a file, as Finder's .DS_Store, or the directory of a session not created yet */
 export function listSessions(cwd: string): Session[] {
   if (!existsSync(sessions(cwd))) return []
   return readdirSync(sessions(cwd))
+    .filter((id) => existsSync(sessionFile(cwd, id)))
     .map((id) => JSON.parse(readFileSync(sessionFile(cwd, id), 'utf8')) as Session)
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
 }

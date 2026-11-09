@@ -110,7 +110,7 @@ test('the CLI loads no Mobilewright as it starts, so that the commands without a
   assert.ok(packagesLoaded('src/engine/index.ts').includes('mobilewright'))
 })
 
-test('a session call loads Mobilewright, and Playwright only for expect: a call has 500 ms', () => {
+test('a session call loads Mobilewright, and no Playwright: a call has 500 ms', () => {
   const loaded = packagesLoaded('src/session/ops.ts')
 
   assert.ok(loaded.includes('mobilewright'), loaded.join('\n'))
