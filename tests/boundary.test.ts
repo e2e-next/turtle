@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from '@babel/parser'
+import { expect as playwrightExpect } from '@playwright/test'
 import { defineConfig } from 'mobilewright'
 import { test as mobilewrightTest } from '@mobilewright/test'
 import * as engine from '../src/engine/index.ts'
@@ -108,8 +109,9 @@ test('the CLI loads no Mobilewright, so that the commands without a device start
   assert.ok(packagesLoaded('src/engine/index.ts').includes('mobilewright'))
 })
 
-test('engine/index.ts has the façade, and hands on what the rest takes from Mobilewright', () => {
+test('engine/index.ts has the façade, and hands on what the rest takes from Mobilewright and Playwright', () => {
   assert.equal(engine.wrap, wrap)
   assert.equal(engine.test, mobilewrightTest)
   assert.equal(engine.defineConfig, defineConfig)
+  assert.equal(engine.expect, playwrightExpect)
 })

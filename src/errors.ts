@@ -1,5 +1,6 @@
 // The error codes and their exit codes (A§7.7). Both are public: agents branch on the code and CI
 // on the exit code.
+import { fileURLToPath } from 'node:url'
 
 /**
  * The one list of codes, so that a code cannot exist without an exit code. Exit code 3, a timeout,
@@ -37,6 +38,22 @@ export const EXIT_CODES = {
 
 export type ErrorCode = keyof typeof EXIT_CODES
 
+/** turtle's own code, where this file is: src/ in a checkout, dist/ once built. In both forms, since
+ *  a frame names a module by its URL, or by its path once Playwright has mapped it to the source */
+const OWN_CODE = new URL('.', import.meta.url)
+const OWN = [OWN_CODE.href, fileURLToPath(OWN_CODE)]
+
+/** The stack without the frames in turtle's own code, so that its first frame, whose code
+ *  Playwright shows for a failure, is the code that called turtle: a case's line */
+function fromCaller(stack: string | undefined): string | undefined {
+  return stack
+    ?.split('\n')
+    .filter(
+      (line) => !(line.trimStart().startsWith('at ') && OWN.some((dir) => line.includes(dir))),
+    )
+    .join('\n')
+}
+
 /** A failure the CLI reports. Any other exception is a bug, and stays a stack trace */
 export class TurtleError extends Error {
   override name = 'TurtleError'
@@ -49,5 +66,6 @@ export class TurtleError extends Error {
     this.code = code
     this.hint = details.hint
     this.data = details.data
+    this.stack = fromCaller(this.stack)
   }
 }

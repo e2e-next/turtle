@@ -1,0 +1,599 @@
+// tier 0 on the façade over Mobilewright's real Screen, on a driver that plays synthetic trees back:
+// what each matcher makes of nodes(), how often and how long it reads, what a failure says, and
+// expect.soft, expect.ai and plain values. The runner, Playwright's in a case, is a fake here.
+import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
+import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { wrap } from '../src/engine/mobilewright.ts'
+import type { Interrupt, ViewNode } from '../src/engine/types.ts'
+import { TurtleError } from '../src/errors.ts'
+import {
+  createExpect,
+  expect as turtleExpect,
+  type LocatorAssertions,
+  type Tier0Failure,
+} from '../src/expect.ts'
+import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
+
+/** The runner's timeout here, in ms: a matcher that never holds reads at 0 and at 20 ms */
+const TIMEOUT = 20
+const LOCATOR = "getByTestId('it')"
+
+/** A node getByTestId('it') matches */
+const item = (fields: Partial<ViewNode> = {}) =>
+  node({ identifier: 'com.example:id/it', ...fields })
+
+/** expect on a device that shows the trees, through the façade a case gets. expect.soft's
+ *  failures land in `soft` */
+async function setup(...trees: ViewNode[][]) {
+  const { driver, device } = await fakeDevice(...trees)
+  const { screen, hook } = wrap({ device })
+  const soft: TurtleError[] = []
+  const expect = createExpect({
+    timeout: () => TIMEOUT,
+    failSoftly: (error) => void soft.push(error as TurtleError),
+  })
+  return { driver, screen, hook, expect, soft, it: screen.getByTestId('it') }
+}
+
+/** A failure with this code and this Tier0Failure, its elapsed aside, for assert.rejects */
+function failsWith(code: string, failure: Omit<Tier0Failure, 'elapsed'>) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, code)
+    const { elapsed, ...rest } = error.data as Tier0Failure
+    assert.deepEqual(rest, failure)
+    assert.equal(typeof elapsed, 'number')
+    return true
+  }
+}
+
+interface MatcherCase {
+  matcher: string
+  call: (assertions: LocatorAssertions) => Promise<void>
+  expected: string | number
+  /** A screen the matcher holds on, and what it reads there */
+  holds: [ViewNode[], string | number]
+  /** A screen it does not hold on, and what it reads there */
+  fails: [ViewNode[], string | number]
+}
+
+const MATCHERS: MatcherCase[] = [
+  {
+    matcher: 'toBeVisible',
+    call: (a) => a.toBeVisible(),
+    expected: 'visible',
+    holds: [screenOf(item()), 'visible'],
+    fails: [screenOf(item({ isVisible: false })), 'hidden'],
+  },
+  {
+    matcher: 'toBeHidden',
+    call: (a) => a.toBeHidden(),
+    expected: 'hidden',
+    holds: [screenOf(item({ isVisible: false })), 'hidden'],
+    fails: [screenOf(item()), 'visible'],
+  },
+  {
+    matcher: 'toHaveText',
+    call: (a) => a.toHaveText('Tab Two'),
+    expected: 'Tab Two',
+    holds: [screenOf(item({ text: 'Tab Two' })), 'Tab Two'],
+    fails: [screenOf(item({ text: 'Tab two' })), 'Tab two'],
+  },
+  {
+    matcher: 'toContainText',
+    call: (a) => a.toContainText('Tab'),
+    expected: 'Tab',
+    holds: [screenOf(item({ text: 'Tab Two' })), 'Tab Two'],
+    fails: [screenOf(item({ text: 'Screen A' })), 'Screen A'],
+  },
+  {
+    matcher: 'toHaveValue',
+    call: (a) => a.toHaveValue('Ada'),
+    expected: 'Ada',
+    holds: [screenOf(item({ value: 'Ada' })), 'Ada'],
+    fails: [screenOf(item({ value: 'Grace' })), 'Grace'],
+  },
+  {
+    matcher: 'toHaveCount',
+    call: (a) => a.toHaveCount(2),
+    expected: 2,
+    // Every match counts, visible or not
+    holds: [screenOf(item(), item({ isVisible: false })), 2],
+    fails: [screenOf(item()), 1],
+  },
+  {
+    matcher: 'toBeEnabled',
+    call: (a) => a.toBeEnabled(),
+    expected: 'enabled',
+    holds: [screenOf(item()), 'enabled'],
+    fails: [screenOf(item({ isEnabled: false })), 'disabled'],
+  },
+  {
+    matcher: 'toBeDisabled',
+    call: (a) => a.toBeDisabled(),
+    expected: 'disabled',
+    holds: [screenOf(item({ isEnabled: false })), 'disabled'],
+    fails: [screenOf(item()), 'enabled'],
+  },
+  {
+    matcher: 'toBeChecked',
+    call: (a) => a.toBeChecked(),
+    expected: 'checked',
+    holds: [screenOf(item({ isChecked: true })), 'checked'],
+    fails: [screenOf(item()), 'unchecked'],
+  },
+  {
+    matcher: 'toBeSelected',
+    call: (a) => a.toBeSelected(),
+    expected: 'selected',
+    holds: [screenOf(item({ isSelected: true })), 'selected'],
+    fails: [screenOf(item()), 'unselected'],
+  },
+  {
+    matcher: 'toBeFocused',
+    call: (a) => a.toBeFocused(),
+    expected: 'focused',
+    holds: [screenOf(item({ isFocused: true })), 'focused'],
+    fails: [screenOf(item()), 'unfocused'],
+  },
+  {
+    matcher: 'toHaveAttribute',
+    call: (a) => a.toHaveAttribute('hint', 'Your name'),
+    expected: 'Your name',
+    holds: [screenOf(item({ raw: { hint: 'Your name' } })), 'Your name'],
+    fails: [screenOf(item({ raw: { hint: 'Name' } })), 'Name'],
+  },
+]
+
+/** The ones that answer for one element: all but these two, which take every match */
+const ONE_ELEMENT = MATCHERS.filter(
+  ({ matcher }) => !['toBeHidden', 'toHaveCount'].includes(matcher),
+)
+
+for (const { matcher, call, expected, holds, fails } of MATCHERS) {
+  test(`${matcher} holds at once, from one read, on a screen that shows it`, async () => {
+    const { driver, expect, it } = await setup(holds[0])
+
+    await call(expect(it))
+
+    assert.equal(driver.reads, 1)
+  })
+
+  test(`${matcher} fails with what it read last once its time is up, having read till then`, async () => {
+    const { driver, expect, it } = await setup(fails[0])
+    const started = performance.now()
+
+    await assert.rejects(
+      call(expect(it)),
+      failsWith('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher,
+        expected,
+        actual: fails[1],
+        locator: LOCATOR,
+      }),
+    )
+    assert.ok(performance.now() - started >= TIMEOUT)
+    assert.ok(driver.reads >= 2)
+  })
+
+  test(`.not.${matcher} holds where ${matcher} does not, and fails where it holds`, async () => {
+    const failing = await setup(fails[0])
+    await call(failing.expect(failing.it).not)
+    assert.equal(failing.driver.reads, 1)
+
+    const holding = await setup(holds[0])
+    await assert.rejects(
+      call(holding.expect(holding.it).not),
+      failsWith('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher: `not.${matcher}`,
+        expected,
+        actual: holds[1],
+        locator: LOCATOR,
+      }),
+    )
+  })
+}
+
+test('with nothing matching, the matchers that read an element fail as not-found, .not alike', async () => {
+  for (const { matcher, call, expected } of ONE_ELEMENT.filter(
+    (m) => m.matcher !== 'toBeVisible',
+  )) {
+    const { expect, it } = await setup(screenOf())
+    const failure = { kind: 'not-found', expected, actual: null, locator: LOCATOR } as const
+
+    await assert.rejects(call(expect(it)), failsWith('ASSERTION_FAILED', { ...failure, matcher }))
+    await assert.rejects(
+      call(expect(it).not),
+      failsWith('ASSERTION_FAILED', { ...failure, matcher: `not.${matcher}` }),
+    )
+  }
+})
+
+test('with nothing matching, toBeHidden and .not.toBeVisible hold; toBeVisible and .not.toBeHidden do not', async () => {
+  const { expect, it } = await setup(screenOf())
+  const failure = { kind: 'not-found', actual: null, locator: LOCATOR } as const
+
+  await expect(it).toBeHidden()
+  await expect(it).not.toBeVisible()
+  await assert.rejects(
+    expect(it).toBeVisible(),
+    failsWith('ASSERTION_FAILED', { ...failure, matcher: 'toBeVisible', expected: 'visible' }),
+  )
+  await assert.rejects(
+    expect(it).not.toBeHidden(),
+    failsWith('ASSERTION_FAILED', { ...failure, matcher: 'not.toBeHidden', expected: 'hidden' }),
+  )
+})
+
+test('with nothing matching, toHaveCount counts 0, and calls it not-found when it wants more', async () => {
+  const { expect, it } = await setup(screenOf())
+  const failure = { kind: 'not-found', actual: 0, locator: LOCATOR } as const
+
+  await expect(it).toHaveCount(0)
+  await expect(it).not.toHaveCount(2)
+  await assert.rejects(
+    expect(it).toHaveCount(2),
+    failsWith('ASSERTION_FAILED', { ...failure, matcher: 'toHaveCount', expected: 2 }),
+  )
+  await assert.rejects(
+    expect(it).not.toHaveCount(0),
+    failsWith('ASSERTION_FAILED', { ...failure, matcher: 'not.toHaveCount', expected: 0 }),
+  )
+})
+
+test('two visible matches fail a one-element matcher at once with AMBIGUOUS_LOCATOR, .not alike', async () => {
+  const two = screenOf(item({ text: 'Ada', value: 'Ada' }), item({ text: 'Ada', value: 'Ada' }))
+  for (const { matcher, call, expected } of ONE_ELEMENT) {
+    for (const not of [false, true]) {
+      const { driver, expect, it } = await setup(two)
+
+      await assert.rejects(
+        call(not ? expect(it).not : expect(it)),
+        failsWith('AMBIGUOUS_LOCATOR', {
+          kind: 'ambiguous',
+          matcher: not ? `not.${matcher}` : matcher,
+          expected,
+          actual: 2,
+          locator: LOCATOR,
+        }),
+      )
+      assert.equal(driver.reads, 1)
+    }
+  }
+})
+
+test('toHaveCount and toBeHidden take every match as it is: two visible ones are no ambiguity', async () => {
+  const { expect, it } = await setup(screenOf(item(), item()))
+
+  await expect(it).toHaveCount(2)
+  await expect(it).not.toBeHidden()
+  await assert.rejects(
+    expect(it).toBeHidden(),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toBeHidden',
+      expected: 'hidden',
+      actual: 'visible',
+      locator: LOCATOR,
+    }),
+  )
+})
+
+test('matches nobody can see do not make a one-element matcher ambiguous: it reads the visible one', async () => {
+  // A ViewPager keeps the next page laid out off screen, ahead of the shown one in the tree
+  const { expect, it } = await setup(
+    screenOf(item({ text: 'Next', isVisible: false }), item({ text: 'This one' })),
+  )
+
+  await expect(it).toBeVisible()
+  await expect(it).toHaveText('This one')
+})
+
+test('the text is the text, else the label, else the value, and runs of whitespace are one space', async () => {
+  const { expect, screen } = await setup(
+    screenOf(
+      node({ identifier: 'com.example:id/title', text: '  Tab \n Two ', label: 'Delta' }),
+      node({ identifier: 'com.example:id/tab', label: 'Tab Three', value: '3' }),
+      node({ identifier: 'com.example:id/name', value: 'Ada' }),
+      node({ identifier: 'com.example:id/empty' }),
+    ),
+  )
+  const title = screen.getByTestId('title')
+
+  await expect(title).toHaveText('Tab Two')
+  await expect(title).toHaveText(' Tab  Two')
+  await expect(title).toContainText('b T')
+  await expect(screen.getByTestId('tab')).toHaveText('Tab Three')
+  await expect(screen.getByTestId('name')).toHaveText('Ada')
+  await expect(screen.getByTestId('empty')).toHaveText('')
+})
+
+test('a pattern is tested against the text with its whitespace runs as one space', async () => {
+  const { expect, screen } = await setup(
+    screenOf(node({ identifier: 'com.example:id/title', text: ' Tab \n Two' })),
+  )
+  const title = screen.getByTestId('title')
+
+  await expect(title).toHaveText(/^Tab Two$/)
+  await expect(title).toContainText(/ab T/)
+  await expect(title).not.toHaveText(/tab/)
+})
+
+test('a global pattern answers the same on every read, so that .not cannot pass on the second', async () => {
+  const { driver, expect, screen } = await setup(
+    screenOf(node({ identifier: 'com.example:id/title', text: 'Tab Two' })),
+  )
+
+  await assert.rejects(
+    expect(screen.getByTestId('title')).not.toHaveText(/Tab/g),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'not.toHaveText',
+      expected: '/Tab/g',
+      actual: 'Tab Two',
+      locator: "getByTestId('title')",
+    }),
+  )
+  assert.ok(driver.reads >= 2)
+})
+
+test('a value and an attribute are compared as they are, an attribute as getAttribute() reads it', async () => {
+  const { expect, it } = await setup(
+    screenOf(item({ value: ' Ada ', raw: { clickable: true, hint: 'Your name' } })),
+  )
+
+  await expect(it).toHaveValue(' Ada ')
+  await expect(it).not.toHaveValue('Ada')
+  await expect(it).toHaveValue(/^ Ada $/)
+  await expect(it).toHaveAttribute('clickable', 'true')
+  await expect(it).toHaveAttribute('hint', /name/)
+  // An attribute the platform did not report has no value, which no value is
+  await expect(it).not.toHaveAttribute('password', 'false')
+  await assert.rejects(
+    expect(it).toHaveAttribute('password', 'false'),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveAttribute',
+      expected: 'false',
+      actual: null,
+      locator: LOCATOR,
+    }),
+  )
+})
+
+test('a matcher that does not hold yet reads again until it does', async () => {
+  const { driver, expect, it } = await setup(
+    screenOf(item({ text: 'Loading' })),
+    screenOf(item({ text: 'Tab Two' })),
+  )
+
+  await expect(it).toHaveText('Tab Two', { timeout: 1_000 })
+
+  assert.equal(driver.reads, 2)
+})
+
+test('.not waits the same way: for a spinner to go', async () => {
+  const { driver, expect, it } = await setup(screenOf(item()), screenOf())
+
+  await expect(it).not.toBeVisible({ timeout: 1_000 })
+
+  assert.equal(driver.reads, 2)
+})
+
+/** How far apart the reads of toBeVisible() start, on a device whose reads take `ms` each, and on
+ *  which getByTestId('it') shows on the 3rd read */
+async function timedReads(ms: number) {
+  const { driver, device } = await fakeDevice(screenOf(), screenOf(), screenOf(item()))
+  const starts: number[] = []
+  const read = driver.getViewHierarchy.bind(driver)
+  // Before wrap(), which takes this method's place with the hook's, on top of it
+  driver.getViewHierarchy = async () => {
+    starts.push(performance.now())
+    await sleep(ms)
+    return read()
+  }
+  const { screen } = wrap({ device })
+  const expect = createExpect({ timeout: () => 5_000, failSoftly: () => {} })
+  await expect(screen.getByTestId('it')).toBeVisible()
+  return starts.slice(1).map((start, i) => start - starts[i]!)
+}
+
+test('reads start 100 ms apart, and one that takes longer is followed at once', async () => {
+  const fast = await timedReads(0)
+  const slow = await timedReads(120)
+
+  assert.equal(fast.length, 2)
+  // A timer can fire a little early or late, but waiting 100 ms after a slow read would be 220
+  assert.ok(
+    fast.every((gap) => gap >= 95 && gap < 150),
+    `fast reads ${fast.join(', ')} ms apart`,
+  )
+  assert.ok(
+    slow.every((gap) => gap >= 115 && gap < 170),
+    `slow reads ${slow.join(', ')} ms apart`,
+  )
+})
+
+test("a matcher given no timeout takes the runner's, and { timeout } overrides it", async () => {
+  const { expect, it } = await setup(screenOf())
+
+  await assert.rejects(expect(it).toBeVisible(), { message: /after 20 ms$/ })
+  const started = performance.now()
+  await assert.rejects(expect(it).toBeVisible({ timeout: 60 }), { message: /after 60 ms$/ })
+  assert.ok(performance.now() - started >= 60)
+})
+
+test('the message is the expect call as the case wrote it, and what went wrong', async () => {
+  const { expect, screen } = await setup(
+    screenOf(
+      node({ identifier: 'com.example:id/heading_text', text: 'Tab Two' }),
+      node({ identifier: 'com.example:id/save', isEnabled: false }),
+      node({ identifier: 'com.example:id/row', text: 'Ada' }),
+      node({ identifier: 'com.example:id/row', text: 'Grace' }),
+      node({ identifier: 'com.example:id/name', raw: { hint: 'Your name' } }),
+    ),
+  )
+  const title = screen.getByTestId('heading_text')
+  const rows = screen.getByTestId('row')
+  const expected: [() => Promise<void>, string][] = [
+    [
+      () => expect(title).toHaveText('Tab two'),
+      `expect(screen.getByTestId('heading_text')).toHaveText('Tab two'): got "Tab Two" after 20 ms`,
+    ],
+    [
+      () => expect(title).not.toContainText(/tab/i),
+      `expect(screen.getByTestId('heading_text')).not.toContainText(/tab/i): got "Tab Two" after 20 ms`,
+    ],
+    [
+      () => expect(screen.getByText('Screen A')).toBeVisible(),
+      `expect(screen.getByText('Screen A')).toBeVisible(): nothing matched after 20 ms`,
+    ],
+    [
+      () => expect(screen.getByTestId('save')).toBeEnabled(),
+      `expect(screen.getByTestId('save')).toBeEnabled(): got disabled after 20 ms`,
+    ],
+    [
+      () => expect(rows).toHaveCount(3),
+      `expect(screen.getByTestId('row')).toHaveCount(3): got 2 after 20 ms`,
+    ],
+    [
+      () => expect(screen.getByTestId('name')).toHaveAttribute('hint', "it's"),
+      `expect(screen.getByTestId('name')).toHaveAttribute('hint', 'it\\'s'): got "Your name" after 20 ms`,
+    ],
+    [
+      () => expect(rows.filter({ hasText: /a/ })).toHaveText('Ada'),
+      `expect(screen.getByTestId('row').filter({ hasText: /a/ })).toHaveText('Ada'): 2 visible elements match`,
+    ],
+  ]
+
+  for (const [call, message] of expected) await assert.rejects(call(), { message })
+})
+
+test('a failure carries its Tier0Failure, and leaves the tree it last read to the hook', async () => {
+  const tree = screenOf(node({ identifier: 'com.example:id/heading_text', text: 'Tab Two' }))
+  const { expect, screen, hook } = await setup(tree)
+
+  const error = await expect(screen.getByTestId('heading_text'))
+    .toHaveText('Tab two')
+    .then(
+      () => assert.fail('it held'),
+      (error: unknown) => error,
+    )
+
+  assert.ok(error instanceof TurtleError)
+  const { elapsed, ...failure } = error.data as Tier0Failure
+  assert.deepEqual(failure, {
+    kind: 'mismatch',
+    matcher: 'toHaveText',
+    expected: 'Tab two',
+    actual: 'Tab Two',
+    locator: "getByTestId('heading_text')",
+  })
+  assert.ok(Number.isInteger(elapsed) && elapsed >= TIMEOUT)
+  assert.equal(hook.lastTree, tree)
+})
+
+test("a failure's first frame is the case's line, not one of turtle's", async () => {
+  const { expect, it } = await setup(screenOf())
+
+  const error = await expect(it)
+    .toBeVisible()
+    .then(
+      () => assert.fail('it held'),
+      (error: unknown) => error as Error,
+    )
+
+  const first = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
+  assert.ok(first?.includes(fileURLToPath(import.meta.url)), error.stack)
+})
+
+test("an interrupt on screen is the hook's: the matcher reads the screen behind it", async () => {
+  const sheet = screenOf(
+    node({ text: 'Verify your profile' }),
+    node({ text: 'Not now', bounds: { x: 400, y: 1800, width: 280, height: 100 } }),
+  )
+  const verifySheet: Interrupt = {
+    name: 'verify-sheet',
+    when: (screen) => screen.getByText('Not now'),
+    handle: (locator) => locator.tap(),
+  }
+  const { driver, hook, expect, it } = await setup(sheet)
+  hook.install([verifySheet])
+  driver.onTap = () => driver.show(screenOf(item()))
+
+  await expect(it).toBeVisible()
+
+  assert.deepEqual(hook.handled, ['verify-sheet'])
+})
+
+test('expect.soft hands a failure to the runner and goes on; one that holds hands it nothing', async () => {
+  const { expect, it, soft } = await setup(screenOf(item({ text: 'Tab Two' })))
+
+  await expect.soft(it).toHaveText('Screen A')
+  await expect.soft(it).not.toHaveText('Tab Two')
+  await expect.soft(it).toHaveText('Tab Two')
+
+  assert.deepEqual(
+    soft.map((error) => [error.code, (error.data as Tier0Failure).matcher]),
+    [
+      ['ASSERTION_FAILED', 'toHaveText'],
+      ['ASSERTION_FAILED', 'not.toHaveText'],
+    ],
+  )
+  assert.equal(
+    soft[0]?.message,
+    `expect(screen.getByTestId('it')).toHaveText('Screen A'): got "Tab Two" after 20 ms`,
+  )
+})
+
+test('expect.soft takes an ambiguous locator as a failure too, but not a device that fails', async () => {
+  const ambiguous = await setup(screenOf(item(), item()))
+  await ambiguous.expect.soft(ambiguous.it).toBeVisible()
+  assert.deepEqual(
+    ambiguous.soft.map(({ code }) => code),
+    ['AMBIGUOUS_LOCATOR'],
+  )
+
+  const { driver, device } = await fakeDevice(screenOf())
+  driver.getViewHierarchy = async () => {
+    throw new Error('device offline')
+  }
+  const soft: unknown[] = []
+  const expect = createExpect({ timeout: () => TIMEOUT, failSoftly: (error) => soft.push(error) })
+  await assert.rejects(
+    expect.soft(wrap({ device }).screen.getByTestId('it')).toBeVisible(),
+    /device offline/,
+  )
+  assert.deepEqual(soft, [])
+})
+
+test("any other value goes to Playwright's expect, soft or not", async () => {
+  const { expect } = await setup(screenOf())
+
+  expect(42).toBe(42)
+  expect('Tab Two').toMatch(/tab/i)
+  expect.soft([1, 2]).toEqual([1, 2])
+  assert.throws(
+    () => expect('Tab two').toBe('Tab Two'),
+    (error) => error instanceof Error && !(error instanceof TurtleError),
+  )
+  turtleExpect({ count: 2 }).toEqual({ count: 2 })
+})
+
+test('expect.ai() fails at once with JUDGE_UNAVAILABLE', () => {
+  for (const call of [
+    () => turtleExpect.ai(),
+    () => turtleExpect.ai('Is the photo of a cat?', { screenshot: true }),
+  ]) {
+    assert.throws(call, (error) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'JUDGE_UNAVAILABLE')
+      return true
+    })
+  }
+})

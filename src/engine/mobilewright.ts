@@ -37,7 +37,7 @@ interface Internals {
 const internals = (locator: MwLocator) => locator as unknown as Internals
 
 /** A value as code, in the quotes Prettier leaves in this repo. '' for nothing, which drops it */
-function literal(value: unknown): string {
+export function literal(value: unknown): string {
   if (value === undefined) return ''
   if (typeof value === 'string') {
     const escaped = JSON.stringify(value).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")

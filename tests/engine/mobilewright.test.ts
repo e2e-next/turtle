@@ -3,6 +3,7 @@
 // without it: the same driver calls, and no more reads of the device.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import type { Locator as MwLocator } from '@mobilewright/core'
 import { wrap, wrapApp } from '../../src/engine/mobilewright.ts'
 import type { Locator } from '../../src/engine/types.ts'
@@ -224,6 +225,20 @@ test('two visible matches fail at once with AMBIGUOUS_LOCATOR, actions and queri
   // Each one on its first read, and no action reached the device
   assert.equal(driver.reads, calls.length)
   assert.deepEqual(driver.calls, [])
+})
+
+test("AMBIGUOUS_LOCATOR's first frame is the caller's line, not one of turtle's", async () => {
+  const { device } = await fakeDevice(SETTINGS)
+  const rows = wrap({ device }).screen.getByTestId('row')
+
+  for (const call of [() => rows.tap(), () => rows.getText()]) {
+    const error = await call().then(
+      () => assert.fail('it was not ambiguous'),
+      (error: unknown) => error as Error,
+    )
+    const first = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
+    assert.ok(first?.includes(fileURLToPath(import.meta.url)), error.stack)
+  }
 })
 
 const ACTIONS: {

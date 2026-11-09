@@ -2,6 +2,9 @@
 // (tests/boundary.test.ts): what the rest needs from them is handed on from here.
 export { test } from '@mobilewright/test'
 export { defineConfig } from 'mobilewright'
+// Playwright's own, for plain values: Mobilewright's takes its own locators, not the façade's
+export { expect } from '@playwright/test'
 export type { Hook } from './hook.ts'
-export { type AppTarget, wrap, wrapApp, type Wrapped } from './mobilewright.ts'
+export { type AppTarget, literal, wrap, wrapApp, type Wrapped } from './mobilewright.ts'
+export { expectTimeout, failSoftly } from './playwright.ts'
 export type * from './types.ts'
