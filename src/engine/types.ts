@@ -1,0 +1,161 @@
+// The façade (A§6.1): what cases, matchers and sessions call. Nothing of Mobilewright's appears in
+// it, so a case never names an engine type (A§2.2); the method names are Mobilewright's and
+// Playwright's. Only what is implemented is declared: App, Device.logs() and connect() come with
+// the tasks that need them.
+
+/** Mobilewright's roles: one name for the widget types iOS and Android each report */
+export type Role =
+  | 'button'
+  | 'textfield'
+  | 'text'
+  | 'image'
+  | 'switch'
+  | 'checkbox'
+  | 'radio'
+  | 'slider'
+  | 'progressbar'
+  | 'alert'
+  | 'combobox'
+  | 'list'
+  | 'listitem'
+  | 'tab'
+  | 'link'
+  | 'header'
+
+export type Direction = 'up' | 'down' | 'left' | 'right'
+
+export interface ActionOptions {
+  /** How long to wait for the element to be visible, enabled and still, in ms */
+  timeout?: number
+}
+
+export interface SwipeOptions {
+  /** Points, half the screen by default */
+  distance?: number
+  /** In ms */
+  duration?: number
+  /** The center of the screen by default */
+  startX?: number
+  startY?: number
+}
+
+export interface ScrollOptions {
+  /** Swipes before giving up, 10 by default */
+  maxSwipes?: number
+  /** Which way to swipe while the element is not in the tree at all. 'up', the default, scrolls
+   *  the content down; once the element is in the tree, the swipes head for it */
+  direction?: 'up' | 'down'
+}
+
+/** The shape of Mobilewright's, which coverage.ts holds it to */
+export interface Bounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The shape of Mobilewright's, which coverage.ts holds it to */
+export interface ViewNode {
+  type: string
+  label?: string
+  identifier?: string
+  /** Flutter's Key('…'), debug builds only */
+  key?: string
+  /** Android's full resource id, `com.example:id/button_a` */
+  resourceId?: string
+  value?: string
+  text?: string
+  placeholder?: string
+  isVisible: boolean
+  isEnabled: boolean
+  isSelected?: boolean
+  isFocused?: boolean
+  isChecked?: boolean
+  bounds: Bounds
+  children: ViewNode[]
+  /** The attributes as the platform reported them */
+  raw?: Record<string, unknown>
+}
+
+export interface Locator {
+  /** A string only. A short Android id matches the full one: 'button_a' finds `com.example:id/button_a` */
+  getByTestId(id: string): Locator
+  getByRole(role: Role, opts?: { name?: string | RegExp }): Locator
+  getByText(text: string | RegExp, opts?: { exact?: boolean }): Locator
+  getByLabel(text: string, opts?: { exact?: boolean }): Locator
+  getByPlaceholder(text: string, opts?: { exact?: boolean }): Locator
+  first(): Locator
+  last(): Locator
+  nth(index: number): Locator
+  filter(opts: { hasText?: string | RegExp; has?: Locator }): Locator
+  or(other: Locator): Locator
+
+  // The actions wait for one visible, enabled, still element. More than one visible match on the
+  // first read fails at once with AMBIGUOUS_LOCATOR, rather than acting on the first
+  tap(opts?: ActionOptions): Promise<void>
+  longPress(opts?: ActionOptions): Promise<void>
+  fill(text: string, opts?: ActionOptions): Promise<void>
+  clear(opts?: ActionOptions): Promise<void>
+  swipe(direction: Direction, opts?: ActionOptions): Promise<void>
+  scrollIntoView(opts?: ScrollOptions): Promise<void>
+  /** Of the element alone. Waits for it to be visible, as an action does */
+  screenshot(): Promise<Buffer>
+
+  /** What the locator matches now, visible or not: one read of the tree, and no waiting. The
+   *  queries below, and every tier 0 matcher, are built on it */
+  nodes(): Promise<ViewNode[]>
+  count(): Promise<number>
+  // These read one element, now: the visible match, or with none visible the first match; false or
+  // null when nothing matches. More than one visible match is AMBIGUOUS_LOCATOR
+  isVisible(): Promise<boolean>
+  isEnabled(): Promise<boolean>
+  isChecked(): Promise<boolean>
+  isSelected(): Promise<boolean>
+  isFocused(): Promise<boolean>
+  /** The text, else the label, else the value, as Mobilewright reads it */
+  getText(): Promise<string | null>
+  getValue(): Promise<string | null>
+  /** One of the attributes the platform reported (ViewNode.raw), as text */
+  getAttribute(name: string): Promise<string | null>
+  boundingBox(): Promise<Bounds | null>
+  /** The locator as code, `getByTestId('row').nth(1)`: for errors, and for the code a session
+   *  echoes */
+  describe(): string
+}
+
+export interface Screen extends Pick<
+  Locator,
+  'getByTestId' | 'getByRole' | 'getByText' | 'getByLabel' | 'getByPlaceholder'
+> {
+  /** Interrupts on screen are handled first: this is the tree after them */
+  viewTree(): Promise<ViewNode[]>
+  /** `path` also saves it there */
+  screenshot(opts?: { scale?: number; clip?: Bounds; path?: string }): Promise<Buffer>
+  swipe(direction: Direction, opts?: SwipeOptions): Promise<void>
+  pressButton(name: 'BACK' | 'HOME' | 'ENTER' | 'VOLUME_UP' | 'VOLUME_DOWN'): Promise<void>
+}
+
+export interface DeviceInfo {
+  /** Android's serial, iOS's UDID */
+  id: string
+  platform: 'ios' | 'android'
+}
+
+export interface Device {
+  info(): DeviceInfo
+}
+
+/**
+ * A dialog that can turn up mid-run, and what gets rid of it: a registry per App that every case
+ * shares, checked on every read of the tree (Playwright's addLocatorHandler). A Braze in-app
+ * message is one entry for all campaigns: its containers, joined with or(), handled with BACK.
+ */
+export interface Interrupt {
+  /** What action.log and observe report */
+  name: string
+  /** Its sign. A visible match anywhere sets it off, so keep it narrow */
+  when: (screen: Screen) => Locator
+  /** Usually locator.tap(). Reads of the tree in here are not checked for interrupts again */
+  handle: (locator: Locator, screen: Screen) => Promise<void>
+}

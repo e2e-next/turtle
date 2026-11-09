@@ -1,0 +1,96 @@
+// A Mobilewright driver that plays synthetic trees back, so that the engine is tested against
+// Mobilewright's own Device, Screen and Locator rather than mocks of them. Read n returns the nth
+// tree given, and the last one from then on. Every other call is recorded and does nothing, save
+// what a test makes a tap do.
+import { Device } from '@mobilewright/core'
+import type { MobilewrightDriver } from '@mobilewright/protocol'
+import type { ViewNode } from '../../src/engine/types.ts'
+
+export class FakeDriver {
+  /** Reads of the view tree, which is what a dump costs on a device */
+  reads = 0
+  /** The calls other than reads, in order, as [method, ...arguments] */
+  readonly calls: unknown[][] = []
+  /** What a tap does to the screen: show() the screen behind a dialog, say */
+  onTap: (() => void) | undefined
+  #trees: ViewNode[][]
+
+  constructor(...trees: ViewNode[][]) {
+    this.#trees = trees
+  }
+
+  /** The trees the next reads return, as after the screen changed */
+  show(...trees: ViewNode[][]): void {
+    this.#trees = trees
+  }
+
+  async getViewHierarchy(): Promise<ViewNode[]> {
+    this.reads += 1
+    return (this.#trees.length > 1 ? this.#trees.shift() : this.#trees[0]) ?? []
+  }
+
+  async connect(config: { platform: 'ios' | 'android' }) {
+    return { deviceId: 'emulator-5554', platform: config.platform }
+  }
+
+  async tap(x: number, y: number) {
+    this.calls.push(['tap', x, y])
+    this.onTap?.()
+  }
+
+  async longPress(x: number, y: number, duration?: number) {
+    this.calls.push(['longPress', x, y, duration])
+  }
+
+  async fill(text: string) {
+    this.calls.push(['fill', text])
+  }
+
+  async swipe(direction: string, opts?: object) {
+    this.calls.push(['swipe', direction, opts])
+  }
+
+  async pressButton(button: string) {
+    this.calls.push(['pressButton', button])
+  }
+
+  async screenshot(opts?: object) {
+    this.calls.push(['screenshot', opts])
+    return Buffer.from('png')
+  }
+
+  async getScreenSize() {
+    return { width: 1080, height: 2400, scale: 1 }
+  }
+}
+
+/** A connected Mobilewright Device on a fake driver. Polls and the stability check go without
+ *  pauses, and an element that never shows fails after 1 s rather than 5 */
+export async function fakeDevice(
+  ...trees: ViewNode[][]
+): Promise<{ driver: FakeDriver; device: Device }> {
+  const driver = new FakeDriver(...trees)
+  const device = new Device(driver as unknown as MobilewrightDriver, {
+    locatorDefaults: { timeout: 1000, pollInterval: 0, stabilityDelay: 0 },
+  })
+  await device.connect({ platform: 'android' })
+  return { driver, device }
+}
+
+/** A synthetic node: visible, enabled, 100 by 40 at the origin, no children, save what is given */
+export function node(fields: Partial<ViewNode>): ViewNode {
+  return {
+    type: 'android.widget.TextView',
+    isVisible: true,
+    isEnabled: true,
+    bounds: { x: 0, y: 0, width: 100, height: 40 },
+    children: [],
+    ...fields,
+  }
+}
+
+/** A screen: one full-screen root holding the nodes */
+export function screenOf(...children: ViewNode[]): ViewNode[] {
+  const bounds = { x: 0, y: 0, width: 1080, height: 2400 }
+  return [node({ type: 'android.widget.FrameLayout', bounds, children })]
+}

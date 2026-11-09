@@ -1,0 +1,114 @@
+// The one cut into Mobilewright (A§4.1). Every read of the view tree, an action's, a locator poll's
+// or expect()'s, ends in the driver's getViewHierarchy, where Mobilewright's own dialog support cuts
+// in too: the hook takes that method's place on the driver. Each read keeps the tree, is counted,
+// and checks the interrupts in that same tree, so the check costs no read of its own.
+import { performance } from 'node:perf_hooks'
+import { TurtleError } from '../errors.ts'
+import type { Interrupt, Locator, Screen, ViewNode } from './types.ts'
+
+/** One interrupt handled more often in one step is a loop: its handle() does not get rid of it */
+const MAX_PER_STEP = 5
+
+export class Hook {
+  /** The last tree read from the device, which a failure reports without reading again */
+  lastTree: ViewNode[] | null = null
+  /** Reads that went to the device, and their time in all, in ms */
+  dumps = 0
+  dumpMs = 0
+  /** The interrupts handled, by name and in order, for action.log and observe */
+  readonly handled: string[] = []
+  #interrupts: readonly Interrupt[] = []
+  readonly #off = new Set<string>()
+  readonly #perStep = new Map<string, number>()
+  #handling = false
+  #reuse: ViewNode[] | null = null
+  readonly #original: () => Promise<ViewNode[]>
+  readonly #screen: () => Screen
+  readonly #match: (locator: Locator, tree: ViewNode[]) => ViewNode[]
+
+  /** `screen` is the façade the interrupts are written against, and `match` how one of its
+   *  locators matches a tree, which only the façade knows */
+  constructor(
+    driver: { getViewHierarchy(): Promise<ViewNode[]> },
+    screen: () => Screen,
+    match: (locator: Locator, tree: ViewNode[]) => ViewNode[],
+  ) {
+    this.#original = driver.getViewHierarchy.bind(driver)
+    this.#screen = screen
+    this.#match = match
+    driver.getViewHierarchy = () => this.#read()
+  }
+
+  /** The App's registry, checked in its order */
+  install(interrupts: readonly Interrupt[]): void {
+    this.#interrupts = interrupts
+  }
+
+  /** For a case about one of the dialogs, which the hook would otherwise get rid of */
+  except(...names: string[]): void {
+    for (const name of names) this.#off.add(name)
+  }
+
+  resetStep(): void {
+    this.#perStep.clear()
+  }
+
+  /** The next read returns this tree instead of reading the device: an action starts from the
+   *  tree its strict check has just read */
+  reuseNext(tree: ViewNode[]): void {
+    this.#reuse = tree
+  }
+
+  async #read(): Promise<ViewNode[]> {
+    const reused = this.#reuse
+    if (reused !== null) {
+      this.#reuse = null
+      return reused
+    }
+    const tree = await this.#dump()
+    // A handler's own reads see its dialog, which checking them would hand it again
+    if (this.#handling) return tree
+    const screen = this.#screen()
+    for (const interrupt of this.#interrupts) {
+      if (this.#off.has(interrupt.name)) continue
+      const locator = interrupt.when(screen)
+      if (!this.#match(locator, tree).some((node) => node.isVisible)) continue
+      await this.#handle(interrupt, locator, screen)
+      // What the caller is after is the screen behind the dialog
+      return this.#dump()
+    }
+    return tree
+  }
+
+  async #handle(interrupt: Interrupt, locator: Locator, screen: Screen): Promise<void> {
+    const count = (this.#perStep.get(interrupt.name) ?? 0) + 1
+    if (count > MAX_PER_STEP) {
+      throw new TurtleError(
+        'INTERRUPT_LOOP',
+        `interrupt ${interrupt.name} was handled ${MAX_PER_STEP} times in this step and is still on screen`,
+        {
+          hint: `Its handle() does not get rid of it. If the case is about this dialog, turn it off with interrupts.except('${interrupt.name}')`,
+          data: { interrupt: interrupt.name, handled: MAX_PER_STEP },
+        },
+      )
+    }
+    this.#perStep.set(interrupt.name, count)
+    // Before the handler runs, so that one which fails is on record too
+    this.handled.push(interrupt.name)
+    this.#handling = true
+    try {
+      await interrupt.handle(locator, screen)
+    } finally {
+      this.#handling = false
+    }
+  }
+
+  async #dump(): Promise<ViewNode[]> {
+    const started = performance.now()
+    const tree = await this.#original()
+    this.dumps += 1
+    this.dumpMs += performance.now() - started
+    this.lastTree = tree
+    return tree
+  }
+}
