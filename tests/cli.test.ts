@@ -4,13 +4,21 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { main } from '../src/cli.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
-import { version } from '../src/index.ts'
+import type { Launch } from '../src/run.ts'
 import { TOOLS } from '../src/tools.ts'
+import { version } from '../src/version.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
-/** main() in process: its exit code, and what it wrote as text */
-async function turtle(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
+interface Launched {
+  args: readonly string[]
+  env: Readonly<Record<string, string>>
+  stdoutToStderr: boolean
+}
+
+/** main() in process, on a fake Playwright that exits with playwrightExit: its exit code, what it
+ *  wrote as text, and what it launched */
+async function cli(argv: string[], playwrightExit = 0) {
   let out = ''
   let err = ''
   // The callback is called at once, so everything written is here by the time main() resolves
@@ -21,10 +29,22 @@ async function turtle(...argv: string[]): Promise<{ code: number; out: string; e
         callback()
       },
     })
-  const code = await main(argv, {
-    stdout: collect((text) => (out += text)),
-    stderr: collect((text) => (err += text)),
-  })
+  const launched: Launched[] = []
+  const launch: Launch = (args, env, stdoutToStderr) => {
+    launched.push({ args, env, stdoutToStderr })
+    return playwrightExit
+  }
+  const code = await main(
+    argv,
+    { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) },
+    { launch },
+  )
+  return { code, out, err, launched }
+}
+
+/** main() in process: its exit code, and what it wrote as text */
+async function turtle(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
+  const { code, out, err } = await cli(argv)
   return { code, out, err }
 }
 
@@ -41,6 +61,7 @@ test('--help lists the commands and the global flags', async () => {
 
   assert.deepEqual([code, err], [0, ''])
   assert.match(out, /^ +agents +\S/m)
+  assert.match(out, /^ +run +.*--case <id> \| --tags a,b \| --all/m)
   for (const flag of ['--json', '-q', '--help', '--version']) assert.ok(out.includes(flag), flag)
 })
 
@@ -112,6 +133,86 @@ test('-q drops the text of a success and nothing else', async () => {
   const failure = await turtle('bogus', '-q')
   assert.equal(failure.code, 2)
   assert.match(failure.err, /^USAGE: /)
+})
+
+test('run hands its flags to Playwright', async () => {
+  const { code, out, err, launched } = await cli([
+    'run',
+    '--case',
+    'APP-NAV-001',
+    '--project',
+    'android-emu',
+    '--to-step',
+    '2',
+    '--stop-at-failure',
+    '-s',
+    'S1',
+  ])
+
+  assert.deepEqual([code, out, err], [0, '', ''])
+  assert.equal(launched.length, 1)
+  const [{ args, env, stdoutToStderr }] = launched as [Launched]
+  assert.deepEqual(args.slice(3), [
+    '--grep',
+    '(?<!\\S)APP-NAV-001(?!\\S)',
+    '--project',
+    'android-emu',
+    '-x',
+    '--retries=0',
+  ])
+  assert.equal(env.TURTLE_TO_STEP, '2')
+  assert.equal(stdoutToStderr, false)
+})
+
+test("run --json: Playwright's output goes to stderr, and stdout has the envelope alone", async () => {
+  for (const argv of [
+    ['run', '--all', '--json'],
+    ['--json', 'run', '--all'],
+  ]) {
+    const { code, out, launched } = await cli(argv)
+    const [{ env, stdoutToStderr }] = launched as [Launched]
+
+    assert.deepEqual([code, stdoutToStderr], [0, true])
+    assert.deepEqual(JSON.parse(out), {
+      ok: true,
+      data: { runDir: env.TURTLE_RUN_DIR },
+      warnings: [],
+    })
+  }
+})
+
+test('a run that fails exits 1', async () => {
+  const text = await cli(['run', '--all'], 1)
+  assert.deepEqual([text.code, text.out], [1, ''])
+  assert.match(text.err, /^ASSERTION_FAILED: playwright test exited with 1\n/)
+
+  const json = await cli(['run', '--all', '--json'], 1)
+  assert.equal(json.code, 1)
+  assert.equal(JSON.parse(json.out).error.code, 'ASSERTION_FAILED')
+})
+
+test('run without a selector exits 2 and starts nothing', async () => {
+  const { code, err, launched } = await cli(['run'])
+
+  assert.deepEqual([code, launched], [2, []])
+  assert.match(err, /^USAGE: turtle run takes one of --case <id>, --tags a,b or --all\n/)
+})
+
+test("a command's flags are its own, and an argument it does not take is a usage error", async () => {
+  for (const argv of [
+    ['agents', '--all'],
+    ['run', '--all', '--bogus'],
+    ['run', '--case'],
+    ['--case', 'APP-NAV-001', 'run'],
+    ['agents', 'extra'],
+    ['run', 'APP-NAV-001'],
+  ]) {
+    const { code, err, launched } = await cli(argv)
+
+    assert.equal(code, 2, argv.join(' '))
+    assert.match(err, /^USAGE: /)
+    assert.deepEqual(launched, [])
+  }
 })
 
 test('every error code has the exit code of its category', () => {

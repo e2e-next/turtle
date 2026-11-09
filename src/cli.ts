@@ -1,15 +1,22 @@
 #!/usr/bin/env node
-// The turtle command line. main() takes its streams and returns the exit code rather than exiting,
-// so the tests run it in process. A command is a row of COMMANDS.
+// The turtle command line. main() takes its streams and what it starts, and returns the exit code
+// rather than exiting, so the tests run it in process. A command is a row of COMMANDS, with the
+// options it takes.
 import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
-import { parseArgs } from 'node:util'
+import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { EXIT_CODES, TurtleError } from './errors.ts'
-import { version } from './index.ts'
+import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
+import { version } from './version.ts'
 
 export interface CliIo {
   stdout: Writable
   stderr: Writable
+}
+
+/** What a command starts, which a test swaps for a fake */
+export interface CliDeps {
+  launch: Launch
 }
 
 /** What a command ends with, the same content twice: data for --json, and text for a person,
@@ -19,15 +26,47 @@ interface Output {
   text: string
 }
 
+/** The parsed options: a string for one that takes a value, true for a flag */
+type Values = Record<string, string | boolean | undefined>
+
 interface Command {
   name: string
   summary: string
-  run: () => Output | Promise<Output>
+  options?: ParseArgsOptionsConfig
+  run: (values: Values, context: { json: boolean; deps: CliDeps }) => Output | Promise<Output>
 }
 
 const COMMANDS: readonly Command[] = [
   { name: 'agents', summary: 'print the guide for coding agents', run: agents },
+  {
+    name: 'run',
+    summary:
+      'run cases: --case <id> | --tags a,b | --all ' +
+      '[--project p] [--to-step n] [--stop-at-failure] [-s S]',
+    options: {
+      case: { type: 'string' },
+      tags: { type: 'string' },
+      all: { type: 'boolean' },
+      project: { type: 'string' },
+      'to-step': { type: 'string' },
+      'stop-at-failure': { type: 'boolean' },
+      session: { type: 'string', short: 's' },
+    },
+    // Playwright reports the run itself, on the terminal
+    run: (values, { json, deps }) => ({
+      data: run(values as RunOptions, { launch: deps.launch, json }),
+      text: '',
+    }),
+  },
 ]
+
+/** The options every command takes. None takes a value */
+const GLOBAL_OPTIONS = {
+  json: { type: 'boolean' },
+  quiet: { type: 'boolean', short: 'q' },
+  help: { type: 'boolean' },
+  version: { type: 'boolean' },
+} as const satisfies ParseArgsOptionsConfig
 
 const USAGE_HINT = 'turtle --help lists the commands and options'
 
@@ -55,29 +94,29 @@ function help(): Output {
   return { data: { help: text }, text }
 }
 
-function parse(argv: readonly string[]) {
+function parse(argv: readonly string[]): { values: Values; positionals: string[] } {
+  // Only the global flags can come before the command, so its name is the first word that is not a
+  // flag: the options it takes are known before the parse
+  const name = argv.find((arg) => !arg.startsWith('-'))
+  const command = COMMANDS.find((row) => row.name === name)
   try {
     return parseArgs({
       args: [...argv],
-      options: {
-        json: { type: 'boolean' },
-        quiet: { type: 'boolean', short: 'q' },
-        help: { type: 'boolean' },
-        version: { type: 'boolean' },
-      },
+      options: { ...GLOBAL_OPTIONS, ...command?.options },
       allowPositionals: true,
-    })
+    }) as { values: Values; positionals: string[] }
   } catch (error) {
     throw new TurtleError('USAGE', (error as Error).message, { hint: USAGE_HINT })
   }
 }
 
 function execute(
-  flags: { help?: boolean; version?: boolean },
-  name: string | undefined,
+  values: Values,
+  [name, ...rest]: string[],
+  context: { json: boolean; deps: CliDeps },
 ): Output | Promise<Output> {
-  if (flags.version) return { data: { version }, text: `${version}\n` }
-  if (flags.help) return help()
+  if (values.version) return { data: { version }, text: `${version}\n` }
+  if (values.help) return help()
   const command = COMMANDS.find((row) => row.name === name)
   if (command === undefined) {
     const message = name === undefined ? 'no command given' : `unknown command: ${name}`
@@ -86,16 +125,25 @@ function execute(
       data: { commands: COMMANDS.map((row) => row.name) },
     })
   }
-  return command.run()
+  if (rest.length > 0) {
+    throw new TurtleError('USAGE', `${name} takes no argument: ${rest.join(' ')}`, {
+      hint: USAGE_HINT,
+    })
+  }
+  return command.run(values, context)
 }
 
 /** Runs one turtle command and resolves with its exit code. It never calls process.exit() */
-export async function main(argv: readonly string[], io: CliIo): Promise<number> {
+export async function main(
+  argv: readonly string[],
+  io: CliIo,
+  deps: CliDeps = { launch: launchPlaywright },
+): Promise<number> {
   // Off argv rather than the parse: a command line that does not parse gets its error as JSON too
   const json = argv.includes('--json')
   try {
     const { values, positionals } = parse(argv)
-    const { data, text } = await execute(values, positionals[0])
+    const { data, text } = await execute(values, positionals, { json, deps })
     if (json) io.stdout.write(`${JSON.stringify({ ok: true, data, warnings: [] })}\n`)
     else if (!values.quiet) io.stdout.write(text)
     return 0

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import pkg from '../package.json' with { type: 'json' }
-import { version } from '../src/index.ts'
+import { test as mobilewrightTest } from '@mobilewright/test'
+import { defineConfig } from '../src/config.ts'
+import * as entry from '../src/index.ts'
 
-test('version is the one in package.json', () => {
-  assert.equal(version, pkg.version)
+test("the package hands out turtle's defineConfig, and Mobilewright's test until turtle has its own", () => {
+  assert.equal(entry.defineConfig, defineConfig)
+  assert.equal(entry.test, mobilewrightTest)
 })

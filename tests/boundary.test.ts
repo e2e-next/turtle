@@ -83,6 +83,31 @@ test('the scan counts what loads a module, and not an import type', () => {
   ])
 })
 
+/** The packages a source file loads when it runs, through the files it loads in turn */
+function packagesLoaded(file: string): string[] {
+  const seen = new Set<string>()
+  const packages = new Set<string>()
+  const visit = (url: URL): void => {
+    if (seen.has(url.href)) return
+    seen.add(url.href)
+    for (const specifier of runtimeImports(readFileSync(url, 'utf8'))) {
+      if (specifier.startsWith('.')) visit(new URL(specifier, url))
+      else packages.add(specifier)
+    }
+  }
+  visit(new URL(`../${file}`, import.meta.url))
+  return [...packages]
+}
+
+test('the CLI loads no Mobilewright, so that the commands without a device start fast', () => {
+  assert.deepEqual(
+    packagesLoaded('src/cli.ts').filter((specifier) => ENGINE_PACKAGES.test(specifier)),
+    [],
+  )
+  // Through engine/index.ts: the scan follows the files a file loads
+  assert.ok(packagesLoaded('src/engine/index.ts').includes('mobilewright'))
+})
+
 test('engine/index.ts has the façade, and hands on what the rest takes from Mobilewright', () => {
   assert.equal(engine.wrap, wrap)
   assert.equal(engine.test, mobilewrightTest)

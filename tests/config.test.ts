@@ -1,0 +1,142 @@
+// turtle.config.ts as Playwright's config: what defineConfig hands Mobilewright for each field, and
+// what it refuses. Paths resolve against the directory the tests run in, as they do against the one
+// turtle runs in.
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { test } from 'node:test'
+import { defineConfig, type ProjectConfig, type TurtleConfig } from '../src/config.ts'
+
+const PROJECT: ProjectConfig = {
+  name: 'android-emu',
+  platform: 'android',
+  device: { type: 'emulator', name: /Pixel 8 API 35/ },
+  bundleId: 'com.example.app',
+}
+
+const EVERYTHING: TurtleConfig = {
+  cases: 'md',
+  tests: 'ts',
+  runs: 'out',
+  interrupts: 'interrupts.ts',
+  net: { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
+  projects: [
+    { ...PROJECT, app: 'build/app-debug.apk', launchActivity: '.ui.LoginActivity' },
+  ],
+  timeouts: { action: 3_000, expect: 4_000, case: 120_000 },
+}
+
+test('each field lands where Playwright or Mobilewright reads it, and turtle keeps its own', () => {
+  const { globalSetup, globalTeardown, ...config } = defineConfig(EVERYTHING)
+
+  assert.deepEqual(config, {
+    testDir: resolve('ts'),
+    outputDir: resolve('out', 'test-results'),
+    workers: 1,
+    timeout: 120_000,
+    expect: { timeout: 4_000 },
+    use: { actionTimeout: 3_000 },
+    metadata: {
+      turtle: {
+        cases: resolve('md'),
+        runs: resolve('out'),
+        interrupts: resolve('interrupts.ts'),
+        net: { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
+        projects: {
+          'android-emu': {
+            app: resolve('build/app-debug.apk'),
+            launchActivity: '.ui.LoginActivity',
+          },
+        },
+      },
+    },
+    projects: [
+      {
+        name: 'android-emu',
+        use: {
+          platform: 'android',
+          deviceType: 'emulator',
+          deviceName: /Pixel 8 API 35/,
+          deviceId: undefined,
+          bundleId: 'com.example.app',
+          autoAppLaunch: false,
+        },
+      },
+    ],
+  })
+  // Mobilewright's defineConfig had it last: its device pool is what allocates the device
+  assert.match(String(globalSetup), /device-pool[/\\]setup\.js$/)
+  assert.match(String(globalTeardown), /device-pool[/\\]teardown\.js$/)
+})
+
+test('a device by id', () => {
+  const { projects } = defineConfig({
+    projects: [{ ...PROJECT, device: { type: 'emulator', id: 'Pixel_8_API_35' } }],
+  })
+
+  assert.deepEqual(projects?.[0]?.use, {
+    platform: 'android',
+    deviceType: 'emulator',
+    deviceName: undefined,
+    deviceId: 'Pixel_8_API_35',
+    bundleId: 'com.example.app',
+    autoAppLaunch: false,
+  })
+})
+
+test('left out: cases, tests and runs, no tunnel, and the timeouts Mobilewright and Playwright set', () => {
+  const config = defineConfig({ projects: [PROJECT] })
+
+  assert.equal(config.testDir, resolve('tests'))
+  assert.equal(config.outputDir, resolve('runs', 'test-results'))
+  assert.deepEqual(config.metadata?.turtle, {
+    cases: resolve('cases'),
+    runs: resolve('runs'),
+    net: false,
+    projects: { 'android-emu': {} },
+  })
+  assert.deepEqual(
+    [config.timeout, config.expect?.timeout, config.use?.actionTimeout],
+    [undefined, undefined, undefined],
+  )
+})
+
+test('TURTLE_CASES_DIR is the cases directory, for test.case to read the md before any fixture', () => {
+  defineConfig({ cases: 'md', projects: [PROJECT] })
+  assert.equal(process.env.TURTLE_CASES_DIR, resolve('md'))
+
+  defineConfig({ projects: [PROJECT] })
+  assert.equal(process.env.TURTLE_CASES_DIR, resolve('cases'))
+})
+
+test('metadata.turtle survives JSON, which is how Playwright hands it to its workers', () => {
+  for (const config of [EVERYTHING, { projects: [PROJECT] }]) {
+    const turtle = defineConfig(config).metadata?.turtle
+    assert.deepEqual(JSON.parse(JSON.stringify(turtle)), turtle)
+  }
+})
+
+test('what this version cannot do is CONFIG_INVALID', () => {
+  const projects = [PROJECT]
+  const cases: [object, RegExp][] = [
+    [{}, /no project/],
+    [{ projects: [] }, /no project/],
+    [{ projects: [{ ...PROJECT, platform: 'windows' }] }, /platform windows/],
+    [{ judge: { mode: 'api' }, projects }, /judge/],
+    [{ gate: 'strict', projects }, /gate/],
+    [{ executor: 'builtin', projects }, /executor builtin/],
+    [{ net: { session: 'clean' }, projects }, /net/],
+    [{ net: true, projects }, /net/],
+    [{ net: 'http://127.0.0.1:8001', projects }, /net/],
+  ]
+  for (const [config, message] of cases) {
+    assert.throws(() => defineConfig(config as TurtleConfig), {
+      name: 'TurtleError',
+      code: 'CONFIG_INVALID',
+      message,
+    })
+  }
+})
+
+test("executor 'none' is the one there is", () => {
+  assert.doesNotThrow(() => defineConfig({ executor: 'none', projects: [PROJECT] }))
+})

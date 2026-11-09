@@ -1,0 +1,129 @@
+// defineConfig for turtle.config.ts, which is itself the Playwright config (A§4.12, §6.10): it
+// checks turtle's fields, maps each project to a Playwright project, and hands the result to
+// Mobilewright's defineConfig, which adds the device pool. Playwright sees turtle's own fields only
+// in metadata.turtle.
+import { resolve } from 'node:path'
+import type { PlaywrightTestConfig } from '@playwright/test'
+import { defineConfig as mobilewrightConfig } from './engine/index.ts'
+import { TurtleError } from './errors.ts'
+
+export interface ProjectConfig {
+  name: string
+  platform: 'android' | 'ios'
+  /** A name pattern or an id picks one device of the type */
+  device: { type: 'emulator' | 'simulator' | 'real'; name?: RegExp; id?: string }
+  app?: string
+  bundleId: string
+  /** The activity the App is launched with: a debug build with two LAUNCHER activities needs it */
+  launchActivity?: string
+}
+
+export type NetConfig = { adminUrl: string; session?: string } | false
+
+export interface TurtleConfig {
+  cases?: string
+  tests?: string
+  runs?: string
+  /** The file that exports the interrupt registry */
+  interrupts?: string
+  net?: NetConfig
+  projects: ProjectConfig[]
+  /** In ms: one action, one expect, one case */
+  timeouts?: { action?: number; expect?: number; case?: number }
+  executor?: 'none'
+}
+
+/** turtle's own fields. JSON, since that is how Playwright hands metadata to its workers */
+export interface TurtleMetadata {
+  cases: string
+  runs: string
+  interrupts?: string
+  net: NetConfig
+  projects: Record<string, { app?: string; launchActivity?: string }>
+}
+
+const PLATFORMS: readonly string[] = ['android', 'ios']
+
+function invalid(message: string, hint?: string): TurtleError {
+  return new TurtleError('CONFIG_INVALID', message, { hint })
+}
+
+/** Only what Playwright cannot check: it knows none of turtle's fields */
+function check(config: TurtleConfig): void {
+  if (!config.projects?.length) {
+    throw invalid(
+      'turtle.config.ts has no project',
+      'a project has a name, platform, device and bundleId',
+    )
+  }
+  for (const { name, platform } of config.projects) {
+    if (!PLATFORMS.includes(platform)) {
+      throw invalid(
+        `project ${name}: unknown platform ${platform}`,
+        "platform is 'android' or 'ios'",
+      )
+    }
+  }
+  for (const field of ['judge', 'gate']) {
+    if (field in config) {
+      throw invalid(`${field} is not in this version of turtle`, 'every assertion is strict')
+    }
+  }
+  if (config.executor !== undefined && config.executor !== 'none') {
+    throw invalid(`executor ${config.executor} is not in this version of turtle`, "it is 'none'")
+  }
+  const { net } = config
+  if (net !== undefined && net !== false && typeof net?.adminUrl !== 'string') {
+    throw invalid('net is { adminUrl, session? } or false')
+  }
+}
+
+export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
+  check(config)
+  // Relative to the directory turtle runs in: turtle run hands Playwright the turtle.config.ts in
+  // it, which makes it the config's directory as well
+  const cases = resolve(config.cases ?? 'cases')
+  const runs = resolve(config.runs ?? 'runs')
+  const turtle: TurtleMetadata = {
+    cases,
+    runs,
+    ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
+    net: config.net ?? false,
+    projects: Object.fromEntries(
+      config.projects.map(({ name, app, launchActivity }) => [
+        name,
+        {
+          ...(app !== undefined && { app: resolve(app) }),
+          ...(launchActivity !== undefined && { launchActivity }),
+        },
+      ]),
+    ),
+  }
+  // test.case reads the md while Playwright collects the tests, before any fixture runs
+  process.env.TURTLE_CASES_DIR = cases
+
+  const { timeouts = {} } = config
+  const playwright = {
+    testDir: resolve(config.tests ?? 'tests'),
+    // Playwright empties its outputDir at the start of every run: a directory of its own
+    outputDir: resolve(runs, 'test-results'),
+    workers: 1,
+    timeout: timeouts.case,
+    expect: { timeout: timeouts.expect },
+    use: { actionTimeout: timeouts.action },
+    metadata: { turtle },
+    projects: config.projects.map(({ name, platform, device, bundleId }) => ({
+      name,
+      use: {
+        platform,
+        deviceType: device.type,
+        deviceName: device.name,
+        deviceId: device.id,
+        bundleId,
+        // turtle launches the App itself, with launchActivity
+        autoAppLaunch: false,
+      },
+    })),
+  }
+  return mobilewrightConfig(playwright)
+}
