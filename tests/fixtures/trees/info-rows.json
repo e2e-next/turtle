@@ -1,0 +1,14 @@
+[
+  { "type": "android.widget.FrameLayout", "identifier": "android:id/content", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 74, "width": 1080, "height": 2326 }, "children": [
+    { "type": "android.widget.LinearLayout", "identifier": "com.example:id/details", "isVisible": true, "isEnabled": true, "bounds": { "x": 84, "y": 1869, "width": 912, "height": 53 }, "children": [
+      { "type": "android.widget.LinearLayout", "identifier": "com.example:id/field_one", "isVisible": true, "isEnabled": true, "bounds": { "x": 84, "y": 1870, "width": 110, "height": 52 }, "children": [
+        { "type": "android.widget.ImageView", "identifier": "com.example:id/field_one_icon", "isVisible": true, "isEnabled": true, "bounds": { "x": 84, "y": 1871, "width": 53, "height": 51 }, "children": [] },
+        { "type": "android.widget.TextView", "identifier": "com.example:id/field_one_text", "text": "30", "isVisible": true, "isEnabled": true, "bounds": { "x": 158, "y": 1872, "width": 36, "height": 46 }, "children": [] }
+      ] },
+      { "type": "android.widget.LinearLayout", "identifier": "com.example:id/field_two", "isVisible": true, "isEnabled": true, "bounds": { "x": 236, "y": 1870, "width": 329, "height": 52 }, "children": [
+        { "type": "android.widget.ImageView", "identifier": "com.example:id/field_two_icon", "isVisible": true, "isEnabled": true, "bounds": { "x": 236, "y": 1871, "width": 53, "height": 51 }, "children": [] },
+        { "type": "android.widget.TextView", "identifier": "com.example:id/field_two_text", "text": "Lisbon", "isVisible": true, "isEnabled": true, "bounds": { "x": 310, "y": 1872, "width": 255, "height": 46 }, "children": [] }
+      ] }
+    ] }
+  ] }
+]

@@ -1,0 +1,328 @@
+// The view tree as text (A§4.1): every node a line for the evidence of a failed step, and the
+// outline an agent reads in a session, whose eN refs each carry a locator for their node. That
+// locator is what the session echoes into the case, so it is the best one the tree allows: the
+// first, in Playwright's order of preference, that matches the node alone, judged with
+// Mobilewright's own queryAll, as the case's locator will be matched when it runs.
+import { createHash } from 'node:crypto'
+import { bareTypeName, type LocatorStrategy, queryAll, ROLE_TYPE_MAP } from '@mobilewright/core'
+import { literal } from './mobilewright.ts'
+import type { Locator, Role, Screen, ViewNode } from './types.ts'
+
+/** One level of a locator, a call on the screen or on the level before it, as JSON: refs.json
+ *  keeps it, and rebuild() makes it the locator again */
+export type LocatorLevel = (
+  { testId: string } | { role: Role; name: string } | { text: string }
+) & {
+  nth?: number
+}
+
+/** `[{ testId: 'tab' }, { testId: 'badge' }]` is getByTestId('tab').getByTestId('badge') */
+export type LocatorSpec = [LocatorLevel, ...LocatorLevel[]]
+
+export interface Suggestion {
+  locator: LocatorSpec
+  /** As the case writes it, which describe() of the rebuilt locator returns too */
+  code: string
+  /** It picks its node out with nth(): nothing better matches the node alone */
+  ambiguous?: true
+}
+
+export interface Outline {
+  outline: string
+  /** By eN */
+  refs: Record<string, Suggestion>
+  /** Of what the outline says, without where things are, so that an animation leaves it be */
+  hash: string
+}
+
+/** The id getByTestId takes: an Android resource id without its `package:id/` */
+const shortId = (node: ViewNode): string | undefined =>
+  node.identifier?.replace(/^[^:]*:id\//, '') || undefined
+
+/** mobilecli reports clickable as a boolean, Appium-style drivers as a string, as Mobilewright's
+ *  isClickable reads it */
+const clickable = (node: ViewNode) => node.raw?.clickable === true || node.raw?.clickable === 'true'
+
+/** The states a line names: only where a node is not a plain one */
+const FLAGS: [string, (node: ViewNode) => boolean | undefined][] = [
+  ['hidden', (node) => !node.isVisible],
+  ['disabled', (node) => !node.isEnabled],
+  ['clickable', clickable],
+  ['checked', (node) => node.isChecked],
+  ['selected', (node) => node.isSelected],
+  ['focused', (node) => node.isFocused],
+]
+
+/** A node without its place. Text in JSON's quotes, so that a line stays one line */
+function describe(node: ViewNode): string {
+  const id = shortId(node)
+  return [
+    bareTypeName(node.type),
+    node.text && JSON.stringify(node.text),
+    node.label && node.label !== node.text && `label=${JSON.stringify(node.label)}`,
+    node.value && node.value !== node.text && `value=${JSON.stringify(node.value)}`,
+    id && `id=${id}`,
+    ...FLAGS.filter(([, on]) => on(node)).map(([flag]) => flag),
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+const box = ({ bounds: { x, y, width, height } }: ViewNode) => `(${x},${y},${width},${height})`
+
+/** What the outline lists: something to find a node by, or a tap */
+const outlined = (node: ViewNode) =>
+  Boolean(node.text || node.label || node.value || shortId(node) || clickable(node))
+
+/** Anything to say beyond a type and a place */
+const informative = (node: ViewNode) =>
+  outlined(node) || Boolean(node.isChecked || node.isSelected || node.isFocused)
+
+/** A leaf has a line when it can be seen, a container when it has something to say. Either way,
+ *  its children have lines of their own */
+const shown = (node: ViewNode) => (node.children.length === 0 ? node.isVisible : informative(node))
+
+/** One line a node, `#n12 button "Button A" id=button_a clickable (x,y,w,h)`: numbered in preorder,
+ *  indented by depth among the nodes shown */
+export function toText(tree: ViewNode[]): string {
+  const lines: string[] = []
+  const visit = (node: ViewNode, depth: number): void => {
+    const own = shown(node)
+    if (own) lines.push(`${'  '.repeat(depth)}#n${lines.length + 1} ${describe(node)} ${box(node)}`)
+    for (const child of node.children) visit(child, own ? depth + 1 : depth)
+  }
+  for (const root of tree) visit(root, 0)
+  return lines.join('\n')
+}
+
+/** The roles a name says something about, in Mobilewright's order. A text's name is its text,
+ *  which getByText finds as well and reads better: Playwright's advice is role locators for
+ *  controls, and text locators for text */
+const NAMED_ROLES = (Object.keys(ROLE_TYPE_MAP) as Role[]).filter((role) => role !== 'text')
+
+/** The roles that take their name from their content, the text inside a Compose button
+ *  (query-engine.js, which does not export it) */
+const CONTENT_NAMED = new Set<Role>([
+  'button',
+  'link',
+  'tab',
+  'header',
+  'switch',
+  'checkbox',
+  'radio',
+])
+
+/** Mobilewright's name from content: a node's own label or text, else its children's */
+const contentName = (node: ViewNode): string => node.label || node.text || childNames(node)
+
+const childNames = (node: ViewNode) =>
+  node.children
+    .map(contentName)
+    .filter((name) => name !== '')
+    .join(' ')
+
+/** The name getByRole(role, { name }) compares, as Mobilewright reads it. A text field without a
+ *  label is labelled by its children, where Compose keeps its floating label */
+function roleName(node: ViewNode, role: Role): string {
+  if (CONTENT_NAMED.has(role)) return contentName(node)
+  const label = node.label || role !== 'textfield' ? node.label : childNames(node) || undefined
+  return label ?? node.text ?? ''
+}
+
+/** A level as the strategy Mobilewright's call makes of it, and as the call */
+function call(level: LocatorLevel): { strategy: LocatorStrategy; code: string } {
+  if ('testId' in level) {
+    return {
+      strategy: { kind: 'testId', value: level.testId },
+      code: `getByTestId(${literal(level.testId)})`,
+    }
+  }
+  if ('role' in level) {
+    return {
+      strategy: { kind: 'role', value: level.role, name: level.name },
+      code: `getByRole(${literal(level.role)}, ${literal({ name: level.name })})`,
+    }
+  }
+  return {
+    strategy: { kind: 'text', value: level.text, exact: true },
+    code: `getByText(${literal(level.text)}, ${literal({ exact: true })})`,
+  }
+}
+
+/** As Mobilewright's screen and locators build it from the same calls */
+const strategyOf = (locator: LocatorSpec) =>
+  locator.reduce<LocatorStrategy>(
+    (parent, level) => {
+      const chain: LocatorStrategy = { kind: 'chain', parent, child: call(level).strategy }
+      return level.nth === undefined ? chain : { kind: 'nth', parent: chain, index: level.nth }
+    },
+    { kind: 'root' },
+  )
+
+/** As the façade's describe() writes it */
+const codeOf = (locator: LocatorSpec) =>
+  locator
+    .map((level) => {
+      const { code } = call(level)
+      return level.nth === undefined ? code : `${code}.nth(${level.nth})`
+    })
+    .join('.')
+
+/** The ids of the nodes under a node */
+function idsUnder(node: ViewNode, ids = new Set<string>()): Set<string> {
+  for (const child of node.children) {
+    const id = shortId(child)
+    if (id !== undefined) ids.add(id)
+    idsUnder(child, ids)
+  }
+  return ids
+}
+
+/** A locator to try: the node's own level, on the screen or under the id of an ancestor */
+interface Candidate {
+  anchor?: string
+  own: LocatorLevel
+}
+
+const specOf = ({ anchor, own }: Candidate): LocatorSpec =>
+  anchor === undefined ? [own] : [{ testId: anchor }, own]
+
+/**
+ * The locator for a node, given its ancestors, nearest first: the first of these that matches it
+ * alone in the whole tree. Its id; its id under the nearest ancestor whose id is unique; its role
+ * and name; its text; its text under that ancestor. Ids come first, chained ones too, as in the
+ * scores of Playwright's codegen: under a tab, the badge's id holds when its count changes, and
+ * the count is unique on the screen more often than not. When that ancestor is one of a group,
+ * the chain comes before the bare id: the id is unique only while the badge is on one tab alone.
+ * With none unique, the first that matches it, made to pick it with nth(), and ambiguous. With no
+ * id, text or name, none: an agent gets no tap by coordinates, and reports the missing testID.
+ */
+function suggester(
+  tree: ViewNode[],
+): (node: ViewNode, ancestors: ViewNode[]) => Suggestion | undefined {
+  const roles = new Map<ViewNode, Role[]>()
+  for (const role of NAMED_ROLES) {
+    for (const node of queryAll(tree, { kind: 'role', value: role })) {
+      roles.set(node, [...(roles.get(node) ?? []), role])
+    }
+  }
+  const found = new Map<string, ViewNode[]>()
+  const matches = (locator: LocatorSpec): ViewNode[] => {
+    const key = JSON.stringify(locator)
+    const known = found.get(key)
+    if (known !== undefined) return known
+    const nodes = queryAll(tree, strategyOf(locator))
+    found.set(key, nodes)
+    return nodes
+  }
+  const alone = (locator: LocatorSpec, node: ViewNode) => {
+    const nodes = matches(locator)
+    return nodes.length === 1 && nodes[0] === node
+  }
+  /** The id of the nearest ancestor that its id finds alone, and whether that ancestor is one of a
+   *  group: siblings of its type with ids of their own, which hold an id it holds too. That is one
+   *  structure repeated, a tab bar's tabs each with an icon and a title, where rows that only look
+   *  alike hold ids of their own */
+  const anchorOf = (ancestors: ViewNode[]) => {
+    for (const [index, ancestor] of ancestors.entries()) {
+      const id = shortId(ancestor)
+      if (id === undefined || !alone([{ testId: id }], ancestor)) continue
+      const siblings = ancestors[index + 1]?.children ?? tree
+      const inside = idsUnder(ancestor)
+      const grouped = siblings.some(
+        (sibling) =>
+          sibling !== ancestor &&
+          sibling.type === ancestor.type &&
+          shortId(sibling) !== undefined &&
+          [...idsUnder(sibling)].some((under) => inside.has(under)),
+      )
+      return { id, grouped }
+    }
+    return undefined
+  }
+
+  return (node, ancestors) => {
+    const id = shortId(node)
+    const text = node.text ?? node.label ?? node.value
+    const anchor = anchorOf(ancestors)
+    const candidates: Candidate[] = []
+    if (id !== undefined) {
+      const own = { testId: id }
+      const chained = anchor === undefined ? [] : [{ anchor: anchor.id, own }]
+      candidates.push(...(anchor?.grouped ? [...chained, { own }] : [{ own }, ...chained]))
+    }
+    for (const role of roles.get(node) ?? []) {
+      const name = roleName(node, role)
+      if (name !== '') candidates.push({ own: { role, name } })
+    }
+    if (text) candidates.push({ own: { text } })
+    if (text && anchor !== undefined) candidates.push({ anchor: anchor.id, own: { text } })
+
+    // Mobilewright's matching is the judge: a candidate that misses its node is no candidate
+    const usable = candidates.filter((candidate) => matches(specOf(candidate)).includes(node))
+    const unique = usable.find((candidate) => alone(specOf(candidate), node))
+    if (unique !== undefined) return { locator: specOf(unique), code: codeOf(specOf(unique)) }
+    const [best] = usable
+    if (best === undefined) return undefined
+    const nth = matches(specOf(best)).indexOf(node)
+    const picked = specOf({ ...best, own: { ...best.own, nth } })
+    return { locator: picked, code: codeOf(picked), ambiguous: true }
+  }
+}
+
+/** The tree as an agent reads it to act, for observe: the nodes with text, an id or a tap, without
+ *  system UI, indented by depth among them, and an eN ref on each that has a locator. A node
+ *  without one is listed with a `-`, as needing a testID. `scope`, a node of the tree, outlines its
+ *  subtree alone, with locators that are still for the whole screen */
+export function outline(tree: ViewNode[], scope?: ViewNode): Outline {
+  const suggest = suggester(tree)
+  const refs: Record<string, Suggestion> = {}
+  const lines: { content: string; box: string }[] = []
+  let count = 0
+  const visit = (node: ViewNode, ancestors: ViewNode[], depth: number, inScope: boolean): void => {
+    if (node.identifier?.startsWith('com.android.systemui')) return
+    const inside = inScope || node === scope
+    const listed = inside && shown(node) && outlined(node)
+    if (listed) {
+      const suggestion = suggest(node, ancestors)
+      let ref = '-'
+      if (suggestion !== undefined) {
+        count += 1
+        ref = `e${count}`
+        refs[ref] = suggestion
+      }
+      const missing = suggestion === undefined ? ' [needs a testID]' : ''
+      lines.push({
+        content: `${'  '.repeat(depth)}${ref} ${describe(node)}${missing}`,
+        box: box(node),
+      })
+    }
+    for (const child of node.children) {
+      visit(child, [node, ...ancestors], listed ? depth + 1 : depth, inside)
+    }
+  }
+  for (const root of tree) visit(root, [], 0, scope === undefined)
+  const said = lines.map(({ content }) => content).join('\n')
+  return {
+    outline: lines.map(({ content, box }) => `${content} ${box}`).join('\n'),
+    refs,
+    hash: createHash('sha256').update(said).digest('hex').slice(0, 12),
+  }
+}
+
+/** A level's call, on the screen or on the locator of the level before it */
+function apply(on: Screen | Locator, level: LocatorLevel): Locator {
+  const locator =
+    'testId' in level
+      ? on.getByTestId(level.testId)
+      : 'role' in level
+        ? on.getByRole(level.role, { name: level.name })
+        : on.getByText(level.text, { exact: true })
+  return level.nth === undefined ? locator : locator.nth(level.nth)
+}
+
+/** A ref's locator on the façade's screen, the one a session acts with and echoes: its describe()
+ *  is the suggestion's code */
+export function rebuild(screen: Screen, [first, ...rest]: LocatorSpec): Locator {
+  return rest.reduce(apply, apply(screen, first))
+}
