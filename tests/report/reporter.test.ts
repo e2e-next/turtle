@@ -306,6 +306,12 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
           message:
             "expect(screen.getByTestId('title')).toHaveText('Alpha'): got \"Beta\" after 5000 ms",
           tier0: TIER0,
+          triage: {
+            category: 'undecided',
+            reason:
+              '屏幕上是 "Beta"，md 期望 详情页标题是 "Alpha"（toHaveText 比的是 "Alpha"，见 run.json 的 tier0），是 App 改了还是 md 过时，由作者判断',
+            patch: null,
+          },
         },
         dir: join('DEMO-002', 'android-emu'),
       },
@@ -348,7 +354,19 @@ test('a case that left no case.json, as one that fails before turtle has its evi
     interrupts: 0,
     sync: null,
     tsBehindMd: false,
-    failure: { step: null, action: null, expect: null, code: null, message: error.message },
+    failure: {
+      step: null,
+      action: null,
+      expect: null,
+      code: null,
+      message: error.message,
+      triage: {
+        category: 'undecided',
+        reason:
+          '规则判断不了：没有失败码，Error: the registry did not load（run.json），由作者看证据',
+        patch: null,
+      },
+    },
     dir: join('DEMO-003', 'android-emu'),
   })
 })
@@ -466,6 +484,12 @@ test('a case its timeout stopped failed of that, in the step it was in, whatever
     expect: '底部出现 Home 标签',
     code: null,
     message: 'Test timeout of 5000ms exceeded.',
+    triage: {
+      category: 'undecided',
+      reason:
+        '规则判断不了：没有失败码，Test timeout of 5000ms exceeded.（run.json），由作者看证据',
+      patch: null,
+    },
   })
   assert.equal(run?.cases[0]?.status, 'timedOut')
   assert.equal(run?.exitCode, 3)
@@ -637,4 +661,45 @@ test('trace.md: the run, every case in a table, and a section for each failure',
   assert.match(trace ?? '', /^\| DEMO-001 \| 合成用例一 \| android-emu \| 通过 \|/m)
   assert.match(trace ?? '', /^## DEMO-002 合成用例二$/m)
   assert.doesNotMatch(trace ?? '', /^## DEMO-001/m)
+})
+
+test('each failure is triaged on the evidence its step left in the run: one the environment caused is exit code 4 whatever its code, and trace.md says what it is', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, {
+    id: 'DEMO-002',
+    result: 'failed',
+    steps: [step(1, '冷启动 App'), step(2, '点 "Alpha" 这一行', { ok: false })],
+    failure: {
+      step: 2,
+      code: 'ASSERTION_FAILED',
+      message: "expect(screen.getByTestId('title')).toBeVisible(): nothing matched after 5000 ms",
+      tier0: { ...TIER0, kind: 'not-found', actual: null },
+    },
+  })
+  // What tunnel answered as it could not reach the server
+  const step2 = join(runDir, 'DEMO-002', 'android-emu', 'step-2')
+  mkdirSync(step2, { recursive: true })
+  const unreachable = {
+    seq: 9,
+    request: { method: 'GET', host: 'api.example.test', path: '/v2/feed', query: {}, headers: {} },
+    response: {
+      status: 502,
+      headers: {},
+      body: {
+        detail: 'Could not reach https://api.example.test: connect ECONNREFUSED 127.0.0.1:9',
+      },
+      body_encoding: 'json',
+    },
+    matched_by: 'GET:api.example.test/*',
+    mode: 'passthrough',
+    unmatched: false,
+  }
+  writeFileSync(join(step2, 'net.jsonl'), `${JSON.stringify(unreachable)}\n`)
+
+  const { run, trace } = await report(root, runDir, [[declared('DEMO-002'), outcome('failed')]])
+
+  assert.equal(run?.cases[0]?.failure?.code, 'ASSERTION_FAILED')
+  assert.equal(run?.cases[0]?.failure?.triage.category, 'environment')
+  assert.equal(run?.exitCode, 4)
+  assert.match(trace ?? '', /^- 分类：环境。tunnel 连不上上游 api\.example\.test：/m)
 })

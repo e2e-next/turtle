@@ -7,12 +7,21 @@ import { join, relative, sep } from 'node:path'
 import type { CaseResult } from '../contracts.ts'
 import { escapeInvisible } from '../engine/mobilewright.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
+import type { Category } from './triage.ts'
 
 const RESULTS: Record<CaseResult, string> = {
   passed: '通过',
   'passed-by-ai': 'AI 判定通过',
   failed: '失败',
   skipped: '没跑',
+}
+
+/** A§6.9's names of the categories */
+const CATEGORIES: Record<Category, string> = {
+  environment: '环境',
+  app: 'App',
+  test: '测试',
+  undecided: '待定',
 }
 
 /** What a case whose ts was translated from an older md is marked with (AC 11) */
@@ -173,7 +182,7 @@ function section(entry: CaseEntry, runDir: string): string[] {
     '',
     `- 步骤：${step === null ? '不在任何一步里' : `${step}. ${failure.action ?? ''}`}`,
     `- md 期望：${failure.expect ?? '无'}`,
-    '- 分类：待分诊（`turtle triage`）',
+    `- 分类：${CATEGORIES[failure.triage.category]}。${failure.triage.reason}`,
     '',
     '### 发生了什么',
     '',
@@ -195,7 +204,7 @@ function section(entry: CaseEntry, runDir: string): string[] {
     '',
     '### 建议补丁',
     '',
-    '无',
+    ...(failure.triage.patch === null ? ['无'] : fenced(failure.triage.patch, 'ts')),
     '',
     '### 复现',
     '',

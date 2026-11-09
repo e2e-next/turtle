@@ -248,6 +248,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
                 how === 'failed'
                   ? 'got "Beta" after 5000 ms'
                   : 'Test timeout of 300000ms exceeded.',
+              triage: { category: 'undecided', reason: '规则判断不了', patch: null },
             },
       dir: 'DEMO-002/android-emu',
     }

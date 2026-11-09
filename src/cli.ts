@@ -60,6 +60,8 @@ const sessionOps = () => import('./session/ops.ts')
  *  Babel, which no other command waits for */
 const lintModule = () => import('./case/lint.ts')
 const syncModule = () => import('./case/sync.ts')
+/** triage, by its command alone: it reads trees back with Mobilewright's matching */
+const triageModule = () => import('./report/triage.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -119,6 +121,14 @@ const COMMANDS: readonly Command[] = [
       if (options.session === undefined) return runs(deps.launch)
       return (await sessionOps()).recordRun(options, runs, deps)
     },
+  },
+  {
+    name: 'triage',
+    summary: '<run> | --last: classify each failure of a run again, from its evidence alone',
+    options: { last: { type: 'boolean' } },
+    takesArgs: true,
+    run: async (values, { deps, args }) =>
+      (await triageModule()).triageRun(args, values as { last?: boolean }, deps),
   },
   {
     name: 'snapshot',

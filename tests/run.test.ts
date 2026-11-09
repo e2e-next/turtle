@@ -282,7 +282,14 @@ const failedAt = (
   entry(id, {
     result: 'failed',
     status: 'failed',
-    failure: { step, action: null, expect: null, code, message: `${id} went wrong` },
+    failure: {
+      step,
+      action: null,
+      expect: null,
+      code,
+      message: `${id} went wrong`,
+      triage: { category: 'undecided', reason: '规则判断不了', patch: null },
+    },
     ...more,
   })
 

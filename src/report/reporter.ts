@@ -25,6 +25,7 @@ import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
 import { CASE } from '../test.ts'
 import { seconds, traceMd } from './trace.ts'
+import { stepDirOf, type Triage, triage } from './triage.ts'
 
 /** A case in run.json */
 export interface CaseEntry {
@@ -46,8 +47,9 @@ export interface CaseEntry {
   sync: SyncState | null
   /** sync is stale: the ts that ran was translated from an md that has changed since (AC 11) */
   tsBehindMd: boolean
-  /** Its first failure, with the md's sentence of the step and what the md expects of it */
-  failure: (CaseFailure & { action: string | null; expect: string | null }) | null
+  /** Its first failure, with the md's sentence of the step and what the md expects of it, and
+   *  what triage makes of it */
+  failure: (CaseFailure & { action: string | null; expect: string | null; triage: Triage }) | null
   /** Its evidence, from the run's directory */
   dir: string
 }
@@ -117,11 +119,11 @@ function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
   return code ?? deviceNotReady(new Error(message.replace(/^\w*Error: /, '')), '')?.code ?? null
 }
 
-/** A§7.7, the first that holds: 4 for a failure of the environment, 3 for a case its timeout
- *  stopped, 1 for any other failure */
+/** A§7.7, the first that holds: 4 for a failure of the environment, a case's as triage has it,
+ *  3 for a case its timeout stopped, 1 for any other failure */
 function exitCodeOf(cases: CaseEntry[], errors: RunError[], status: FullResult['status']): number {
-  const failures = [...errors, ...cases.flatMap(({ failure }) => failure ?? [])]
-  if (failures.some(({ code }) => code !== null && EXIT_CODES[code] === 4)) return 4
+  if (errors.some(({ code }) => code !== null && EXIT_CODES[code] === 4)) return 4
+  if (cases.some(({ failure }) => failure?.triage.category === 'environment')) return 4
   if (cases.some((entry) => entry.status === 'timedOut')) return 3
   return status === 'passed' ? 0 : 1
 }
@@ -298,18 +300,20 @@ export default class TurtleReporter implements Reporter {
       failure:
         result === undefined || status === 'passed' || status === 'skipped'
           ? null
-          : this.#failure(declared, result, record),
+          : this.#failure(declared, result, record, dir),
       dir,
     }
   }
 
-  /** A case's first failure. One its timeout stopped failed of that, in the step it was in:
-   *  whatever its steps did as the fixtures were torn down under them, the device gone say, is not
-   *  why. A case whose case.json has no failure gets Playwright's */
+  /** A case's first failure, triaged on the evidence in `dir`. One its timeout stopped failed of
+   *  that, in the step it was in: whatever its steps did as the fixtures were torn down under
+   *  them, the device gone say, is not why. A case whose case.json has no failure gets
+   *  Playwright's */
   #failure(
     id: string | undefined,
     result: TestResult,
     record: CaseRecord | undefined,
+    dir: string,
   ): NonNullable<CaseEntry['failure']> {
     const own = result.status === 'timedOut' ? undefined : record?.failure
     const failure = own ?? {
@@ -320,12 +324,15 @@ export default class TurtleReporter implements Reporter {
     const { cases } = this.#config.metadata.turtle as TurtleMetadata
     const md = id === undefined || failure.step === null ? undefined : readCase(cases, id)
     const step = md?.steps[(failure.step ?? 0) - 1]
-    return {
+    const found = {
       ...failure,
       code: codeOf(failure.code, failure.message),
       message: plain(failure.message),
       action: step?.action ?? null,
       expect: step?.expect ?? null,
     }
+    const runDir = this.#runDir
+    const stepDir = runDir === undefined ? undefined : stepDirOf(runDir, dir, found.step)
+    return { ...found, triage: triage(found, stepDir) }
   }
 }

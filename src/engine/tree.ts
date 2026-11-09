@@ -106,6 +106,11 @@ export function toText(tree: ViewNode[]): string {
 export const isTextField = (node: ViewNode): boolean =>
   (ROLE_TYPE_MAP.textfield as readonly string[]).includes(bareTypeName(node.type))
 
+/** Whether a node has the role, as Mobilewright's getByRole() matches it: a clickable Compose
+ *  view is a button, say */
+export const hasRole = (node: ViewNode, role: Role): boolean =>
+  queryAll([node], { kind: 'role', value: role }).includes(node)
+
 /** The roles a name says something about, in Mobilewright's order. A text's name is its text,
  *  which getByText finds as well and reads better: Playwright's advice is role locators for
  *  controls, and text locators for text */
@@ -289,6 +294,20 @@ function suggester(
     const picked = specOf({ ...best, own: { ...best.own, nth } })
     return { locator: picked, code: codeOf(picked), ambiguous: true }
   }
+}
+
+/** The locator outline() gives a node of the tree, for one node alone: triage's suggestion */
+export function suggest(tree: ViewNode[], node: ViewNode): Suggestion | undefined {
+  const ancestorsOf = (nodes: ViewNode[], path: ViewNode[]): ViewNode[] | undefined => {
+    for (const child of nodes) {
+      if (child === node) return path
+      const found = ancestorsOf(child.children, [child, ...path])
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  const ancestors = ancestorsOf(tree, [])
+  return ancestors && suggester(tree)(node, ancestors)
 }
 
 /** The tree as an agent reads it to act, for observe: the nodes with text, an id or a tap, without

@@ -64,8 +64,12 @@ const FAILED: CaseEntry = {
       locator: "getByTestId('title')",
       elapsed: 5_004,
     },
+    triage: { category: 'undecided', reason: '屏幕上是 "Beta"，md 期望别的', patch: null },
   },
 }
+
+/** What triage makes of a failure the rules cannot place */
+const UNDECIDED = { category: 'undecided' as const, reason: '规则判断不了', patch: null }
 
 function record(runDir: string, cases: CaseEntry[], more: Partial<RunRecord> = {}): RunRecord {
   const totals = { cases: cases.length, passed: 0, 'passed-by-ai': 0, failed: 0, skipped: 0 }
@@ -169,7 +173,7 @@ test("a failure's section, in A§6.9's order: the case, the step and its md sent
       '',
       '- 步骤：2. 点 "Alpha" 这一行',
       '- md 期望：详情页标题是 "Alpha"',
-      '- 分类：待分诊（`turtle triage`）',
+      '- 分类：待定。屏幕上是 "Beta"，md 期望别的',
       '',
       '### 发生了什么',
       '',
@@ -228,6 +232,7 @@ test('a failure that is no matcher says what happened with its code and message'
     expect: null,
     code: 'DEVICE_NOT_READY' as const,
     message: 'RPC call "device.dump" timed out after 30000ms',
+    triage: UNDECIDED,
   }
 
   const trace = traceMd(record(runDir, [{ ...FAILED, failure }]), root)
@@ -255,6 +260,7 @@ test('a failure outside every step has no step, no screen and no evidence, and r
     expect: null,
     code: null,
     message: 'Error: the registry did not load',
+    triage: UNDECIDED,
   }
 
   const trace = traceMd(record(runDir, [{ ...FAILED, steps: [], failure }]), root)
@@ -279,6 +285,7 @@ test('a step its timeout cut short is in the list of steps, unfinished', () => {
     expect: null,
     code: null,
     message: 'Test timeout of 5000ms exceeded.',
+    triage: UNDECIDED,
   }
   const steps = FAILED.steps.slice(0, 1)
 
@@ -380,4 +387,24 @@ test('trees that are the same say so', () => {
   })
 
   assert.match(traceMd(record(runDir, [FAILED]), root), /### 屏幕差异\n\n前后两棵树一样\n/)
+})
+
+test("a failure's category by its name in A§6.9, then why; its patch as code to copy", () => {
+  const { root, runDir } = project()
+  const names = {
+    environment: '环境',
+    app: 'App',
+    test: '测试',
+    undecided: '待定',
+  } as const
+  for (const [category, name] of Object.entries(names)) {
+    const failure = { ...FAILED.failure!, triage: { category, reason: '因为。', patch: null } }
+    const trace = traceMd(record(runDir, [{ ...FAILED, failure } as CaseEntry]), root)
+    assert.match(trace, new RegExp(`^- 分类：${name}。因为。$`, 'm'), category)
+  }
+
+  const patch = "// 原来：screen.getByText('delta')\nscreen.getByText('Delta', { exact: true })"
+  const failure = { ...FAILED.failure!, triage: { category: 'test' as const, reason: 'r', patch } }
+  const trace = traceMd(record(runDir, [{ ...FAILED, failure }]), root)
+  assert.ok(trace.includes(`### 建议补丁\n\n\`\`\`ts\n${patch}\n\`\`\`\n\n### 复现`), trace)
 })

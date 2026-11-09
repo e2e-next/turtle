@@ -456,3 +456,81 @@ test('case.json of a case that failed outside its steps: no step, the code of a 
     message: crash.message,
   })
 })
+
+test("case.json of an action that failed has the TurtleError's data as it is: the kind, the action, the locator, why and how long; a matcher's has its Tier0Failure alone", async () => {
+  const { dir, evidence } = setup()
+  const data = {
+    kind: 'not-found',
+    action: 'tap',
+    locator: "getByText('Alpha')",
+    reason: 'Locator: no matching element found after 5000ms',
+    elapsed: 5_001,
+  }
+  const failure = new TurtleError(
+    'ASSERTION_FAILED',
+    "getByText('Alpha').tap(): no matching element after 5000 ms",
+    { data },
+  )
+
+  await assert.rejects(
+    evidence.step(2, sources(), async () => {
+      evidence.record({
+        at: 1000,
+        code: "screen.getByText('Alpha').tap()",
+        ms: 5_001,
+        error: failure,
+      })
+      throw failure
+    }),
+  )
+  evidence.end({ passed: false })
+
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')).failure, {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: failure.message,
+    data,
+  })
+})
+
+test("a failed step asks the device once which App is in the foreground: case.json's failure has it, with the project's bundleId; a device that does not say leaves it out, and the rest of the evidence is there", async () => {
+  const failed = async (foreground: () => Promise<string>) => {
+    const { dir, evidence } = setup()
+    const from = sources({ bundleId: 'com.example.app', foreground })
+    const failure = mismatch()
+    await evidence.step(1, from, async () => {})
+    await assert.rejects(
+      evidence.step(2, from, async () => {
+        from.hook.lastTree = DETAIL
+        evidence.record({ at: 1000, code: 'expect(…)', ms: 5_004, error: failure, tier0: TIER0 })
+        throw failure
+      }),
+    )
+    evidence.end({ passed: false })
+    return { dir, failure: JSON.parse(read(dir, 'case.json')).failure }
+  }
+
+  let asked = 0
+  const launcher = await failed(async () => {
+    asked += 1
+    return 'com.example.launcher'
+  })
+  assert.equal(asked, 1)
+  assert.deepEqual(
+    [launcher.failure.bundleId, launcher.failure.foreground],
+    ['com.example.app', 'com.example.launcher'],
+  )
+
+  const silent = await failed(async () => {
+    throw new Error('could not determine foreground app')
+  })
+  assert.equal(silent.failure.bundleId, 'com.example.app')
+  assert.ok(!('foreground' in silent.failure))
+  assert.deepEqual(readdirSync(join(silent.dir, 'step-2')), [
+    'action.log',
+    'logs.txt',
+    'net.jsonl',
+    'scene.json',
+    'tree.after.txt',
+  ])
+})

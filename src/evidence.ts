@@ -31,6 +31,10 @@ export interface StepSources {
   redactor?: () => Promise<Redaction>
   /** The screen now, as a PNG */
   screenshot: () => Promise<Buffer>
+  /** The App the project tests, and what says which App is in the foreground now, which triage
+   *  compares with it: neither for a run that does not say */
+  bundleId?: string
+  foreground?: () => Promise<string>
 }
 
 /** A step that ran, in case.json */
@@ -53,6 +57,13 @@ export interface CaseFailure {
   message: string
   /** A failed matcher's */
   tier0?: Tier0Failure
+  /** Any other TurtleError's data, when it is a plain object: a failed action's kind, action,
+   *  locator, reason and elapsed */
+  data?: Record<string, unknown>
+  /** The App the project tests, and the one in the foreground as the step failed: none when the
+   *  device would not say */
+  bundleId?: string
+  foreground?: string
 }
 
 /** case.json: a case as run.json and triage read it */
@@ -123,6 +134,10 @@ function failureOf(
   if (threw === undefined) return undefined
   return { error: threw.error, entry: done.find((entry) => entry.error === threw.error) }
 }
+
+/** An object of fields, as JSON keeps one: no array, and no instance of a class */
+const isPlain = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype
 
 /** The text of a file, which ends in a newline */
 const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
@@ -217,33 +232,40 @@ export class CaseEvidence {
     })
     if (failure === undefined) return
     const { error, entry } = failure
+    if (threw !== undefined) this.#threw = step.n
+    const actions = entry === undefined ? lines : lines.slice(0, entries.indexOf(entry))
+    // A step that threw ended the case: Mobilewright takes a screenshot of that failure
+    const foreground = await this.#failed(dir, step, { ...failure, actions }, threw === undefined)
+    const { bundleId } = step.sources
     this.#failure ??= {
       step: step.n,
       code: error instanceof TurtleError ? error.code : null,
       message: error instanceof Error ? error.message : String(error),
-      ...(entry?.tier0 && { tier0: entry.tier0 }),
+      ...(entry?.tier0
+        ? { tier0: entry.tier0 }
+        : error instanceof TurtleError && isPlain(error.data) && { data: error.data }),
+      ...(bundleId !== undefined && { bundleId }),
+      ...(foreground !== undefined && { foreground }),
     }
-    if (threw !== undefined) this.#threw = step.n
-    const actions = entry === undefined ? lines : lines.slice(0, entries.indexOf(entry))
-    // A step that threw ended the case: Mobilewright takes a screenshot of that failure
-    await this.#failed(dir, step, { ...failure, actions }, threw === undefined)
   }
 
-  /** The evidence of a failed step. Gathered as well as it can be: what a tunnel or a device that
-   *  fails now cannot give is left out, and the step fails with its own error all the same. The
-   *  network comes redacted; the App's log is redacted here, by turtle's names at least */
+  /** The evidence of a failed step, and the App in the foreground. Gathered as well as it can be:
+   *  what a tunnel or a device that fails now cannot give is left out, and the step fails with its
+   *  own error all the same. The network comes redacted; the App's log is redacted here, by
+   *  turtle's names at least */
   async #failed(
     dir: string,
     step: Running,
     { entry, actions }: StepFailure & { actions: string[] },
     shoot: boolean,
-  ): Promise<void> {
-    const { hook, net, logs, redactor, screenshot } = step.sources
-    const [exchanges, raw, redact, shot] = await Promise.all([
+  ): Promise<string | undefined> {
+    const { hook, net, logs, redactor, screenshot, foreground } = step.sources
+    const [exchanges, raw, redact, shot, inFront] = await Promise.all([
       net?.().catch(() => undefined),
       logs(step.startedAt).catch(() => undefined),
       (redactor?.() ?? Promise.resolve(redaction())).catch(() => redaction()),
       shoot ? screenshot().catch(() => undefined) : undefined,
+      foreground?.().catch(() => undefined),
     ])
     const log = raw === undefined ? undefined : redact.text(raw)
     const before = hook.firstTree && toText(hook.firstTree)
@@ -255,7 +277,7 @@ export class CaseEvidence {
     }
     if (log !== undefined) writeFileSync(join(dir, 'logs.txt'), log)
     if (shot !== undefined) writeFileSync(join(dir, 'screenshot.png'), shot)
-    if (entry?.tier0 === undefined) return
+    if (entry?.tier0 === undefined) return inFront
     const scene: Scene = {
       case: { id: this.#id, title: this.#md.title ?? this.#id },
       step: { n: step.n, title: step.title, actions },
@@ -266,6 +288,7 @@ export class CaseEvidence {
       ...(log !== undefined && { logs: log }),
     }
     writeFileSync(join(dir, 'scene.json'), `${JSON.stringify(scene, null, 2)}\n`)
+    return inFront
   }
 
   /** case.json, once the case is over. `screenshot` is the one Mobilewright takes of a failed case,

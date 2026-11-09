@@ -1,0 +1,682 @@
+// Triage (A§5.7) on evidence a failed step left, all of it synthetic: text trees shaped as toText()
+// writes them, from screens shaped as the device reports them; tunnel's exchanges; an App's log.
+// Each rule has a case it decides and one it leaves to the next, and they are tried in order.
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { test } from 'node:test'
+import { main } from '../../src/cli.ts'
+import type { Exchange } from '../../src/contracts.ts'
+import type { CaseFailure } from '../../src/evidence.ts'
+import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
+import { type Triage, triage } from '../../src/report/triage.ts'
+
+/** A text tree from its lines, each numbered #n in order as toText() does */
+const tree = (...lines: string[]) =>
+  lines.map((line, i) => line.replace(/^(\s*)/, `$1#n${i + 1} `)).join('\n')
+
+const STATUS_BAR = [
+  'framelayout id=status_bar_container (0,0,1080,74)',
+  '  textview "9:41" id=clock (42,45,104,29)',
+]
+
+/** The App's page: a title, a button, and two tabs whose titles have one id */
+const HOME = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    textview "Home" id=title (42,97,338,79)',
+  '    button "Button A" id=next_button clickable (240,1000,300,157)',
+  '    viewgroup id=tab_home clickable (0,2200,540,128)',
+  '      textview "Home" id=tab_title (110,2295,139,33)',
+  '    viewgroup id=tab_delta clickable (540,2200,540,128)',
+  '      textview "Delta" id=tab_title (650,2295,139,33)',
+]
+
+/** A dialog in a window of its own, which floats with a margin on each side: the App's window is
+ *  not read while it is up */
+const RATE_DIALOG = [
+  'framelayout id=content (120,753,840,963)',
+  '  linearlayout id=rate_dialog (126,761,828,947)',
+  '    textview "Enjoying Demo?" id=dialog_title (168,1055,744,79)',
+  '    textview "Tell us what you think." id=dialog_text (168,1155,744,212)',
+  '    textview "Rate now" id=positive clickable (168,1409,744,121)',
+  '    textview "Not now" id=negative clickable (168,1551,744,115)',
+]
+
+/** A system dialog as Compose draws it: floating, and no id inside its window */
+const DELETE_DIALOG = [
+  'framelayout id=content (81,987,917,494)',
+  '  textview "Delete draft?" (144,1050,328,84)',
+  '  textview "This cannot be undone." (144,1176,706,53)',
+  '  view clickable (565,1293,197,126)',
+  '    textview "Cancel" (597,1324,133,63)',
+  '  view clickable (783,1293,152,126)',
+  '    textview "Delete" (830,1324,58,63)',
+]
+
+/** A Compose bottom sheet: the whole screen, the scrim above it a clickable view with no text */
+const SHEET = [
+  'framelayout id=content (0,0,1080,2400)',
+  '  view label="Close sheet" clickable (0,0,1080,1444)',
+  '  textview "Turn on notifications" (63,1533,665,158)',
+  '  textview "Never miss a match." (63,1759,954,106)',
+  '  view clickable (63,1970,954,131)',
+  '    textview "Turn on" (420,2009,241,53)',
+  '  view clickable (63,2143,954,131)',
+  '    textview "Maybe later" (455,2182,171,53)',
+]
+
+/** Braze draws its in-app message in the App's own window, over the page */
+const BRAZE = [
+  'relativelayout id=com_braze_inappmessage_modal clickable focused (0,0,1080,2400)',
+  '  textview "Summer sale" id=com_braze_inappmessage_modal_header (100,800,880,80)',
+  '  button "Shop now" id=com_braze_inappmessage_modal_button_one clickable (100,1200,880,120)',
+  ...HOME,
+]
+
+/** Another page of the App, which takes the whole screen: no dialog */
+const PROFILE = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    textview "Profile" id=title (42,97,338,79)',
+  '    view clickable (0,200,1080,600)',
+  '      textview "Edit profile" (42,240,400,60)',
+]
+
+/** The files a failed step left, in a directory of their own */
+function stepDir(files: {
+  before?: string[]
+  after?: string[]
+  net?: Partial<Exchange>[]
+  logs?: string
+}): string {
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-triage-')), 'step-2')
+  mkdirSync(dir)
+  if (files.before) writeFileSync(join(dir, 'tree.before.txt'), `${tree(...files.before)}\n`)
+  if (files.after) writeFileSync(join(dir, 'tree.after.txt'), `${tree(...files.after)}\n`)
+  if (files.net) {
+    const lines = files.net.map((exchange) => `${JSON.stringify(exchange)}\n`)
+    writeFileSync(join(dir, 'net.jsonl'), lines.join(''))
+  }
+  if (files.logs !== undefined) writeFileSync(join(dir, 'logs.txt'), files.logs)
+  return dir
+}
+
+type Failure = CaseFailure & { expect: string | null }
+
+/** A screen matcher that found nothing */
+const notFound = (locator: string, more: Partial<Failure> = {}): Failure => ({
+  step: 2,
+  code: 'ASSERTION_FAILED',
+  message: `expect(screen.${locator}).toBeVisible(): nothing matched after 5000 ms`,
+  tier0: {
+    kind: 'not-found',
+    matcher: 'toBeVisible',
+    expected: 'visible',
+    actual: null,
+    locator,
+    elapsed: 5_003,
+  },
+  expect: '底部出现 Delta 标签',
+  ...more,
+})
+
+/** A screen matcher that read other text */
+const MISMATCH: Failure = {
+  step: 2,
+  code: 'ASSERTION_FAILED',
+  message: `expect(screen.getByTestId('title')).toHaveText('Alpha'): got "Beta" after 5000 ms`,
+  tier0: {
+    kind: 'mismatch',
+    matcher: 'toHaveText',
+    expected: 'Alpha',
+    actual: 'Beta',
+    locator: "getByTestId('title')",
+    elapsed: 5_004,
+  },
+  expect: '详情页标题是 "Alpha"',
+}
+
+/** An exchange in tunnel's log as net.jsonl keeps it */
+const exchange = (
+  seq: number,
+  key: string,
+  status: number,
+  more: Partial<Exchange> = {},
+): Partial<Exchange> => {
+  const [method, rest] = key.split(':') as [string, string]
+  const host = rest.slice(0, rest.indexOf('/'))
+  const path = rest.slice(rest.indexOf('/'))
+  return {
+    seq,
+    request: {
+      method,
+      host,
+      path,
+      query: {},
+      url: `https://${host}${path}`,
+      headers: {},
+      body: null,
+      body_encoding: null,
+    },
+    response: { status, headers: {}, body: null, body_encoding: null },
+    matched_by: null,
+    mode: 'replay',
+    unmatched: false,
+    ...more,
+  }
+}
+
+/** What replay answers for what nothing was recorded for */
+const unmatched = (seq: number, key: string) =>
+  exchange(seq, key, 404, {
+    response: {
+      status: 404,
+      headers: { 'x-tunnel-unmatched': '1' },
+      body: { detail: `no rule or recording for ${key}`, key },
+      body_encoding: 'json',
+    },
+    unmatched: true,
+  })
+
+/** What tunnel answers when it cannot reach the server a request is for */
+const unreachable = (seq: number, key: string) => {
+  const host = key.slice(key.indexOf(':') + 1, key.indexOf('/'))
+  return exchange(seq, key, 502, {
+    response: {
+      status: 502,
+      headers: {},
+      body: { detail: `Could not reach https://${host}: connect ECONNREFUSED 127.0.0.1:9` },
+      body_encoding: 'json',
+    },
+    matched_by: `${key.slice(0, key.indexOf(':'))}:${host}/*`,
+    mode: 'passthrough',
+  })
+}
+
+/** The App's poll that replay never has an answer for, in every step */
+const POLL = unmatched(7, 'GET:api.example.test/poll/token')
+
+const CRASH = [
+  '11-10 01:30:00.100  4242  4242 D Demo: tapped',
+  '11-10 01:30:00.200  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main',
+  '11-10 01:30:00.200  4242  4242 E AndroidRuntime: Process: com.example.app, PID: 4242',
+  '11-10 01:30:00.200  4242  4242 E AndroidRuntime: java.lang.IllegalStateException: synthetic crash',
+  '11-10 01:30:00.200  4242  4242 E AndroidRuntime: \tat com.example.app.Main.onCreate(Main.kt:1)',
+  '',
+].join('\n')
+
+const category = (result: Triage) => result.category
+
+test('a failure code of the environment is the environment, by run.json', () => {
+  for (const code of ['DEVICE_NOT_READY', 'TUNNEL_UNREACHABLE', 'UNMATCHED_REQUEST'] as const) {
+    const result = triage(
+      { step: 1, code, message: 'RPC call "device.dump" timed out', expect: null },
+      undefined,
+    )
+    assert.equal(result.category, 'environment', code)
+    assert.match(result.reason, new RegExp(`${code}.*run\\.json`))
+  }
+  const plain = triage({ step: 1, code: null, message: 'boom', expect: null }, undefined)
+  assert.equal(plain.category, 'undecided')
+})
+
+test("a network matcher whose request nothing answered, no rule and no recording, is the environment; the App's other unmatched requests in the step decide nothing", () => {
+  const status: Failure = {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: "expect(net.request('GET:/v2/feed')).toHaveStatus(200): got 404 after 5000 ms",
+    tier0: {
+      kind: 'mismatch',
+      matcher: 'toHaveStatus',
+      expected: 200,
+      actual: 404,
+      locator: "net.request('GET:/v2/feed')",
+      elapsed: 5_002,
+    },
+    expect: '首页的推荐流加载出来',
+  }
+  const feed = unmatched(12, 'GET:api.example.test/v2/feed')
+
+  const missing = triage(
+    status,
+    stepDir({ net: [POLL, exchange(11, 'GET:api.example.test/v2/feed', 200), feed] }),
+  )
+  assert.equal(missing.category, 'environment')
+  assert.match(missing.reason, /GET api\.example\.test\/v2\/feed（seq 12）/)
+  assert.match(missing.reason, /net\.jsonl/)
+
+  // The newest of the requests the key matches is the one read: here it was answered
+  const answered = triage(
+    status,
+    stepDir({ net: [feed, exchange(13, 'GET:api.example.test/v2/feed', 404)] }),
+  )
+  assert.equal(answered.category, 'undecided')
+
+  // The poll nothing answers is in every step: a screen that failed is not about it
+  assert.equal(category(triage(MISMATCH, stepDir({ net: [POLL] }))), 'undecided')
+})
+
+test('tunnel failing to reach a server is the environment, whichever rule sent the request on, with the hosts it could not reach; a 502 the server gave is not', () => {
+  const result = triage(
+    notFound("getByTestId('tab_delta')"),
+    stepDir({
+      after: [...STATUS_BAR, ...RATE_DIALOG],
+      net: [
+        POLL,
+        unreachable(8, 'GET:api.example.test/v2/feed'),
+        unreachable(9, 'POST:api.example.test/v2/events'),
+        unreachable(10, 'GET:cdn.example.test/img/1.png'),
+        exchange(11, 'GET:sdk.example.test/v1/config', 200),
+      ],
+    }),
+  )
+  assert.equal(result.category, 'environment')
+  assert.match(result.reason, /api\.example\.test、cdn\.example\.test/)
+  assert.match(result.reason, /3 个请求回了 502 "Could not reach"（net\.jsonl）/)
+
+  const gateway = exchange(8, 'GET:api.example.test/v2/feed', 502, {
+    response: {
+      status: 502,
+      headers: {},
+      body: '<html>Bad Gateway</html>',
+      body_encoding: 'text',
+    },
+  })
+  assert.notEqual(category(triage(MISMATCH, stepDir({ net: [gateway] }))), 'environment')
+})
+
+test("a crash in the App's log is the App's, with the exception it died of", () => {
+  const result = triage(MISMATCH, stepDir({ logs: CRASH }))
+  assert.equal(result.category, 'app')
+  assert.match(result.reason, /logs\.txt/)
+  assert.match(result.reason, /java\.lang\.IllegalStateException: synthetic crash/)
+
+  const quiet = triage(
+    MISMATCH,
+    stepDir({ logs: '11-10 01:30:00.100  4242  4242 D Demo: tapped\n' }),
+  )
+  assert.equal(quiet.category, 'undecided')
+})
+
+test("another App in the foreground as the step failed is the App's; with a crash in the log, the crash is why", () => {
+  const launcher = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.example.launcher' }
+
+  const left = triage(launcher, stepDir({}))
+  assert.equal(left.category, 'app')
+  assert.match(left.reason, /com\.example\.launcher.*com\.example\.app.*run\.json/)
+
+  const crashed = triage(launcher, stepDir({ logs: CRASH }))
+  assert.equal(crashed.category, 'app')
+  assert.match(crashed.reason, /IllegalStateException/)
+
+  const own = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.example.app' }
+  assert.equal(category(triage(own, stepDir({}))), 'undecided')
+  // A device that did not say which App was in front says nothing of it
+  assert.equal(
+    category(triage({ ...MISMATCH, bundleId: 'com.example.app' }, stepDir({}))),
+    'undecided',
+  )
+})
+
+test("a 5xx the real backend answered is the App's; one a scenario's rule answered is the case's own doing", () => {
+  const backend = triage(
+    MISMATCH,
+    stepDir({ net: [POLL, exchange(9, 'GET:api.example.test/v2/feed', 503)] }),
+  )
+  assert.equal(backend.category, 'app')
+  assert.match(backend.reason, /GET api\.example\.test\/v2\/feed 回了 503/)
+  assert.match(backend.reason, /seq 9/)
+
+  const scenario = exchange(9, 'GET:api.example.test/v2/feed', 500, {
+    matched_by: 'GET:api.example.test/v2/feed',
+    mode: 'json',
+  })
+  assert.equal(category(triage(MISMATCH, stepDir({ net: [scenario] }))), 'undecided')
+})
+
+test("a dialog that is on the screen as the step ends and was not as it started is the test's: its title, body and buttons, and an entry for the registry that gets rid of it", () => {
+  const result = triage(
+    notFound("getByTestId('tab_delta')"),
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...RATE_DIALOG] }),
+  )
+
+  assert.deepEqual(result, {
+    category: 'test',
+    reason:
+      '这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：' +
+      '标题 "Enjoying Demo?"，正文 "Tell us what you think."，按钮 "Rate now"、"Not now"',
+    patch: [
+      '{',
+      "  name: 'rate-dialog',",
+      "  when: (s) => s.getByTestId('rate_dialog'),",
+      "  handle: (_, s) => s.getByTestId('negative').tap(),",
+      '},',
+    ].join('\n'),
+  })
+})
+
+test('a dialog without ids is found by its window, which floats or holds a sheet under its scrim: the registry finds it by its title, and taps the button that turns it down by its role and name', () => {
+  const system = triage(
+    MISMATCH,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...DELETE_DIALOG] }),
+  )
+  assert.equal(system.category, 'test')
+  assert.match(
+    system.reason,
+    /标题 "Delete draft\?"，正文 "This cannot be undone\."，按钮 "Cancel"、"Delete"$/,
+  )
+  assert.equal(
+    system.patch,
+    [
+      '{',
+      "  name: 'delete-draft',",
+      "  when: (s) => s.getByText('Delete draft?', { exact: true }),",
+      "  handle: (_, s) => s.getByRole('button', { name: 'Cancel' }).tap(),",
+      '},',
+    ].join('\n'),
+  )
+
+  const sheet = triage(
+    MISMATCH,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...SHEET] }),
+  )
+  assert.equal(sheet.category, 'test')
+  assert.match(
+    sheet.reason,
+    /标题 "Turn on notifications"，正文 "Never miss a match\."，按钮 "Turn on"、"Maybe later"$/,
+  )
+  assert.equal(
+    sheet.patch,
+    [
+      '{',
+      "  name: 'turn-on-notifications',",
+      "  when: (s) => s.getByText('Turn on notifications', { exact: true }),",
+      "  handle: (_, s) => s.getByRole('button', { name: 'Maybe later' }).tap(),",
+      '},',
+    ].join('\n'),
+  )
+})
+
+test("Braze's in-app message is in the App's own window, found by its id; with no button that turns it down, BACK does", () => {
+  const result = triage(
+    MISMATCH,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...BRAZE] }),
+  )
+  assert.equal(result.category, 'test')
+  assert.match(result.reason, /标题 "Summer sale"，按钮 "Shop now"$/)
+  assert.equal(
+    result.patch,
+    [
+      '{',
+      "  name: 'com-braze-inappmessage-modal',",
+      "  when: (s) => s.getByTestId('com_braze_inappmessage_modal'),",
+      "  handle: (_, s) => s.pressButton('BACK'),",
+      '},',
+    ].join('\n'),
+  )
+})
+
+test('a dialog that was there as the step started, or a new page that takes the whole screen, is no dialog that came up', () => {
+  const stayed = triage(
+    MISMATCH,
+    stepDir({
+      before: [...STATUS_BAR, ...RATE_DIALOG],
+      after: [...STATUS_BAR, ...RATE_DIALOG],
+    }),
+  )
+  assert.equal(stayed.category, 'undecided')
+
+  const page = triage(
+    MISMATCH,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...PROFILE] }),
+  )
+  assert.equal(page.category, 'undecided')
+})
+
+test("STEP_MISMATCH and AMBIGUOUS_LOCATOR are the test's, by run.json", () => {
+  for (const code of ['STEP_MISMATCH', 'AMBIGUOUS_LOCATOR'] as const) {
+    const result = triage({ step: 2, code, message: 'synthetic', expect: null }, undefined)
+    assert.equal(result.category, 'test', code)
+    assert.match(result.reason, new RegExp(`${code}.*run\\.json`))
+  }
+})
+
+test("a locator that found nothing, with a node on the screen that differs from what it looks for in case or space alone, is the test's: the locator for that node, in tree.ts's order", () => {
+  const result = triage(
+    notFound("getByText('delta')"),
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...HOME] }),
+  )
+
+  assert.equal(result.category, 'test')
+  assert.match(
+    result.reason,
+    /^getByText\('delta'\) 没找到，tree\.after\.txt 里有相似的节点 textview "Delta" id=tab_title（文字只差大小写或空白）$/,
+  )
+  // tab_title is on both tabs: the tab's id finds it
+  assert.equal(
+    result.patch,
+    [
+      "// 原来：screen.getByText('delta')",
+      "screen.getByTestId('tab_delta').getByTestId('tab_title')",
+    ].join('\n'),
+  )
+})
+
+test("an id a few letters off is close, and so is text a letter or two off; an action that found nothing says what it looked for in case.json's data", () => {
+  const id = triage(
+    notFound("getByTestId('next_btn')"),
+    stepDir({ after: [...STATUS_BAR, ...HOME] }),
+  )
+  assert.equal(id.category, 'test')
+  assert.match(id.reason, /button "Button A" id=next_button clickable（id 的编辑距离是 3）$/)
+  assert.equal(
+    id.patch,
+    "// 原来：screen.getByTestId('next_btn')\nscreen.getByTestId('next_button')",
+  )
+
+  const tap: Failure = {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: "getByText('Hmoe').tap(): no matching element after 5000 ms",
+    data: {
+      kind: 'not-found',
+      action: 'tap',
+      locator: "getByText('Hmoe')",
+      reason: 'Locator: no matching element found after 5000ms',
+      elapsed: 5_001,
+    },
+    expect: null,
+  }
+  const text = triage(
+    tap,
+    stepDir({ after: [...STATUS_BAR, ...PROFILE, '    textview "Home page" (42,900,400,60)'] }),
+  )
+  assert.equal(text.category, 'undecided')
+  const typo = triage(
+    { ...tap, data: { ...tap.data, locator: "getByText('Prfile')" } },
+    stepDir({ after: [...STATUS_BAR, ...PROFILE] }),
+  )
+  assert.equal(typo.category, 'test')
+  assert.match(typo.reason, /textview "Profile" id=title（文字的编辑距离是 1）$/)
+})
+
+test('of the nodes alike, one of the role the locator asks for comes first', () => {
+  const after = [
+    ...STATUS_BAR,
+    'linearlayout id=action_bar_root (0,0,1080,2400)',
+    '  textview "Sign in" id=sign_in_hint (42,300,400,60)',
+    '  button "sign in" id=sign_in clickable (42,600,400,120)',
+  ]
+  const result = triage(notFound("getByRole('button', { name: 'Sign In' })"), stepDir({ after }))
+  assert.equal(result.category, 'test')
+  assert.match(result.reason, /button "sign in" id=sign_in clickable/)
+})
+
+test('a locator that found nothing, and nothing like it on the screen, is undecided: the element may be gone from the App, or the md may be out of date', () => {
+  const result = triage(
+    notFound("getByTestId('settings_gear')"),
+    stepDir({ after: [...STATUS_BAR, ...HOME] }),
+  )
+  assert.deepEqual(result, {
+    category: 'undecided',
+    reason:
+      "getByTestId('settings_gear') 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断",
+    patch: null,
+  })
+})
+
+test('an element that is there with other text than the md expects is undecided: what the screen shows, what the md expects, and the author decides', () => {
+  const result = triage(MISMATCH, stepDir({ after: [...STATUS_BAR, ...HOME] }))
+  assert.deepEqual(result, {
+    category: 'undecided',
+    reason:
+      '屏幕上是 "Beta"，md 期望 详情页标题是 "Alpha"（toHaveText 比的是 "Alpha"，见 run.json 的 tier0），是 App 改了还是 md 过时，由作者判断',
+    patch: null,
+  })
+})
+
+test('the first rule that holds decides: the environment before the App, the App before the test', () => {
+  const dialog = { before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...RATE_DIALOG] }
+  const down = [unreachable(8, 'GET:api.example.test/v2/feed')]
+  assert.equal(
+    category(triage(MISMATCH, stepDir({ ...dialog, net: down, logs: CRASH }))),
+    'environment',
+  )
+  assert.equal(category(triage(MISMATCH, stepDir({ ...dialog, logs: CRASH }))), 'app')
+})
+
+// turtle triage: a run again, offline
+
+/** A run's directory under runs/ in a project, with run.json, and a failure's evidence */
+function runDirectory(root: string, name: string, failure: NonNullable<CaseEntry['failure']>) {
+  const runDir = join(root, 'runs', name)
+  const dir = join('DEMO-002', 'android-emu')
+  mkdirSync(join(runDir, dir, 'step-2'), { recursive: true })
+  writeFileSync(join(runDir, dir, 'step-2', 'tree.before.txt'), tree(...STATUS_BAR, ...HOME))
+  writeFileSync(join(runDir, dir, 'step-2', 'tree.after.txt'), tree(...STATUS_BAR, ...RATE_DIALOG))
+  const entry: CaseEntry = {
+    id: 'DEMO-002',
+    title: '合成用例二',
+    project: 'android-emu',
+    file: 'tests/DEMO-002.test.ts',
+    result: 'failed',
+    status: 'failed',
+    durationMs: 18_300,
+    steps: [{ n: 2, title: '点 "Alpha" 这一行', durationMs: 5_430, ok: false, interrupts: [] }],
+    interrupts: 0,
+    sync: 'synced',
+    tsBehindMd: false,
+    failure,
+    dir,
+  }
+  const run: RunRecord = {
+    startedAt: '2026-11-10T08:00:00.000Z',
+    durationMs: 84_210,
+    runDir,
+    config: { projects: ['android-emu'], workers: 1, timeouts: { case: 300_000 }, gate: 'strict' },
+    devices: {},
+    tunnel: null,
+    cases: [entry],
+    totals: { cases: 1, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 0 },
+    errors: [],
+    exitCode: 1,
+    modelUsage: null,
+  }
+  writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
+  return runDir
+}
+
+/** A failure as an older turtle triaged it */
+const STALE: NonNullable<CaseEntry['failure']> = {
+  ...notFound("getByTestId('tab_delta')"),
+  action: '点 "Alpha" 这一行',
+  triage: { category: 'undecided', reason: 'an older rule', patch: null },
+}
+
+async function cli(argv: string[], cwd: string) {
+  let out = ''
+  let err = ''
+  const sink = (keep: (text: string) => void) =>
+    new Writable({
+      write(chunk, _encoding, callback) {
+        keep(String(chunk))
+        callback()
+      },
+    })
+  const code = await main(
+    argv,
+    { stdout: sink((t) => (out += t)), stderr: sink((t) => (err += t)) },
+    { cwd },
+  )
+  return { code, out, err }
+}
+
+const project = () => mkdtempSync(join(tmpdir(), 'turtle-triage-run-'))
+
+test("turtle triage <run> triages each failure again from the evidence alone: run.json's failures get it, and trace.md is written again with it", async () => {
+  const root = project()
+  const runDir = runDirectory(root, '2026-11-10T08-00-00', STALE)
+
+  const { code, out } = await cli(['triage', join('runs', '2026-11-10T08-00-00')], root)
+
+  assert.equal(code, 0)
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord
+  assert.equal(run.cases[0]?.failure?.triage.category, 'test')
+  assert.match(run.cases[0]?.failure?.triage.patch ?? '', /name: 'rate-dialog'/)
+  // The run's own record stands: triage does not run it again
+  assert.equal(run.exitCode, 1)
+  const trace = readFileSync(join(runDir, 'trace.md'), 'utf8')
+  assert.match(trace, /^- 分类：测试。这一步结束时屏幕上有一个开始时没有/m)
+  assert.match(trace, /### 建议补丁\n\n```ts\n\{\n {2}name: 'rate-dialog',/)
+  assert.match(out, /^DEMO-002 android-emu step 2: test$/m)
+  assert.match(out, /trace\.md: runs\/2026-11-10T08-00-00\/trace\.md$/m)
+})
+
+test('turtle triage --last takes the newest run that has a run.json; --json is each failure in brief', async () => {
+  const root = project()
+  runDirectory(root, '2026-11-10T08-00-00', STALE)
+  const newest = runDirectory(root, '2026-11-10T08-00-00-2', STALE)
+  // Playwright's own output, and a run that never got to its report
+  mkdirSync(join(root, 'runs', 'test-results'))
+  mkdirSync(join(root, 'runs', '2026-11-10T09-00-00'))
+
+  const { code, out } = await cli(['triage', '--last', '--json'], root)
+
+  assert.equal(code, 0)
+  const { ok, data } = JSON.parse(out)
+  assert.equal(ok, true)
+  assert.deepEqual(
+    {
+      ...data,
+      failures: data.failures.map(
+        ({ reason: _, patch: __, ...rest }: object & { reason: string; patch: string }) => rest,
+      ),
+    },
+    {
+      runDir: newest,
+      trace: join(newest, 'trace.md'),
+      failures: [{ id: 'DEMO-002', project: 'android-emu', step: 2, category: 'test' }],
+    },
+  )
+  assert.match(data.failures[0].reason, /标题 "Enjoying Demo\?"/)
+  assert.match(data.failures[0].patch, /handle: \(_, s\) => s\.getByTestId\('negative'\)\.tap\(\)/)
+})
+
+test('turtle triage takes a run, or --last, and not both; a run without run.json, or no run at all, is USAGE', async () => {
+  const root = project()
+  for (const argv of [['triage'], ['triage', 'runs/a', '--last'], ['triage', 'runs/a', 'runs/b']]) {
+    const { code, err } = await cli(argv, root)
+    assert.equal(code, 2, argv.join(' '))
+    assert.match(err, /^USAGE: /m)
+  }
+  const none = await cli(['triage', '--last'], root)
+  assert.equal(none.code, 2)
+  assert.match(none.err, /runs/)
+  mkdirSync(join(root, 'runs', 'empty'), { recursive: true })
+  const empty = await cli(['triage', 'runs/empty'], root)
+  assert.equal(empty.code, 2)
+  assert.match(empty.err, /run\.json/)
+})

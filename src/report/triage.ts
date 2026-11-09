@@ -1,0 +1,603 @@
+// Triage (A§5.7): what a failure is, by rules on the evidence its step left, so that whoever reads
+// trace.md knows where to look first. The environment, the App, the test, or undecided: the first
+// rule that holds, with one sentence that says why and from which file, and a patch to copy where
+// the test is at fault. It reads the evidence and nothing else, so a run triages again offline;
+// it changes no test and opens no PR. One rule reads less than A§5.7 has it: an unmatched request
+// is the environment's only when the failure is about that request, since an App polls endpoints
+// nobody recorded, in every step.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import type { Exchange } from '../contracts.ts'
+import { hasRole, suggest } from '../engine/tree.ts'
+import type { Role, ViewNode } from '../engine/types.ts'
+import { type ErrorCode, TurtleError } from '../errors.ts'
+import type { CaseFailure } from '../evidence.ts'
+import type { RunRecord } from './reporter.ts'
+import { traceMd } from './trace.ts'
+
+export type Category = 'app' | 'test' | 'environment' | 'undecided'
+
+export interface Triage {
+  category: Category
+  /** One sentence: what decided it, and from which evidence */
+  reason: string
+  /** Code to copy, where the test is at fault: the locator for a node like the one not found, or
+   *  an entry for the interrupt registry. null for none */
+  patch: string | null
+}
+
+/** What triage reads of a failure: case.json's as run.json has it, with what the md expects of
+ *  its step. Its reasons name run.json, which has a failure Playwright alone saw as well */
+export type Failure = CaseFailure & { expect: string | null }
+
+/** The codes that say the device or the tunnel is out of reach, whatever the case does */
+const ENVIRONMENT: ReadonlySet<ErrorCode> = new Set([
+  'DEVICE_NOT_READY',
+  'TUNNEL_UNREACHABLE',
+  'UNMATCHED_REQUEST',
+])
+
+/** A screen read back from its text tree, with each node's line, its place and box aside */
+interface Screen {
+  roots: ViewNode[]
+  said: Map<ViewNode, string>
+}
+
+/** What a failed step left */
+interface Evidence {
+  before?: Screen
+  after?: Screen
+  exchanges: Exchange[]
+  logs?: string
+}
+
+const LINE = /^( *)#n\d+ (.*) \((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)$/
+/** A text in JSON's quotes, a field with one, or a word */
+const TOKEN = /"(?:[^"\\]|\\.)*"|(?:label|value|placeholder)="(?:[^"\\]|\\.)*"|\S+/g
+
+/** Text in JSON's quotes, as toText() writes it: escapeInvisible() writes a character past U+FFFF
+ *  as \u{…}, which JSON does not read */
+const unquote = (quoted: string): string =>
+  JSON.parse(
+    quoted.replace(/\\(u\{([0-9A-F]+)\}|.)/g, (all, _escape, hex: string | undefined) =>
+      hex === undefined ? all : String.fromCodePoint(parseInt(hex, 16)),
+    ),
+  ) as string
+
+/** A string literal() wrote in single quotes, from inside them: JSON's escapes, save that " is
+ *  bare and ' is escaped */
+const unliteral = (body: string): string =>
+  unquote(
+    `"${body.replace(/\\(.)|"/g, (all, escaped: string | undefined) =>
+      escaped === "'" ? "'" : escaped !== undefined ? all : '\\"',
+    )}"`,
+  )
+
+/** The tree toText() wrote, as nodes again: those it left out are not there, their children in
+ *  their place */
+function parseTree(text: string): Screen {
+  const roots: ViewNode[] = []
+  const said = new Map<ViewNode, string>()
+  const open: { node: ViewNode; depth: number }[] = []
+  for (const line of text.split('\n')) {
+    const match = LINE.exec(line)
+    if (match === null) continue
+    const [, indent = '', description = '', x, y, width, height] = match
+    const [type = '', ...tokens] = description.match(TOKEN) ?? []
+    const node: ViewNode = {
+      type,
+      isVisible: true,
+      isEnabled: true,
+      bounds: { x: Number(x), y: Number(y), width: Number(width), height: Number(height) },
+      children: [],
+      raw: {},
+    }
+    for (const token of tokens) {
+      if (token.startsWith('"')) node.text = unquote(token)
+      else if (token.startsWith('label=')) node.label = unquote(token.slice(6))
+      else if (token.startsWith('value=')) node.value = unquote(token.slice(6))
+      else if (token.startsWith('placeholder=')) node.placeholder = unquote(token.slice(12))
+      else if (token.startsWith('id=')) node.identifier = token.slice(3)
+      else if (token === 'hidden') node.isVisible = false
+      else if (token === 'disabled') node.isEnabled = false
+      else if (token === 'clickable') node.raw = { clickable: true }
+      else if (token === 'checked') node.isChecked = true
+      else if (token === 'selected') node.isSelected = true
+      else if (token === 'focused') node.isFocused = true
+    }
+    const depth = indent.length / 2
+    while ((open.at(-1)?.depth ?? -1) >= depth) open.pop()
+    ;(open.at(-1)?.node.children ?? roots).push(node)
+    open.push({ node, depth })
+    said.set(node, description)
+  }
+  return { roots, said }
+}
+
+function readEvidence(stepDir: string | undefined): Evidence {
+  const read = (name: string) =>
+    stepDir !== undefined && existsSync(join(stepDir, name))
+      ? readFileSync(join(stepDir, name), 'utf8')
+      : undefined
+  const [before, after, net] = [read('tree.before.txt'), read('tree.after.txt'), read('net.jsonl')]
+  return {
+    ...(before !== undefined && { before: parseTree(before) }),
+    ...(after !== undefined && { after: parseTree(after) }),
+    exchanges: (net ?? '')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Exchange),
+    logs: read('logs.txt'),
+  }
+}
+
+const preorder = (nodes: ViewNode[]): ViewNode[] =>
+  nodes.flatMap((node) => [node, ...preorder(node.children)])
+
+const clickable = (node: ViewNode) => node.raw?.clickable === true
+
+const firstLine = (text: string) => text.split('\n')[0]!.trim()
+
+/** A value as a matcher's message shows it */
+const shown = (value: string | number | null) =>
+  typeof value === 'string' ? JSON.stringify(value) : String(value)
+
+const where = ({ request }: Exchange) => `${request.method} ${request.host}${request.path}`
+
+/** The detail of an answer tunnel made itself, an error's: {"detail": "…"} */
+const detailOf = ({ response }: Exchange): string => {
+  const detail = (response?.body as { detail?: unknown } | null | undefined)?.detail
+  return typeof detail === 'string' ? detail : ''
+}
+
+/** tunnel's answer when the server is out of its reach: refused, unresolved, timed out (core.ts) */
+const unreachable = (exchange: Exchange) =>
+  exchange.response?.status === 502 && detailOf(exchange).startsWith('Could not reach ')
+
+const pattern = (glob: string) =>
+  new RegExp(
+    `^${glob
+      .split('*')
+      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('.*')}$`,
+  )
+
+/** Whether a rule key, METHOD:[host]/path with * anywhere, matches the request as tunnel matches
+ *  it: a key without a host is for every host */
+function keyMatches(key: string, { request }: Exchange): boolean {
+  const match = /^([A-Za-z]+):([^/]*)(\/.*)$/.exec(key)
+  if (match === null) return false
+  const [, method = '', authority = '', path = ''] = match
+  const host = authority.replace(/:\d+$/, '').toLowerCase()
+  return (
+    request.method.toUpperCase() === method.toUpperCase() &&
+    (host === '' || pattern(host).test(request.host.toLowerCase())) &&
+    pattern(path).test(request.path)
+  )
+}
+
+/** The request a network matcher read: its seq, or the newest its key matches in the step */
+function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefined {
+  const match = /^net\.request\((?:'((?:[^'\\]|\\.)*)'|(\d+))\)$/.exec(locator)
+  if (match === null) return undefined
+  const [, key, seq] = match
+  if (seq !== undefined) return exchanges.find((exchange) => exchange.seq === Number(seq))
+  return exchanges.filter((exchange) => keyMatches(unliteral(key!), exchange)).at(-1)
+}
+
+/** The exception a crash in the App's log names: the line after FATAL EXCEPTION and its process */
+function crashIn(logs: string | undefined): string | undefined {
+  const lines = logs?.split('\n') ?? []
+  const at = lines.findIndex((line) => line.includes('FATAL EXCEPTION'))
+  if (at === -1) return undefined
+  const named = lines.slice(at + 1).find((line) => !line.includes('Process: ') && line.trim())
+  return named?.replace(/^.*?AndroidRuntime:\s*/, '') ?? 'FATAL EXCEPTION'
+}
+
+// Dialogs. The device reads the window in front and the system's bars: with a dialog up, the
+// dialog's window is read and the App's behind it is not. So a dialog is a window that floats, a
+// margin either side of it, or a sheet under a scrim, a clickable thing with no text at the top
+// of its window that what follows covers; and Braze's in-app message, which Braze draws over the
+// page in the App's own window
+
+/** A dialog on a screen */
+interface Dialog {
+  /** Its window's root, or Braze's view */
+  node: ViewNode
+  /** Its node is the root of a window, whose id is the platform's content frame */
+  window: boolean
+  /** What it says, in order, and the buttons it has */
+  texts: ViewNode[]
+  buttons: { node: ViewNode; text: string }[]
+}
+
+const BRAZE = 'com_braze_inappmessage_'
+
+/** The text of a button: its own, or its label, or the texts inside it */
+const buttonText = (node: ViewNode): string =>
+  node.text ||
+  node.label ||
+  preorder(node.children)
+    .flatMap((child) => child.text ?? [])
+    .join(' ')
+
+function dialogOf(node: ViewNode, window: boolean, scrim?: ViewNode): Dialog {
+  const texts: ViewNode[] = []
+  const buttons: Dialog['buttons'] = []
+  const visit = (current: ViewNode): void => {
+    if (current === scrim) return
+    const text = current !== node && clickable(current) ? buttonText(current) : ''
+    if (text !== '') {
+      buttons.push({ node: current, text })
+      return
+    }
+    if (current.text) texts.push(current)
+    current.children.forEach(visit)
+  }
+  visit(node)
+  return { node, window, texts, buttons }
+}
+
+/** A sheet's scrim in a window: what spans the top of it, clickable, with no text, and has
+ *  something after it */
+function scrimIn(root: ViewNode): ViewNode | undefined {
+  const { x, y, width } = root.bounds
+  for (const parent of preorder([root])) {
+    const scrim = parent.children.find(
+      (child, i) =>
+        i < parent.children.length - 1 &&
+        clickable(child) &&
+        child.bounds.x === x &&
+        child.bounds.y === y &&
+        child.bounds.width === width &&
+        preorder([child]).every((node) => !node.text),
+    )
+    if (scrim !== undefined) return scrim
+  }
+  return undefined
+}
+
+function dialogsIn({ roots }: Screen): Dialog[] {
+  const width = Math.max(...roots.map(({ bounds }) => bounds.x + bounds.width))
+  const dialogs: Dialog[] = []
+  for (const root of roots) {
+    const floats = root.bounds.x > 0 && root.bounds.x + root.bounds.width < width
+    const scrim = floats ? undefined : scrimIn(root)
+    if ((floats && preorder([root]).some((node) => node.text)) || scrim !== undefined) {
+      dialogs.push(dialogOf(root, true, scrim))
+    }
+  }
+  const braze = (nodes: ViewNode[]): void => {
+    for (const node of nodes) {
+      if (node.identifier?.startsWith(BRAZE)) dialogs.push(dialogOf(node, false))
+      else braze(node.children)
+    }
+  }
+  braze(roots)
+  return dialogs
+}
+
+/** What tells a dialog from another */
+const signature = ({ node, texts, buttons }: Dialog) =>
+  JSON.stringify([node.identifier, texts.map(({ text }) => text), buttons.map(({ text }) => text)])
+
+/** The words of a button that turns a dialog down */
+const DECLINE =
+  /^(not now|maybe later|later|cancel|close|dismiss|skip|no,? thanks|not interested|×|✕)$/i
+
+/** An entry for the registry that gets rid of the dialog: found by the outermost id in it that is
+ *  the screen's alone, not its window's, else by its first text; turned down by its button that
+ *  says so, else by BACK */
+function entryFor(dialog: Dialog, { roots }: Screen): string | null {
+  const nodes = preorder(roots)
+  const once = (id: string) => nodes.filter((node) => node.identifier === id).length === 1
+  const inside = preorder([dialog.node]).filter((node) => !(dialog.window && node === dialog.node))
+  const sign = inside.find((node) => node.identifier && once(node.identifier)) ?? dialog.texts[0]
+  const when = sign && suggest(roots, sign)
+  if (sign === undefined || when === undefined) return null
+  const decline = dialog.buttons.find(({ text }) => DECLINE.test(text.trim()))
+  const button =
+    decline &&
+    (suggest(roots, decline.node) ??
+      preorder(decline.node.children)
+        .filter((node) => node.text)
+        .map((node) => suggest(roots, node))
+        .find((suggestion) => suggestion !== undefined))
+  const name =
+    sign.identifier?.replaceAll('_', '-').toLowerCase() ??
+    (sign.text ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40)
+  return [
+    '{',
+    `  name: '${name || 'dialog'}',`,
+    `  when: (s) => s.${when.code},`,
+    `  handle: (_, s) => ${button ? `s.${button.code}.tap()` : "s.pressButton('BACK')"},`,
+    '},',
+  ].join('\n')
+}
+
+/** What a dialog says, for the reason: its title, its body and its buttons */
+function dialogText({ texts, buttons }: Dialog): string {
+  const quote = (text: string) =>
+    JSON.stringify(text.length > 120 ? `${text.slice(0, 120)}…` : text)
+  const [title, ...body] = texts.map(({ text }) => text!)
+  const parts = [
+    ...(title === undefined ? [] : [`标题 ${quote(title)}`]),
+    ...(body.length === 0 ? [] : [`正文 ${quote(body.join(' '))}`]),
+    ...(buttons.length === 0 ? [] : [`按钮 ${buttons.map(({ text }) => quote(text)).join('、')}`]),
+  ]
+  return parts.length === 0 ? '里面没有能读的文字' : parts.join('，')
+}
+
+// Similar nodes: what a locator that found nothing was after, and the nodes on the screen like it
+
+interface Target {
+  /** An id is compared with ids, anything else with what a node says */
+  by: 'id' | 'text'
+  value: string
+  role?: Role
+}
+
+/** What the last call of a locator's code looks for, where it is a string: not a RegExp */
+function targetOf(locator: string): Target | undefined {
+  const last = [...locator.matchAll(/getBy(TestId|Text|Role|Label|Placeholder)\(/g)].at(-1)
+  if (last === undefined) return undefined
+  const args = locator.slice(last.index + last[0].length)
+  const first = /^'((?:[^'\\]|\\.)*)'/.exec(args)
+  if (first === null) return undefined
+  const value = unliteral(first[1]!)
+  if (last[1] === 'TestId') return { by: 'id', value }
+  if (last[1] !== 'Role') return { by: 'text', value }
+  const name = /^, \{ name: '((?:[^'\\]|\\.)*)' \}/.exec(args.slice(first[0].length))
+  return name === null ? undefined : { by: 'text', value: unliteral(name[1]!), role: value as Role }
+}
+
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      next[j] = Math.min(
+        row[j]! + 1,
+        next[j - 1]! + 1,
+        row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      )
+    }
+    row = next
+  }
+  return row[b.length]!
+}
+
+/** How a node is like the target, and how far off: undefined for not alike. Text a letter in five
+ *  off; an id, which is a name someone gave, a letter in three */
+function likeness(target: Target, node: ViewNode): { distance: number; how: string } | undefined {
+  const loose = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim()
+  if (target.by === 'id') {
+    const id = node.identifier
+    if (id === undefined) return undefined
+    if (id === target.value) return { distance: 0, how: 'id 相同' }
+    const bare = (text: string) => text.toLowerCase().replace(/[_-]/g, '')
+    if (bare(id) === bare(target.value)) return { distance: 0, how: 'id 只差大小写或下划线' }
+    const d = distance(id.toLowerCase(), target.value.toLowerCase())
+    const most = Math.floor(Math.max(id.length, target.value.length) / 3)
+    return d <= most ? { distance: d, how: `id 的编辑距离是 ${d}` } : undefined
+  }
+  const said = [node.text, node.label, node.value, node.placeholder].filter((text) => text)
+  let best: { distance: number; how: string } | undefined
+  for (const text of said as string[]) {
+    if (text === target.value) return { distance: 0, how: '文字相同' }
+    if (loose(text) === loose(target.value)) {
+      best = { distance: 0, how: '文字只差大小写或空白' }
+      continue
+    }
+    const d = distance(loose(text), loose(target.value))
+    const most = Math.floor(Math.max(text.length, target.value.length) / 5)
+    if (d <= most && (best === undefined || d < best.distance)) {
+      best = { distance: d, how: `文字的编辑距离是 ${d}` }
+    }
+  }
+  return best
+}
+
+/** The visible node most like the target: of its role first, if it names one */
+function mostLike(target: Target, { roots }: Screen) {
+  const ranked = preorder(roots)
+    .filter((node) => node.isVisible)
+    .flatMap((node, order) => {
+      const like = likeness(target, node)
+      if (like === undefined) return []
+      const role = target.role === undefined || hasRole(node, target.role) ? 0 : 1
+      return [{ node, like, rank: [role, like.distance, order] }]
+    })
+  ranked.sort(
+    (a, b) => a.rank[0]! - b.rank[0]! || a.rank[1]! - b.rank[1]! || a.rank[2]! - b.rank[2]!,
+  )
+  return ranked[0]
+}
+
+const verdict = (category: Category, reason: string, patch: string | null = null): Triage => ({
+  category,
+  reason,
+  patch,
+})
+
+/** The rules of A§5.7, in order: the first that holds decides */
+export function triage(failure: Failure, stepDir: string | undefined): Triage {
+  const { code, message, tier0, data } = failure
+  const evidence = readEvidence(stepDir)
+  const { exchanges, after } = evidence
+
+  // The environment
+  if (code !== null && ENVIRONMENT.has(code)) {
+    return verdict('environment', `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`)
+  }
+  const read = tier0 && requestRead(tier0.locator, exchanges)
+  if (read?.unmatched) {
+    return verdict(
+      'environment',
+      `${tier0!.matcher} 读的请求 ${where(read)}（seq ${read.seq}）没有规则也没有录制，tunnel 回了 ${read.response?.status}（net.jsonl）`,
+    )
+  }
+  const cut = exchanges.filter(unreachable)
+  if (cut.length > 0) {
+    const hosts = [...new Set(cut.map(({ request }) => request.host))].join('、')
+    return verdict(
+      'environment',
+      `tunnel 连不上上游 ${hosts}：这一步有 ${cut.length} 个请求回了 502 "Could not reach"（net.jsonl）`,
+    )
+  }
+
+  // The App
+  const crash = crashIn(evidence.logs)
+  if (crash !== undefined) {
+    return verdict('app', `App 崩溃了：logs.txt 里有 FATAL EXCEPTION（${crash}）`)
+  }
+  const { bundleId, foreground } = failure
+  if (bundleId !== undefined && foreground !== undefined && foreground !== bundleId) {
+    return verdict(
+      'app',
+      `失败时前台是 ${foreground}，不是被测的 ${bundleId}（run.json）：App 退到了后台，或者进程没了`,
+    )
+  }
+  const failing = exchanges.find(
+    (exchange) =>
+      (exchange.response?.status ?? 0) >= 500 &&
+      exchange.matched_by === null &&
+      !detailOf(exchange).startsWith('Failed to answer '),
+  )
+  if (failing !== undefined) {
+    return verdict(
+      'app',
+      `${where(failing)} 回了 ${failing.response!.status}，是真实后端的回应，不是场景规则造的（net.jsonl，seq ${failing.seq}）`,
+    )
+  }
+
+  // The test
+  if (after !== undefined) {
+    const before = new Set(evidence.before ? dialogsIn(evidence.before).map(signature) : [])
+    const dialog = dialogsIn(after).find((one) => !before.has(signature(one)))
+    if (dialog !== undefined) {
+      return verdict(
+        'test',
+        `这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：${dialogText(dialog)}`,
+        entryFor(dialog, after),
+      )
+    }
+  }
+  if (code === 'STEP_MISMATCH' || code === 'AMBIGUOUS_LOCATOR') {
+    return verdict('test', `失败码是 ${code}（run.json），是用例自己的问题：${firstLine(message)}`)
+  }
+  const kind = tier0?.kind ?? data?.kind
+  const locator = tier0?.locator ?? (typeof data?.locator === 'string' ? data.locator : undefined)
+  if (kind === 'not-found' && locator !== undefined && !locator.startsWith('net.')) {
+    const target = targetOf(locator)
+    const like = target && after && mostLike(target, after)
+    if (like) {
+      const suggestion = suggest(after!.roots, like.node)
+      return verdict(
+        'test',
+        `${locator} 没找到，tree.after.txt 里有相似的节点 ${after!.said.get(like.node)}（${like.like.how}）`,
+        suggestion && `// 原来：screen.${locator}\nscreen.${suggestion.code}`,
+      )
+    }
+    return verdict(
+      'undecided',
+      `${locator} 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断`,
+    )
+  }
+
+  // Undecided
+  if (tier0?.kind === 'mismatch') {
+    const { matcher, expected, actual } = tier0
+    const seen = tier0.locator.startsWith('net.')
+      ? `请求 ${tier0.locator} 实际是 ${shown(actual)}`
+      : `屏幕上是 ${shown(actual)}`
+    const wanted =
+      failure.expect === null
+        ? `${matcher} 期望 ${shown(expected)}（见 run.json 的 tier0）`
+        : `md 期望 ${failure.expect}（${matcher} 比的是 ${shown(expected)}，见 run.json 的 tier0）`
+    return verdict('undecided', `${seen}，${wanted}，是 App 改了还是 md 过时，由作者判断`)
+  }
+  return verdict(
+    'undecided',
+    `规则判断不了：${code ?? '没有失败码'}，${firstLine(message)}（run.json），由作者看证据`,
+  )
+}
+
+/** Where a failure in step `step` of the case whose evidence is in `dir` left the step's: none
+ *  for a failure outside every step */
+export const stepDirOf = (runDir: string, dir: string, step: number | null): string | undefined =>
+  step === null ? undefined : join(runDir, dir, `step-${step}`)
+
+/** The newest run under runs/ with a run.json: their names sort as they started */
+function lastRun(runs: string): string {
+  const named = existsSync(runs)
+    ? readdirSync(runs, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && existsSync(join(runs, entry.name, 'run.json')))
+        .map(({ name }) => name)
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    : []
+  const last = named.at(-1)
+  if (last === undefined) {
+    throw new TurtleError('USAGE', `no run in ${runs} has a run.json`, {
+      hint: 'turtle run writes one in its directory under runs/',
+    })
+  }
+  return join(runs, last)
+}
+
+/** turtle triage's summary of a run: each failure, its category, why, and a patch */
+export interface TriageSummary {
+  runDir: string
+  trace: string
+  failures: {
+    id: string
+    project: string
+    step: number | null
+    category: Category
+    reason: string
+    patch: string | null
+  }[]
+}
+
+/** turtle triage <run> | --last: each failure of a run triaged again, from the evidence alone;
+ *  run.json's failures get it, and trace.md is written again. `cwd` is where turtle.config.ts is */
+export function triageRun(
+  args: string[],
+  { last = false }: { last?: boolean },
+  { cwd }: { cwd: string },
+): { data: TriageSummary; text: string } {
+  if (args.length + (last ? 1 : 0) !== 1) {
+    throw new TurtleError('USAGE', 'turtle triage takes a run directory, or --last', {
+      hint: 'turtle triage --last triages the newest run under runs/',
+    })
+  }
+  const runDir = last ? lastRun(join(cwd, 'runs')) : resolve(cwd, args[0]!)
+  const file = join(runDir, 'run.json')
+  if (!existsSync(file)) {
+    throw new TurtleError('USAGE', `${relative(cwd, runDir)} has no run.json`, {
+      hint: 'turtle triage takes a directory turtle run wrote under runs/',
+    })
+  }
+  const run = JSON.parse(readFileSync(file, 'utf8')) as RunRecord
+  for (const { dir, failure } of run.cases) {
+    if (failure !== null) failure.triage = triage(failure, stepDirOf(runDir, dir, failure.step))
+  }
+  const trace = join(runDir, 'trace.md')
+  writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`)
+  writeFileSync(trace, traceMd({ ...run, runDir }, cwd))
+
+  const failures = run.cases.flatMap(({ id, project, failure }) =>
+    failure === null ? [] : [{ id, project, step: failure.step, ...failure.triage }],
+  )
+  const lines = failures.flatMap(({ id, project, step, category, reason, patch }) => [
+    `${id} ${project} ${step === null ? 'outside its steps' : `step ${step}`}: ${category}`,
+    `  ${reason}`,
+    ...(patch === null ? [] : patch.split('\n').map((line) => `    ${line}`)),
+  ])
+  lines.push(`trace.md: ${relative(cwd, trace)}`)
+  return { data: { runDir, trace, failures }, text: `${lines.join('\n')}\n` }
+}

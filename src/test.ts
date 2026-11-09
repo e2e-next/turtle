@@ -257,6 +257,8 @@ const playwright = mobilewright.extend<Fixtures>({
       logs: async (since) => appLog(adb, await serialOf(adb, device.id), bundleId!, since),
       ...(net && { redactor: () => net.redaction() }),
       screenshot: () => screen.screenshot(),
+      bundleId,
+      foreground: async () => (await device.getForegroundApp()).bundleId,
     }
     const step = createStep({
       id,
