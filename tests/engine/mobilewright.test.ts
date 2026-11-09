@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Locator as MwLocator } from '@mobilewright/core'
-import { wrap } from '../../src/engine/mobilewright.ts'
+import { wrap, wrapApp } from '../../src/engine/mobilewright.ts'
 import type { Locator } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
@@ -317,4 +317,34 @@ test('a device gets one façade, and one hook, however often it is wrapped', asy
   const { device } = await fakeDevice(SETTINGS)
 
   assert.equal(wrap({ device }), wrap({ device }))
+})
+
+test('so does a stand-in that hands on to the device: the hook is one per driver', async () => {
+  const { device } = await fakeDevice(SETTINGS)
+
+  assert.equal(wrap({ device: new Proxy(device, {}) }), wrap({ device }))
+})
+
+test('app.launch() stops the App first, then starts it with its launch activity', async () => {
+  const { driver, device } = await fakeDevice(SETTINGS)
+
+  await wrapApp(device, { bundleId: 'com.example.app', launchActivity: '.Login' }).launch()
+
+  assert.deepEqual(driver.calls, [
+    ['terminateApp', 'com.example.app'],
+    ['launchApp', 'com.example.app', { activity: '.Login' }],
+  ])
+})
+
+test('app.terminate() stops the App, and app.deeplink() opens the URL', async () => {
+  const { driver, device } = await fakeDevice(SETTINGS)
+  const app = wrapApp(device, { bundleId: 'com.example.app' })
+
+  await app.terminate()
+  await app.deeplink('example://list')
+
+  assert.deepEqual(driver.calls, [
+    ['terminateApp', 'com.example.app'],
+    ['openUrl', 'example://list'],
+  ])
 })

@@ -1,7 +1,7 @@
 // A Mobilewright driver that plays synthetic trees back, so that the engine is tested against
 // Mobilewright's own Device, Screen and Locator rather than mocks of them. Read n returns the nth
 // tree given, and the last one from then on. Every other call is recorded and does nothing, save
-// what a test makes a tap do.
+// what a test makes a tap do, and a launch, which brings the App to the foreground.
 import { Device } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import type { ViewNode } from '../../src/engine/types.ts'
@@ -14,6 +14,8 @@ export class FakeDriver {
   /** What a tap does to the screen: show() the screen behind a dialog, say */
   onTap: (() => void) | undefined
   #trees: ViewNode[][]
+  /** The App launched last, which Mobilewright waits to see in the foreground */
+  #foreground = ''
 
   constructor(...trees: ViewNode[][]) {
     this.#trees = trees
@@ -61,6 +63,23 @@ export class FakeDriver {
 
   async getScreenSize() {
     return { width: 1080, height: 2400, scale: 1 }
+  }
+
+  async launchApp(bundleId: string, opts?: object) {
+    this.calls.push(['launchApp', bundleId, opts])
+    this.#foreground = bundleId
+  }
+
+  async terminateApp(bundleId: string) {
+    this.calls.push(['terminateApp', bundleId])
+  }
+
+  async getForegroundApp() {
+    return { bundleId: this.#foreground }
+  }
+
+  async openUrl(url: string) {
+    this.calls.push(['openUrl', url])
   }
 }
 

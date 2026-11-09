@@ -44,6 +44,10 @@ export interface TurtleMetadata {
 
 const PLATFORMS: readonly string[] = ['android', 'ios']
 
+/** Playwright's 30 s is a web page's: a mobile case starts with a cold start of the App, which
+ *  alone takes 15 to 20 s on the emulator it was measured on (spike-notes §2) */
+const CASE_TIMEOUT = 300_000
+
 function invalid(message: string, hint?: string): TurtleError {
   return new TurtleError('CONFIG_INVALID', message, { hint })
 }
@@ -108,7 +112,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     // Playwright empties its outputDir at the start of every run: a directory of its own
     outputDir: resolve(runs, 'test-results'),
     workers: 1,
-    timeout: timeouts.case,
+    timeout: timeouts.case ?? CASE_TIMEOUT,
     expect: { timeout: timeouts.expect },
     use: { actionTimeout: timeouts.action },
     metadata: { turtle },

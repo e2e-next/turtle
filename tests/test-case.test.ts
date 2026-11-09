@@ -1,0 +1,250 @@
+// test.case, step and the fixtures, as far as they are turtle's own: what test.case hands
+// Playwright, what step does with the md, and what the fixtures are made of. Playwright is a fake
+// that records what it is handed; the run on a device is the pilot's.
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { parseCase } from '../src/case/load.ts'
+import type { TurtleMetadata } from '../src/config.ts'
+import { TurtleError } from '../src/errors.ts'
+import {
+  agent,
+  caseIdOf,
+  createStep,
+  declareCase,
+  facadeFirst,
+  launchTarget,
+  loadInterrupts,
+  readCase,
+} from '../src/test.ts'
+
+const MD = `---
+id: DEMO-001
+title: 合成用例
+tags: [demo, p0]
+---
+## 前置
+- 账号已登录
+
+## 步骤
+1. 点底部导航的 "Home"
+   期望：页面标题是 "Home"
+2. 点 "Alpha" 这一行
+3. 点左上角的返回按钮
+`
+
+/** A new directory with the files in it */
+function dirWith(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-test-'))
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content)
+  return dir
+}
+
+/** test.case on a Playwright that records what it is handed */
+function declare(dir: string, id: string, fn: () => Promise<void> = async () => {}) {
+  const declared: unknown[][] = []
+  declareCase((...args) => declared.push(args), dir, id, fn)
+  return declared
+}
+
+/** A failure with this code, for assert.throws and assert.rejects */
+function failsWith(code: string, data?: unknown) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, code)
+    if (data !== undefined) assert.deepEqual(error.data, data)
+    return true
+  }
+}
+
+test('test.case hands Playwright the id and the md title, the md tags, and the id to find the md by', () => {
+  const [call] = declare(dirWith({ 'DEMO-001.md': MD }), 'DEMO-001')
+
+  assert.deepEqual(call?.slice(0, 2), [
+    'DEMO-001 合成用例',
+    { tag: ['@demo', '@p0'], annotation: { type: 'turtle.case', description: 'DEMO-001' } },
+  ])
+})
+
+test("the case's function goes to Playwright as it is, which reads the fixtures off its parameters", () => {
+  const fn = async () => {}
+
+  const [call] = declare(dirWith({ 'DEMO-001.md': MD }), 'DEMO-001', fn)
+
+  assert.equal(call?.[2], fn)
+})
+
+test('an md without a title or tags gives the id alone, and no tags', () => {
+  const bare = '---\nid: DEMO-002\n---\n## 步骤\n1. 点 "Home"\n'
+
+  const [call] = declare(dirWith({ 'DEMO-002.md': bare }), 'DEMO-002')
+
+  assert.deepEqual(call?.slice(0, 2), [
+    'DEMO-002',
+    { tag: [], annotation: { type: 'turtle.case', description: 'DEMO-002' } },
+  ])
+})
+
+test('a case without its md is CASE_NOT_FOUND as Playwright collects, and nothing is declared', () => {
+  const dir = dirWith({ 'DEMO-001.md': MD })
+  const declared: unknown[][] = []
+  const record = (...args: unknown[]) => void declared.push(args)
+
+  assert.throws(
+    () => declareCase(record, dir, 'DEMO-404', async () => {}),
+    failsWith('CASE_NOT_FOUND', { case: 'DEMO-404', file: join(dir, 'DEMO-404.md') }),
+  )
+  assert.deepEqual(declared, [])
+})
+
+test('without the cases directory turtle.config.ts sets, test.case is CASE_NOT_FOUND', () => {
+  assert.throws(() => readCase(undefined, 'DEMO-001'), failsWith('CASE_NOT_FOUND'))
+})
+
+test('the fixtures find the case by the annotation test.case added', () => {
+  const annotations = [
+    { type: 'device.id', description: 'emulator-5554' },
+    { type: 'turtle.case', description: 'DEMO-001' },
+  ]
+
+  assert.equal(caseIdOf(annotations), 'DEMO-001')
+  assert.throws(() => caseIdOf([{ type: 'device.id' }]), failsWith('CASE_NOT_FOUND'))
+})
+
+/** step() on the md above, with a fake hook and a fake test.step that records the titles it ran */
+function stepsOf(toStep?: string) {
+  const ran: string[] = []
+  const annotations: { type: string; description?: string }[] = []
+  const hook = { resets: 0, resetStep: () => void (hook.resets += 1) }
+  const step = createStep({
+    id: 'DEMO-001',
+    md: parseCase(MD),
+    hook,
+    toStep,
+    annotations,
+    run: async (title, body) => {
+      ran.push(title)
+      await body()
+    },
+  })
+  return { step, ran, annotations, hook }
+}
+
+test('step(n) is a Playwright step titled with the md sentence, and starts a step for the interrupts', async () => {
+  const { step, ran, hook } = stepsOf()
+  const done: number[] = []
+
+  await step(1, async () => void done.push(1))
+  await step(2, async () => void done.push(2))
+
+  assert.deepEqual(ran, ['1. 点底部导航的 "Home"', '2. 点 "Alpha" 这一行'])
+  assert.deepEqual(done, [1, 2])
+  assert.equal(hook.resets, 2)
+})
+
+test('a step the md does not have is STEP_MISMATCH, and nothing runs', async () => {
+  const { step, ran, hook } = stepsOf()
+
+  for (const n of [0, 4, -1, 1.5]) {
+    await assert.rejects(
+      step(n, async () => assert.fail(`step ${n} ran`)),
+      failsWith('STEP_MISMATCH', { case: 'DEMO-001', step: n, steps: 3 }),
+    )
+  }
+  assert.deepEqual(ran, [])
+  assert.equal(hook.resets, 0)
+})
+
+test('past TURTLE_TO_STEP a step returns without running, and one annotation says where it stopped', async () => {
+  const { step, ran, annotations } = stepsOf('1')
+
+  await step(1, async () => {})
+  await step(2, async () => assert.fail('step 2 ran'))
+  await step(3, async () => assert.fail('step 3 ran'))
+
+  assert.deepEqual(ran, ['1. 点底部导航的 "Home"'])
+  assert.deepEqual(annotations, [
+    { type: 'turtle.to-step', description: 'stopped after step 1 of 3' },
+  ])
+})
+
+test('TURTLE_TO_STEP does not hide a step the md does not have, nor stop a case that ends sooner', async () => {
+  await assert.rejects(
+    stepsOf('1').step(4, async () => {}),
+    failsWith('STEP_MISMATCH'),
+  )
+
+  const { step, ran, annotations } = stepsOf('9')
+  for (const n of [1, 2, 3]) await step(n, async () => {})
+  assert.equal(ran.length, 3)
+  assert.deepEqual(annotations, [])
+})
+
+test('agent.act() and agent.explore() fail at once with NO_EXECUTOR', () => {
+  assert.throws(() => agent.act('like the first profile'), failsWith('NO_EXECUTOR'))
+  assert.throws(() => agent.explore('the settings page'), failsWith('NO_EXECUTOR'))
+})
+
+test('the interrupt registry is what the file the config names exports, and empty without one', async () => {
+  const file = fileURLToPath(new URL('fixtures/interrupts.ts', import.meta.url))
+
+  const interrupts = await loadInterrupts(file)
+
+  assert.deepEqual(
+    interrupts.map(({ name }) => name),
+    ['rate-us', 'promo'],
+  )
+  assert.deepEqual(await loadInterrupts(undefined), [])
+})
+
+test('a registry file that exports no interrupts array is CONFIG_INVALID', async () => {
+  const dir = dirWith({ 'interrupts.mjs': 'export const registry = []\n' })
+
+  await assert.rejects(loadInterrupts(join(dir, 'interrupts.mjs')), failsWith('CONFIG_INVALID'))
+})
+
+test("the device fixture's value has the façade's members first, and the rest from Mobilewright's device", () => {
+  class MobilewrightDevice {
+    readonly id = 'emulator-5554'
+    get screen() {
+      return `the screen of ${this.id}`
+    }
+    startRecording() {
+      return `recording on ${this.id}`
+    }
+    info() {
+      return 'not the façade'
+    }
+  }
+  const info = () => ({ id: 'emulator-5554', platform: 'android' })
+
+  const device = facadeFirst({ info }, new MobilewrightDevice())
+  const { startRecording } = device
+
+  assert.equal(device.info, info)
+  assert.equal(device.screen, 'the screen of emulator-5554')
+  // Bound to Mobilewright's device, as its own fixtures call them
+  assert.equal(startRecording(), 'recording on emulator-5554')
+})
+
+test("the App is the project's bundleId, launched with the project's launchActivity", () => {
+  const turtle: TurtleMetadata = {
+    cases: '/e2e/cases',
+    runs: '/e2e/runs',
+    net: false,
+    projects: { 'android-emu': { launchActivity: '.Login' }, 'android-release': {} },
+  }
+
+  assert.deepEqual(launchTarget(turtle, 'android-emu', 'com.example.app'), {
+    bundleId: 'com.example.app',
+    launchActivity: '.Login',
+  })
+  assert.deepEqual(launchTarget(turtle, 'android-release', 'com.example.app'), {
+    bundleId: 'com.example.app',
+    launchActivity: undefined,
+  })
+  assert.throws(() => launchTarget(turtle, 'android-emu', undefined), failsWith('CONFIG_INVALID'))
+})

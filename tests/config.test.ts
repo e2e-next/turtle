@@ -83,7 +83,7 @@ test('a device by id', () => {
   })
 })
 
-test('left out: cases, tests and runs, no tunnel, and the timeouts Mobilewright and Playwright set', () => {
+test('left out: cases, tests and runs, no tunnel, a case timeout for a mobile App, and the rest Mobilewright and Playwright set', () => {
   const config = defineConfig({ projects: [PROJECT] })
 
   assert.equal(config.testDir, resolve('tests'))
@@ -96,7 +96,7 @@ test('left out: cases, tests and runs, no tunnel, and the timeouts Mobilewright 
   })
   assert.deepEqual(
     [config.timeout, config.expect?.timeout, config.use?.actionTimeout],
-    [undefined, undefined, undefined],
+    [300_000, undefined, undefined],
   )
 })
 

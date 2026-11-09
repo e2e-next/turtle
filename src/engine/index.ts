@@ -3,5 +3,5 @@
 export { test } from '@mobilewright/test'
 export { defineConfig } from 'mobilewright'
 export type { Hook } from './hook.ts'
-export { wrap, type Wrapped } from './mobilewright.ts'
+export { type AppTarget, wrap, wrapApp, type Wrapped } from './mobilewright.ts'
 export type * from './types.ts'

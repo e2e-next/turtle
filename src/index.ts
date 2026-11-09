@@ -1,4 +1,4 @@
-// The package: what turtle.config.ts and the tests import
+// The package: what turtle.config.ts, the cases and the interrupt registry import
 export { defineConfig } from './config.ts'
-// Mobilewright's own, until turtle's test with test.case and step
-export { test } from './engine/index.ts'
+export type { Interrupt } from './engine/index.ts'
+export { test } from './test.ts'

@@ -1,7 +1,7 @@
 // The façade (A§6.1): what cases, matchers and sessions call. Nothing of Mobilewright's appears in
 // it, so a case never names an engine type (A§2.2); the method names are Mobilewright's and
-// Playwright's. Only what is implemented is declared: App, Device.logs() and connect() come with
-// the tasks that need them.
+// Playwright's. Only what is implemented is declared: Device.logs(), connect() and the rest of App
+// come with the tasks that need them.
 
 /** Mobilewright's roles: one name for the widget types iOS and Android each report */
 export type Role =
@@ -144,6 +144,16 @@ export interface DeviceInfo {
 
 export interface Device {
   info(): DeviceInfo
+}
+
+/** The App under test, by the project's bundleId */
+export interface App {
+  /** A cold start: a running App is stopped first. With the project's launchActivity, which a
+   *  debug build with two LAUNCHER activities needs */
+  launch(): Promise<void>
+  terminate(): Promise<void>
+  /** Opens the URL on the device, for the App that handles it */
+  deeplink(url: string): Promise<void>
 }
 
 /**

@@ -8,10 +8,12 @@ import {
   type LocatorStrategy,
   type Screen as MwScreen,
 } from '@mobilewright/core'
+import { terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import { Hook } from './hook.ts'
 import type {
   ActionOptions,
+  App,
   Bounds,
   Device,
   DeviceInfo,
@@ -270,12 +272,14 @@ export interface Wrapped {
   hook: Hook
 }
 
-const wrapped = new WeakMap<MwDevice, Wrapped>()
+/** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
+ *  Mobilewright's (test.ts), on the same driver */
+const wrapped = new WeakMap<object, Wrapped>()
 
-/** The façade over a device Mobilewright connected. Once per device: a second hook would wrap the
+/** The façade over a device Mobilewright connected. Once per driver: a second hook would wrap the
  *  first, and count the trees the first one reuses as reads */
 export function wrap({ device }: { device: MwDevice }): Wrapped {
-  const known = wrapped.get(device)
+  const known = wrapped.get(device.driver)
   if (known !== undefined) return known
   const hook: Hook = new Hook(
     device.driver,
@@ -288,7 +292,7 @@ export function wrap({ device }: { device: MwDevice }): Wrapped {
     device: { info: () => info(device) },
     hook,
   }
-  wrapped.set(device, facade)
+  wrapped.set(device.driver, facade)
   return facade
 }
 
@@ -296,4 +300,23 @@ export function wrap({ device }: { device: MwDevice }): Wrapped {
 function info(device: MwDevice): DeviceInfo {
   const { session } = device as unknown as { session: { platform: DeviceInfo['platform'] } }
   return { id: device.id, platform: session.platform }
+}
+
+/** The App a project tests: its bundleId, and the activity it is launched with, if any */
+export interface AppTarget {
+  bundleId: string
+  launchActivity?: string
+}
+
+/** The façade over the App on a device Mobilewright connected */
+export function wrapApp(device: MwDevice, { bundleId, launchActivity }: AppTarget): App {
+  const terminate = () => terminateAppIfRunning(device, bundleId)
+  return {
+    async launch() {
+      await terminate()
+      await device.launchApp(bundleId, { activity: launchActivity })
+    },
+    terminate,
+    deeplink: (url) => device.openUrl(url),
+  }
 }
