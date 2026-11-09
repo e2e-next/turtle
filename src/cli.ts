@@ -6,6 +6,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import type { Writable } from 'node:stream'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { lint } from './case/lint.ts'
+import { type SyncOptions, sync } from './case/sync.ts'
 import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
@@ -81,6 +82,13 @@ const COMMANDS: readonly Command[] = [
     summary: '[paths]: check the case md files, all of the cases directory without paths',
     takesArgs: true,
     run: (_values, { deps, args }) => lint(args, deps),
+  },
+  {
+    name: 'sync',
+    summary: '--check | --accept [id]: whether each ts follows its md, or write the locks',
+    options: { check: { type: 'boolean' }, accept: { type: 'boolean' } },
+    takesArgs: true,
+    run: (values, { deps, args }) => sync(args, values as SyncOptions, deps),
   },
   {
     name: 'run',

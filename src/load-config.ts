@@ -9,6 +9,8 @@ import { TurtleError } from './errors.ts'
 
 /** What defineConfig returns, as far as the commands read it */
 export interface LoadedConfig {
+  /** Where the case files are, at any depth */
+  testDir: string
   metadata: { turtle: TurtleMetadata }
   projects: {
     name: string
