@@ -3,7 +3,6 @@
 // the façade in place of Mobilewright's screen and device.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import type { Screen as MwScreen } from '@mobilewright/core'
 import { type ParsedCase, parseCase } from './case/load.ts'
 import type { TurtleMetadata } from './config.ts'
@@ -11,13 +10,13 @@ import {
   type App,
   type AppTarget,
   type Device,
-  type Interrupt,
   test as mobilewright,
   type Screen,
   wrap,
   wrapApp,
 } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { loadInterrupts } from './interrupts.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -139,18 +138,6 @@ function noExecutor(call: string): never {
 export const agent: CaseFixtures['agent'] = {
   act: () => noExecutor('act'),
   explore: () => noExecutor('explore'),
-}
-
-/** The registry the file exports, and none without a file */
-export async function loadInterrupts(file: string | undefined): Promise<readonly Interrupt[]> {
-  if (file === undefined) return []
-  const { interrupts } = (await import(pathToFileURL(file).href)) as { interrupts?: unknown }
-  if (!Array.isArray(interrupts)) {
-    throw new TurtleError('CONFIG_INVALID', `${file} exports no interrupts array`, {
-      hint: 'export const interrupts: Interrupt[] = [ … ]',
-    })
-  }
-  return interrupts
 }
 
 /** Mobilewright's device behind the façade's members: what the device fixture hands on.

@@ -6,7 +6,6 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { parseCase } from '../src/case/load.ts'
 import type { TurtleMetadata } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
@@ -17,7 +16,6 @@ import {
   declareCase,
   facadeFirst,
   launchTarget,
-  loadInterrupts,
   readCase,
 } from '../src/test.ts'
 
@@ -186,24 +184,6 @@ test('TURTLE_TO_STEP does not hide a step the md does not have, nor stop a case 
 test('agent.act() and agent.explore() fail at once with NO_EXECUTOR', () => {
   assert.throws(() => agent.act('like the first profile'), failsWith('NO_EXECUTOR'))
   assert.throws(() => agent.explore('the settings page'), failsWith('NO_EXECUTOR'))
-})
-
-test('the interrupt registry is what the file the config names exports, and empty without one', async () => {
-  const file = fileURLToPath(new URL('fixtures/interrupts.ts', import.meta.url))
-
-  const interrupts = await loadInterrupts(file)
-
-  assert.deepEqual(
-    interrupts.map(({ name }) => name),
-    ['rate-us', 'promo'],
-  )
-  assert.deepEqual(await loadInterrupts(undefined), [])
-})
-
-test('a registry file that exports no interrupts array is CONFIG_INVALID', async () => {
-  const dir = dirWith({ 'interrupts.mjs': 'export const registry = []\n' })
-
-  await assert.rejects(loadInterrupts(join(dir, 'interrupts.mjs')), failsWith('CONFIG_INVALID'))
 })
 
 test("the device fixture's value has the façade's members first, and the rest from Mobilewright's device", () => {

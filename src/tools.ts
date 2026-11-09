@@ -57,6 +57,7 @@ export const TOOLS: readonly Tool[] = [
           description: 'What press presses',
         },
         url: { type: 'string', description: 'What deeplink opens' },
+        snapshot: { type: 'string', description: 'The snapshot launch puts back first' },
       },
       required: ['sessionId', 'action'],
       additionalProperties: false,
@@ -106,6 +107,7 @@ export const TOOLS: readonly Tool[] = [
       properties: {
         sessionId,
         scope: { type: 'string', description: 'A ref: capture only that part of the screen' },
+        output: { type: 'string', description: 'Where to save it: in the session by default' },
       },
       required: ['sessionId'],
       additionalProperties: false,

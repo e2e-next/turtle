@@ -1,0 +1,114 @@
+// A session is files, not a process (spec, revision 1): .turtle/sessions/<id>/ in the directory of
+// turtle.config.ts holds session.json, what each call needs to reach the device, and refs.json,
+// the refs of the last observe. The device keeps the rest of the state itself.
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
+import type { Suggestion } from '../engine/tree.ts'
+import { TurtleError } from '../errors.ts'
+
+export interface Session {
+  id: string
+  /** The project of turtle.config.ts the session is on */
+  project: string
+  /** As mobilecli knows the device, and the serial adb knows it by, which is null off Android */
+  device: DeviceSpec & { serial: string | null }
+  /** The App and the interrupt registry, from the config as the session opened: a call reads them
+   *  here, since loading the config loads Playwright, which alone takes much of a call's budget */
+  app: AppTarget
+  interrupts: string | null
+  /** ISO 8601 */
+  startedAt: string
+  /** Of the outline the last observe sent: the next one sends none while the screen keeps it */
+  hash: string | null
+  /** ISO 8601, null while it is open */
+  closedAt: string | null
+}
+
+const sessions = (cwd: string) => join(cwd, '.turtle', 'sessions')
+
+export const sessionDir = (cwd: string, id: string) => join(sessions(cwd), id)
+
+const sessionFile = (cwd: string, id: string) => join(sessionDir(cwd, id), 'session.json')
+
+export function saveSession(cwd: string, session: Session): void {
+  writeFileSync(sessionFile(cwd, session.id), `${JSON.stringify(session, null, 2)}\n`)
+}
+
+export function createSession(
+  cwd: string,
+  opened: Omit<Session, 'id' | 'hash' | 'closedAt'>,
+): Session {
+  // Short, since an agent types it after every -s
+  const session: Session = {
+    id: randomBytes(3).toString('hex'),
+    ...opened,
+    hash: null,
+    closedAt: null,
+  }
+  mkdirSync(sessionDir(cwd, session.id), { recursive: true })
+  saveSession(cwd, session)
+  return session
+}
+
+/** Every session of the directory, open or closed, the oldest first */
+export function listSessions(cwd: string): Session[] {
+  if (!existsSync(sessions(cwd))) return []
+  return readdirSync(sessions(cwd))
+    .map((id) => JSON.parse(readFileSync(sessionFile(cwd, id), 'utf8')) as Session)
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+}
+
+const HINT = 'turtle session list lists the sessions; turtle session open opens one'
+
+/** The session `id` names, which has to be open unless `closed`; without an id, the one session
+ *  open, so that -s is only needed while more than one is */
+export function findSession(
+  cwd: string,
+  id: string | undefined,
+  { closed = false }: { closed?: boolean } = {},
+): Session {
+  if (id === undefined) {
+    const open = listSessions(cwd).filter((session) => session.closedAt === null)
+    if (open.length === 1) return open[0]!
+    const message =
+      open.length === 0
+        ? 'no session is open'
+        : `${open.length} sessions are open: name one with -s`
+    throw new TurtleError('SESSION_NOT_FOUND', message, {
+      hint: HINT,
+      data: { open: open.map((session) => session.id).sort() },
+    })
+  }
+  if (!existsSync(sessionFile(cwd, id))) {
+    throw new TurtleError('SESSION_NOT_FOUND', `no session ${id}`, { hint: HINT })
+  }
+  const session = JSON.parse(readFileSync(sessionFile(cwd, id), 'utf8')) as Session
+  if (session.closedAt !== null && !closed) {
+    throw new TurtleError('SESSION_NOT_FOUND', `session ${id} is closed`, { hint: HINT })
+  }
+  return session
+}
+
+const refsFile = (cwd: string, id: string) => join(sessionDir(cwd, id), 'refs.json')
+
+/** The refs of an observe, in place of the last one's */
+export function writeRefs(cwd: string, id: string, refs: Record<string, Suggestion>): void {
+  writeFileSync(refsFile(cwd, id), `${JSON.stringify(refs, null, 2)}\n`)
+}
+
+/** A ref of the last observe: one it did not give is STALE_REF */
+export function readRef(cwd: string, id: string, ref: string): Suggestion {
+  const refs: Record<string, Suggestion> = existsSync(refsFile(cwd, id))
+    ? JSON.parse(readFileSync(refsFile(cwd, id), 'utf8'))
+    : {}
+  const suggestion = refs[ref]
+  if (suggestion === undefined) {
+    throw new TurtleError('STALE_REF', `${ref} is not a ref of the last observe`, {
+      hint: `A ref lasts till the next observe: turtle observe -s ${id} reads the screen again`,
+      data: { ref },
+    })
+  }
+  return suggestion
+}

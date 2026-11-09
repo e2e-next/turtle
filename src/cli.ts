@@ -8,6 +8,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { type Adb, adb } from './engine/android.ts'
 import { EXIT_CODES, TurtleError } from './errors.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
+import type { ActParams, Deps as SessionDeps } from './session/ops.ts'
 import { type SnapshotOptions, snapshot } from './snapshot.ts'
 import { version } from './version.ts'
 
@@ -22,6 +23,10 @@ export interface CliDeps {
   adb: Adb
   /** Where turtle.config.ts is: the directory turtle runs in */
   cwd: string
+  /** How the session commands reach the device, and the mobilecli server they keep up: the real
+   *  ones unless a test fakes them */
+  driver?: SessionDeps['driver']
+  server?: SessionDeps['server']
 }
 
 /** What a command ends with, the same content twice: data for --json, and text for a person,
@@ -46,6 +51,27 @@ interface Command {
   ) => Output | Promise<Output>
 }
 
+/** The session commands' own module: it loads Mobilewright, which the commands without a device
+ *  do not wait for */
+const sessionOps = () => import('./session/ops.ts')
+
+/** -s, which names the session of a call */
+const SESSION = { session: { type: 'string', short: 's' } } as const
+
+/** The options of the session commands, as parsed */
+interface SessionOptions {
+  session?: string
+  project?: string
+  snapshot?: string
+  attach?: boolean
+  scope?: string
+  screenshot?: string
+  full?: boolean
+  attribute?: string
+  ai?: string
+  output?: string
+}
+
 const COMMANDS: readonly Command[] = [
   { name: 'agents', summary: 'print the guide for coding agents', run: agents },
   {
@@ -60,13 +86,15 @@ const COMMANDS: readonly Command[] = [
       project: { type: 'string' },
       'to-step': { type: 'string' },
       'stop-at-failure': { type: 'boolean' },
-      session: { type: 'string', short: 's' },
+      ...SESSION,
     },
-    // Playwright reports the run itself, on the terminal
-    run: (values, { json, deps }) => ({
-      data: run(values as RunOptions, { launch: deps.launch, json }),
-      text: '',
-    }),
+    run: async (values, { json, deps }) => {
+      const options = values as RunOptions
+      // Playwright reports the run itself, on the terminal
+      const runs = () => ({ data: run(options, { launch: deps.launch, json }), text: '' })
+      if (options.session === undefined) return runs()
+      return (await sessionOps()).recordRun(options, runs, deps)
+    },
   },
   {
     name: 'snapshot',
@@ -75,7 +103,107 @@ const COMMANDS: readonly Command[] = [
     takesArgs: true,
     run: (values, { deps, args }) => snapshot(args, values as SnapshotOptions, deps),
   },
+  {
+    name: 'session',
+    summary:
+      'open [--project p] [--snapshot name] [--attach] | list | close [-s S] | report [-s S]',
+    options: {
+      project: { type: 'string' },
+      snapshot: { type: 'string' },
+      attach: { type: 'boolean' },
+      ...SESSION,
+    },
+    takesArgs: true,
+    run: async (values, { deps, args: [action, ...rest] }) => {
+      const ops = await sessionOps()
+      const { session: sessionId, project, snapshot, attach } = values as SessionOptions
+      if (rest.length === 0) {
+        if (action === 'open') return ops.open({ project, snapshot, attach }, deps)
+        if (action === 'list') return ops.list(deps)
+        if (action === 'close') return ops.close({ sessionId }, deps)
+        if (action === 'report') return ops.report({ sessionId }, deps)
+      }
+      throw new TurtleError('USAGE', 'turtle session takes open, list, close or report', {
+        hint: USAGE_HINT,
+      })
+    },
+  },
+  {
+    name: 'observe',
+    summary:
+      '[-s S] [--scope eN] [--screenshot path] [--full]: the screen, as an outline with refs',
+    options: {
+      ...SESSION,
+      scope: { type: 'string' },
+      screenshot: { type: 'string' },
+      full: { type: 'boolean' },
+    },
+    run: async (values, { deps }) => {
+      const { session: sessionId, scope, screenshot, full } = values as SessionOptions
+      return (await sessionOps()).observe({ sessionId, scope, screenshot, full }, deps)
+    },
+  },
+  {
+    name: 'act',
+    summary:
+      '[-s S] tap <ref> | fill <ref> <text> | swipe [ref] <direction> | press <button> | back ' +
+      '| launch [--snapshot name] | deeplink <url>',
+    options: { ...SESSION, snapshot: { type: 'string' } },
+    takesArgs: true,
+    run: async (values, { deps, args }) => {
+      const { session: sessionId, snapshot } = values as SessionOptions
+      return (await sessionOps()).act({ sessionId, snapshot, ...actWords(args) }, deps)
+    },
+  },
+  {
+    name: 'expect',
+    summary:
+      '[-s S] <matcher> <ref> [expected] [--attribute name]: visible, hidden, text, containText, ' +
+      'value, count, enabled, disabled, checked, selected, focused, attribute',
+    options: { ...SESSION, attribute: { type: 'string' }, ai: { type: 'string' } },
+    takesArgs: true,
+    run: async (values, { deps, args: [matcher, ref, expected, ...rest] }) => {
+      if (rest.length > 0) {
+        throw new TurtleError('USAGE', 'expect takes a matcher, a ref and the value it expects', {
+          hint: USAGE_HINT,
+        })
+      }
+      const { session: sessionId, attribute, ai } = values as SessionOptions
+      return (await sessionOps()).expect({ sessionId, matcher, ref, expected, attribute, ai }, deps)
+    },
+  },
+  {
+    name: 'screenshot',
+    summary: '[-s S] [--scope eN] [-o path]: the screen, or what the ref holds, as a PNG',
+    options: { ...SESSION, scope: { type: 'string' }, output: { type: 'string', short: 'o' } },
+    run: async (values, { deps }) => {
+      const { session: sessionId, scope, output } = values as SessionOptions
+      return (await sessionOps()).screenshot({ sessionId, scope, output }, deps)
+    },
+  },
 ]
+
+/** The words after act's action, by the names act takes them as. A swipe without a ref is the
+ *  screen's */
+function actWords([action, ...words]: string[]): Omit<ActParams, 'sessionId' | 'snapshot'> {
+  const names: Record<string, (keyof ActParams)[]> = {
+    tap: ['ref'],
+    fill: ['ref', 'text'],
+    swipe: words.length > 1 ? ['ref', 'direction'] : ['direction'],
+    press: ['button'],
+    deeplink: ['url'],
+  }
+  const takes = (action !== undefined && names[action]) || []
+  if (words.length > takes.length) {
+    throw new TurtleError('USAGE', `act ${action} takes ${takes.join(' and ') || 'nothing more'}`, {
+      hint: USAGE_HINT,
+    })
+  }
+  return {
+    action,
+    ...Object.fromEntries(takes.map((name, i) => [name, words[i]])),
+  } as Omit<ActParams, 'sessionId' | 'snapshot'>
+}
 
 /** The options every command takes. None takes a value */
 const GLOBAL_OPTIONS = {
@@ -147,7 +275,9 @@ function execute(
       hint: USAGE_HINT,
     })
   }
-  return command.run(values, { ...context, args: rest })
+  // Its own options alone: the global ones are main()'s, and a session records what a call took
+  const own = Object.entries(values).filter(([option]) => !Object.hasOwn(GLOBAL_OPTIONS, option))
+  return command.run(Object.fromEntries(own), { ...context, args: rest })
 }
 
 /** Runs one turtle command and resolves with its exit code. It never calls process.exit(). What

@@ -10,7 +10,16 @@ import { TurtleError } from './errors.ts'
 /** What defineConfig returns, as far as the commands read it */
 export interface LoadedConfig {
   metadata: { turtle: TurtleMetadata }
-  projects: { name: string; use: { platform: 'android' | 'ios'; bundleId: string } }[]
+  projects: {
+    name: string
+    use: {
+      platform: 'android' | 'ios'
+      bundleId: string
+      deviceType?: 'emulator' | 'simulator' | 'real'
+      deviceName?: RegExp
+      deviceId?: string
+    }
+  }[]
 }
 
 /** The turtle.config.ts in `dir`. Loading it runs it, which loads Mobilewright: the commands that

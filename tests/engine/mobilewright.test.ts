@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import type { Adb } from '../../src/engine/android.ts'
-import { wrap, wrapApp } from '../../src/engine/mobilewright.ts'
+import { connect, type Driver, listDevices, wrap, wrapApp } from '../../src/engine/mobilewright.ts'
 import type { Locator } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
@@ -245,6 +245,90 @@ test("AMBIGUOUS_LOCATOR's first frame is the caller's line, not one of turtle's"
     const first = error.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
     assert.ok(first?.includes(fileURLToPath(import.meta.url)), error.stack)
   }
+})
+
+test('an action whose element has gone is ASSERTION_FAILED, not-found, with what Mobilewright said', async () => {
+  const { driver, device } = await fakeDevice(SETTINGS)
+  const { screen } = wrap({ device })
+  // The screen changed since the locator was written
+  driver.show(screenOf(TITLE))
+
+  await assert.rejects(screen.getByTestId('button_a').tap({ timeout: 50 }), (error) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'ASSERTION_FAILED')
+    assert.equal(error.message, "getByTestId('button_a').tap(): no matching element after 50 ms")
+    assert.match(error.hint ?? '', /observe again/)
+    const { elapsed, ...data } = error.data as { elapsed: number }
+    assert.deepEqual(data, {
+      kind: 'not-found',
+      action: 'tap',
+      locator: "getByTestId('button_a')",
+      reason: 'Locator: no matching element found after 50ms',
+    })
+    assert.ok(elapsed >= 50, String(elapsed))
+    return true
+  })
+
+  // A failure other than the wait for an element to act on is in Mobilewright's words
+  const scroll = screen.getByTestId('button_a').scrollIntoView({ maxSwipes: 1 })
+  await assert.rejects(scroll, (error) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(
+      error.message,
+      "getByTestId('button_a').scrollIntoView(): Element not scrolled into view after 1 swipes",
+    )
+    assert.equal((error.data as { kind: string }).kind, 'not-found')
+    return true
+  })
+})
+
+test('an element there that cannot take the action is a mismatch, whatever the action', async () => {
+  const { device } = await fakeDevice(SETTINGS)
+  const { screen } = wrap({ device })
+  const failures: [string, () => Promise<unknown>, string][] = [
+    ['tap', () => screen.getByTestId('banner').tap({ timeout: 50 }), 'not visible'],
+    ['longPress', () => screen.getByTestId('save').longPress({ timeout: 50 }), 'not enabled'],
+    ['fill', () => screen.getByTestId('save').fill('x', { timeout: 50 }), 'not enabled'],
+    ['swipe', () => screen.getByTestId('banner').swipe('up', { timeout: 50 }), 'not visible'],
+  ]
+
+  for (const [action, call, state] of failures) {
+    await assert.rejects(call(), (error) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'ASSERTION_FAILED')
+      assert.match(
+        error.message,
+        new RegExp(`\\.${action}\\(\\): the element is ${state} after 50 ms$`),
+      )
+      const data = error.data as Record<string, unknown>
+      assert.deepEqual(
+        [data.kind, data.action, data.reason],
+        ['mismatch', action, `Locator: element found but ${state} after 50ms`],
+      )
+      return true
+    })
+  }
+})
+
+test("the failure's first frame is the caller's line, and any other failure of an action is thrown as it is", async () => {
+  const { driver, device } = await fakeDevice(SETTINGS)
+  const { screen } = wrap({ device })
+
+  const gone = await screen
+    .getByTestId('gone')
+    .tap({ timeout: 10 })
+    .then(
+      () => assert.fail('it tapped'),
+      (error: unknown) => error as Error,
+    )
+  const first = gone.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
+  assert.ok(first?.includes(fileURLToPath(import.meta.url)), gone.stack)
+
+  const lost = new Error('the device went away')
+  driver.onTap = () => {
+    throw lost
+  }
+  await assert.rejects(screen.getByTestId('button_a').tap(), (error) => error === lost)
 })
 
 const ACTIONS: {
@@ -495,4 +579,44 @@ test('on iOS, snapshots and permissions are USAGE that says they are Android onl
     })
   }
   assert.deepEqual(driver.calls, [])
+})
+
+test('connect() reaches the device by its mobilecli id and type, and hands on the façade, its hook and the App', async () => {
+  const driver = new FakeDriver(SETTINGS)
+  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+
+  const { screen, device, hook, app, disconnect } = await connect(
+    { id: 'Pixel_8_API_35', platform: 'android', type: 'emulator' },
+    { bundleId: PKG, launchActivity: '.Login', snapshots },
+    { driver: driver as unknown as Driver },
+  )
+
+  // With the type given, Mobilewright connects without listing the devices first
+  const { platform, deviceId, deviceType } = driver.connected ?? {}
+  assert.deepEqual([platform, deviceId, deviceType], ['android', 'Pixel_8_API_35', 'emulator'])
+  assert.deepEqual(device.info(), { id: 'Pixel_8_API_35', platform: 'android' })
+  // Reads go through the hook
+  assert.equal(await screen.getByTestId('button_a').count(), 1)
+  assert.equal(hook.dumps, 1)
+  await app.launch()
+  await disconnect()
+  assert.deepEqual(driver.calls, [
+    ['terminateApp', PKG],
+    ['launchApp', PKG, { activity: '.Login' }],
+    ['disconnect'],
+  ])
+})
+
+test('listDevices() is what the driver lists for the platform', async () => {
+  const driver = new FakeDriver()
+  const pixel = {
+    id: 'Pixel_8_API_35',
+    name: 'Pixel 8 API 35',
+    platform: 'android',
+    type: 'emulator',
+    state: 'online',
+  } as const
+  driver.devices = [pixel, { ...pixel, id: 'iPhone', name: 'iPhone', platform: 'ios' }]
+
+  assert.deepEqual(await listDevices('android', driver as unknown as Driver), [pixel])
 })

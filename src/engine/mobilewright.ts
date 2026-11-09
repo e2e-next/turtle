@@ -1,14 +1,18 @@
 // engine-mobilewright (A§4.1): the façade over Mobilewright's Device, Screen and Locator. A locator
 // keeps the code that built it, which describe() returns. Single-element calls are strict: more
 // than one visible match fails at once, where Mobilewright would use the first.
+import { performance } from 'node:perf_hooks'
 import {
+  LocatorError,
   queryAll,
   type Device as MwDevice,
   type Locator as MwLocator,
   type LocatorStrategy,
   type Screen as MwScreen,
 } from '@mobilewright/core'
-import { terminateAppIfRunning } from 'mobilewright'
+import { MobilecliDriver, resolveMobilecliBinary } from '@mobilewright/driver-mobilecli'
+import type { MobilewrightDriver } from '@mobilewright/protocol'
+import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import * as android from './android.ts'
 import { Hook } from './hook.ts'
@@ -36,6 +40,13 @@ interface Internals {
 }
 
 const internals = (locator: MwLocator) => locator as unknown as Internals
+
+/** How Mobilewright says an action found nothing to take it in time, as turtle says it */
+const GAVE_UP: Record<string, string> = {
+  'no matching element found': 'no matching element',
+  'element found but not visible': 'the element is not visible',
+  'element found but not enabled': 'the element is not enabled',
+}
 
 /** A value as code, in the quotes Prettier leaves in this repo. '' for nothing, which drops it */
 export function literal(value: unknown): string {
@@ -123,31 +134,31 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   }
 
   tap(opts?: ActionOptions): Promise<void> {
-    return this.#act((raw) => raw.tap(opts))
+    return this.#act('tap', (raw) => raw.tap(opts))
   }
 
   longPress(opts?: ActionOptions): Promise<void> {
-    return this.#act((raw) => raw.longPress(opts))
+    return this.#act('longPress', (raw) => raw.longPress(opts))
   }
 
   fill(text: string, opts?: ActionOptions): Promise<void> {
-    return this.#act((raw) => raw.fill(text, opts))
+    return this.#act('fill', (raw) => raw.fill(text, opts))
   }
 
   clear(opts?: ActionOptions): Promise<void> {
-    return this.#act((raw) => raw.clear(opts))
+    return this.#act('clear', (raw) => raw.clear(opts))
   }
 
   swipe(direction: Direction, opts?: ActionOptions): Promise<void> {
-    return this.#act((raw) => raw.swipe({ direction, ...opts }))
+    return this.#act('swipe', (raw) => raw.swipe({ direction, ...opts }))
   }
 
   scrollIntoView(opts?: ScrollOptions): Promise<void> {
-    return this.#act((raw) => raw.scrollIntoViewIfNeeded(opts))
+    return this.#act('scrollIntoView', (raw) => raw.scrollIntoViewIfNeeded(opts))
   }
 
   screenshot(): Promise<Buffer> {
-    return this.#act((raw) => raw.screenshot())
+    return this.#act('screenshot', (raw) => raw.screenshot())
   }
 
   async nodes(): Promise<ViewNode[]> {
@@ -213,15 +224,43 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
 
   /** The strict check reads the tree once, and Mobilewright's action starts from that same tree, so
    *  an action reads the device no more often than Mobilewright's alone. With nothing matching yet,
-   *  the action waits as Mobilewright's does */
-  async #act<T>(action: (raw: MwLocator) => Promise<T>): Promise<T> {
+   *  the action waits as Mobilewright's does; when Mobilewright gives up, the case fails as an
+   *  assertion does, rather than with Mobilewright's error */
+  async #act<T>(name: string, action: (raw: MwLocator) => Promise<T>): Promise<T> {
+    const started = performance.now()
     const { tree, matches } = await this.#read()
     const visible = this.#visibleOne(matches)
     this.hook.reuseNext(tree)
     // Mobilewright acts on the first match, and would wait out its timeout on an invisible one
     // ahead of the visible one: the next page a ViewPager keeps laid out off screen, say
     const index = visible === undefined ? 0 : matches.indexOf(visible)
-    return action(index > 0 ? this.source.nth(index) : this.source)
+    const target = index > 0 ? this.source.nth(index) : this.source
+    try {
+      return await action(target)
+    } catch (error) {
+      if (!(error instanceof LocatorError)) throw error
+      throw this.#gaveUp(name, target, error, performance.now() - started)
+    }
+  }
+
+  /** Mobilewright's giving up on an action, as an assertion that failed: that the element was
+   *  there to take it. The last read tells which way it was not: no match, or a match that could
+   *  not take it */
+  #gaveUp(action: string, target: MwLocator, error: LocatorError, elapsed: number): TurtleError {
+    const found = queryAll(this.hook.lastTree ?? [], internals(target).strategy).length > 0
+    const [, reason, timeout] = /^Locator: (.+) after (\d+)ms$/.exec(error.message) ?? []
+    const said =
+      reason === undefined ? error.message : `${GAVE_UP[reason] ?? reason} after ${timeout} ms`
+    return new TurtleError('ASSERTION_FAILED', `${this.code}.${action}(): ${said}`, {
+      hint: 'The screen may have changed: in a session, observe again',
+      data: {
+        kind: found ? 'mismatch' : 'not-found',
+        action,
+        locator: this.code,
+        reason: error.message,
+        elapsed: Math.round(elapsed),
+      },
+    })
   }
 
   /** The element a query reads: the visible match, or with none visible the first match */
@@ -348,5 +387,61 @@ export function wrapApp(
       const serial = await serialFor('app.grantPermissions()')
       await android.grantPermissions(adb, serial, bundleId, perms)
     },
+  }
+}
+
+/** Mobilewright's driver, which tests fake */
+export type Driver = MobilewrightDriver
+
+/** A device as mobilecli lists it */
+export interface ListedDevice {
+  /** mobilecli's: an emulator's AVD name */
+  id: string
+  name: string
+  platform: DeviceInfo['platform']
+  type: 'emulator' | 'simulator' | 'real'
+  state: 'online' | 'offline'
+}
+
+/** What a session connects to: its type spares Mobilewright a listing of the devices to find it */
+export type DeviceSpec = Pick<ListedDevice, 'id' | 'platform' | 'type'>
+
+/** The devices mobilecli lists for the platform: `mobilecli devices` */
+export function listDevices(
+  platform: DeviceInfo['platform'],
+  driver: Driver = new MobilecliDriver(),
+): Promise<ListedDevice[]> {
+  return driver.listDevices({ platform })
+}
+
+/** The mobilecli executable that Mobilewright's driver runs */
+export function mobilecliBinary(): string {
+  return resolveMobilecliBinary()
+}
+
+/** A session's connection to its device: one per CLI call */
+export interface Connection extends Wrapped {
+  app: App
+  /** Lets the device go: till then, the connection keeps the process alive */
+  disconnect(): Promise<void>
+}
+
+/** Connects Mobilewright to the device, on mobilecli's server at its default URL, and hands on the
+ *  façade over it and the hook. `driver` is for tests */
+export async function connect(
+  device: DeviceSpec,
+  app: AppTarget,
+  { adb, driver }: { adb?: android.Adb; driver?: Driver } = {},
+): Promise<Connection> {
+  const connected = await connectDevice({
+    platform: device.platform,
+    deviceId: device.id,
+    deviceType: device.type,
+    driver,
+  })
+  return {
+    ...wrap({ device: connected }),
+    app: wrapApp(connected, app, adb),
+    disconnect: () => connected.disconnect(),
   }
 }

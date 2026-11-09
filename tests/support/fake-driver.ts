@@ -1,9 +1,10 @@
 // A Mobilewright driver that plays synthetic trees back, so that the engine is tested against
 // Mobilewright's own Device, Screen and Locator rather than mocks of them. Read n returns the nth
 // tree given, and the last one from then on. Every other call is recorded and does nothing, save
-// what a test makes a tap do, and a launch, which brings the App to the foreground.
+// what a test makes a tap do, a launch, which brings the App to the foreground, and a listing of
+// the devices, which lists the ones a test gives.
 import { Device } from '@mobilewright/core'
-import type { MobilewrightDriver } from '@mobilewright/protocol'
+import type { DeviceInfo, MobilewrightDriver } from '@mobilewright/protocol'
 import type { ViewNode } from '../../src/engine/types.ts'
 
 export class FakeDriver {
@@ -13,6 +14,10 @@ export class FakeDriver {
   readonly calls: unknown[][] = []
   /** What a tap does to the screen: show() the screen behind a dialog, say */
   onTap: (() => void) | undefined
+  /** What connect() was given */
+  connected: { platform?: string; deviceId?: string; deviceType?: string } | undefined
+  /** The devices listDevices() lists */
+  devices: DeviceInfo[] = []
   #trees: ViewNode[][]
   /** The App launched last, which Mobilewright waits to see in the foreground */
   #foreground = ''
@@ -31,8 +36,19 @@ export class FakeDriver {
     return (this.#trees.length > 1 ? this.#trees.shift() : this.#trees[0]) ?? []
   }
 
-  async connect(config: { platform: 'ios' | 'android' }) {
-    return { deviceId: 'emulator-5554', platform: config.platform }
+  async connect(config: { platform: 'ios' | 'android'; deviceId?: string }) {
+    this.connected = config
+    return { deviceId: config.deviceId ?? 'emulator-5554', platform: config.platform }
+  }
+
+  async disconnect() {
+    this.calls.push(['disconnect'])
+  }
+
+  async listDevices(opts?: { platform?: string }) {
+    return this.devices.filter(
+      ({ platform }) => opts?.platform === undefined || platform === opts.platform,
+    )
   }
 
   async tap(x: number, y: number) {

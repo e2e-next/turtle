@@ -24,9 +24,9 @@ interface AstNode {
   arguments?: { type: string; value?: string }[]
 }
 
-/** The modules a file loads when it runs: the imports and re-exports that are not type-only, and
- *  import() of a string */
-function runtimeImports(source: string): string[] {
+/** The modules a file loads when it runs: the imports and re-exports that are not type-only, and,
+ *  unless `lazy` is false, import() of a string */
+function runtimeImports(source: string, { lazy = true } = {}): string[] {
   const found: string[] = []
   const visit = (value: unknown): void => {
     if (typeof value !== 'object' || value === null) return
@@ -36,7 +36,7 @@ function runtimeImports(source: string): string[] {
       found.push(node.source.value)
     }
     const [first] = node.arguments ?? []
-    if (node.type === 'CallExpression' && node.callee?.type === 'Import' && first?.value) {
+    if (lazy && node.type === 'CallExpression' && node.callee?.type === 'Import' && first?.value) {
       found.push(first.value)
     }
     for (const child of Object.values(value)) visit(child)
@@ -84,14 +84,15 @@ test('the scan counts what loads a module, and not an import type', () => {
   ])
 })
 
-/** The packages a source file loads when it runs, through the files it loads in turn */
+/** The packages a source file loads as it starts, through the files it loads in turn: an
+ *  import() loads its module only once the code that calls it runs */
 function packagesLoaded(file: string): string[] {
   const seen = new Set<string>()
   const packages = new Set<string>()
   const visit = (url: URL): void => {
     if (seen.has(url.href)) return
     seen.add(url.href)
-    for (const specifier of runtimeImports(readFileSync(url, 'utf8'))) {
+    for (const specifier of runtimeImports(readFileSync(url, 'utf8'), { lazy: false })) {
       if (specifier.startsWith('.')) visit(new URL(specifier, url))
       else packages.add(specifier)
     }
@@ -100,13 +101,23 @@ function packagesLoaded(file: string): string[] {
   return [...packages]
 }
 
-test('the CLI loads no Mobilewright, so that the commands without a device start fast', () => {
+test('the CLI loads no Mobilewright as it starts, so that the commands without a device start fast', () => {
   assert.deepEqual(
     packagesLoaded('src/cli.ts').filter((specifier) => ENGINE_PACKAGES.test(specifier)),
     [],
   )
   // Through engine/index.ts: the scan follows the files a file loads
   assert.ok(packagesLoaded('src/engine/index.ts').includes('mobilewright'))
+})
+
+test('a session call loads Mobilewright, and Playwright only for expect: a call has 500 ms', () => {
+  const loaded = packagesLoaded('src/session/ops.ts')
+
+  assert.ok(loaded.includes('mobilewright'), loaded.join('\n'))
+  assert.deepEqual(
+    loaded.filter((specifier) => /^(?:@playwright\/test|@mobilewright\/test)$/.test(specifier)),
+    [],
+  )
 })
 
 test('engine/index.ts has the façade, and hands on what the rest takes from Mobilewright and Playwright', () => {

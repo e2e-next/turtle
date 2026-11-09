@@ -1,0 +1,526 @@
+// The session commands (A§4.8): one function each, which the CLI calls, and an MCP server could.
+// There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
+// does its one thing, records itself in the transcript and lets the device go. The device keeps
+// the screen from one call to the next, and refs.json the refs.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { performance } from 'node:perf_hooks'
+// Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
+// 500 ms
+import { type Adb, serialOf } from '../engine/android.ts'
+import {
+  type Connection,
+  connect,
+  type DeviceSpec,
+  type Driver,
+  type ListedDevice,
+  listDevices,
+  literal,
+  mobilecliBinary,
+} from '../engine/mobilewright.ts'
+import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
+import type { Direction, Screen, ViewNode } from '../engine/types.ts'
+import { TurtleError } from '../errors.ts'
+import { loadInterrupts } from '../interrupts.ts'
+import { type LoadedConfig, loadConfig } from '../load-config.ts'
+import type { RunOptions } from '../run.ts'
+import { TOOLS } from '../tools.ts'
+import { ensureServer, stopServer } from './mobilecli.ts'
+import {
+  createSession,
+  findSession,
+  listSessions,
+  readRef,
+  saveSession,
+  type Session,
+  sessionDir,
+  writeRefs,
+} from './state.ts'
+import { appendLine, readTranscript, summarize } from './transcript.ts'
+
+/** What a command ends with: its data for --json, and the same as text */
+export interface Output {
+  data: unknown
+  text: string
+}
+
+/** The mobilecli server a session keeps up */
+export interface Server {
+  ensure(dir: string): Promise<void>
+  /** Resolves with whether it stopped one */
+  stop(dir: string): Promise<boolean>
+}
+
+/** What the commands work in, and reach the device with */
+export interface Deps {
+  /** Where turtle.config.ts is, and .turtle with it */
+  cwd: string
+  adb: Adb
+  /** A driver for each connection: mobilecli's, unless a test fakes it */
+  driver?: () => Driver
+  /** The detached server of mobilecli.ts, unless a test fakes it */
+  server?: Server
+}
+
+const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
+
+const turtleDir = (cwd: string) => join(cwd, '.turtle')
+
+const usage = (message: string) =>
+  new TurtleError('USAGE', message, { hint: 'turtle --help lists the commands and options' })
+
+/** The parameters as the tool's schema has them: the required ones given, and an enum's value one
+ *  of its values. The session is findSession's to check */
+function check(tool: string, params: Record<string, unknown>): void {
+  const { properties, required } = TOOLS.find(({ name }) => name === tool)!.parameters
+  for (const key of required) {
+    if (key !== 'sessionId' && params[key] === undefined) throw usage(`${tool} takes ${key}`)
+  }
+  for (const [key, value] of Object.entries(params)) {
+    const values = (properties[key] as { enum?: unknown[] } | undefined)?.enum
+    if (value !== undefined && values !== undefined && !values.includes(value)) {
+      throw usage(`${tool}: ${key} is one of ${values.join(', ')}, not ${String(value)}`)
+    }
+  }
+}
+
+/** One call on an open session, recorded in its transcript whether it fails or not. It reaches
+ *  the device, with the App's interrupts installed, once `body` asks: a call that fails before
+ *  then, on a stale ref say, reaches none */
+async function call(
+  deps: Deps,
+  sessionId: string | undefined,
+  op: string,
+  args: Record<string, unknown>,
+  body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
+): Promise<Output> {
+  const session = findSession(deps.cwd, sessionId)
+  const ts = new Date().toISOString()
+  const started = performance.now()
+  let connection: Connection | undefined
+  const device = async () => {
+    const interrupts = await loadInterrupts(session.interrupts ?? undefined)
+    connection = await connect(session.device, session.app, {
+      adb: deps.adb,
+      driver: deps.driver?.(),
+    })
+    connection.hook.install(interrupts)
+    return connection
+  }
+  let output: Output | undefined
+  let failure: unknown
+  try {
+    output = await body(session, device)
+    return output
+  } catch (error) {
+    failure = error
+    throw error
+  } finally {
+    const tree = connection?.hook.lastTree
+    // turtle run names its directory, whether the run passed or not
+    const { runDir } = ((failure instanceof TurtleError ? failure.data : output?.data) ?? {}) as {
+      runDir?: string
+    }
+    appendLine(deps.cwd, {
+      ts,
+      session: session.id,
+      op,
+      args,
+      ok: failure === undefined,
+      code: failure instanceof TurtleError ? failure.code : null,
+      ms: Math.round(performance.now() - started),
+      treeHash: tree ? outline(tree).hash : null,
+      interrupts: connection ? [...connection.hook.handled] : null,
+      runDir,
+    })
+    await connection?.disconnect()
+  }
+}
+
+type Project = LoadedConfig['projects'][number]
+
+/** The project named, else the one there is */
+function projectOf({ projects }: LoadedConfig, name: string | undefined): Project {
+  const project =
+    name === undefined
+      ? projects.length === 1
+        ? projects[0]
+        : undefined
+      : projects.find((candidate) => candidate.name === name)
+  if (project === undefined) {
+    const message =
+      name === undefined
+        ? `turtle.config.ts has ${projects.length} projects: name one with --project`
+        : `turtle.config.ts has no project ${name}`
+    throw new TurtleError('USAGE', message, {
+      data: { projects: projects.map((candidate) => candidate.name) },
+    })
+  }
+  return project
+}
+
+/** The first device online that the project's device describes, as Mobilewright picks one */
+function deviceOf(listed: ListedDevice[], { name, use }: Project): DeviceSpec {
+  const found = listed.find(
+    (device) =>
+      device.state === 'online' &&
+      (use.deviceType === undefined || device.type === use.deviceType) &&
+      (use.deviceId === undefined || device.id === use.deviceId) &&
+      (use.deviceName === undefined || use.deviceName.test(device.name)),
+  )
+  if (found === undefined) {
+    throw new TurtleError('DEVICE_NOT_READY', `no device of project ${name} is online`, {
+      hint: 'mobilecli devices lists the devices online: start the one the project names',
+      data: { devices: listed },
+    })
+  }
+  return { id: found.id, platform: found.platform, type: found.type }
+}
+
+export interface OpenParams {
+  project?: string
+  snapshot?: string
+  attach?: boolean
+}
+
+/** session open: the project's device, a mobilecli server that outlives the calls, the snapshot put
+ *  back and the App launched, as asked. Only then is there a session, and its first line */
+export async function open(params: OpenParams, deps: Deps): Promise<Output> {
+  const ts = new Date().toISOString()
+  const started = performance.now()
+  if (params.attach && params.snapshot !== undefined) {
+    throw usage(
+      'session open takes --snapshot or --attach: a snapshot is put back with the App stopped',
+    )
+  }
+  const config = await loadConfig(deps.cwd)
+  const project = projectOf(config, params.project)
+  const device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
+  await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+  const { turtle } = config.metadata
+  const app = {
+    bundleId: project.use.bundleId,
+    launchActivity: turtle.projects[project.name]?.launchActivity,
+    snapshots: turtle.snapshots,
+  }
+  const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
+  let serial: string | null
+  try {
+    serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
+    if (params.snapshot !== undefined) await connection.app.launch({ snapshot: params.snapshot })
+    else if (!params.attach) await connection.app.launch()
+  } finally {
+    await connection.disconnect()
+  }
+  const session = createSession(deps.cwd, {
+    project: project.name,
+    device: { ...device, serial },
+    app,
+    interrupts: turtle.interrupts ?? null,
+    startedAt: ts,
+  })
+  appendLine(deps.cwd, {
+    ts,
+    session: session.id,
+    op: 'open',
+    args: { ...params },
+    ok: true,
+    code: null,
+    ms: Math.round(performance.now() - started),
+    treeHash: null,
+    interrupts: [],
+  })
+  const on = serial === null ? device.id : `${device.id} (${serial})`
+  return {
+    data: { sessionId: session.id, project: session.project, device: session.device },
+    text: `session ${session.id}: ${session.project} on ${on}\n`,
+  }
+}
+
+/** The lines that say what else a call saw */
+function seen(interrupted: readonly string[]): string[] {
+  return interrupted.length === 0 ? [] : [`interrupted: ${interrupted.join(', ')}`]
+}
+
+export interface ObserveParams {
+  sessionId?: string
+  scope?: string
+  screenshot?: string
+  full?: boolean
+}
+
+/** observe: the screen as an outline with eN refs, which refs.json keeps till the next observe. A
+ *  screen whose outline the last observe sent is `unchanged`, and not sent again */
+export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Promise<Output> {
+  return call(deps, sessionId, 'observe', args, async (session, device) => {
+    const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
+    const { screen, hook } = await device()
+    let tree: ViewNode[]
+    let node: ViewNode | undefined
+    if (scope === undefined) {
+      tree = await screen.viewTree()
+    } else {
+      ;[node] = await rebuild(screen, scope.locator).nodes()
+      // The tree nodes() matched in, after any interrupt
+      tree = hook.lastTree!
+      if (node === undefined) {
+        throw new TurtleError('STALE_REF', `${args.scope} matches nothing on the screen now`, {
+          hint: `turtle observe -s ${session.id} reads the screen again`,
+          data: { ref: args.scope },
+        })
+      }
+    }
+    const { outline: text, refs, hash } = outline(tree, node)
+    const unchanged = hash === session.hash && !args.full
+    writeRefs(deps.cwd, session.id, refs)
+    saveSession(deps.cwd, { ...session, hash })
+    const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
+    if (screenshot !== null) await screen.screenshot({ path: screenshot })
+    const interrupted = [...hook.handled]
+    const lines = [
+      unchanged ? 'unchanged: the screen is as the last observe saw it' : text,
+      ...seen(interrupted),
+      ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
+      `hash: ${hash}`,
+    ]
+    return {
+      data: {
+        hash,
+        unchanged,
+        interrupted,
+        ...(!unchanged && { outline: text, refs }),
+        screenshot,
+      },
+      text: `${lines.join('\n')}\n`,
+    }
+  })
+}
+
+/** What act and expect end with: the line of code, whether its locator needs nth() to pick its
+ *  node, and the interrupts handled on the way */
+function echo(code: string, suggestion: Suggestion | undefined, handled: string[]): Output {
+  const ambiguous = suggestion?.ambiguous === true
+  const lines = [
+    code,
+    ...(ambiguous
+      ? ['ambiguous: nth() picks it, since nothing matches it alone; a testID would']
+      : []),
+    ...seen(handled),
+  ]
+  return {
+    data: { code, ambiguous, interrupted: [...handled] },
+    text: `${lines.join('\n')}\n`,
+  }
+}
+
+type Button = Parameters<Screen['pressButton']>[0]
+
+export interface ActParams {
+  sessionId?: string
+  action?: 'tap' | 'fill' | 'swipe' | 'press' | 'launch' | 'deeplink' | 'back'
+  ref?: string
+  text?: string
+  direction?: Direction
+  button?: Button
+  url?: string
+  snapshot?: string
+}
+
+/** What each action takes, besides the session. swipe swipes the screen without a ref */
+const ACTIONS: Record<NonNullable<ActParams['action']>, Exclude<keyof ActParams, 'sessionId'>[]> = {
+  tap: ['ref'],
+  fill: ['ref', 'text'],
+  swipe: ['direction'],
+  press: ['button'],
+  launch: [],
+  deeplink: ['url'],
+  back: [],
+}
+
+/** act: one action, through the façade on the ref's locator, as `run` does it; it echoes the line
+ *  of code that does the same in a case */
+export function act({ sessionId, ...args }: ActParams, deps: Deps): Promise<Output> {
+  return call(deps, sessionId, 'act', args, async (session, device) => {
+    check('act', args)
+    const { action, ref, text, direction, button, url, snapshot } = args
+    const missing = ACTIONS[action!].filter((key) => args[key] === undefined)
+    if (missing.length > 0) throw usage(`act ${action} takes ${missing.join(' and ')}`)
+    const suggestion = ref === undefined ? undefined : readRef(deps.cwd, session.id, ref)
+    const { screen, app, hook } = await device()
+    const locator = suggestion && rebuild(screen, suggestion.locator)
+    const on = locator ? `screen.${locator.describe()}` : 'screen'
+    let code: string
+    switch (action) {
+      case 'tap':
+        await locator!.tap()
+        code = `${on}.tap()`
+        break
+      case 'fill':
+        await locator!.fill(text!)
+        code = `${on}.fill(${literal(text)})`
+        break
+      case 'swipe':
+        await (locator ?? screen).swipe(direction!)
+        code = `${on}.swipe(${literal(direction)})`
+        break
+      case 'press':
+        await screen.pressButton(button!)
+        code = `screen.pressButton(${literal(button)})`
+        break
+      case 'back':
+        await screen.pressButton('BACK')
+        code = "screen.pressButton('BACK')"
+        break
+      case 'launch':
+        await app.launch({ snapshot })
+        code = `app.launch(${literal({ snapshot })})`
+        break
+      default:
+        await app.deeplink(url!)
+        code = `app.deeplink(${literal(url)})`
+    }
+    return echo(`await ${code}`, suggestion, hook.handled)
+  })
+}
+
+export interface ExpectParams {
+  sessionId?: string
+  matcher?: string
+  ref?: string
+  expected?: string | number
+  attribute?: string
+  ai?: string
+}
+
+/** Each matcher as a case calls it, and what it takes besides the ref, in its order */
+const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
+  visible: ['toBeVisible'],
+  hidden: ['toBeHidden'],
+  text: ['toHaveText', 'expected'],
+  containText: ['toContainText', 'expected'],
+  value: ['toHaveValue', 'expected'],
+  count: ['toHaveCount', 'expected'],
+  enabled: ['toBeEnabled'],
+  disabled: ['toBeDisabled'],
+  checked: ['toBeChecked'],
+  selected: ['toBeSelected'],
+  focused: ['toBeFocused'],
+  attribute: ['toHaveAttribute', 'attribute', 'expected'],
+}
+
+/** expect: one assertion through turtle's expect, with the timeout it has outside a run, and the
+ *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure */
+export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promise<Output> {
+  return call(deps, sessionId, 'expect', args, async (session, device) => {
+    // It loads Playwright, for which none of the other commands waits
+    const turtle = await import('../expect.ts')
+    if (args.ai !== undefined) await turtle.expect.ai(args.ai)
+    check('expect', args)
+    const [name, ...takes] = MATCHERS[args.matcher!]!
+    if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {
+      throw usage(`expect ${args.matcher} takes ${['a ref', ...takes].join(' and ')}`)
+    }
+    const values = takes.map((key) =>
+      key === 'attribute'
+        ? args.attribute
+        : args.matcher === 'count'
+          ? Number(args.expected)
+          : String(args.expected),
+    )
+    if (args.matcher === 'count' && !Number.isInteger(values[0])) {
+      throw usage(`expect count takes a whole number, not ${args.expected}`)
+    }
+    const suggestion = readRef(deps.cwd, session.id, args.ref)
+    const { screen, hook } = await device()
+    const locator = rebuild(screen, suggestion.locator)
+    const matchers = turtle.expect(locator) as unknown as Record<
+      string,
+      (...values: unknown[]) => Promise<void>
+    >
+    await matchers[name]!(...values)
+    const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
+    return echo(code, suggestion, hook.handled)
+  })
+}
+
+export interface ScreenshotParams {
+  sessionId?: string
+  scope?: string
+  output?: string
+}
+
+/** screenshot: the screen, or the element a ref locates, to `output`, or into the session */
+export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps): Promise<Output> {
+  return call(deps, sessionId, 'screenshot', args, async (session, device) => {
+    const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
+    const path = resolve(
+      deps.cwd,
+      args.output ?? join(sessionDir(deps.cwd, session.id), `screenshot-${Date.now()}.png`),
+    )
+    const { screen } = await device()
+    if (scope === undefined) {
+      await screen.screenshot({ path })
+    } else {
+      const png = await rebuild(screen, scope.locator).screenshot()
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, png)
+    }
+    return { data: { path }, text: `${path}\n` }
+  })
+}
+
+/** session list: every session of the directory, open or closed */
+export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
+  const sessions = listSessions(cwd)
+  const lines = sessions.map(({ id, closedAt, project, device, startedAt }) => {
+    const state = closedAt === null ? 'open' : 'closed'
+    return `${id}  ${state.padEnd(6)}  ${project}  ${device.id}  ${startedAt}\n`
+  })
+  const text = lines.length === 0 ? 'no sessions: turtle session open opens one\n' : lines.join('')
+  return { data: { sessions }, text }
+}
+
+/** session close: the session closes, and with no other session open, so does the mobilecli
+ *  server, if turtle started it */
+export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
+  return call(deps, sessionId, 'close', {}, async (session) => {
+    saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
+    const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
+    const serverStopped = !others && (await (deps.server ?? SERVER).stop(turtleDir(deps.cwd)))
+    const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
+    return {
+      data: { sessionId: session.id, serverStopped },
+      text: `closed ${session.id}${stopped}\n`,
+    }
+  })
+}
+
+function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+}
+
+/** session report: what the transcript says of the translation, closed sessions too. It is no
+ *  call of the session, and records nothing */
+export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps, 'cwd'>): Output {
+  const session = findSession(cwd, sessionId, { closed: true })
+  const summary = summarize(readTranscript(cwd, session.id))
+  const calls = Object.entries(summary.calls).map(([op, count]) => `${op} ${count}`)
+  const firstRun =
+    summary.firstRunPassed === null ? 'none yet' : summary.firstRunPassed ? 'passed' : 'failed'
+  const lines = [
+    `session ${session.id}: ${duration(summary.durationMs)} from the first call to the last`,
+    `calls: ${calls.join(', ')}`,
+    `first run: ${firstRun}`,
+  ]
+  return { data: { sessionId: session.id, ...summary }, text: `${lines.join('\n')}\n` }
+}
+
+/** turtle run -s S: the run, as `run` makes it, recorded in the session's transcript */
+export function recordRun(
+  { session, ...args }: RunOptions,
+  run: () => Output,
+  deps: Deps,
+): Promise<Output> {
+  return call(deps, session, 'run', { ...args }, async () => run())
+}

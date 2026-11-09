@@ -146,8 +146,6 @@ test('run hands its flags to Playwright', async () => {
     '--to-step',
     '2',
     '--stop-at-failure',
-    '-s',
-    'S1',
   ])
 
   assert.deepEqual([code, out, err], [0, '', ''])
