@@ -14,7 +14,7 @@ import type { Handled, Hook } from './engine/hook.ts'
 import { toText } from './engine/tree.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import type { Checked, Tier0Failure } from './expect.ts'
-import { type Redaction, redaction } from './redact.ts'
+import { REDACTED, type Redaction, redaction } from './redact.ts'
 
 /** A line of action.log: an action or a matcher, or an interrupt handled */
 export type Entry = Checked | Handled
@@ -161,6 +161,20 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
 /** The text of a file, which ends in a newline */
 const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
 
+/** What fill() typed, in the code of an action: a password as often as not, from an env var say,
+ *  and nothing tells which field is the password's, so all of it goes; the field stays */
+const TYPED = /\.fill\('(?:[^'\\]|\\.)*'/g
+
+/** By turtle's own names: a case's code has no header tunnel names */
+const redact = redaction()
+
+/** An entry as the evidence keeps it: the code a case ran with its values evaluated is written
+ *  for CI and a judge, so its tokens and secrets go, as the log's and the network's do */
+const redacted = (entry: Entry): Entry =>
+  'code' in entry
+    ? { ...entry, code: redact.text(entry.code.replace(TYPED, `.fill('${REDACTED}'`)) }
+    : entry
+
 /** The evidence of one case in one project */
 export class CaseEvidence {
   /** <run>/<id>/<project> */
@@ -201,7 +215,7 @@ export class CaseEvidence {
   /** What the hook and expect log as the case runs, for the step under way: outside every step,
    *  nothing */
   record(entry: Entry): void {
-    this.#running?.entries.push(entry)
+    this.#running?.entries.push(redacted(entry))
   }
 
   /** Runs `body` as step n, which leaves its action.log once it ends, and the rest of its evidence

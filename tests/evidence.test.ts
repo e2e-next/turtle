@@ -299,6 +299,45 @@ test('an action the case catches fails no step: action.log says it failed, and t
   assert.equal(steps[0].ok, true)
 })
 
+test("what a step logs is kept redacted, in action.log and in the Scene: a token in an action's code goes, the value after a sensitive name goes, and what fill() typed goes whole, whatever it was, since nothing says which field is the password's; which field it was stays", async () => {
+  const { dir, evidence } = setup()
+  const failure = mismatch()
+  const jwt = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl'
+
+  const step = evidence.step(2, sources(), async () => {
+    evidence.record({
+      at: 1000,
+      code: `app.deeplink('app://open?token=${jwt}&tab=list')`,
+      ms: 300,
+    })
+    evidence.record({
+      at: 1400,
+      code: "screen.getByTestId('email').fill('ada@example.test', { timeout: 500 })",
+      ms: 200,
+    })
+    evidence.record({
+      at: 1700,
+      code: "expect(net.request('POST:/login')).toHaveHeader('authorization', 'Bearer made-up')",
+      ms: 100,
+    })
+    evidence.record({ at: 1900, code: 'expect(…)', ms: 5_004, error: failure, tier0: TIER0 })
+    throw failure
+  })
+
+  await assert.rejects(step, (error) => error === failure)
+  const log = read(dir, 'step-2/action.log')
+  assert.doesNotMatch(log, /eyJ|ada@|made-up/)
+  assert.match(log, /ok {6}app\.deeplink\('app:\/\/open\?token=\[REDACTED\]&tab=list'\)/)
+  assert.match(
+    log,
+    /ok {6}screen\.getByTestId\('email'\)\.fill\('\[REDACTED\]', \{ timeout: 500 \}\)/,
+  )
+  assert.match(log, /toHaveHeader\('authorization', 'Bearer \[REDACTED\]'\)/)
+  const scene = JSON.parse(read(dir, 'step-2/scene.json')) as Scene
+  assert.equal(scene.step.actions.length, 3)
+  assert.doesNotMatch(JSON.stringify(scene.step.actions), /eyJ|ada@|made-up/)
+})
+
 test('what a failure cannot gather it leaves out, and the step fails with its own error', async () => {
   const { dir, evidence } = setup()
   const from = sources({

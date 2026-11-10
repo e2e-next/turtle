@@ -455,9 +455,14 @@ export class CaseNet implements Net {
   requests(filter: RequestFilter = {}): NetRequests {
     const since = filter.since ?? this.#stepSince
     return new NetRequests(filter, async () => {
-      const rows = (await this.#rows({ ...filter, since })).filter((row) =>
-        hasQuery(row.query, filter.query),
-      )
+      let rows = await this.#rows({ ...filter, since })
+      if (filter.query !== undefined) {
+        // By the query as toHaveQuery reads it, redacted, so that the two find the same requests
+        const redact = await this.redaction()
+        rows = rows.filter((row) =>
+          hasQuery(redact.json(row.query) as Record<string, string>, filter.query),
+        )
+      }
       if (filter.body === undefined) return rows.map(({ seq }) => seq)
       const exchanges = await Promise.all(rows.map(({ seq }) => this.#exchange(seq)))
       return exchanges.flatMap((exchange) => {
@@ -526,9 +531,9 @@ export class CaseNet implements Net {
       ...exchange,
       request: {
         ...request,
-        path: redact.text(request.path),
+        path: redact.url(request.path),
         query: redact.json(request.query) as Record<string, string>,
-        url: redact.text(request.url),
+        url: redact.url(request.url),
         headers: redact.headers(request.headers),
         body: redact.body(request.body, request.body_encoding),
       },

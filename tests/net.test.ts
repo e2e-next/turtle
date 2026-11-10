@@ -540,6 +540,41 @@ test('an exchange is redacted wherever a token can be: headers by name, JSON by 
   await net.restore()
 })
 
+test('requests({ query }) and toHaveQuery read the same query, redacted: a request the one finds, the other finds', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('GET', '/list_two?access_token=made-up&tab=all')
+  const likes = net.request(LIKES)
+  const count = async (query: Record<string, string>) =>
+    (await net.requests({ key: LIKES, query }).read()).length
+
+  assert.equal(await count({ access_token: '[REDACTED]', tab: 'all' }), 1)
+  await expect(likes).toHaveQuery({ access_token: '[REDACTED]', tab: 'all' })
+  assert.equal(await count({ access_token: 'made-up' }), 0)
+  await assert.rejects(
+    expect(likes).toHaveQuery({ access_token: 'made-up' }),
+    failsWith('ASSERTION_FAILED'),
+  )
+  await net.restore()
+})
+
+test('a path keeps a name and a colon, which is a route: a JWT or a Bearer token alone goes from the path and the URL, and the query goes by name', async () => {
+  const jwt = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJl'
+  const net = await caseNet()
+  await send('GET', '/v1/users/auth:verify')
+  await send('GET', `/v1/t/${jwt}/auth:verify?session=made-up&tab=all`)
+
+  const [verify, token] = await net.stepExchanges()
+
+  assert.equal(verify?.request.path, '/v1/users/auth:verify')
+  assert.equal(verify?.request.url, `http://${HOST}/v1/users/auth:verify`)
+  assert.equal(token?.request.path, '/v1/t/[REDACTED]/auth:verify')
+  assert.equal(
+    token?.request.url,
+    `http://${HOST}/v1/t/[REDACTED]/auth:verify?session=[REDACTED]&tab=all`,
+  )
+})
+
 test('wait resolves with the seqs once the requests have come, and is ASSERTION_FAILED when they do not', async () => {
   const net = await seeded()
   const waiting = net.wait(LIKES, { count: 2, timeout: 2_000 })

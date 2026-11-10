@@ -1,6 +1,7 @@
 // What turtle redacts before an exchange or the App's log reaches a matcher or the evidence: headers
 // by name, JSON by key, free text by what a token looks like. Every token here is made up.
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { redaction } from '../src/redact.ts'
 
@@ -32,35 +33,57 @@ test("headers: the ones tunnel redacts, and any whose name has a sensitive word 
   )
 })
 
-test('every sensitive word counts, wherever it is in a name: authorization, cookie, token, auth, secret, session, password, passwd, api-key, apikey, api_key, signature, credential', () => {
-  const names = [
+test('a name is sensitive when it is a sensitive word, its separators aside, or ends in one, an id of one included, or when tunnel redacts it, as a header, a JSON key or a name in text; not when a word is merely inside it: author, authorId and tokens_left are things to assert on', () => {
+  const sensitive = [
+    'authorization',
     'Proxy-Authorization',
+    'Cookie',
     'set-cookie',
+    'token',
+    'x-auth-token',
+    'sessionToken',
+    'access_token',
+    'csrf-token',
     'appInstanceIdToken',
-    'x-auth-user',
+    'auth',
+    'X-Goog-Firebase-Installations-Auth',
     'client_secret',
-    'SESSIONID',
+    'session',
     'newPassword',
     'passwd',
     'x-api-key',
     'ApiKey',
     'api_key',
     'requestSignature',
+    'credential',
     'credentials',
+    'session_id',
+    'sessionId',
+    'SESSIONID',
+    'token_ids',
+    'x-signed-id',
   ]
-  const redact = redaction()
+  const plain = ['author', 'authorId', 'tokens_left', 'x-auth-user', 'content-type', 'x-app']
+  const redact = redaction(['x-signed-id'])
 
-  for (const name of names) {
+  for (const name of sensitive) {
     assert.deepEqual(redact.headers({ [name]: 'made-up' }), { [name]: '[REDACTED]' }, name)
+    assert.deepEqual(redact.json({ [name]: 'made-up' }), { [name]: '[REDACTED]' }, name)
+    assert.equal(redact.text(`${name}: made-up`), `${name}: [REDACTED]`, name)
+    assert.equal(redact.text(`${name}=made-up&tab=all`), `${name}=[REDACTED]&tab=all`, name)
+    assert.equal(redact.text(`{"${name}": "made-up"}`), `{"${name}": "[REDACTED]"}`, name)
   }
-  assert.deepEqual(redact.headers({ 'content-type': 'application/json' }), {
-    'content-type': 'application/json',
-  })
+  for (const name of plain) {
+    const text = `${name}: kept ${name}=kept {"${name}": "kept"}`
+    assert.deepEqual(redact.headers({ [name]: 'kept' }), { [name]: 'kept' }, name)
+    assert.deepEqual(redact.json({ [name]: 'kept' }), { [name]: 'kept' }, name)
+    assert.equal(redact.text(text), text, name)
+  }
 })
 
 test('JSON: the value of a sensitive key goes, whatever it is, at any depth, in arrays too; a token in any other string goes as text does', () => {
   const body = {
-    user: { id: 5, name: 'Ada', profile: { sessionId: 12, refresh: { token: { value: 'x' } } } },
+    user: { id: 5, name: 'Ada', profile: { sessionToken: 12, refresh: { token: { value: 'x' } } } },
     items: [{ api_key: 'made-up', label: 'one' }, 'Bearer made-up-token-2'],
     appInstanceIdToken: JWT,
     note: `id ${JWT}`,
@@ -73,7 +96,7 @@ test('JSON: the value of a sensitive key goes, whatever it is, at any depth, in 
     user: {
       id: 5,
       name: 'Ada',
-      profile: { sessionId: '[REDACTED]', refresh: { token: '[REDACTED]' } },
+      profile: { sessionToken: '[REDACTED]', refresh: { token: '[REDACTED]' } },
     },
     items: [{ api_key: '[REDACTED]', label: 'one' }, 'Bearer [REDACTED]'],
     appInstanceIdToken: '[REDACTED]',
@@ -133,4 +156,43 @@ test('a body by its encoding: JSON by key, text as text, base64 as it is', () =>
   )
   assert.equal(redact.body('ZXlKaGJHY2lPaUo=', 'base64'), 'ZXlKaGJHY2lPaUo=')
   assert.equal(redact.body(null, null), null)
+})
+
+test('url(): a path keeps a name and a colon, which is a route, and loses a JWT or a Bearer token; the query after its ? goes by name, as text does', () => {
+  const redact = redaction()
+
+  assert.equal(redact.url('/v1/users/auth:verify'), '/v1/users/auth:verify')
+  assert.equal(redact.url(`/v1/session/${JWT}/auth:verify`), '/v1/session/[REDACTED]/auth:verify')
+  assert.equal(
+    redact.url(`https://api.example.test/auth:verify?id_token=${JWT}&session=made-up&tab=all`),
+    'https://api.example.test/auth:verify?id_token=[REDACTED]&session=[REDACTED]&tab=all',
+  )
+})
+
+test('text() takes its time in the length of the text: ten lines of 50 KB with no quote in them, a body as OkHttp logs one, in well under a second', () => {
+  // A sensitive word every so often, and nothing after it that a name ends in: what sent the
+  // old patterns back over the rest of the line for each word
+  const line = 'abcdefghijklmnopqrstuvwxyz0123456789auth'.repeat(1250)
+  const text = Array.from({ length: 10 }, () => line).join('\n')
+  const redact = redaction()
+  const started = performance.now()
+
+  assert.equal(redact.text(text), text)
+  const took = performance.now() - started
+  assert.ok(took < 200, `took ${Math.round(took)} ms`)
+})
+
+test('a name and a colon inside code loses its value alone, to the comma, brace or bracket that ends it, so that the rest of an object echoed into action.log stays: a logged line keeps going to its end', () => {
+  const redact = redaction()
+  assert.equal(
+    redact.text("toHaveJson({ password: 'x', user: 'a' })"),
+    "toHaveJson({ password: [REDACTED], user: 'a' })",
+  )
+  assert.equal(redact.text("fill({ token: 'a' }) ok"), 'fill({ token: [REDACTED] }) ok')
+  // A logged header runs to the end of its line, a comma in the value included
+  assert.equal(
+    redact.text('D OkHttpClient: Authorization: Bearer made-up, and more'),
+    'D OkHttpClient: Authorization: [REDACTED]',
+  )
+  assert.equal(redact.text('x-auth-token: a, b'), 'x-auth-token: [REDACTED]')
 })
