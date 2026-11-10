@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import type { Interrupt, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
 
 const LIKE = node({
   identifier: 'com.example:id/button_a',
@@ -278,4 +278,34 @@ test('logged() logs what it does to the step under way: when it started, how lon
   )
   assert.equal('error' in logged[0]!, false)
   assert.ok(logged[0]!.at >= before && logged[0]!.ms >= 19 && logged[1]!.at >= logged[0]!.at)
+})
+
+test("stop() fails every read from then on with the error given, one under way as well, and keeps what was read: a step the case's timeout cut short stops polling the device while the fixtures are torn down", async () => {
+  // The device answers a read once the test lets it: the hook keeps the driver's read as it finds it
+  const original = FakeDriver.prototype.getViewHierarchy
+  let gate = Promise.resolve()
+  FakeDriver.prototype.getViewHierarchy = async function (this: FakeDriver) {
+    await gate
+    return original.call(this)
+  }
+  try {
+    const { driver, screen, hook } = await setup([], HOME, HOME, HOME)
+    await screen.viewTree()
+    const stopped = new Error("the case's timeout cut this step short")
+    let answer!: () => void
+    gate = new Promise<void>((resolve) => (answer = resolve))
+    const underWay = screen.viewTree()
+    await sleep(10)
+
+    hook.stop(stopped)
+    answer()
+
+    await assert.rejects(underWay, (error) => error === stopped)
+    await assert.rejects(screen.viewTree(), (error) => error === stopped)
+    await assert.rejects(screen.getByText('Button A').tap(), (error) => error === stopped)
+    assert.deepEqual([hook.lastTree, driver.reads], [HOME, 2])
+    assert.equal(hook.stopped, stopped)
+  } finally {
+    FakeDriver.prototype.getViewHierarchy = original
+  }
 })

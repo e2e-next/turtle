@@ -476,10 +476,14 @@ export class CaseNet implements Net {
   }
 
   /** What redacts an exchange, and the App's log: turtle's sensitive names, and the headers
-   *  tunnel redacts */
+   *  tunnel redacts. Kept once tunnel has said, and asked again after a call that failed */
   redaction(): Promise<Redaction> {
     this.#redaction ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
       ({ redact_headers }) => redaction(redact_headers),
+      (error: unknown) => {
+        this.#redaction = undefined
+        throw error
+      },
     )
     return this.#redaction
   }

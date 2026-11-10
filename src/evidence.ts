@@ -2,8 +2,9 @@
 // <id>/<project>/, with step-<n>/ for each step that ran and case.json once the case is over. Every
 // step leaves its action.log, what it did as the case wrote it. A step that fails leaves as well the
 // screen as it started and as it was read last, the network and the App's log since it started, a
-// screenshot, and for a failed matcher the Scene a judge would be given. Nothing here reads the
-// screen: the trees are the ones the hook kept, and the rest is asked for once a step has failed.
+// screenshot, and for a failed matcher the Scene a judge would be given; so does a step the case's
+// timeout cut short. Nothing here reads the screen: the trees are the ones the hook kept, and the
+// rest is asked for once a step has failed.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -96,6 +97,8 @@ interface Running {
   dumps: number
   dumpMs: number
   entries: Entry[]
+  /** Recorded already: as it ended, or as cut() cut it short */
+  done?: boolean
 }
 
 /** What failed a step: an error, and the matcher that failed with it, if one did */
@@ -106,6 +109,22 @@ interface StepFailure {
 
 /** Seconds, to the ms: 18.215s */
 const seconds = (ms: number) => `${(ms / 1000).toFixed(3)}s`
+
+/** What a step cut short says, at the end of its action.log, and as its failure */
+const CUT = "cut short by the case's timeout"
+
+/** How long a step cut short waits for each thing it gathers: its fixtures are torn down in the time
+ *  of the case's timeout, which a tunnel or a device that hangs would use up */
+const CUT_WAIT = 2_000
+
+/** What `promise` resolves with in `ms`: undefined for one that fails, or takes longer */
+function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  return Promise.race([promise.catch(() => undefined), late]).finally(() => clearTimeout(timer))
+}
 
 /** How a failure is named at the end of its line: its code, or the name of an error turtle has no
  *  code for */
@@ -206,12 +225,28 @@ export class CaseEvidence {
       threw = { error }
       throw error
     } finally {
-      this.#running = undefined
+      if (this.#running === running) this.#running = undefined
       await this.#ended(running, threw)
     }
   }
 
-  async #ended(step: Running, threw: { error: unknown } | undefined): Promise<void> {
+  /** The step under way, which the case's timeout cut short: Playwright tears the fixtures down
+   *  without waiting for its body, which ends, if ever, once they are gone. So it is recorded now,
+   *  as a failed step, with what the hook kept and what comes in a short while; Mobilewright's
+   *  screenshot of the case goes in its directory with case.json. The body ending later records
+   *  nothing more. case.json is written now as well, in case Playwright's time for the teardown,
+   *  the case's timeout again, runs out before end() */
+  async cut(): Promise<void> {
+    const running = this.#running
+    if (running === undefined) return
+    this.#running = undefined
+    await this.#ended(running, { error: new Error(CUT) }, true)
+    this.end({ passed: false })
+  }
+
+  async #ended(step: Running, threw: { error: unknown } | undefined, cut = false): Promise<void> {
+    if (step.done) return
+    step.done = true
     const ms = this.#now() - step.started
     const { hook } = step.sources
     const entries = step.entries.toSorted((a, b) => a.at - b.at)
@@ -219,7 +254,7 @@ export class CaseEvidence {
     const reads = `${hook.dumps - step.dumps} reads in ${seconds(hook.dumpMs - step.dumpMs)}`
     const dir = join(this.dir, `step-${step.n}`)
     mkdirSync(dir, { recursive: true })
-    const summary = `step ${step.n}: ${seconds(ms)}, ${reads}`
+    const summary = `step ${step.n}: ${seconds(ms)}, ${reads}${cut ? `, ${CUT}` : ''}`
     writeFileSync(join(dir, 'action.log'), text([`${step.n}. ${step.title}`, ...lines, summary]))
 
     const failure = failureOf(entries, threw)
@@ -235,7 +270,13 @@ export class CaseEvidence {
     if (threw !== undefined) this.#threw = step.n
     const actions = entry === undefined ? lines : lines.slice(0, entries.indexOf(entry))
     // A step that threw ended the case: Mobilewright takes a screenshot of that failure
-    const foreground = await this.#failed(dir, step, { ...failure, actions }, threw === undefined)
+    const foreground = await this.#failed(
+      dir,
+      step,
+      { ...failure, actions },
+      threw === undefined,
+      cut,
+    )
     const { bundleId } = step.sources
     this.#failure ??= {
       step: step.n,
@@ -251,27 +292,35 @@ export class CaseEvidence {
 
   /** The evidence of a failed step, and the App in the foreground. Gathered as well as it can be:
    *  what a tunnel or a device that fails now cannot give is left out, and the step fails with its
-   *  own error all the same. The network comes redacted; the App's log is redacted here, by
-   *  turtle's names at least */
+   *  own error all the same; for a step cut short, what does not come in CUT_WAIT. The network
+   *  comes redacted; the App's log is redacted here, by turtle's names at least */
   async #failed(
     dir: string,
     step: Running,
     { entry, actions }: StepFailure & { actions: string[] },
     shoot: boolean,
+    cut: boolean,
   ): Promise<string | undefined> {
     const { hook, net, logs, redactor, screenshot, foreground } = step.sources
-    const [exchanges, raw, redact, shot, inFront] = await Promise.all([
-      net?.().catch(() => undefined),
-      logs(step.startedAt).catch(() => undefined),
-      (redactor?.() ?? Promise.resolve(redaction())).catch(() => redaction()),
-      shoot ? screenshot().catch(() => undefined) : undefined,
-      foreground?.().catch(() => undefined),
-    ])
-    const log = raw === undefined ? undefined : redact.text(raw)
+    const gathered = <T>(promise: Promise<T> | undefined) =>
+      promise === undefined
+        ? undefined
+        : cut
+          ? within(CUT_WAIT, promise)
+          : promise.catch(() => undefined)
+    // What is here already goes first: a teardown Playwright cuts short still leaves it
     const before = hook.firstTree && toText(hook.firstTree)
     const after = hook.lastTree && toText(hook.lastTree)
     if (before !== null) writeFileSync(join(dir, 'tree.before.txt'), text([before]))
     if (after !== null) writeFileSync(join(dir, 'tree.after.txt'), text([after]))
+    const [exchanges, raw, redact, shot, inFront] = await Promise.all([
+      gathered(net?.()),
+      gathered(logs(step.startedAt)),
+      gathered(redactor?.() ?? Promise.resolve(redaction())),
+      shoot ? gathered(screenshot()) : undefined,
+      gathered(foreground?.()),
+    ])
+    const log = raw === undefined ? undefined : (redact ?? redaction()).text(raw)
     if (exchanges !== undefined) {
       writeFileSync(join(dir, 'net.jsonl'), text(exchanges.map((one) => JSON.stringify(one))))
     }
@@ -289,6 +338,18 @@ export class CaseEvidence {
     }
     writeFileSync(join(dir, 'scene.json'), `${JSON.stringify(scene, null, 2)}\n`)
     return inFront
+  }
+
+  /** A TurtleError thrown outside every step: as a fixture is set up or torn down, or by step() for
+   *  `step`, which the md does not have. Playwright hands end() its text alone, without its code */
+  failed(error: unknown, step: number | null = null): void {
+    if (!(error instanceof TurtleError)) return
+    this.#failure ??= {
+      step,
+      code: error.code,
+      message: error.message,
+      ...(isPlain(error.data) && { data: error.data }),
+    }
   }
 
   /** case.json, once the case is over. `screenshot` is the one Mobilewright takes of a failed case,

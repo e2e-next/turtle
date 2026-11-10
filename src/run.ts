@@ -10,6 +10,7 @@ import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
+import type { Category } from './report/triage.ts'
 
 /** turtle run's options, by the names of its flags */
 export interface RunOptions {
@@ -44,14 +45,14 @@ export const launchPlaywright: Launch = (args, env, stdoutToStderr) => {
 /** text as a pattern that matches it and nothing else */
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** A directory of its own for the run's evidence, under runs/ in `cwd`: named for when the run
- *  started, in UTC, so that the names sort as the runs started, whatever the clock changes did. A
- *  run that starts in the same second as one before gets -2, -3 … */
-function runDirectory(cwd: string): string {
+/** A directory of its own for the run's evidence, in `runs`: named for when the run started, in
+ *  UTC, so that the names sort as the runs started, whatever the clock changes did. A run that
+ *  starts in the same second as one before gets -2, -3 … */
+function runDirectory(runs: string): string {
   const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '-')
-  mkdirSync(join(cwd, 'runs'), { recursive: true })
+  mkdirSync(runs, { recursive: true })
   for (let n = 1; ; n += 1) {
-    const dir = join(cwd, 'runs', n === 1 ? stamp : `${stamp}-${n}`)
+    const dir = join(runs, n === 1 ? stamp : `${stamp}-${n}`)
     try {
       // Without recursive, mkdir fails on a directory there already: making it is the check
       mkdirSync(dir)
@@ -72,6 +73,8 @@ export interface RunSummary {
     project: string
     step: number | null
     code: ErrorCode | null
+    /** What triage made of it */
+    category: Category
     timedOut: boolean
     message: string
   }[]
@@ -96,6 +99,7 @@ function summary(run: RunRecord): RunSummary {
               project,
               step: failure.step,
               code: failure.code,
+              category: failure.triage.category,
               timedOut: status === 'timedOut',
               message: failure.message,
             },
@@ -107,9 +111,10 @@ function summary(run: RunRecord): RunSummary {
   }
 }
 
-/** A run that did not pass, at a glance: each case that failed and where. Exit code 4 has the
- *  environment's code; any other is ASSERTION_FAILED, with run.json's exit code, since 3, a case
- *  that timed out, has no code (A§7.7) */
+/** A run that did not pass, at a glance: each case that failed and where. Exit code 4 has the code
+ *  that made it 4, the environment's or APP_CRASHED: a failure's outside every case, or the one
+ *  triage gave a case's failure. Any other is ASSERTION_FAILED, with run.json's exit code, since 3,
+ *  a case that timed out, has no code (A§7.7) */
 function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
   const where = data.failures.map(
     ({ id, step, timedOut }) =>
@@ -120,10 +125,11 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
     where.length > 0
       ? `${where.length} of ${run.cases.length} cases failed: ${where.join(', ')}`
       : `the run failed outside its cases: ${error?.message ?? 'Playwright stopped it'}`
-  const environment = [...run.errors, ...data.failures].find(
-    ({ code }) => code !== null && EXIT_CODES[code] === 4,
-  )
-  const code = run.exitCode === 4 ? (environment?.code ?? 'ASSERTION_FAILED') : 'ASSERTION_FAILED'
+  const retried = [
+    ...run.errors.map(({ code }) => code),
+    ...run.cases.map(({ failure }) => failure?.triage.code ?? null),
+  ].find((code) => code !== null && EXIT_CODES[code] === 4)
+  const code = run.exitCode === 4 ? (retried ?? 'ASSERTION_FAILED') : 'ASSERTION_FAILED'
   const trace = `trace.md has each failure, step by step: ${relative(cwd, data.trace)}`
   return new TurtleError(code, message, {
     // An error outside every case, the setup's say, knows best what to do about it
@@ -179,16 +185,26 @@ export async function run(
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
 
-  // Before anything starts: a device that another tool holds fails the run after the App's cold
-  // start, with an error that names no tool
-  const { assertDevicesFree } = await import('./doctor.ts')
-  await assertDevicesFree(await loadConfig(cwd), options.project, { adb, driver })
-
+  const config = await loadConfig(cwd)
   // As the files are when the run starts: the reporter marks a case whose ts is behind its md, and
   // runs it all the same. sync reads ts with Babel, which only this command waits for
   const { syncStates } = await import('./case/sync.ts')
-  const states = Object.fromEntries(await syncStates(cwd))
-  const runDir = runDirectory(cwd)
+  const found = await syncStates(cwd)
+  // Playwright finds no test for an md not translated yet, and fails with 1, as a failed case would
+  if (options.case !== undefined && (found.get(options.case)?.ts ?? null) === null) {
+    throw new TurtleError('CASE_NOT_FOUND', `no ts declares test.case('${options.case}')`, {
+      hint: 'Translate its md into a ts first: turtle sync --check lists each case and its ts',
+      data: { case: options.case },
+    })
+  }
+
+  // Before anything starts: a device that is not online, or that another tool holds, fails the run
+  // later, with an error that says neither
+  const { assertDevicesFree } = await import('./doctor.ts')
+  await assertDevicesFree(config, options.project, { adb, driver })
+
+  const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
+  const runDir = runDirectory(config.metadata.turtle.runs)
   writeFileSync(join(runDir, 'sync.json'), `${JSON.stringify(states, null, 2)}\n`)
   const env: Record<string, string> = {
     MOBILEWRIGHT_DISABLE_TELEMETRY: '1',

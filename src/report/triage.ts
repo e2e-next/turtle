@@ -4,16 +4,20 @@
 // the test is at fault. It reads the evidence and nothing else, so a run triages again offline;
 // it changes no test and opens no PR. One rule reads less than A§5.7 has it: an unmatched request
 // is the environment's only when the failure is about that request, since an App polls endpoints
-// nobody recorded, in every step.
+// nobody recorded, in every step. A crash comes first: whatever failed with it, the App died, which
+// is APP_CRASHED, retried as the environment is (A§7.7).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import type { FullResult } from '@playwright/test/reporter'
 import type { Exchange } from '../contracts.ts'
+import { escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import { hasRole, suggest } from '../engine/tree.ts'
 import type { Role, ViewNode } from '../engine/types.ts'
-import { type ErrorCode, TurtleError } from '../errors.ts'
+import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
-import type { RunRecord } from './reporter.ts'
-import { traceMd } from './trace.ts'
+import { loadConfig } from '../load-config.ts'
+import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
+import { shown, traceMd } from './trace.ts'
 
 export type Category = 'app' | 'test' | 'environment' | 'undecided'
 
@@ -24,6 +28,8 @@ export interface Triage {
   /** Code to copy, where the test is at fault: the locator for a node like the one not found, or
    *  an entry for the interrupt registry. null for none */
   patch: string | null
+  /** For a failure CI retries, exit code 4: the environment's code, or APP_CRASHED */
+  code?: ErrorCode
 }
 
 /** What triage reads of a failure: case.json's as run.json has it, with what the md expects of
@@ -138,10 +144,6 @@ const clickable = (node: ViewNode) => node.raw?.clickable === true
 
 const firstLine = (text: string) => text.split('\n')[0]!.trim()
 
-/** A value as a matcher's message shows it */
-const shown = (value: string | number | null) =>
-  typeof value === 'string' ? JSON.stringify(value) : String(value)
-
 const where = ({ request }: Exchange) => `${request.method} ${request.host}${request.path}`
 
 /** The detail of an answer tunnel made itself, an error's: {"detail": "…"} */
@@ -185,13 +187,16 @@ function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefin
   return exchanges.filter((exchange) => keyMatches(unliteral(key!), exchange)).at(-1)
 }
 
-/** The exception a crash in the App's log names: the line after FATAL EXCEPTION and its process */
+/** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
+ *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of */
 function crashIn(logs: string | undefined): string | undefined {
   const lines = logs?.split('\n') ?? []
-  const at = lines.findIndex((line) => line.includes('FATAL EXCEPTION'))
+  const at = lines.findIndex((line) => /FATAL EXCEPTION|Fatal signal /.test(line))
   if (at === -1) return undefined
+  const signal = /Fatal signal .*/.exec(lines[at]!)?.[0]
+  if (signal !== undefined) return `native 的 ${signal.trim()}`
   const named = lines.slice(at + 1).find((line) => !line.includes('Process: ') && line.trim())
-  return named?.replace(/^.*?AndroidRuntime:\s*/, '') ?? 'FATAL EXCEPTION'
+  return `FATAL EXCEPTION（${named?.replace(/^.*?AndroidRuntime:\s*/, '') ?? '没有异常名'}）`
 }
 
 // Dialogs. The device reads the window in front and the system's bars: with a dialog up, the
@@ -322,7 +327,7 @@ function entryFor(dialog: Dialog, { roots }: Screen): string | null {
 /** What a dialog says, for the reason: its title, its body and its buttons */
 function dialogText({ texts, buttons }: Dialog): string {
   const quote = (text: string) =>
-    JSON.stringify(text.length > 120 ? `${text.slice(0, 120)}…` : text)
+    escapeInvisible(JSON.stringify(text.length > 120 ? `${text.slice(0, 120)}…` : text))
   const [title, ...body] = texts.map(({ text }) => text!)
   const parts = [
     ...(title === undefined ? [] : [`标题 ${quote(title)}`]),
@@ -418,11 +423,12 @@ function mostLike(target: Target, { roots }: Screen) {
   return ranked[0]
 }
 
-const verdict = (category: Category, reason: string, patch: string | null = null): Triage => ({
-  category,
-  reason,
-  patch,
-})
+const verdict = (
+  category: Category,
+  reason: string,
+  patch: string | null = null,
+  code?: ErrorCode,
+): Triage => ({ category, reason, patch, ...(code !== undefined && { code }) })
 
 /** The rules of A§5.7, in order: the first that holds decides */
 export function triage(failure: Failure, stepDir: string | undefined): Triage {
@@ -430,15 +436,38 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   const evidence = readEvidence(stepDir)
   const { exchanges, after } = evidence
 
+  // A crash: the App's, whatever failed with it
+  const crash = crashIn(evidence.logs)
+  if (crash !== undefined) {
+    return verdict(
+      'app',
+      `App 崩溃了：logs.txt 里有 ${escapeInvisible(crash)}`,
+      null,
+      'APP_CRASHED',
+    )
+  }
+
   // The environment
   if (code !== null && ENVIRONMENT.has(code)) {
-    return verdict('environment', `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`)
+    const reason = `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`
+    return verdict('environment', reason, null, code)
+  }
+  // Outside a step, Playwright writes an error with its name first
+  if (NOT_IN_FOREGROUND.test(message.replace(/^\w*Error: /, ''))) {
+    return verdict(
+      'environment',
+      `App 没有进到前台，logs.txt 里也没有它崩溃，是设备的问题：${firstLine(message)}（run.json）`,
+      null,
+      'DEVICE_NOT_READY',
+    )
   }
   const read = tier0 && requestRead(tier0.locator, exchanges)
   if (read?.unmatched) {
     return verdict(
       'environment',
       `${tier0!.matcher} 读的请求 ${where(read)}（seq ${read.seq}）没有规则也没有录制，tunnel 回了 ${read.response?.status}（net.jsonl）`,
+      null,
+      'UNMATCHED_REQUEST',
     )
   }
   const cut = exchanges.filter(unreachable)
@@ -447,14 +476,12 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     return verdict(
       'environment',
       `tunnel 连不上上游 ${hosts}：这一步有 ${cut.length} 个请求回了 502 "Could not reach"（net.jsonl）`,
+      null,
+      'TUNNEL_UNREACHABLE',
     )
   }
 
   // The App
-  const crash = crashIn(evidence.logs)
-  if (crash !== undefined) {
-    return verdict('app', `App 崩溃了：logs.txt 里有 FATAL EXCEPTION（${crash}）`)
-  }
   const { bundleId, foreground } = failure
   if (bundleId !== undefined && foreground !== undefined && foreground !== bundleId) {
     return verdict(
@@ -532,7 +559,22 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
 export const stepDirOf = (runDir: string, dir: string, step: number | null): string | undefined =>
   step === null ? undefined : join(runDir, dir, `step-${step}`)
 
-/** The newest run under runs/ with a run.json: their names sort as they started */
+/** A§7.7, the first that holds: 4 for a failure CI retries, outside every case or one triage gave a
+ *  code to, the environment's or a crash; 3 for a case its timeout stopped; 1 for any other
+ *  failure. `status` is Playwright's */
+export function exitCodeOf(
+  cases: CaseEntry[],
+  errors: RunError[],
+  status: FullResult['status'],
+): number {
+  const retried = (code: ErrorCode | null = null) => code !== null && EXIT_CODES[code] === 4
+  if (errors.some(({ code }) => retried(code))) return 4
+  if (cases.some(({ failure }) => retried(failure?.triage.code))) return 4
+  if (cases.some((entry) => entry.status === 'timedOut')) return 3
+  return status === 'passed' ? 0 : 1
+}
+
+/** The newest run in `runs` with a run.json: their names sort as they started */
 function lastRun(runs: string): string {
   const named = existsSync(runs)
     ? readdirSync(runs, { withFileTypes: true })
@@ -564,18 +606,21 @@ export interface TriageSummary {
 }
 
 /** turtle triage <run> | --last: each failure of a run triaged again, from the evidence alone;
- *  run.json's failures get it, and trace.md is written again. `cwd` is where turtle.config.ts is */
-export function triageRun(
+ *  run.json's failures get it, and its exit code what they make, and trace.md is written again.
+ *  `cwd` is where turtle.config.ts is */
+export async function triageRun(
   args: string[],
   { last = false }: { last?: boolean },
   { cwd }: { cwd: string },
-): { data: TriageSummary; text: string } {
+): Promise<{ data: TriageSummary; text: string }> {
   if (args.length + (last ? 1 : 0) !== 1) {
     throw new TurtleError('USAGE', 'turtle triage takes a run directory, or --last', {
       hint: 'turtle triage --last triages the newest run under runs/',
     })
   }
-  const runDir = last ? lastRun(join(cwd, 'runs')) : resolve(cwd, args[0]!)
+  const runDir = last
+    ? lastRun((await loadConfig(cwd)).metadata.turtle.runs)
+    : resolve(cwd, args[0]!)
   const file = join(runDir, 'run.json')
   if (!existsSync(file)) {
     throw new TurtleError('USAGE', `${relative(cwd, runDir)} has no run.json`, {
@@ -586,6 +631,8 @@ export function triageRun(
   for (const { dir, failure } of run.cases) {
     if (failure !== null) failure.triage = triage(failure, stepDirOf(runDir, dir, failure.step))
   }
+  // Playwright's status, as far as the exit code it gave tells
+  run.exitCode = exitCodeOf(run.cases, run.errors, run.exitCode === 0 ? 'passed' : 'failed')
   const trace = join(runDir, 'trace.md')
   writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`)
   writeFileSync(trace, traceMd({ ...run, runDir }, cwd))

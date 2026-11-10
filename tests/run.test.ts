@@ -16,11 +16,11 @@ interface Launched {
 }
 
 /** A directory to run turtle in, so that a run's directory goes nowhere else: turtle.config.ts as
- *  defineConfig returns it, as far as turtle run reads it before Playwright starts, and the files
- *  given */
-function project(files: Record<string, string> = {}): string {
+ *  defineConfig returns it, as far as turtle run reads it before Playwright starts, its runs in
+ *  `runs`, and the files given */
+function project(files: Record<string, string> = {}, runs = 'runs'): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
-  const turtle = { cases: join(cwd, 'cases'), net: false }
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, runs), net: false }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
@@ -60,10 +60,16 @@ async function runFaked(
   return { result: await run(options, { launch, json, cwd }), launched, cwd }
 }
 
+/** A ts that declares the case, as --case needs one */
+const declaring = (id: string) => ({
+  [`tests/${id}.test.ts`]: `import { test } from 'turtle-use'\ntest.case('${id}', async () => {})\n`,
+})
+
 /** The one launch of a run that got that far, and Playwright's test command on the
  *  turtle.config.ts of the directory it ran in */
 async function launchOf(options: RunOptions): Promise<Launched & { config: string[] }> {
-  const { launched, cwd } = await runFaked(options)
+  const cwd = project(options.case === undefined ? {} : declaring(options.case))
+  const { launched } = await runFaked(options, { cwd })
   assert.equal(launched.length, 1)
   return { ...launched[0]!, config: ['test', '-c', join(cwd, 'turtle.config.ts')] }
 }
@@ -188,6 +194,34 @@ test('a run makes a directory of its own under runs/ before Playwright starts, a
   assert.deepEqual(made, [true, true])
 })
 
+test("a run's directory is under the runs turtle.config.ts names", async () => {
+  const cwd = project({}, join('out', 'runs'))
+
+  const { runDir } = (await runFaked({ all: true }, { cwd })).result
+
+  assert.equal(dirname(runDir), join(cwd, 'out', 'runs'))
+})
+
+test('--case of an md no ts declares yet is CASE_NOT_FOUND, exit code 2, before anything starts: Playwright would find no test, and fail with 1', async () => {
+  const md = (id: string, more = '') => `---\nid: ${id}\n${more}---\n## 步骤\n1. 冷启动 App\n`
+  const cwd = project({
+    'cases/DEMO-001.md': md('DEMO-001'),
+    'cases/DEMO-002.md': md('DEMO-002', 'status: draft\n'),
+  })
+
+  for (const id of ['DEMO-001', 'DEMO-002', 'DEMO-404']) {
+    const launched: unknown[] = []
+    const error = await thrown(
+      run({ case: id }, { launch: (...args) => launched.push(args), json: false, cwd }),
+    )
+
+    assert.deepEqual([error.code, EXIT_CODES[error.code]], ['CASE_NOT_FOUND', 2], id)
+    assert.match(error.message, new RegExp(id))
+    assert.deepEqual(launched, [])
+  }
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'turtle.config.ts'])
+})
+
 test('a run that starts in the same second as one before gets a directory of its own', async () => {
   const cwd = project()
   // This second's runs and the next one's, whichever second this run starts in
@@ -292,6 +326,23 @@ const failedAt = (
     },
     ...more,
   })
+
+/** A case in run.json whose failure triage put down to `category`, with the code it gave */
+const triagedAs = (
+  id: string,
+  code: ErrorCode | null,
+  category: 'app' | 'environment',
+  triageCode: ErrorCode,
+) => {
+  const failed = failedAt(id, 1, code)
+  return {
+    ...failed,
+    failure: {
+      ...failed.failure!,
+      triage: { category, reason: '…', patch: null, code: triageCode },
+    },
+  }
+}
 
 /** run.json as turtle's reporter writes it, of these cases, with the exit code the reporter gives
  *  them */
@@ -416,6 +467,7 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
         project: 'android-emu',
         step: 3,
         code: 'ASSERTION_FAILED',
+        category: 'undecided',
         timedOut: false,
         message: 'DEMO-002 went wrong',
       },
@@ -424,6 +476,7 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
         project: 'android-emu',
         step: null,
         code: null,
+        category: 'undecided',
         timedOut: false,
         message: 'DEMO-003 went wrong',
       },
@@ -435,15 +488,31 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
   assert.equal(error.exitCode, 1)
 })
 
-test("exit code 4 has the environment's code: a case's, or that of the run's setup, with its hint", async () => {
+test("exit code 4 has the environment's code: the one triage gave a case's failure, or that of the run's setup, with its hint", async () => {
   const cases = [
     failedAt('DEMO-001', 1, 'ASSERTION_FAILED'),
-    failedAt('DEMO-002', 1, 'DEVICE_NOT_READY'),
+    triagedAs('DEMO-002', 'DEVICE_NOT_READY', 'environment', 'DEVICE_NOT_READY'),
   ]
   const device = await thrown(runFaked({ all: true }, { report: report(cases, { exitCode: 4 }) }))
 
   assert.deepEqual([device.code, device.exitCode], ['DEVICE_NOT_READY', 4])
   assert.equal(device.message, '2 of 2 cases failed: DEMO-001 step 1, DEMO-002 step 1')
+
+  // A matcher that failed as tunnel could not reach the server: the environment's by its evidence
+  const unreachable = [
+    triagedAs('DEMO-001', 'ASSERTION_FAILED', 'environment', 'TUNNEL_UNREACHABLE'),
+  ]
+  const tunnelDown = await thrown(
+    runFaked({ all: true }, { report: report(unreachable, { exitCode: 4 }) }),
+  )
+  assert.deepEqual([tunnelDown.code, tunnelDown.exitCode], ['TUNNEL_UNREACHABLE', 4])
+  const [failure] = (tunnelDown.data as { failures: { code: string; category: string }[] }).failures
+  assert.deepEqual([failure?.code, failure?.category], ['ASSERTION_FAILED', 'environment'])
+
+  // A crash is the App's, and CI retries it all the same (A§7.7)
+  const crashed = [triagedAs('DEMO-001', null, 'app', 'APP_CRASHED')]
+  const crash = await thrown(runFaked({ all: true }, { report: report(crashed, { exitCode: 4 }) }))
+  assert.deepEqual([crash.code, crash.exitCode], ['APP_CRASHED', 4])
 
   const errors = [
     {

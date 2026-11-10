@@ -41,7 +41,7 @@ const fenced = (text: string, language: string) => ['```' + language, text, '```
 const code = (value: string | null) => (value === null ? '无' : `\`${value}\``)
 
 /** A value a matcher compared, as its message shows it */
-const shown = (value: string | number | null) =>
+export const shown = (value: string | number | null) =>
   typeof value === 'string' ? escapeInvisible(JSON.stringify(value)) : String(value)
 
 /** The lines a tree has that the other has not, each as often as it has them more. A line is taken

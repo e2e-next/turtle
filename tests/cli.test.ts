@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { Writable } from 'node:stream'
@@ -22,14 +22,19 @@ interface Launched {
 }
 
 /** A directory to run turtle in: turtle.config.ts as defineConfig returns it, as far as turtle run
- *  reads it before Playwright starts */
+ *  reads it before Playwright starts, and the ts of APP-NAV-001, which --case asks for */
 function project(): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-cli-'))
-  const turtle = { cases: join(cwd, 'cases'), net: false }
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
     `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [] })}\n`,
+  )
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-NAV-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-NAV-001', async () => {})\n",
   )
   return cwd
 }
@@ -327,6 +332,7 @@ test('run --json, a run that failed: the envelope says which case failed where, 
             project: 'android-emu',
             step: 2,
             code: 'ASSERTION_FAILED',
+            category: 'undecided',
             timedOut: false,
             message: 'got "Beta" after 5000 ms',
           },

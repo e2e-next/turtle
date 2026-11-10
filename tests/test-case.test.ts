@@ -2,15 +2,24 @@
 // Playwright, what step does with the md, and what the fixtures are made of. Playwright is a fake
 // that records what it is handed; the run on a device is the pilot's.
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseCase, readCase } from '../src/case/load.ts'
 import type { TurtleMetadata } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
+import { CaseEvidence } from '../src/evidence.ts'
 import { none } from '../src/executor.ts'
-import { agent, caseIdOf, createStep, declareCase, facadeFirst, launchTarget } from '../src/test.ts'
+import {
+  agent,
+  caseIdOf,
+  createStep,
+  declareCase,
+  facadeFirst,
+  launchTarget,
+  outsideSteps,
+} from '../src/test.ts'
 
 const MD = `---
 id: DEMO-001
@@ -109,7 +118,11 @@ test('the fixtures find the case by the annotation test.case added', () => {
 function stepsOf(toStep?: string) {
   const ran: string[] = []
   const annotations: { type: string; description?: string }[] = []
-  const hook = { resets: 0, resetStep: () => void (hook.resets += 1) }
+  const hook = {
+    resets: 0,
+    resetStep: () => void (hook.resets += 1),
+    stopped: undefined as Error | undefined,
+  }
   const step = createStep({
     id: 'DEMO-001',
     md: parseCase(MD),
@@ -147,6 +160,62 @@ test('a step the md does not have is STEP_MISMATCH, and nothing runs', async () 
   }
   assert.deepEqual(ran, [])
   assert.equal(hook.resets, 0)
+})
+
+test('a step the md does not have goes to the evidence as the failure of that step, with its code: it is thrown outside every step recorded', async () => {
+  const failed: unknown[] = []
+  const step = createStep({
+    id: 'DEMO-001',
+    md: parseCase(MD),
+    hook: { resetStep: () => {} },
+    toStep: undefined,
+    annotations: [],
+    run: (_title, body) => body(),
+    recordStep: (_n, body) => body(),
+    failed: (error, n) => void failed.push([n, error]),
+  })
+
+  let thrown: unknown
+  await step(4, async () => {}).catch((error: unknown) => {
+    thrown = error
+  })
+
+  assert.ok(thrown instanceof TurtleError && thrown.code === 'STEP_MISMATCH')
+  assert.deepEqual(failed, [[4, thrown]])
+})
+
+test('a TurtleError a fixture throws as it is set up or torn down goes to the evidence with its code, and on to Playwright as it was thrown', async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-test-')), 'DEMO-001', 'android-emu')
+  const md = parseCase(MD)
+  const evidence = new CaseEvidence({ dir, id: 'DEMO-001', project: 'android-emu', md })
+  const gone = new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers at http://127.0.0.1:9')
+  const fails = async () => {
+    throw gone
+  }
+
+  assert.equal(await outsideSteps(evidence, async () => 7), 7)
+  await assert.rejects(outsideSteps(evidence, fails), (error) => error === gone)
+  // Outside turtle run there is no evidence to keep it
+  await assert.rejects(outsideSteps(undefined, fails), (error) => error === gone)
+
+  evidence.end({ passed: false, error: { message: `TurtleError: ${gone.message}` } })
+  const { failure } = JSON.parse(readFileSync(join(dir, 'case.json'), 'utf8'))
+  assert.deepEqual([failure.step, failure.code], [null, 'TUNNEL_UNREACHABLE'])
+})
+
+test("once the hook is stopped, as the case's timeout stops it, step(n) fails with its error at once, and nothing runs", async () => {
+  const { step, ran, hook } = stepsOf()
+  const stopped = new Error("the case's timeout cut this step short")
+  await step(1, async () => {})
+
+  hook.stopped = stopped
+
+  await assert.rejects(
+    step(2, async () => assert.fail('step 2 ran')),
+    (error) => error === stopped,
+  )
+  assert.deepEqual(ran, ['1. 点底部导航的 "Home"'])
+  assert.equal(hook.resets, 1)
 })
 
 test('past TURTLE_TO_STEP a step returns without running, and one annotation says where it stopped', async () => {

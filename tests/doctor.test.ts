@@ -533,7 +533,7 @@ test("turtle run checks the project's device before it starts anything: another 
   const busy = adbOf({ [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE })
 
   await assert.rejects(
-    run({ case: 'DEMO-001' }, { launch, json: false, cwd, adb: busy, driver: driverOf() }),
+    run({ all: true }, { launch, json: false, cwd, adb: busy, driver: driverOf() }),
     (error) => {
       assert.ok(error instanceof TurtleError, String(error))
       assert.equal(error.code, 'DEVICE_NOT_READY')
@@ -545,6 +545,36 @@ test("turtle run checks the project's device before it starts anything: another 
   assert.deepEqual(launched, [])
   assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
 
-  await run({ case: 'DEMO-001' }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() })
+  await run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() })
   assert.equal(launched.length, 1)
+})
+
+test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false)
+
+  const lists: DeviceInfo[][] = [
+    [],
+    [{ ...PIXEL, state: 'offline' }],
+    [{ ...PIXEL, name: 'Pixel 9' }],
+  ]
+  for (const listed of lists) {
+    await assert.rejects(
+      run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf(listed) }),
+      (error) => {
+        assert.ok(error instanceof TurtleError, String(error))
+        assert.equal(error.code, 'DEVICE_NOT_READY')
+        assert.match(error.message, /android-emu/)
+        assert.match(error.hint ?? '', /turtle doctor/)
+        return true
+      },
+      JSON.stringify(listed),
+    )
+  }
+  assert.deepEqual(launched, [])
+  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
 })

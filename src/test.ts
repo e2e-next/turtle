@@ -87,7 +87,8 @@ export function caseIdOf(annotations: readonly { type: string; description?: str
 export interface StepContext {
   id: string
   md: ParsedCase
-  hook: { resetStep(): void }
+  /** The hook, which is stopped once the case's timeout has cut it short: no step starts then */
+  hook: { resetStep(): void; stopped?: Error }
   /** TURTLE_TO_STEP, which turtle run sets from --to-step */
   toStep: string | undefined
   /** The test's, which get one saying where --to-step stopped it */
@@ -98,6 +99,8 @@ export interface StepContext {
   begin?: () => Promise<void>
   /** Runs a step that runs as its evidence records it: none when the run keeps no evidence */
   recordStep?: (n: number, body: () => Promise<void>) => Promise<void>
+  /** Hands the evidence the error of step n, which the md does not have: none without evidence */
+  failed?: (error: TurtleError, n: number) => void
 }
 
 export function createStep({
@@ -109,15 +112,20 @@ export function createStep({
   run,
   begin,
   recordStep,
+  failed,
 }: StepContext): Step {
   const count = md.steps.length
   return async (n, fn) => {
+    if (hook.stopped !== undefined) throw hook.stopped
     const action = md.steps[n - 1]?.action
     if (action === undefined) {
-      throw new TurtleError('STEP_MISMATCH', `${id}.md has no step ${n}`, {
+      const error = new TurtleError('STEP_MISMATCH', `${id}.md has no step ${n}`, {
         hint: `step(n) takes the number the md gives the step: 1 to ${count}`,
         data: { case: id, step: n, steps: count },
       })
+      // Outside every step recorded: the evidence makes it step n's failure itself
+      failed?.(error, n)
+      throw error
     }
     // After the check, so that --to-step does not hide a step the md does not have
     if (toStep !== undefined && n > Number(toStep)) {
@@ -137,6 +145,20 @@ export function createStep({
 
 /** The evidence of the case running in this worker, which runs one case at a time */
 let recording: CaseEvidence | undefined
+
+/** Does a fixture's work, outside every step: a TurtleError it throws goes to the evidence, if the
+ *  run keeps one, with its code, which Playwright drops as it hands the error on as text */
+export async function outsideSteps<T>(
+  evidence: CaseEvidence | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    evidence?.failed(error)
+    throw error
+  }
+}
 
 /** What the hook and expect log as a case runs, for its step under way: nothing when the run keeps
  *  no evidence */
@@ -226,23 +248,25 @@ const playwright = mobilewright.extend<Fixtures>({
     await use(wrapApp(device, launchTarget(turtle, testInfo.project.name, bundleId)))
   },
   interrupts: [
-    async ({ device }, use, testInfo) => {
+    async ({ device, evidence }, use, testInfo) => {
       const { hook } = wrap({ device })
-      hook.install(await loadInterrupts(testInfo.config.metadata.turtle.interrupts))
+      const { interrupts } = testInfo.config.metadata.turtle
+      hook.install(await outsideSteps(evidence, () => loadInterrupts(interrupts)))
       await use({ except: (...names) => hook.except(...names) })
     },
     { auto: true },
   ],
   net: [
-    async ({}, use, testInfo) => {
+    async ({ evidence }, use, testInfo) => {
       const id = caseIdOf(testInfo.annotations)
       const { network } = readCase(process.env.TURTLE_CASES_DIR, id)
       // network: is relative to turtle.config.ts
       const root = dirname(testInfo.config.configFile!)
-      const net = await openNet(testInfo.config.metadata.turtle.net, network, { id, root })
+      const { net: config } = testInfo.config.metadata.turtle
+      const net = await outsideSteps(evidence, () => openNet(config, network, { id, root }))
       await use(net)
       // After a failure too: Playwright tears the fixtures down whatever the case did
-      await net?.restore()
+      await outsideSteps(evidence, async () => net?.restore())
     },
     { auto: true },
   ],
@@ -269,8 +293,16 @@ const playwright = mobilewright.extend<Fixtures>({
       run: mobilewright.step,
       begin: net && (() => net.stepStarted()),
       recordStep: evidence && ((n, body) => evidence.step(n, sources, body)),
+      failed: evidence && ((error, n) => evidence.failed(error, n)),
     })
     await use(step)
+    // A step the case's timeout cut short is recorded here, while the device and the tunnel are
+    // still there: the teardown of either would end the step first, with its own error. Its body
+    // stops reading the device first, which the teardown needs for Mobilewright's screenshot
+    if (testInfo.status === 'timedOut') {
+      hook.stop(new Error("the case's timeout cut this step short"))
+      await evidence?.cut()
+    }
   },
   agent,
 })

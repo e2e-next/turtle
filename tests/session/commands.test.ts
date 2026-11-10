@@ -956,6 +956,12 @@ function runIn(cwd: string, on: Phone, launch: Launch, ...argv: string[]): Promi
 
 test('turtle run -s records the run in the transcript, passed or failed, with its directory; an unknown session runs nothing', async () => {
   const { cwd, on, id } = await opened()
+  // The ts --case asks for
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-NAV-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-NAV-001', async () => {})\n",
+  )
   let exit = 1
   const runDirs: string[] = []
   const launch: Launch = (_args, env) => {

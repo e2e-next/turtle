@@ -799,7 +799,7 @@ test('--accept without an id locks every case or none: one structure that does n
   })
 })
 
-test('syncStates gives each case its state, which tells turtle run whose ts is behind its md (AC 11)', async () => {
+test('syncStates gives each case its state, which tells turtle run whose ts is behind its md (AC 11), and its ts, which an md not translated yet has none of', async () => {
   const dir = project({
     'cases/SYNCED.md': as('SYNCED', MD),
     'tests/SYNCED.test.ts': as('SYNCED', LOCKED),
@@ -810,16 +810,19 @@ test('syncStates gives each case its state, which tells turtle run whose ts is b
     'cases/INVALID.md': as('INVALID', MD),
     'tests/INVALID.test.ts': as('INVALID', edit(LOCKED, STEP_3, '')),
     'cases/DRAFT.md': as('DRAFT', edit(MD, 'tags: [demo]', 'tags: [demo]\nstatus: draft')),
+    'cases/BARE.md': as('BARE', MD),
   })
 
+  const ts = (id: string) => `tests/${id}.test.ts`
   assert.deepEqual(
     await syncStates(dir),
     new Map([
-      ['DRAFT', 'draft'],
-      ['INVALID', 'invalid'],
-      ['STALE', 'stale'],
-      ['SYNCED', 'synced'],
-      ['UNLOCKED', 'unlocked'],
+      ['BARE', { state: 'invalid', ts: null }],
+      ['DRAFT', { state: 'draft', ts: null }],
+      ['INVALID', { state: 'invalid', ts: ts('INVALID') }],
+      ['STALE', { state: 'stale', ts: ts('STALE') }],
+      ['SYNCED', { state: 'synced', ts: ts('SYNCED') }],
+      ['UNLOCKED', { state: 'unlocked', ts: ts('UNLOCKED') }],
     ]),
   )
 })

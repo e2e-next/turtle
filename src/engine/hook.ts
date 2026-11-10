@@ -43,6 +43,10 @@ export class Hook {
   /** What the action under way does with each tree a read hands on, a reused one too: it aims anew
    *  at its element. Not with a tree an interrupt's handler reads, which shows the dialog */
   onTree: ((tree: ViewNode[]) => void) | undefined = undefined
+  /** Why every read fails from now on, one under way as well, and no step starts: the case's
+   *  timeout cut the step short, and its body, which Playwright leaves running, would go on
+   *  polling the device, or go on to the next step, while the fixtures are torn down */
+  stopped: Error | undefined = undefined
   #interrupts: readonly Interrupt[] = []
   readonly #off = new Set<string>()
   readonly #perStep = new Map<string, number>()
@@ -80,6 +84,11 @@ export class Hook {
     this.firstTree = null
   }
 
+  /** Fails every read from now on with `error`: what was read stays */
+  stop(error: Error): void {
+    this.stopped = error
+  }
+
   /** Does `work`, and logs it as `code` to the step under way, done or failed */
   async logged<T>(code: string, work: () => Promise<T>): Promise<T> {
     const at = performance.now()
@@ -100,7 +109,10 @@ export class Hook {
   }
 
   async #read(): Promise<ViewNode[]> {
+    if (this.stopped !== undefined) throw this.stopped
     const tree = await this.#screenNow()
+    // Stopped while the device was answering: the answer would let the step go on
+    if (this.stopped !== undefined) throw this.stopped
     if (!this.#handling) this.onTree?.(tree)
     return tree
   }

@@ -534,3 +534,148 @@ test("a failed step asks the device once which App is in the foreground: case.js
     'tree.after.txt',
   ])
 })
+
+test("a TurtleError outside every step keeps its code in case.json: a fixture's, or one for a step the md does not have, which is that step's failure. Playwright hands end() the error's text alone", async () => {
+  const { dir, evidence } = setup()
+  const gone = new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers at http://127.0.0.1:9', {
+    data: { adminUrl: 'http://127.0.0.1:9' },
+  })
+
+  evidence.failed(gone)
+  // The first failure is the case's
+  evidence.failed(new TurtleError('CONFIG_INVALID', 'a failure after it'))
+  evidence.end({ passed: false, error: { message: `TurtleError: ${gone.message}` } })
+
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')).failure, {
+    step: null,
+    code: 'TUNNEL_UNREACHABLE',
+    message: gone.message,
+    data: { adminUrl: 'http://127.0.0.1:9' },
+  })
+
+  const other = setup()
+  const mismatch = new TurtleError('STEP_MISMATCH', 'DEMO-001.md has no step 4', {
+    data: { case: 'DEMO-001', step: 4, steps: 3 },
+  })
+  await other.evidence.step(1, sources(), async () => {})
+  other.evidence.failed(mismatch, 4)
+  other.evidence.end({ passed: false, error: { message: `TurtleError: ${mismatch.message}` } })
+
+  assert.deepEqual(JSON.parse(read(other.dir, 'case.json')).failure, {
+    step: 4,
+    code: 'STEP_MISMATCH',
+    message: mismatch.message,
+    data: { case: 'DEMO-001', step: 4, steps: 3 },
+  })
+
+  // Any other error has no code to keep: end() has its text
+  const plain = setup()
+  plain.evidence.failed(new Error('boom'))
+  plain.evidence.end({ passed: false, error: { message: 'Error: boom' } })
+  assert.deepEqual(JSON.parse(read(plain.dir, 'case.json')).failure, {
+    step: null,
+    code: null,
+    message: 'Error: boom',
+  })
+})
+
+test("a step the case's timeout cut short, which Playwright leaves running as it tears the fixtures down: cut() records it then, its action.log saying so, with the screens the hook kept, the network and the App's log; case.json has the step, and Mobilewright's screenshot goes in its directory", async () => {
+  const { dir, clock, evidence } = setup()
+  const from = sources()
+  await evidence.step(1, from, async () => {})
+  let release!: (error: unknown) => void
+  const stuck = evidence.step(
+    2,
+    from,
+    () =>
+      new Promise((_resolve, reject) => {
+        release = reject
+      }),
+  )
+  from.hook.firstTree = HOME
+  evidence.record({ at: 1000, code: "screen.getByText('Alpha').tap()", ms: 300 })
+  evidence.record({
+    at: 1300,
+    code: "expect(screen.getByTestId('title')).toHaveText('Alpha')",
+    ms: 0,
+  })
+  from.hook.lastTree = DETAIL
+  from.hook.dumps += 3
+  from.hook.dumpMs += 1_200
+  clock.ms = 5_000
+
+  await evidence.cut()
+  // In case Playwright's time for the teardown runs out before end(): case.json already
+  const early = JSON.parse(read(dir, 'case.json'))
+  assert.deepEqual(
+    [early.result, early.steps.length, early.failure.step, early.failure.message],
+    ['failed', 2, 2, "cut short by the case's timeout"],
+  )
+  evidence.end({
+    passed: false,
+    error: { message: 'Test timeout of 5000ms exceeded.' },
+    screenshot: Buffer.from('png of the timeout'),
+  })
+
+  const step2 = join(dir, 'step-2')
+  assert.deepEqual(readdirSync(step2), [
+    'action.log',
+    'logs.txt',
+    'net.jsonl',
+    'screenshot.png',
+    'tree.after.txt',
+    'tree.before.txt',
+  ])
+  const log = [
+    '2. 点 "Alpha" 这一行',
+    "  +0.000s    0.300s  ok      screen.getByText('Alpha').tap()",
+    "  +0.300s    0.000s  ok      expect(screen.getByTestId('title')).toHaveText('Alpha')",
+    "step 2: 4.000s, 3 reads in 1.200s, cut short by the case's timeout",
+    '',
+  ].join('\n')
+  assert.equal(read(step2, 'action.log'), log)
+  assert.equal(read(step2, 'tree.before.txt'), `${toText(HOME)}\n`)
+  assert.equal(read(step2, 'tree.after.txt'), `${toText(DETAIL)}\n`)
+  assert.equal(read(step2, 'net.jsonl'), `${JSON.stringify(EXCHANGE)}\n`)
+  assert.equal(read(step2, 'screenshot.png'), 'png of the timeout')
+  const json = JSON.parse(read(dir, 'case.json'))
+  assert.deepEqual(
+    json.steps.map(({ n, ok, durationMs }: { n: number; ok: boolean; durationMs: number }) => [
+      n,
+      ok,
+      durationMs,
+    ]),
+    [
+      [1, true, 0],
+      [2, false, 4_000],
+    ],
+  )
+  assert.deepEqual(json.failure, {
+    step: 2,
+    code: null,
+    message: "cut short by the case's timeout",
+  })
+
+  // The step's body, which ends after all as the device goes, changes nothing of it
+  release(new Error('WebSocket is not connected'))
+  await assert.rejects(stuck, /WebSocket is not connected/)
+  assert.equal(read(step2, 'action.log'), log)
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')), json)
+})
+
+test("a step cut short writes what the hook kept first, then waits a short while for the network and the App's log, which a tunnel or a device that hangs would not give: it leaves them out; with no step under way, cut() does nothing", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { dir, evidence } = setup()
+  const never = () => new Promise<never>(() => {})
+  const from = sources({ net: never, logs: never, redactor: never, foreground: never })
+
+  await evidence.cut()
+  void evidence.step(2, from, never)
+  from.hook.lastTree = DETAIL
+  const cut = evidence.cut()
+  assert.deepEqual(readdirSync(join(dir, 'step-2')), ['action.log', 'tree.after.txt'])
+  t.mock.timers.tick(2_000)
+  await cut
+
+  assert.deepEqual(readdirSync(join(dir, 'step-2')), ['action.log', 'tree.after.txt'])
+})

@@ -420,10 +420,11 @@ export async function doctor(
   })
 }
 
-/** Before turtle run starts anything: another tool that holds UiAutomation on a device of the
- *  run's projects is DEVICE_NOT_READY, which names it. The run would fail on it after the App's
- *  cold start, with an error of Mobilewright's that names nobody. It is the one check: what else is
- *  wrong with a device, the run says as it does */
+/** Before turtle run starts anything: a device of the run's projects that is not online, or that
+ *  another tool holds UiAutomation on, is DEVICE_NOT_READY, which says so. The run would fail on
+ *  either later, with an error of Mobilewright's that names neither: for no device, once its wait
+ *  for one is over; for the other tool, after the App's cold start. These are the checks: what else
+ *  is wrong with a device, the run says as it does */
 export async function assertDevicesFree(
   config: LoadedConfig,
   project: string | undefined,
@@ -434,12 +435,24 @@ export async function assertDevicesFree(
   )
   if (projects.length === 0) return
   const listed = await listDevices('android', driver?.()).catch(() => [])
-  const held = async (each: LoadedConfig['projects'][number]) => {
-    const serial = await serialOf(adb, deviceOf(listed, each).id)
+  const online = (each: LoadedConfig['projects'][number]) => {
+    try {
+      return deviceOf(listed, each)
+    } catch (error) {
+      const { message, data } = error as TurtleError
+      throw new TurtleError('DEVICE_NOT_READY', message, {
+        hint: 'Start the device the project names, as its emulator, or run turtle doctor',
+        data,
+      })
+    }
+  }
+  const held = async (id: string) => {
+    const serial = await serialOf(adb, id)
     return { serial, others: (await occupancy(adb, serial)).others }
   }
   for (const each of projects) {
-    const found = await held(each).catch(() => undefined)
+    // adb that fails here fails the run as well, which says so itself
+    const found = await held(online(each).id).catch(() => undefined)
     if (found === undefined || found.others.length === 0) continue
     const { serial, others } = found
     const holds = `${others.join(', ')} holds UiAutomation on ${serial}`

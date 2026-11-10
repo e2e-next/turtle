@@ -208,6 +208,21 @@ const CRASH = [
   '',
 ].join('\n')
 
+/** A native crash, as bionic logs it from the process that dies */
+const NATIVE_CRASH = [
+  '11-10 01:30:00.100  4242  4242 D Demo: tapped',
+  '11-10 01:30:00.300  4242  4250 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x0 in tid 4250 (RenderThread), pid 4242 (com.example.app)',
+  '',
+].join('\n')
+
+/** Mobilewright's launchApp, as an App that does not come to the foreground fails it */
+const NOT_IN_FRONT: Failure = {
+  step: 1,
+  code: null,
+  message: 'launchApp: timed out waiting for "com.example.app" to be in foreground',
+  expect: '底部出现 Tab One 标签',
+}
+
 const category = (result: Triage) => result.category
 
 test('a failure code of the environment is the environment, by run.json', () => {
@@ -217,10 +232,12 @@ test('a failure code of the environment is the environment, by run.json', () => 
       undefined,
     )
     assert.equal(result.category, 'environment', code)
+    assert.equal(result.code, code)
     assert.match(result.reason, new RegExp(`${code}.*run\\.json`))
   }
   const plain = triage({ step: 1, code: null, message: 'boom', expect: null }, undefined)
   assert.equal(plain.category, 'undecided')
+  assert.equal(plain.code, undefined)
 })
 
 test("a network matcher whose request nothing answered, no rule and no recording, is the environment; the App's other unmatched requests in the step decide nothing", () => {
@@ -245,6 +262,7 @@ test("a network matcher whose request nothing answered, no rule and no recording
     stepDir({ net: [POLL, exchange(11, 'GET:api.example.test/v2/feed', 200), feed] }),
   )
   assert.equal(missing.category, 'environment')
+  assert.equal(missing.code, 'UNMATCHED_REQUEST')
   assert.match(missing.reason, /GET api\.example\.test\/v2\/feed（seq 12）/)
   assert.match(missing.reason, /net\.jsonl/)
 
@@ -274,6 +292,7 @@ test('tunnel failing to reach a server is the environment, whichever rule sent t
     }),
   )
   assert.equal(result.category, 'environment')
+  assert.equal(result.code, 'TUNNEL_UNREACHABLE')
   assert.match(result.reason, /api\.example\.test、cdn\.example\.test/)
   assert.match(result.reason, /3 个请求回了 502 "Could not reach"（net\.jsonl）/)
 
@@ -288,11 +307,16 @@ test('tunnel failing to reach a server is the environment, whichever rule sent t
   assert.notEqual(category(triage(MISMATCH, stepDir({ net: [gateway] }))), 'environment')
 })
 
-test("a crash in the App's log is the App's, with the exception it died of", () => {
+test("a crash in the App's log is the App's, APP_CRASHED, which CI retries (A§7.7): with the exception it died of, or a native crash's signal", () => {
   const result = triage(MISMATCH, stepDir({ logs: CRASH }))
   assert.equal(result.category, 'app')
+  assert.equal(result.code, 'APP_CRASHED')
   assert.match(result.reason, /logs\.txt/)
   assert.match(result.reason, /java\.lang\.IllegalStateException: synthetic crash/)
+
+  const native = triage(MISMATCH, stepDir({ logs: NATIVE_CRASH }))
+  assert.deepEqual([native.category, native.code], ['app', 'APP_CRASHED'])
+  assert.match(native.reason, /Fatal signal 11 \(SIGSEGV\), code 1 \(SEGV_MAPERR\)/)
 
   const quiet = triage(
     MISMATCH,
@@ -436,6 +460,29 @@ test('a dialog that was there as the step started, or a new page that takes the 
   assert.equal(page.category, 'undecided')
 })
 
+test("a value in a reason has what nobody sees escaped, as the matcher's message has it: a mismatch that is only a U+FE0F says so", () => {
+  const emoji: Failure = {
+    ...MISMATCH,
+    tier0: { ...MISMATCH.tier0!, expected: 'Button A', actual: 'Button A\uFE0F' },
+  }
+  const result = triage(emoji, undefined)
+  assert.match(result.reason, /屏幕上是 "Button A\\uFE0F"/)
+  assert.doesNotMatch(result.reason, /\uFE0F/)
+
+  const dialog = triage(
+    notFound("getByTestId('tab_delta')"),
+    stepDir({
+      before: [...STATUS_BAR, ...HOME],
+      after: [
+        ...STATUS_BAR,
+        ...RATE_DIALOG.map((line) => line.replace('"Enjoying Demo?"', '"Enjoying Demo?\\u200B"')),
+      ],
+    }),
+  )
+  assert.match(dialog.reason, /标题 "Enjoying Demo\?\\u200B"/)
+  assert.doesNotMatch(dialog.reason, /\u200B/)
+})
+
 test("STEP_MISMATCH and AMBIGUOUS_LOCATOR are the test's, by run.json", () => {
   for (const code of ['STEP_MISMATCH', 'AMBIGUOUS_LOCATOR'] as const) {
     const result = triage({ step: 2, code, message: 'synthetic', expect: null }, undefined)
@@ -538,21 +585,51 @@ test('an element that is there with other text than the md expects is undecided:
   })
 })
 
-test('the first rule that holds decides: the environment before the App, the App before the test', () => {
+test('the first rule that holds decides: a crash before the environment, the environment before the rest of the App, the App before the test', () => {
   const dialog = { before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...RATE_DIALOG] }
   const down = [unreachable(8, 'GET:api.example.test/v2/feed')]
-  assert.equal(
-    category(triage(MISMATCH, stepDir({ ...dialog, net: down, logs: CRASH }))),
-    'environment',
+  const launcher = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.example.launcher' }
+  assert.equal(triage(MISMATCH, stepDir({ ...dialog, net: down, logs: CRASH })).code, 'APP_CRASHED')
+  assert.equal(category(triage(launcher, stepDir({ ...dialog, net: down }))), 'environment')
+  assert.equal(category(triage(launcher, stepDir(dialog))), 'app')
+})
+
+test("an App that crashed is APP_CRASHED, however the device or the tunnel failed with it: the crash is why. One that did not come to the foreground without crashing is the device's, DEVICE_NOT_READY", () => {
+  const device = {
+    ...MISMATCH,
+    code: 'DEVICE_NOT_READY' as const,
+    message: 'WebSocket is not connected',
+  }
+  for (const failure of [device, NOT_IN_FRONT]) {
+    const crashed = triage(failure, stepDir({ logs: CRASH }))
+    assert.deepEqual([crashed.category, crashed.code], ['app', 'APP_CRASHED'], failure.message)
+    assert.match(crashed.reason, /IllegalStateException/)
+  }
+  const down = [unreachable(8, 'GET:api.example.test/v2/feed')]
+  assert.equal(triage(MISMATCH, stepDir({ net: down, logs: NATIVE_CRASH })).code, 'APP_CRASHED')
+
+  const front = triage(
+    NOT_IN_FRONT,
+    stepDir({ logs: '11-10 01:30:00.100  4242  4242 D Demo: started\n' }),
   )
-  assert.equal(category(triage(MISMATCH, stepDir({ ...dialog, logs: CRASH }))), 'app')
+  assert.deepEqual([front.category, front.code], ['environment', 'DEVICE_NOT_READY'])
+  assert.match(front.reason, /foreground/)
+  assert.match(front.reason, /logs\.txt/)
+  // A launch outside every step, which Playwright writes with the error's name first
+  const outside = { ...NOT_IN_FRONT, step: null, message: `Error: ${NOT_IN_FRONT.message}` }
+  assert.equal(triage(outside, undefined).code, 'DEVICE_NOT_READY')
 })
 
 // turtle triage: a run again, offline
 
-/** A run's directory under runs/ in a project, with run.json, and a failure's evidence */
-function runDirectory(root: string, name: string, failure: NonNullable<CaseEntry['failure']>) {
-  const runDir = join(root, 'runs', name)
+/** A run's directory in `runs`, with run.json and its exit code, and a failure's evidence */
+function runDirectory(
+  runs: string,
+  name: string,
+  failure: NonNullable<CaseEntry['failure']>,
+  exitCode = 1,
+) {
+  const runDir = join(runs, name)
   const dir = join('DEMO-002', 'android-emu')
   mkdirSync(join(runDir, dir, 'step-2'), { recursive: true })
   writeFileSync(join(runDir, dir, 'step-2', 'tree.before.txt'), tree(...STATUS_BAR, ...HOME))
@@ -582,7 +659,7 @@ function runDirectory(root: string, name: string, failure: NonNullable<CaseEntry
     cases: [entry],
     totals: { cases: 1, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 0 },
     errors: [],
-    exitCode: 1,
+    exitCode,
     modelUsage: null,
   }
   writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
@@ -614,11 +691,22 @@ async function cli(argv: string[], cwd: string) {
   return { code, out, err }
 }
 
-const project = () => mkdtempSync(join(tmpdir(), 'turtle-triage-run-'))
+/** A project: turtle.config.ts as defineConfig returns it, as far as turtle triage reads it, with
+ *  its runs in `runs` */
+function project(runs = 'runs'): string {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-triage-run-'))
+  writeFileSync(join(root, 'package.json'), '{ "type": "module" }\n')
+  const config = { metadata: { turtle: { runs: join(root, runs) } } }
+  writeFileSync(join(root, 'turtle.config.ts'), `export default ${JSON.stringify(config)}\n`)
+  return root
+}
+
+const runJson = (runDir: string) =>
+  JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord
 
 test("turtle triage <run> triages each failure again from the evidence alone: run.json's failures get it, and trace.md is written again with it", async () => {
   const root = project()
-  const runDir = runDirectory(root, '2026-11-10T08-00-00', STALE)
+  const runDir = runDirectory(join(root, 'runs'), '2026-11-10T08-00-00', STALE)
 
   const { code, out } = await cli(['triage', join('runs', '2026-11-10T08-00-00')], root)
 
@@ -637,8 +725,8 @@ test("turtle triage <run> triages each failure again from the evidence alone: ru
 
 test('turtle triage --last takes the newest run that has a run.json; --json is each failure in brief', async () => {
   const root = project()
-  runDirectory(root, '2026-11-10T08-00-00', STALE)
-  const newest = runDirectory(root, '2026-11-10T08-00-00-2', STALE)
+  runDirectory(join(root, 'runs'), '2026-11-10T08-00-00', STALE)
+  const newest = runDirectory(join(root, 'runs'), '2026-11-10T08-00-00-2', STALE)
   // Playwright's own output, and a run that never got to its report
   mkdirSync(join(root, 'runs', 'test-results'))
   mkdirSync(join(root, 'runs', '2026-11-10T09-00-00'))
@@ -663,6 +751,32 @@ test('turtle triage --last takes the newest run that has a run.json; --json is e
   )
   assert.match(data.failures[0].reason, /标题 "Enjoying Demo\?"/)
   assert.match(data.failures[0].patch, /handle: \(_, s\) => s\.getByTestId\('negative'\)\.tap\(\)/)
+})
+
+test('turtle triage --last finds the newest run where turtle.config.ts keeps the runs', async () => {
+  const root = project(join('out', 'runs'))
+  const runDir = runDirectory(join(root, 'out', 'runs'), '2026-11-10T08-00-00', STALE)
+
+  const { code, out } = await cli(['triage', '--last', '--json'], root)
+
+  assert.equal(code, 0)
+  assert.equal(JSON.parse(out).data.runDir, runDir)
+})
+
+test("turtle triage gives run.json the exit code its triage makes: a failure it now finds is the environment's makes it 4, and one it no longer finds so takes the 4 back", async () => {
+  const root = project()
+  const down = runDirectory(join(root, 'runs'), 'a', { ...STALE, code: 'TUNNEL_UNREACHABLE' })
+  const was = {
+    ...STALE,
+    triage: { category: 'environment', reason: 'an older rule', patch: null },
+  } as const
+  const back = runDirectory(join(root, 'runs'), 'b', was, 4)
+
+  await cli(['triage', join('runs', 'a')], root)
+  await cli(['triage', join('runs', 'b')], root)
+
+  assert.equal(runJson(down).exitCode, 4)
+  assert.equal(runJson(back).exitCode, 1)
 })
 
 test('turtle triage takes a run, or --last, and not both; a run without run.json, or no run at all, is USAGE', async () => {

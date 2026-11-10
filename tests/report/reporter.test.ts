@@ -703,3 +703,69 @@ test('each failure is triaged on the evidence its step left in the run: one the 
   assert.equal(run?.exitCode, 4)
   assert.match(trace ?? '', /^- 分类：环境。tunnel 连不上上游 api\.example\.test：/m)
 })
+
+test("Mobilewright's test fixture finding no device the project names, or none in time, fails the case outside its steps: DEVICE_NOT_READY, exit code 4", async () => {
+  for (const said of [
+    'Error: no device matches criteria {"platform":"android","deviceNamePattern":"NoSuchDevice","deviceType":"emulator"}.\nAvailable: Pixel 8 API 35 (Pixel_8_API_35, online)',
+    'Error: device allocation timed out after 30000ms (use.allocationTimeout)',
+  ]) {
+    const { root, runDir } = project()
+    caseJson(runDir, {
+      id: 'DEMO-003',
+      result: 'failed',
+      steps: [],
+      failure: { step: null, code: null, message: said },
+    })
+
+    const { run } = await report(root, runDir, [
+      [declared('DEMO-003'), outcome('failed', { errors: [{ message: said }] })],
+    ])
+
+    assert.deepEqual(
+      [run?.cases[0]?.failure?.code, run?.cases[0]?.failure?.triage.code, run?.exitCode],
+      ['DEVICE_NOT_READY', 'DEVICE_NOT_READY', 4],
+      said,
+    )
+  }
+})
+
+test("an App that did not come to the foreground is left to triage: with a crash in its log it is APP_CRASHED, the App's, and without one DEVICE_NOT_READY; exit code 4 either way", async () => {
+  const launched = (logs: string) => {
+    const { root, runDir } = project()
+    caseJson(runDir, {
+      id: 'DEMO-002',
+      result: 'failed',
+      steps: [step(1, '冷启动 App', { ok: false })],
+      failure: {
+        step: 1,
+        code: null,
+        message: 'launchApp: timed out waiting for "com.example.app" to be in foreground',
+      },
+    })
+    const step1 = join(runDir, 'DEMO-002', 'android-emu', 'step-1')
+    mkdirSync(step1, { recursive: true })
+    writeFileSync(join(step1, 'logs.txt'), logs)
+    return report(root, runDir, [[declared('DEMO-002'), outcome('failed')]])
+  }
+
+  const crashed = await launched(
+    [
+      '11-10 01:30:00.200  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main',
+      '11-10 01:30:00.200  4242  4242 E AndroidRuntime: Process: com.example.app, PID: 4242',
+      '11-10 01:30:00.200  4242  4242 E AndroidRuntime: java.lang.RuntimeException: Unable to start activity',
+      '',
+    ].join('\n'),
+  )
+  const failure = crashed.run?.cases[0]?.failure
+  assert.deepEqual(
+    [failure?.code, failure?.triage.category, failure?.triage.code, crashed.run?.exitCode],
+    [null, 'app', 'APP_CRASHED', 4],
+  )
+
+  const quiet = await launched('11-10 01:30:00.100  4242  4242 D Demo: started\n')
+  const still = quiet.run?.cases[0]?.failure
+  assert.deepEqual(
+    [still?.code, still?.triage.category, still?.triage.code, quiet.run?.exitCode],
+    [null, 'environment', 'DEVICE_NOT_READY', 4],
+  )
+})

@@ -442,6 +442,32 @@ test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', a
   await net.restore()
 })
 
+test("redaction() keeps tunnel's answer to GET /config, not a failure to get one: the next call asks again", async () => {
+  let asked = 0
+  const server = createHttpServer((request, response) => {
+    if (request.url === '/__admin__/requests?last=1') {
+      return void response.writeHead(200).end(json({ last_seq: 0 }))
+    }
+    asked += 1
+    // A tunnel that is gone for a moment
+    if (asked === 1) return void response.destroy()
+    response.writeHead(200).end(json({ redact_headers: ['x-signed-id'] }))
+  })
+  server.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  after(() => server.close())
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const net = await openNet({ adminUrl: url }, null, { id: 'DEMO-001', root: project() })
+
+  await assert.rejects(net!.redaction(), failsWith('TUNNEL_UNREACHABLE'))
+  const redact = await net!.redaction()
+
+  assert.equal(redact.text('X-Signed-Id: made-up'), 'X-Signed-Id: [REDACTED]')
+  assert.equal(asked, 2)
+  await net!.redaction()
+  assert.equal(asked, 2)
+})
+
 test("stepExchanges() is the step's exchanges, oldest first, each in full and redacted, as a failed step keeps them", async () => {
   const net = await seeded()
   await send('GET', '/list_two')

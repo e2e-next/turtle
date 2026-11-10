@@ -19,13 +19,13 @@ import { readCase } from '../case/load.ts'
 import type { SyncState } from '../case/sync.ts'
 import type { TurtleMetadata } from '../config.ts'
 import type { CaseResult, Gate } from '../contracts.ts'
-import { deviceNotReady } from '../engine/mobilewright.ts'
-import { type ErrorCode, EXIT_CODES } from '../errors.ts'
+import { deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
+import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
 import { CASE } from '../test.ts'
 import { seconds, traceMd } from './trace.ts'
-import { stepDirOf, type Triage, triage } from './triage.ts'
+import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
 
 /** A case in run.json */
 export interface CaseEntry {
@@ -114,18 +114,12 @@ function stoppedIn({ steps }: TestResult): number | null {
 }
 
 /** A failure's code: its own, else DEVICE_NOT_READY for the plain error Mobilewright gives when no
- *  device answers. Outside a step, Playwright writes an error with its name first */
+ *  device answers. Not for an App that did not come to the foreground, which may have crashed:
+ *  triage tells, from its log. Outside a step, Playwright writes an error with its name first */
 function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
-  return code ?? deviceNotReady(new Error(message.replace(/^\w*Error: /, '')), '')?.code ?? null
-}
-
-/** A§7.7, the first that holds: 4 for a failure of the environment, a case's as triage has it,
- *  3 for a case its timeout stopped, 1 for any other failure */
-function exitCodeOf(cases: CaseEntry[], errors: RunError[], status: FullResult['status']): number {
-  if (errors.some(({ code }) => code !== null && EXIT_CODES[code] === 4)) return 4
-  if (cases.some(({ failure }) => failure?.triage.category === 'environment')) return 4
-  if (cases.some((entry) => entry.status === 'timedOut')) return 3
-  return status === 'passed' ? 0 : 1
+  const error = new Error(message.replace(/^\w*Error: /, ''))
+  if (code !== null || NOT_IN_FOREGROUND.test(error.message)) return code
+  return deviceNotReady(error, '')?.code ?? null
 }
 
 /** A case on the console: a line, then a line for each step it ran, with its error under the step

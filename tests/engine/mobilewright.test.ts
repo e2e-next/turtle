@@ -964,6 +964,26 @@ test("a mobilecli server Mobilewright cannot start, and an App that does not com
   }
 })
 
+test("Mobilewright's test fixture finding no device the project names online, or none in time, is DEVICE_NOT_READY", () => {
+  const hint = 'Start the device'
+  for (const said of [
+    // driver.js of @mobilewright/driver-mobilecli
+    'no device matches criteria {"platform":"android","deviceNamePattern":"NoSuchDevice","deviceType":"emulator"}.\n' +
+      'Available: Pixel 8 API 35 (Pixel_8_API_35, online)',
+    // fixtures.js of @mobilewright/test, and device-pool.js of mobilewright
+    'device allocation timed out after 30000ms (use.allocationTimeout)',
+    'device allocation timed out after 30000ms',
+  ]) {
+    const error = deviceNotReady(new Error(said), hint)
+
+    assert.ok(error instanceof TurtleError, said)
+    assert.deepEqual(
+      [error.code, error.hint, error.data],
+      ['DEVICE_NOT_READY', hint, { error: said }],
+    )
+  }
+})
+
 test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVICE_NOT_READY that says what it needs', () => {
   const said = [
     'Command failed: /p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64 devices',

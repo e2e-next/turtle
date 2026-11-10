@@ -492,8 +492,13 @@ export async function sync(
   return { data, text: [...lines, summary, ''].join('\n') }
 }
 
-/** Each case's state by its id: turtle run marks a case whose ts is behind its md (AC 11) */
-export async function syncStates(cwd: string): Promise<Map<string, SyncState>> {
+/** Each case's state and its ts, by its id: turtle run marks a case whose ts is behind its md
+ *  (AC 11), and has no ts to run for one not translated yet */
+export async function syncStates(
+  cwd: string,
+): Promise<Map<string, Pick<CaseSync, 'state' | 'ts'>>> {
   const found = checkAll(await loadProject(cwd))
-  return new Map(found.flatMap(({ id, state }) => (id === null ? [] : [[id, state] as const])))
+  return new Map(
+    found.flatMap(({ id, state, ts }) => (id === null ? [] : [[id, { state, ts }] as const])),
+  )
 }
