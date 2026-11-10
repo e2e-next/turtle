@@ -85,6 +85,38 @@ const PROFILE = [
   '      textview "Edit profile" (42,240,400,60)',
 ]
 
+/** android.app.AlertDialog, as the App opens one of its own: the framework's ids, which every
+ *  AlertDialog has, and a title the App chose */
+const ALERT_DIALOG = [
+  'framelayout id=content (42,980,996,440)',
+  '  linearlayout id=parentPanel (42,980,996,440)',
+  '    linearlayout id=topPanel (42,980,996,120)',
+  '      textview "Delete draft?" id=alertTitle (108,1020,864,60)',
+  '    framelayout id=contentPanel (42,1100,996,160)',
+  '      textview "This cannot be undone." id=message (108,1120,864,53)',
+  '    scrollview id=buttonPanel (42,1280,996,140)',
+  '      button "Cancel" id=button2 clickable (600,1300,180,100)',
+  '      button "Delete" id=button1 clickable (800,1300,180,100)',
+]
+
+/** A page with a picture across the top of it, clickable, and the page under it: no sheet */
+const HERO = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    imageview id=hero clickable (0,0,1080,600)',
+  '    textview "Find your match" id=title (42,640,996,79)',
+  '    button "Get started" id=get_started clickable (42,2100,996,120)',
+]
+
+/** A page whose top is a map, clickable and wordless, with text alone under it: no sheet either */
+const MAP = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    view id=map clickable (0,0,1080,1200)',
+  '    textview "Nearby" id=title (42,1240,996,79)',
+  '    textview "12 people within 5 km" (42,1340,996,53)',
+]
+
 /** The files a failed step left, in a directory of their own */
 function stepDir(files: {
   before?: string[]
@@ -345,10 +377,12 @@ test("another App in the foreground as the step failed is the App's; with a cras
   )
 })
 
-test("a 5xx the real backend answered is the App's; one a scenario's rule answered is the case's own doing", () => {
+test("a 5xx the real backend answered is the App's; one a scenario's rule answered is the case's own doing, and one replay took from a recording was there before the case ran", () => {
   const backend = triage(
     MISMATCH,
-    stepDir({ net: [POLL, exchange(9, 'GET:api.example.test/v2/feed', 503)] }),
+    stepDir({
+      net: [POLL, exchange(9, 'GET:api.example.test/v2/feed', 503, { mode: 'passthrough' })],
+    }),
   )
   assert.equal(backend.category, 'app')
   assert.match(backend.reason, /GET api\.example\.test\/v2\/feed 回了 503/)
@@ -359,6 +393,9 @@ test("a 5xx the real backend answered is the App's; one a scenario's rule answer
     mode: 'json',
   })
   assert.equal(category(triage(MISMATCH, stepDir({ net: [scenario] }))), 'undecided')
+  // No rule, and the global mode is replay: the recording had the 503
+  const recorded = exchange(9, 'GET:api.example.test/v2/feed', 503)
+  assert.equal(category(triage(MISMATCH, stepDir({ net: [recorded] }))), 'undecided')
 })
 
 test("a dialog that is on the screen as the step ends and was not as it started is the test's: its title, body and buttons, and an entry for the registry that gets rid of it", () => {
@@ -384,7 +421,7 @@ test("a dialog that is on the screen as the step ends and was not as it started 
 
 test('a dialog without ids is found by its window, which floats or holds a sheet under its scrim: the registry finds it by its title, and taps the button that turns it down by its role and name', () => {
   const system = triage(
-    MISMATCH,
+    notFound("getByTestId('tab_delta')"),
     stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...DELETE_DIALOG] }),
   )
   assert.equal(system.category, 'test')
@@ -404,7 +441,7 @@ test('a dialog without ids is found by its window, which floats or holds a sheet
   )
 
   const sheet = triage(
-    MISMATCH,
+    notFound("getByTestId('tab_delta')"),
     stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...SHEET] }),
   )
   assert.equal(sheet.category, 'test')
@@ -426,7 +463,7 @@ test('a dialog without ids is found by its window, which floats or holds a sheet
 
 test("Braze's in-app message is in the App's own window, found by its id; with no button that turns it down, BACK does", () => {
   const result = triage(
-    MISMATCH,
+    notFound("getByTestId('tab_delta')"),
     stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...BRAZE] }),
   )
   assert.equal(result.category, 'test')
@@ -445,7 +482,7 @@ test("Braze's in-app message is in the App's own window, found by its id; with n
 
 test('a dialog that was there as the step started, or a new page that takes the whole screen, is no dialog that came up', () => {
   const stayed = triage(
-    MISMATCH,
+    notFound("getByTestId('tab_delta')"),
     stepDir({
       before: [...STATUS_BAR, ...RATE_DIALOG],
       after: [...STATUS_BAR, ...RATE_DIALOG],
@@ -454,10 +491,104 @@ test('a dialog that was there as the step started, or a new page that takes the 
   assert.equal(stayed.category, 'undecided')
 
   const page = triage(
-    MISMATCH,
+    notFound("getByTestId('tab_delta')"),
     stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...PROFILE] }),
   )
   assert.equal(page.category, 'undecided')
+})
+
+test("a dialog the step opened itself, whose title is not what the locator looks for, is no interrupt to register: undecided, with the dialog's title and what the md expects; nor does a dialog decide a locator that found its element", () => {
+  const dialog = { before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...ALERT_DIALOG] }
+  const reworded = triage(
+    notFound("getByText('Delete this draft?')", { expect: '弹出 "Delete this draft?" 的确认框' }),
+    stepDir(dialog),
+  )
+  assert.equal(reworded.category, 'undecided')
+  assert.equal(reworded.patch, null)
+  assert.match(reworded.reason, /getByText\('Delete this draft\?'\) 没找到/)
+  assert.match(
+    reworded.reason,
+    /标题 "Delete draft\?"，正文 "This cannot be undone\."，按钮 "Cancel"、"Delete"/,
+  )
+  assert.match(reworded.reason, /md 期望 弹出 "Delete this draft\?" 的确认框/)
+  assert.match(reworded.reason, /tree\.after\.txt/)
+
+  // The id of a node in it, misspelt, is in it as well
+  const misspelt = triage(notFound("getByTestId('alert_title')"), stepDir(dialog))
+  assert.equal(misspelt.category, 'undecided')
+  assert.equal(misspelt.patch, null)
+  assert.match(misspelt.reason, /标题 "Delete draft\?"/)
+
+  // A tap behind it, on the page it covers, is what a dialog gets in the way of
+  const behind = triage(notFound("getByTestId('tab_delta')"), stepDir(dialog))
+  assert.equal(behind.category, 'test')
+  assert.match(behind.patch ?? '', /when: \(s\) => s\.getByTestId\('parentPanel'\)/)
+
+  // An element found, with other text than expected, is in the dialog's window: not behind it
+  const found = triage(MISMATCH, stepDir(dialog))
+  assert.equal(found.category, 'undecided')
+  assert.equal(found.patch, null)
+  assert.match(found.reason, /屏幕上是 "Beta"/)
+})
+
+test('a clickable picture across the top of a page, or a wordless clickable top with text alone under it, is no scrim: a scrim is no image, and what follows it has a button or a field', () => {
+  const failure = notFound("getByTestId('tab_delta')")
+  const hero = triage(
+    failure,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...HERO] }),
+  )
+  assert.deepEqual([hero.category, hero.patch], ['undecided', null])
+
+  const map = triage(
+    failure,
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...MAP] }),
+  )
+  assert.deepEqual([map.category, map.patch], ['undecided', null])
+
+  // A sheet with a field and no button is a sheet all the same
+  const field = triage(
+    failure,
+    stepDir({
+      before: [...STATUS_BAR, ...HOME],
+      after: [
+        ...STATUS_BAR,
+        'framelayout id=content (0,0,1080,2400)',
+        '  view clickable (0,0,1080,1444)',
+        '  textview "Enter the code" (63,1533,665,158)',
+        '  edittext placeholder="Code" id=code clickable (63,1759,954,131)',
+      ],
+    }),
+  )
+  assert.equal(field.category, 'test')
+  assert.match(field.patch ?? '', /name: 'code'/)
+})
+
+test("a step that read no screen, failing on a network matcher alone, has no tree to find a dialog in: the reason says so, and no entry comes of the step before's screen", () => {
+  const status: Failure = {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: "expect(net.request('GET:/v2/feed')).toHaveStatus(200): got 500 after 5000 ms",
+    tier0: {
+      kind: 'mismatch',
+      matcher: 'toHaveStatus',
+      expected: 200,
+      actual: 500,
+      locator: "net.request('GET:/v2/feed')",
+      elapsed: 5_002,
+    },
+    expect: '首页的推荐流加载出来',
+  }
+  const scenario = exchange(9, 'GET:api.example.test/v2/feed', 500, {
+    matched_by: 'GET:api.example.test/v2/feed',
+    mode: 'json',
+  })
+
+  const result = triage(status, stepDir({ net: [POLL, scenario] }))
+
+  assert.equal(result.category, 'undecided')
+  assert.equal(result.patch, null)
+  assert.match(result.reason, /请求 net\.request\('GET:\/v2\/feed'\) 实际是 500/)
+  assert.match(result.reason, /这一步没有读过屏幕/)
 })
 
 test("a value in a reason has what nobody sees escaped, as the matcher's message has it: a mismatch that is only a U+FE0F says so", () => {

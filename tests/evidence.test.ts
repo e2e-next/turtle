@@ -11,10 +11,11 @@ import type { Exchange, Scene } from '../src/contracts.ts'
 import { toText } from '../src/engine/tree.ts'
 import type { ViewNode } from '../src/engine/types.ts'
 import { TurtleError } from '../src/errors.ts'
+import { wrap } from '../src/engine/mobilewright.ts'
 import { CaseEvidence, type StepSources } from '../src/evidence.ts'
 import type { Tier0Failure } from '../src/expect.ts'
 import { redaction } from '../src/redact.ts'
-import { node, screenOf } from './support/fake-driver.ts'
+import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
 
 const MD = parseCase(`---
 id: DEMO-001
@@ -244,6 +245,42 @@ test('a step expect.soft fails goes on, and leaves its evidence once it ends, wi
   const scene = JSON.parse(read(step2, 'scene.json')) as Scene
   // What came before the failed matcher, and nothing after it
   assert.deepEqual(scene.step.actions, [])
+})
+
+test("a step that read no screen, failing on a network matcher alone, leaves no tree and an empty one in its Scene: not the step before's", async () => {
+  const { dir, evidence } = setup()
+  const { device } = await fakeDevice(HOME)
+  const { screen, hook } = wrap({ device })
+  const from = { ...sources(), hook }
+  const failure = new TurtleError(
+    'ASSERTION_FAILED',
+    "expect(net.request('GET:/v2/feed')).toHaveStatus(200): got 500 after 5000 ms",
+  )
+  const tier0: Tier0Failure = {
+    kind: 'mismatch',
+    matcher: 'toHaveStatus',
+    expected: 200,
+    actual: 500,
+    locator: "net.request('GET:/v2/feed')",
+    elapsed: 5_002,
+  }
+
+  // As createStep() does before each step
+  hook.resetStep()
+  await evidence.step(1, from, async () => {
+    await screen.viewTree()
+  })
+  hook.resetStep()
+  const step = evidence.step(2, from, async () => {
+    evidence.record({ at: 1000, code: 'expect(…)', ms: 5_002, error: failure, tier0 })
+    throw failure
+  })
+
+  await assert.rejects(step, (error) => error === failure)
+  const step2 = join(dir, 'step-2')
+  assert.deepEqual(readdirSync(step2), ['action.log', 'logs.txt', 'net.jsonl', 'scene.json'])
+  const scene = JSON.parse(read(step2, 'scene.json')) as Scene
+  assert.deepEqual([scene.tree, 'treeBefore' in scene], ['', false])
 })
 
 test("an action that fails leaves the evidence but no Scene, which is a matcher's; without a tunnel, no net.jsonl", async () => {

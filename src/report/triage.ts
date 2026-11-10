@@ -5,13 +5,14 @@
 // it changes no test and opens no PR. One rule reads less than A§5.7 has it: an unmatched request
 // is the environment's only when the failure is about that request, since an App polls endpoints
 // nobody recorded, in every step. A crash comes first: whatever failed with it, the App died, which
-// is APP_CRASHED, retried as the environment is (A§7.7).
+// is APP_CRASHED, retried as the environment is (A§7.7). A dialog that came up decides a failure
+// that found nothing, and not one about the dialog itself, which the step opened and looked into.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
 import type { Exchange } from '../contracts.ts'
 import { escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
-import { hasRole, suggest } from '../engine/tree.ts'
+import { hasRole, isTextField, suggest } from '../engine/tree.ts'
 import type { Role, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
@@ -243,8 +244,12 @@ function dialogOf(node: ViewNode, window: boolean, scrim?: ViewNode): Dialog {
   return { node, window, texts, buttons }
 }
 
-/** A sheet's scrim in a window: what spans the top of it, clickable, with no text, and has
- *  something after it */
+/** A button: clickable, with something to read on it */
+const button = (node: ViewNode) => clickable(node) && buttonText(node) !== ''
+
+/** A sheet's scrim in a window: what spans the top of it, clickable, with no text and no picture
+ *  in it, and has the sheet after it, something with a button or a field in it. Not a page's
+ *  picture across its top, nor a map or a player with text alone under it */
 function scrimIn(root: ViewNode): ViewNode | undefined {
   const { x, y, width } = root.bounds
   for (const parent of preorder([root])) {
@@ -255,7 +260,8 @@ function scrimIn(root: ViewNode): ViewNode | undefined {
         child.bounds.x === x &&
         child.bounds.y === y &&
         child.bounds.width === width &&
-        preorder([child]).every((node) => !node.text),
+        preorder([child]).every((node) => !node.text && !hasRole(node, 'image')) &&
+        preorder(parent.children.slice(i + 1)).some((node) => button(node) || isTextField(node)),
     )
     if (scrim !== undefined) return scrim
   }
@@ -408,7 +414,7 @@ function likeness(target: Target, node: ViewNode): { distance: number; how: stri
 }
 
 /** The visible node most like the target: of its role first, if it names one */
-function mostLike(target: Target, { roots }: Screen) {
+function mostLike(target: Target, roots: ViewNode[]) {
   const ranked = preorder(roots)
     .filter((node) => node.isVisible)
     .flatMap((node, order) => {
@@ -421,6 +427,18 @@ function mostLike(target: Target, { roots }: Screen) {
     (a, b) => a.rank[0]! - b.rank[0]! || a.rank[1]! - b.rank[1]! || a.rank[2]! - b.rank[2]!,
   )
   return ranked[0]
+}
+
+/** Whether what a locator that found nothing was after is in the dialog: a node in it is like the
+ *  target, or, for a text, says a word of it, as a title the App reworded does */
+function targetIn(target: Target, dialog: Dialog): boolean {
+  if (mostLike(target, [dialog.node]) !== undefined) return true
+  if (target.by !== 'text') return false
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const wanted = new Set(words(target.value))
+  return [...dialog.texts.map(({ text }) => text!), ...dialog.buttons.map(({ text }) => text)]
+    .flatMap(words)
+    .some((word) => wanted.has(word))
 }
 
 const verdict = (
@@ -489,23 +507,45 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
       `失败时前台是 ${foreground}，不是被测的 ${bundleId}（run.json）：App 退到了后台，或者进程没了`,
     )
   }
+  // No rule, and the global mode is not replay: the real backend answered, where replay answers
+  // with what was recorded, 5xx and all
   const failing = exchanges.find(
     (exchange) =>
       (exchange.response?.status ?? 0) >= 500 &&
       exchange.matched_by === null &&
+      exchange.mode !== 'replay' &&
       !detailOf(exchange).startsWith('Failed to answer '),
   )
   if (failing !== undefined) {
     return verdict(
       'app',
-      `${where(failing)} 回了 ${failing.response!.status}，是真实后端的回应，不是场景规则造的（net.jsonl，seq ${failing.seq}）`,
+      `${where(failing)} 回了 ${failing.response!.status}，是真实后端的回应，不是规则造的，也不是回放的录制（net.jsonl，seq ${failing.seq}）`,
     )
   }
 
   // The test
-  if (after !== undefined) {
+  const kind = tier0?.kind ?? data?.kind
+  const locator = tier0?.locator ?? (typeof data?.locator === 'string' ? data.locator : undefined)
+  const target =
+    locator !== undefined && !locator.startsWith('net.') ? targetOf(locator) : undefined
+  // A dialog in the way of a failure that found nothing. Not one the step opened itself and then
+  // looked into in vain, which is the App's or the md's to settle: a handler for it would get rid
+  // of every dialog like it
+  if (after !== undefined && kind === 'not-found') {
     const before = new Set(evidence.before ? dialogsIn(evidence.before).map(signature) : [])
     const dialog = dialogsIn(after).find((one) => !before.has(signature(one)))
+    if (
+      dialog !== undefined &&
+      locator !== undefined &&
+      target !== undefined &&
+      targetIn(target, dialog)
+    ) {
+      const wanted = failure.expect === null ? '' : `，md 期望 ${failure.expect}`
+      return verdict(
+        'undecided',
+        `${locator} 没找到，这一步结束时屏幕上是一个弹窗，要找的像是在它里面（tree.after.txt）：${dialogText(dialog)}${wanted}，是 App 改了还是 md 过时，由作者判断`,
+      )
+    }
     if (dialog !== undefined) {
       return verdict(
         'test',
@@ -517,11 +557,8 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   if (code === 'STEP_MISMATCH' || code === 'AMBIGUOUS_LOCATOR') {
     return verdict('test', `失败码是 ${code}（run.json），是用例自己的问题：${firstLine(message)}`)
   }
-  const kind = tier0?.kind ?? data?.kind
-  const locator = tier0?.locator ?? (typeof data?.locator === 'string' ? data.locator : undefined)
   if (kind === 'not-found' && locator !== undefined && !locator.startsWith('net.')) {
-    const target = targetOf(locator)
-    const like = target && after && mostLike(target, after)
+    const like = target && after && mostLike(target, after.roots)
     if (like) {
       const suggestion = suggest(after!.roots, like.node)
       return verdict(
@@ -536,7 +573,11 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     )
   }
 
-  // Undecided
+  // Undecided. A step that read no screen left no tree, of a dialog or of anything
+  const noScreen =
+    stepDir !== undefined && existsSync(stepDir) && after === undefined
+      ? '；这一步没有读过屏幕，没有 tree.after.txt'
+      : ''
   if (tier0?.kind === 'mismatch') {
     const { matcher, expected, actual } = tier0
     const seen = tier0.locator.startsWith('net.')
@@ -546,11 +587,14 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
       failure.expect === null
         ? `${matcher} 期望 ${shown(expected)}（见 run.json 的 tier0）`
         : `md 期望 ${failure.expect}（${matcher} 比的是 ${shown(expected)}，见 run.json 的 tier0）`
-    return verdict('undecided', `${seen}，${wanted}，是 App 改了还是 md 过时，由作者判断`)
+    return verdict(
+      'undecided',
+      `${seen}，${wanted}，是 App 改了还是 md 过时，由作者判断${noScreen}`,
+    )
   }
   return verdict(
     'undecided',
-    `规则判断不了：${code ?? '没有失败码'}，${firstLine(message)}（run.json），由作者看证据`,
+    `规则判断不了：${code ?? '没有失败码'}，${firstLine(message)}（run.json），由作者看证据${noScreen}`,
   )
 }
 

@@ -28,7 +28,8 @@ export interface Handled {
 }
 
 export class Hook {
-  /** The last tree read from the device, which a failure reports without reading again */
+  /** The last tree read from the device since resetStep(), which a failure reports without reading
+   *  again: a step that read nothing has none, rather than the step before's */
   lastTree: ViewNode[] | null = null
   /** The first tree read from the device since resetStep(): the screen the step started on, which
    *  its failure reports, kept rather than read again */
@@ -40,9 +41,11 @@ export class Hook {
   readonly handled: string[] = []
   /** Where the step under way logs the actions and the interrupts in it: nowhere in a session */
   log: ((entry: Done | Handled) => void) | undefined = undefined
-  /** What the action under way does with each tree a read hands on, a reused one too: it aims anew
-   *  at its element. Not with a tree an interrupt's handler reads, which shows the dialog */
-  onTree: ((tree: ViewNode[]) => void) | undefined = undefined
+  /** What the actions under way do with each tree a read hands on, a reused one too: each aims anew
+   *  at its element. Not with a tree an interrupt's handler reads, which shows the dialog. A set,
+   *  since two actions overlap where a case leaves out an await: each takes its own back once it
+   *  ends, and the other's stays while that one waits */
+  readonly aims = new Set<(tree: ViewNode[]) => void>()
   /** Why every read fails from now on, one under way as well, and no step starts: the case's
    *  timeout cut the step short, and its body, which Playwright leaves running, would go on
    *  polling the device, or go on to the next step, while the fixtures are torn down */
@@ -82,6 +85,7 @@ export class Hook {
   resetStep(): void {
     this.#perStep.clear()
     this.firstTree = null
+    this.lastTree = null
   }
 
   /** Fails every read from now on with `error`: what was read stays */
@@ -113,7 +117,7 @@ export class Hook {
     const tree = await this.#screenNow()
     // Stopped while the device was answering: the answer would let the step go on
     if (this.stopped !== undefined) throw this.stopped
-    if (!this.#handling) this.onTree?.(tree)
+    if (!this.#handling) for (const aim of this.aims) aim(tree)
     return tree
   }
 

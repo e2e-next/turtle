@@ -313,9 +313,9 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     const tree = await this.#read()
     aim(tree)
     this.hook.reuseNext(tree)
-    // While this one waits, an interrupt's handler can act: that action puts this one's aim back
-    const outer = this.hook.onTree
-    this.hook.onTree = aim
+    // While this one waits, an interrupt's handler can act, and a case that left out an await can
+    // start another action: each aims on, and takes its own aim back
+    this.hook.aims.add(aim)
     try {
       return await action(target)
     } catch (error) {
@@ -324,7 +324,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
       if (!(error instanceof LocatorError)) throw error
       throw this.#gaveUp(name, target, error, performance.now() - started)
     } finally {
-      this.hook.onTree = outer
+      this.hook.aims.delete(aim)
     }
   }
 

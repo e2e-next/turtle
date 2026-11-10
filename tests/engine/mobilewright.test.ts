@@ -588,6 +588,44 @@ test("a second visible match while the action waits is AMBIGUOUS_LOCATOR from th
   assert.deepEqual(driver.calls, [])
 })
 
+test('two actions that overlap without nesting, as when a case leaves out an await, each re-aim while both wait, and each takes its own aim back: none is left once both are done', async () => {
+  const SHOWN_ROW = node({
+    identifier: 'com.example:id/row_title',
+    text: 'This row',
+    bounds: { x: 0, y: 500, width: 600, height: 80 },
+  })
+  const NEXT_ROW = node({
+    ...SHOWN_ROW,
+    text: 'Next row',
+    isVisible: false,
+    bounds: { x: 1080, y: 500, width: 600, height: 80 },
+  })
+  const loading = screenOf(node({ type: 'android.widget.ProgressBar' }))
+  const { driver, device } = await fakeDevice(
+    loading,
+    loading,
+    screenOf(NEXT_PAGE, SHOWN_PAGE, NEXT_ROW, SHOWN_ROW),
+  )
+  const { screen, hook } = wrap({ device })
+
+  const first = screen.getByTestId('page_title').tap()
+  const second = screen.getByTestId('row_title').tap()
+  await Promise.all([first, second])
+
+  // The first ended first, and each tapped its visible match, not the first match in the tree
+  assert.deepEqual(driver.calls, [
+    ['tap', 300, 340],
+    ['tap', 300, 540],
+  ])
+  assert.equal(hook.aims.size, 0)
+  // No aim of a finished action is left to fail a read of anyone else's: two visible matches of
+  // the first's locator are no concern of a plain read
+  driver.show(
+    screenOf(SHOWN_PAGE, { ...SHOWN_PAGE, bounds: { x: 0, y: 400, width: 600, height: 80 } }),
+  )
+  await screen.viewTree()
+})
+
 const VIEWS: ViewNode[] = JSON.parse(
   readFileSync(new URL('../fixtures/trees/views.json', import.meta.url), 'utf8'),
 )

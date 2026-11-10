@@ -201,7 +201,7 @@ test('a handler that fails fails the read, and the next read checks again', asyn
   assert.equal(attempts, 2)
 })
 
-test('the first tree read in a step is kept as the screen the step started on, till the next step', async () => {
+test("the first tree read in a step is kept as the screen the step started on, till the next step; so is the last, which a step that read nothing has none of, rather than the step before's", async () => {
   const discover = screenOf(node({ text: 'Screen A' }))
   const { screen, hook } = await setup([], HOME, discover, SHEET)
   assert.equal(hook.firstTree, null)
@@ -211,9 +211,9 @@ test('the first tree read in a step is kept as the screen the step started on, t
   assert.deepEqual([hook.firstTree, hook.lastTree], [HOME, discover])
 
   hook.resetStep()
-  assert.equal(hook.firstTree, null)
+  assert.deepEqual([hook.firstTree, hook.lastTree], [null, null])
   await screen.viewTree()
-  assert.equal(hook.firstTree, SHEET)
+  assert.deepEqual([hook.firstTree, hook.lastTree], [SHEET, SHEET])
 })
 
 test('the screen a step started on is the one read, an interrupt on it and all', async () => {
