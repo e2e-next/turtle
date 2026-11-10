@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { main } from '../src/cli.ts'
+import { EXIT_CODES } from '../src/errors.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
@@ -25,6 +26,8 @@ const SECTIONS = [
 
 interface Section {
   heading: string
+  /** Its lines outside its code blocks */
+  text: string[]
   /** Its code blocks, each without its fences */
   code: string[]
 }
@@ -41,7 +44,9 @@ function sections(): Section[] {
     } else if (block !== undefined) {
       block.push(line)
     } else if (line.startsWith('## ')) {
-      found.push({ heading: line.slice(3), code: [] })
+      found.push({ heading: line.slice(3), text: [], code: [] })
+    } else {
+      found.at(-1)?.text.push(line)
     }
   }
   return found
@@ -98,4 +103,80 @@ test('each npx turtle line of Commands names a command the CLI has, with options
     // With --help, the command line is parsed with the command's options, and nothing runs
     assert.equal((await turtle(...words, '--help')).code, 0, line)
   }
+})
+
+test('Commands names the commands of this version, and run takes --project', () => {
+  const commands = section('Commands').code.join('\n')
+  for (const usage of [
+    /^npx turtle init\b/m,
+    /^npx turtle doctor\b/m,
+    /^npx turtle lint\b/m,
+    /^npx turtle sync --check \| --accept/m,
+    /^npx turtle triage .*--last/m,
+    /^npx turtle session open .*--case/m,
+    /^npx turtle run --case <id> .*--project/m,
+  ]) {
+    assert.match(commands, usage)
+  }
+})
+
+test('each row of the Errors table names codes of errors.ts with their exit code, the codes of this version among them', () => {
+  const rows = section('Errors')
+    .text.filter((line) => line.startsWith('| `'))
+    .map((line) => {
+      const [, codes = '', exit = ''] = line.split('|')
+      return {
+        codes: [...codes.matchAll(/`([A-Z_]+)`/g)].map(([, code]) => code),
+        exit: exit.trim(),
+      }
+    })
+  const named = rows.flatMap(({ codes }) => codes)
+
+  assert.ok(rows.length > 10)
+  for (const { codes, exit } of rows) {
+    for (const code of codes) {
+      assert.equal(String(EXIT_CODES[code as keyof typeof EXIT_CODES]), exit, code)
+    }
+  }
+  for (const code of [
+    'TUNNEL_UNREACHABLE',
+    'UNMATCHED_REQUEST',
+    'APP_CRASHED',
+    'CASE_NOT_FOUND',
+    'SYNC_DRIFT',
+    'SYNC_UNLOCKED',
+    'LINT_FAILED',
+  ]) {
+    assert.ok(named.includes(code), code)
+  }
+})
+
+test('the guide has the network matchers of expect.ts and the redaction they read, and no longer says there are none', () => {
+  for (const matcher of [
+    'toHaveStatus(',
+    'toHaveJson(',
+    'toHaveHeader(',
+    'toHaveQuery(',
+    'toHaveLength(',
+    'toHaveCount({',
+  ]) {
+    assert.ok(GUIDE.includes(matcher), matcher)
+  }
+  assert.ok(GUIDE.includes('net!'))
+  assert.ok(GUIDE.includes('[REDACTED]'))
+  assert.ok(!GUIDE.includes('no network assertions'))
+})
+
+test('Translating a case opens the session on the case, and accepts the lock once the run passes', () => {
+  const { text, code } = section('Translating a case')
+  const whole = [...text, ...code].join('\n')
+
+  assert.match(whole, /session open --case <id>/)
+  assert.match(whole, /sync --accept <id>/)
+  assert.doesNotMatch(whole, /tunnel apply/)
+})
+
+test('a sandboxed Codex is sent to the profile init --codex writes, not to danger-full-access', () => {
+  assert.ok(!GUIDE.includes('danger-full-access'))
+  assert.ok(section('Errors').text.join('\n').includes('init --codex'))
 })

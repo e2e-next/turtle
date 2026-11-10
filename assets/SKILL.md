@@ -18,19 +18,23 @@ with no model involved, as often as anyone likes.
 Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`.
 
 ```
-turtle.config.ts     the config, which is also the Playwright config: the project, its device and App
+turtle.config.ts     the config, which is also the Playwright config: the project, its device and App,
+                     and the tunnel, the mock server the App's traffic goes through
 interrupts.ts        the App's interrupt registry: dialogs that can turn up anywhere, and what closes them
 cases/<id>.md        the case a person wrote: the truth
 tests/<id>.test.ts   the case as code: what you write
+scenarios/           tunnel scenario files, the rules a case runs under: an md names its own with network:
 .turtle/snapshots/   saved App data, such as logged-in.tar, which holds a login: never commit it
 .turtle/sessions/    the state and transcript of each session
-runs/                what runs leave behind
+runs/<time>/         what a run leaves behind: run.json, trace.md, and the evidence of each failed step
 ```
 
 **The md is the truth and the ts follows it.** The ts names its md with `test.case('<id>')`, and
-each `step(n, …)` is step n of the md, by the md's own numbering. A later version of turtle writes
-a lock on the first line of the ts that ties it to the md's text; this version does not, and you do
-not write one.
+each `step(n, …)` is step n of the md, by the md's own numbering. Once a translation passes,
+`npx turtle sync --accept <id>` writes a lock on the first line of the ts, `// turtle-lock: …`,
+which ties it to the md's text: you never write or edit that line yourself. When the md changes
+after that, `turtle run` marks the case `ts behind its md` and `sync --check` names the step that
+changed.
 
 Three rules hold everywhere:
 
@@ -43,13 +47,18 @@ Three rules hold everywhere:
 
 ## Translating a case
 
-1. **Read the md**: its preconditions, and each step's action and expectation. Note the start
-   state the preconditions describe: `npx turtle snapshot list` lists the saved App data there is,
-   such as `logged-in`.
-2. **Open a session**: `npx turtle session open --snapshot logged-in` puts that App data back and
-   cold-starts the App. It prints the session id. The App takes 15–20 s to start: an empty outline
-   or a splash screen means observe again.
-3. **Walk the steps on the device**, one step at a time:
+1. **Lint the md**: `npx turtle lint cases/<id>.md`. An error (`LINT_FAILED`, exit 5) is the
+   author's to fix: stop and report it. A warning says what will be hard to translate; go on.
+2. **Read the md**: its preconditions, each step's action and expectation, its `network:` scenario
+   and its `## 网络期望` / `## Network expectations` section (see Assertions, Network). Note the
+   start state the preconditions describe: `npx turtle snapshot list` lists the saved App data
+   there is, such as `logged-in`.
+3. **Open a session on the case**: `npx turtle session open --case <id> --snapshot logged-in`.
+   With `network:` in the md, it applies that scenario on the tunnel `turtle.config.ts` names before
+   the App starts, and prints `network: <the file>`; you never apply or remove tunnel rules
+   yourself. It puts the App data back and cold-starts the App, and prints the session id. The App
+   takes 15–20 s to start: an empty outline or a splash screen means observe again.
+4. **Walk the steps on the device**, one step at a time:
    - `npx turtle observe`: the screen as an outline, each element with a ref such as `e12`.
    - `npx turtle act tap e12`: do the step's action. It prints the line of code that does the same
      in a case: copy it.
@@ -57,18 +66,21 @@ Three rules hold everywhere:
      screen.
    - `npx turtle expect text e4 "Settings"`: check each thing the step's expectation names. It
      prints the assertion as a line of code: copy it.
-4. **Write `tests/<id>.test.ts`** from the copied lines, as below.
-5. **Run it**: `npx turtle run --case <id> --stop-at-failure -s <session>`. When a step fails, the
-   App stays on the screen where it failed: `npx turtle observe` shows what the step saw. Fix the
-   ts and run again. `--to-step <n>` runs steps 1 to n only, to check the first steps while you work
-   on the rest.
-6. **Finish**: once the run passes, `npx turtle session close -s <session>`. Then report, in the
-   form below.
+   - The session has no network command: write the network assertions from the md and the keys of
+     the scenario file, and check them by running the case.
+5. **Write `tests/<id>.test.ts`** from the copied lines, as below.
+6. **Run it**: `npx turtle run --case <id> --stop-at-failure -s <session>`. When a step fails, the
+   App stays on the screen where it failed: `npx turtle observe` shows what the step saw, and
+   `runs/<time>/trace.md` says what turtle made of it (see Triage). Fix the ts and run again.
+   `--to-step <n>` runs steps 1 to n only, to check the first steps while you work on the rest.
+7. **Accept and finish**: once the run passes, `npx turtle sync --accept <id>` writes the lock
+   line, then `npx turtle session close -s <session>` closes the session and puts the tunnel's
+   rules back as they were. Then report, in the form below.
 
 A session at work:
 
 ```
-$ npx turtle session open --snapshot logged-in
+$ npx turtle session open --case SHOP-CART-001 --snapshot logged-in
 session 3fa9c1: android-emu on Pixel_8_API_35 (emulator-5554)
 $ npx turtle observe
 e1 framelayout id=content (0,0,1080,2400)
@@ -118,16 +130,17 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
   snapshot the preconditions call for, the one you opened the session with.
 - **One `step` per md step**, numbered as the md numbers them, in order. A step without an
   expectation still has its action, and no assertion.
-- The case takes the fixtures it uses: `app`, `screen`, `step`, and `interrupts` when it needs it
-  (see Interrupts). `device.info()` names the device. `agent` has no executor in this version and
-  fails with `NO_EXECUTOR`.
+- The case takes the fixtures it uses: `app`, `screen`, `step`, `interrupts` when it needs it
+  (see Interrupts), and `net` when the md has `network:` or network expectations (see Assertions,
+  Network). `device.info()` names the device. `agent` has no executor in this version and fails
+  with `NO_EXECUTOR`.
 - **The whole API a case can use is typed in the package**: `node_modules/turtle-use/dist/engine/types.d.ts`
-  (screen, locators, app), `dist/expect.d.ts` (the matchers) and `dist/test.d.ts` (`test.case` and
-  the fixtures). A case gets turtle's façade, not Mobilewright's or Playwright's objects: their
-  types do not describe it.
-- **Preconditions turtle cannot set up** (what the account holds, say) come with the snapshot. Look
-  at them in the session; when one does not hold, report it under `environment and preconditions`
-  rather than working around it.
+  (screen, locators, app), `dist/expect.d.ts` (the matchers), `dist/net.d.ts` (`net`) and
+  `dist/test.d.ts` (`test.case` and the fixtures). A case gets turtle's façade, not Mobilewright's
+  or Playwright's objects: their types do not describe it.
+- **Preconditions turtle cannot set up** (what the account holds, say) come with the snapshot and
+  the scenario. Look at them in the session; when one does not hold, report it under `environment
+  and preconditions` rather than working around it.
 
 **When the md and the screen disagree, stop.** The md says one text and the screen shows another;
 the md names an element, a page or a state the screen does not have; or an expectation would hold
@@ -142,6 +155,7 @@ where there is nothing to report; when there are several, give each a line of it
 ```
 ts: tests/<id>.test.ts
 last run: <the command>: passed | failed at step <n>: <the error>
+lock: written by sync --accept | not written: <why>
 environment and preconditions: none | <the App's own error on the screen, or a precondition that does not hold>
 md and screen disagree: none | step <n>: the md says "<its words>", the screen shows "<what it shows>"
 not checked, or in part: none | step <n>: "<the md's words>": <what the ts leaves out, and why>
@@ -252,9 +266,72 @@ it is false:
   action comes first.
 - `expect.soft(…)` records a failure and lets the case go on. `expect(value)` on a plain value has
   Playwright's matchers, `toBe`, `toEqual`, `toMatch`.
-- **This version has no network assertions** and no `expect.ai()`. When the md has a
-  `## 网络期望` / `## Network expectations` section, translate the steps and report that those
-  expectations are not translated.
+- There is no `expect.ai()` in this version.
+
+**Network.** An md's `network:` names a scenario file, the tunnel rules the case runs under, and its
+`## 网络期望` / `## Network expectations` section names the requests the App must send. Both go
+through the `net` fixture, which a session and a run set up alike: `session open --case <id>` and
+`turtle run` apply the scenario, and put the rules back afterwards. `net` is typed
+`Net | undefined`, undefined when `turtle.config.ts` names no tunnel, so a case that uses it writes
+`net!`:
+
+```ts
+import { expect, test } from 'turtle-use'
+
+test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
+  const ITEM = 'PUT:shop.example.com/cart/items/*'
+
+  await step(2, async () => {
+    await screen.getByRole('button', { name: 'Add to cart' }).tap()
+    await expect(screen.getByTestId('cart_count')).toHaveText('1')
+    await expect(net!.request(ITEM)).toHaveStatus(200)
+    await expect(net!.request(ITEM)).toHaveJson({ action: 'add', quantity: 1 })
+  })
+})
+```
+
+| The md says | Assertion |
+|---|---|
+| the request is sent, answered with 200 | `await expect(net!.request(KEY)).toHaveStatus(200)` |
+| its body has `action` equal to 2 | `await expect(net!.request(KEY)).toHaveJson({ action: 2 })` |
+| a field deeper in the body | `toHaveJson({ data: { settings: { enabled: false } } })` |
+| its query has `tab` equal to "all" | `await expect(net!.request(KEY)).toHaveQuery({ tab: 'all' })` |
+| it carries a header | `await expect(net!.request(KEY)).toHaveHeader('x-app-version', '1.2.3')` |
+| exactly one such request | `await expect(net!.requests({ key: KEY })).toHaveLength(1)` |
+| at most 3 such requests | `await expect(net!.requests({ key: KEY })).toHaveCount({ max: 3 })` |
+| no request with `tab` and no `cursor` | `toHaveLength(1)` on `requests({ key: KEY })`, and `toHaveQuery({ cursor: '…' })` on the request |
+
+- **A key is a rule key**, `METHOD:host/path`, as the scenario file writes it. `*` stands for any
+  part of the host or of the path, and a key without a host, `PUT:/cart/items/*`, matches every
+  host's.
+- **`net.request(key)` is the newest request the key matches since the step began**, read again
+  each time the matcher looks, so the matcher waits for the request as a screen matcher waits for
+  the screen. A request the App sent in an earlier step is not it. When one step hits the same
+  endpoint twice, a card shown sends `PUT /item/{id}` with `action: 3` and passing it sends one
+  with `action: 2`, the second is the one `request()` checks; the one wanted by its content is
+  `net.requests({ key: KEY, body: { action: 2 } })`, with `toHaveLength(1)`. `net.request(seq)`
+  names one by its number.
+- **`net.requests(filter)`** counts the requests since the step began that match `{ key, host,
+  body, query, unmatched }`; `{ since: net.since }` counts from the start of the case.
+- `toHaveJson` compares the fields it names, at any depth: an object's in part, an array's elements
+  one by one, all of them. `toHaveQuery` compares values as text, and the rest of the query is
+  free. `toHaveHeader` takes the name in any case, and a string or a RegExp. `.not` still needs a
+  request: with none, `.not.toHaveStatus(500)` fails too.
+- **The assertion goes in the step whose action sends the request.** A line of `## 网络期望` that
+  names no step belongs to the step whose action triggers it. A failing network matcher prints what
+  it read: `got {"action":3}`, or `nothing matched` when no such request came since the step began.
+- **`net.wait(key, { count, timeout })`** waits for the requests in place of a sleep; fewer than
+  `count` in time is `ASSERTION_FAILED`. **`net.fault(key, kind, opts)`** makes an endpoint go wrong
+  from the ts, `'status'` with `{ status: 500, body }`, `'delay'` with `{ ms }`, `'hang'`, `'close'`
+  or `'garbage'`: only when the md says the endpoint fails and its scenario does not do it already.
+- **Redaction.** Before a matcher reads a request, and before the evidence keeps it, turtle blanks
+  the values of sensitive names: a header, a JSON key or a query parameter named `authorization`,
+  `cookie`, `token`, `auth`, `secret`, `session`, `password`, `api key`, `signature` or
+  `credential`, one that ends in one of these (`x-auth-token`, `access_token`, `sessionToken`) or in
+  one of these and `id` (`sessionId`, `session_id`), and any Bearer token or JWT wherever it is.
+  These read `[REDACTED]`: never assert on them, and `toHaveJson({ token: '…' })` cannot pass.
+  `author`, `authorId` and `tokens_left` are not sensitive. The text `fill()` types is hidden the
+  same way in echoed code and in the evidence.
 
 ## Commands
 
@@ -262,7 +339,12 @@ it is false:
 npx turtle agents                                   this guide
 npx turtle --help                                   every command and option
 
-npx turtle session open [--snapshot name] [--attach] [--project p]
+npx turtle init [--claude] [--codex]               start a project here: config, registry, example md, and the Skill
+npx turtle doctor                                   whether turtle can work here, check by check: ready, degraded or blocked
+npx turtle lint [paths]                             check the case md files, all of cases/ without paths
+npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
+
+npx turtle session open [--project p] [--case id] [--snapshot name] [--attach]
 npx turtle session list
 npx turtle session close [-s S]
 npx turtle session report [-s S]                    duration, calls, whether the first whole run passed
@@ -281,18 +363,27 @@ npx turtle expect [-s S] <matcher> <ref> [expected] [--attribute name]
               attribute takes it with --attribute <name>
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 
-npx turtle run --case <id> [--to-step n] [--stop-at-failure] [-s S]
-npx turtle run --tags a,b | --all
+npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
+npx turtle run --tags a,b | --all [--project p]
+npx turtle triage <runDir> | --last                 classify each failure of a run again, from its evidence alone
 npx turtle snapshot list | save <name> [--force] | rm <name>
 ```
 
+- **`npx turtle`** works everywhere turtle is installed. In a project that has it in
+  `node_modules`, `./node_modules/.bin/turtle …` is the same command without npm's own start-up,
+  about 150 ms faster a call.
 - **`-s S`** names the session. It can be left out while exactly one session is open, but name it
   on `run`: that is what records the run in the session's transcript. `session report` without it
   reads the one open, else the one closed last.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
 - **`session open`** without `--snapshot` cold-starts the App on its current data; `--attach`
-  starts nothing and takes the screen as it is.
+  starts nothing and takes the screen as it is. `--case <id>` applies the scenario the md names,
+  and `session close` puts the rules back; without `--case`, a case with `network:` runs under no
+  scenario in the session.
+- **`doctor`** says what keeps turtle from working here, for the person who sets the device and
+  the tunnel up. When a session will not open, run it once and report what it says; fix nothing of
+  it yourself.
 - **`observe`** prints one line an element, indented by depth: ref, type, `"text"`, `label=`,
   `value=`, `placeholder=` (a field's hint, the grey text it shows while empty), `id=` (its
   testID), the states that apply (`hidden`, `disabled`, `clickable`, `checked`, `selected`,
@@ -305,19 +396,25 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 - **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
   as `toHaveAttribute('placeholder', '<hint>')`.
 - **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
-  in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
+  in outlines, failures and echoed code: `"Tap me️"`. They are part of the text, so the md's
   "Tap me" is part of a longer one there: `toContainText('Tap me')`.
 - **`act` and `expect`** print the line of code, and `ambiguous: …` under it when its locator needs
   `nth()`. `expect` waits up to 5 s, as in a case.
-- **`run`** prints Playwright's report: one line for a case that passed, every step it calls
-  included; for a failure, the step titled with the md's sentence, the error and the line of the ts.
-  A run starts the case over, launch and all: observe again after it.
+- **`run`** prints the report: one line for a case that passed, every step it calls included; for
+  a failure, the step titled with the md's sentence, the error and the line of the ts, then the
+  run's directory and its `trace.md`. A run starts the case over, launch and all: observe again
+  after it. It also marks a case whose ts is behind its md.
+- **`sync --check`** says of each case whether its ts is `synced`, `stale` (the md changed since
+  the lock), `unlocked` (no lock yet), `invalid` or `draft`; `--accept <id>` writes the lock of
+  that one ts, and refuses while the ts breaks the structure (two cases in one ts, a `step(n)`
+  whose n is not a number, an action outside every step).
 - **`--json`** prints one envelope on stdout, a failure included:
   `{ "ok": true, "data": { … }, "warnings": [] }` or
   `{ "ok": false, "error": { "code": "…", "message": "…", "hint": "…", "data": { … } } }`.
   Without it, a failure goes to stderr as `CODE: message`, then `hint:` and `data:` lines.
 - **Exit codes:** 0 success; 1 the case or the assertion failed; 2 the call cannot work as made;
-  4 the device or the environment.
+  3 a case ran out of time (`run`); 4 the device, the tunnel or the App, which CI retries once;
+  5 the md and the ts are out of step, or the md breaks a lint rule.
 
 ## Errors
 
@@ -325,36 +422,50 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 |---|---|---|---|
 | `AMBIGUOUS_LOCATOR` | 1 | A locator matched more than one visible element, for an action or a one-element matcher. `data` has the locator and the count | Narrow it (Locators). Never add `first()` just to get past it |
 | `STALE_REF` | 2 | The ref is not one of the last observe's, or with `--scope` it matches nothing now | Observe again and use the new refs |
-| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator; `mismatch`, it matched but its text or state is not the expected one, `data.expected` against `data.actual`. A failed run is `ASSERTION_FAILED` too, with Playwright's report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
+| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait` ran out of time. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, adb failed, or the mobilecli server did not start | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms` | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
-| `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: `data.error` says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop, and ask the person to run you with write access to `~/.mobilecli`, or without the sandbox (Codex: `--sandbox danger-full-access`) |
+| `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: `data.error` says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
+| `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the `net.adminUrl` of `turtle.config.ts`, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach` | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
+| `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
+| `APP_CRASHED` | 4 | The App's process died during the step: `logs.txt` of the step's evidence has the crash | The App's, never the ts's to work around: report it. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
-| `USAGE` | 2 | The command line is wrong | `npx turtle --help` |
-| `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md` | The id is the md's file name |
+| `USAGE` | 2 | The command line is wrong, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
+| `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
+| `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; an action outside every step; two cases in one ts (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | Translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there | The author's: stop and report what `lint` printed |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `expect.ai()`, `agent.*`: not in this version | Write the step as locators, actions and `expect` |
 
 ## Triage
 
 When `turtle run` fails:
 
-1. **Read Playwright's report.** The failing step is titled `n. <the md's sentence>`; under it, the
-   error, such as `expect(screen.getByTestId('title')).toHaveText('Cart'): got "Home" after 5000 ms`,
-   and the line of the ts. `runs/test-results/<test>/error-context.md` holds the same.
-2. **Look at the screen.** After `--stop-at-failure` the App is still where the step failed:
+1. **Read `trace.md` first.** The run prints its directory and `trace.md: runs/<time>/trace.md`.
+   Its framework text is Chinese. For each failure it gives the step and the md's expectation; the
+   classification (`分类`) with its reason; what happened (`发生了什么`): the steps and the error;
+   the screen's difference (`屏幕差异`); the evidence (`证据`): `tree.before.txt` and
+   `tree.after.txt`, the screenshot, `net.jsonl`, `logs.txt`, `action.log`; a patch to try
+   (`建议补丁`); and the command that reproduces it (`复现`).
+2. **The classification** is one of four:
+   - **App**: the App did what the md says it must not: it crashed, left the foreground, or its
+     real backend answered 5xx. Report it; fix nothing in the ts.
+   - **测试, the test**: the ts's own: a locator that finds nothing while a node like it is there
+     (the patch names it), a dialog the registry does not know, `STEP_MISMATCH`,
+     `AMBIGUOUS_LOCATOR`. Fix the ts, or report the dialog.
+   - **环境, the environment**: the device, the tunnel or its recordings, `DEVICE_NOT_READY`,
+     `TUNNEL_UNREACHABLE`, `UNMATCHED_REQUEST`, exit 4. Nothing of yours: report it under
+     `environment and preconditions`, and do not repair it.
+   - **待定, undecided**: the screen, or the request, is not what the md says, an element is gone
+     with nothing like it, or it is behind a dialog the step itself opened. The author decides
+     whether the md or the App is wrong: report it under `md and screen disagree`.
+3. **`npx turtle triage --last`**, or `triage <runDir>`, classifies the failures of a run again
+   from its evidence alone, offline, and rewrites `trace.md`: it touches neither the device nor
+   the tunnel.
+4. **Look at the screen.** After `--stop-at-failure` the App is still where the step failed:
    `npx turtle observe -s <session>`.
-3. **Decide whose problem it is.**
-   - **The test's**, which you fix in the ts: the locator matches nothing, or the wrong element; the
-     step acted before the screen was ready and needs a `{ timeout }`; the element is below the
-     fold; a dialog the registry does not know got in the way (report that one too).
-   - **The App's or the md's**, which you report and fix in neither: the App does not do what the md
-     says, or does what it says it should not; a different text, page or state than the md's.
-   - **The environment's**: `DEVICE_NOT_READY`, the App crashed or closed, an error screen of the
-     App's own about the network. Report it under `environment and preconditions`; do not
-     repair it.
-4. Never make an App or md problem pass by changing the ts.
+5. Never make an App or md problem pass by changing the ts.
 
 ## Never
 
@@ -363,6 +474,9 @@ When `turtle run` fails:
 - Assert what the md does not say, or loosen, drop or skip (`test.skip`, `expect.soft`) an
   assertion the md does say, to get a run green.
 - Change a test so that a change to the App passes. A test changes along with its md.
+- Write or edit the lock line, `// turtle-lock: …`: `sync --accept` does.
+- Apply, remove or change tunnel rules yourself, `npx tunnel apply` or `rm`, or its mode or
+  session: `session open --case` and `run` apply the md's scenario and put the rules back.
 - Drive the device with anything but turtle while translating: no `adb shell input`, no other UI
   automation tool, no taps at coordinates. A case cannot do what the session did that way, and a
   second UI automation tool takes the device's UiAutomation from turtle.
@@ -375,7 +489,8 @@ When `turtle run` fails:
 
 Write or tidy an md only when a person asks for it. The natural language belongs in
 `cases/<id>.md`, not only in a conversation; and its expectations come from the author, **never from
-what the screen shows**. Ask when the author's words leave one open.
+what the screen shows**. Ask when the author's words leave one open. `npx turtle lint` checks what
+you wrote.
 
 Both templates mean the same, and one md may mix their headings:
 
@@ -398,10 +513,11 @@ devices: [android-emu]
 
 ```md
 ---
-id: SHOP-CART-001
-title: An empty cart says so
+id: SHOP-CART-002
+title: Adding an item puts it in the cart
 tags: [cart, p0]
 devices: [android-emu]
+network: scenarios/cart.scenario.json
 ---
 ## Preconditions
 - The account is logged in, and the cart is empty
@@ -409,8 +525,11 @@ devices: [android-emu]
 ## Steps
 1. Tap "Cart" in the bottom navigation
    Expect: the title is "Cart" and it shows "Your cart is empty"
-2. Tap "Start shopping"
-   Expect: the "Shop" page opens
+2. Tap "Add to cart" on the first item
+   Expect: the cart count shows "1"
+
+## Network expectations
+- PUT /cart/items/{id} is sent with action equal to "add" and quantity equal to 1 in the body
 ```
 
 | 中文 | English |
@@ -421,10 +540,13 @@ devices: [android-emu]
 | `## 网络期望` (optional) | `## Network expectations` |
 
 - Front matter: `id`, the file's name without `.md`; `title`; `tags`; `devices`, project names
-  from `turtle.config.ts`; `status: draft` while it has no ts yet.
+  from `turtle.config.ts`; `status: draft` while it has no ts yet; `network`, a scenario file,
+  relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel.
 - Steps are numbered from 1 without gaps, one action each. The expectation is optional.
 - An expectation names something one can see: a text, an element, a state. "Works", "正常",
   "成功", "correct" are not expectations.
+- A network expectation names the request, its method and path, and what its body or query holds,
+  one request a line.
 - A dialog that only turns up sometimes, a promotion or a rating prompt, is not a step: it belongs
   in the interrupt registry.
 
