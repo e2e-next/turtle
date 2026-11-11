@@ -131,9 +131,10 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **One `step` per md step**, numbered as the md numbers them, in order. A step without an
   expectation still has its action, and no assertion.
 - The case takes the fixtures it uses: `app`, `screen`, `step`, `interrupts` when it needs it
-  (see Interrupts), and `net` when the md has `network:` or network expectations (see Assertions,
-  Network). `device.info()` names the device. `agent` has no executor in this version and fails
-  with `NO_EXECUTOR`.
+  (see Interrupts), and `net` when it asserts on the md's network expectations or makes an
+  endpoint fail: the md's `network:` scenario applies without it (see Assertions, Network).
+  `device.info()` names the device. `agent` has no executor in this version and fails with
+  `NO_EXECUTOR`.
 - **The whole API a case can use is typed in the package**: `node_modules/turtle-use/dist/engine/types.d.ts`
   (screen, locators, app), `dist/expect.d.ts` (the matchers), `dist/net.d.ts` (`net`) and
   `dist/test.d.ts` (`test.case` and the fixtures). A case gets turtle's façade, not Mobilewright's
@@ -255,6 +256,13 @@ it is false:
 - **Text:** `toHaveText` compares the whole text, else the label, else the value, with runs of
   whitespace as one space. When the md quotes a text that is part of a longer one, use
   `toContainText` with the md's words. Never copy a string off the screen in place of the md's.
+- **Language:** a case holds in one UI language, the `locale` of its project in
+  `turtle.config.ts`. The md quotes the App's text in that language, and the ts asserts it as the
+  md quotes it: never translate the md's text, and never switch the device's language. A device in
+  another language is `DEVICE_NOT_READY`: `doctor` says so, and `run` and `session open` stop
+  before anything starts. Where the md states a number, a count or a state, its assertion holds in
+  any language, `toHaveText('7')` on the badge, `toHaveCount(3)`, `toBeChecked()`; every text the
+  md quotes is asserted all the same.
 - **An element with no text of its own**, a row or a card, reads the texts of the elements in it,
   in order, joined by a space: `toContainText('X')` on a row holds when X is anywhere in the row,
   on screen or not, and `.not.toContainText('X')` fails then; a text field reads only what was
@@ -271,9 +279,10 @@ it is false:
 **Network.** An md's `network:` names a scenario file, the tunnel rules the case runs under, and its
 `## 网络期望` / `## Network expectations` section names the requests the App must send. Both go
 through the `net` fixture, which a session and a run set up alike: `session open --case <id>` and
-`turtle run` apply the scenario, and put the rules back afterwards. `net` is typed
-`Net | undefined`, undefined when `turtle.config.ts` names no tunnel, so a case that uses it writes
-`net!`:
+`turtle run` apply the scenario, and put the rules back afterwards. `net` is an auto fixture: they
+apply the md's scenario whether or not the case takes `net`, and a case takes it only to assert on
+requests or to make an endpoint fail with `net.fault`. `net` is typed `Net | undefined`, undefined
+when `turtle.config.ts` names no tunnel, so a case that uses it writes `net!`:
 
 ```ts
 import { expect, test } from 'turtle-use'
@@ -427,6 +436,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, adb failed, or the mobilecli server did not start | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms` | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
+| `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The device's language is not the `locale` of the project in `turtle.config.ts`: `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale` | Change neither the device's language nor the `locale`: report it under `environment and preconditions` |
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: `data.error` says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the `net.adminUrl` of `turtle.config.ts`, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach` | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
@@ -545,6 +555,11 @@ network: scenarios/cart.scenario.json
 - Steps are numbered from 1 without gaps, one action each. The expectation is optional.
 - An expectation names something one can see: a text, an element, a state. "Works", "正常",
   "成功", "correct" are not expectations.
+- Quoted text is the App's wording in one language, the `locale` of the project in
+  `turtle.config.ts`: an expectation that only quotes text holds in that language alone. Where a
+  number, a count or a state says the same, write that: the badge shows 7, three cards, the switch
+  is off. `npx turtle lint` warns of an md whose expectations rest on quoted text alone, with the
+  rule `ui-copy`.
 - A network expectation names the request, its method and path, and what its body or query holds,
   one request a line.
 - A dialog that only turns up sometimes, a promotion or a rating prompt, is not a step: it belongs

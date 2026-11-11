@@ -1,7 +1,7 @@
 // turtle lint (A§6.11): what a case md needs for turtle to bind and run it, as errors, which fail
-// lint with LINT_FAILED, and what tends to make a step hard to translate, as warnings, which never
-// do. A problem is worded in the language of the md's template, for the person who writes it, and
-// named by its rule, for the tools that read the JSON.
+// lint with LINT_FAILED, and what tends to make a step hard to translate, or a case hold in one UI
+// language alone, as warnings, which never do. A problem is worded in the language of the md's
+// template, for the person who writes it, and named by its rule, for the tools that read the JSON.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { TurtleError } from '../errors.ts'
@@ -17,6 +17,7 @@ export type Rule =
   | 'network-file'
   | 'one-action'
   | 'vague-expect'
+  | 'ui-copy'
 
 export interface Problem {
   /** 1-based, in the md */
@@ -70,6 +71,27 @@ function onlyVague(expect: string): boolean {
   return rest !== expect && !/["“”\p{L}\p{N}]/u.test(rest)
 }
 
+/** A count: a Chinese numeral and a classifier, as 三张 or 两个, but not 一, as often next or an
+ *  article as one, 下一张 or 一个提示, nor an ordinal, 第三张; one to ten before an English word, but
+ *  not one of */
+const COUNT =
+  /(?<![第一二两三四五六七八九十])[二两三四五六七八九十][一二三四五六七八九十]*[个张条项位名次页行件颗]|\b(?:one|two|three|four|five|six|seven|eight|nine|ten) (?!of\b)[a-z]/i
+
+/** A state: 开启、关闭、选中、勾选、置灰、禁用、不可点、消失、隐藏、前台; checked, unchecked, selected,
+ *  unselected, enabled, disabled, greyed, grayed, hidden, gone, disappear, disappears, disappeared,
+ *  foreground, as whole words; on or off after is, are, still, stays, remains, turned or switched,
+ *  and before no article. A bare on is a preposition, and so is the on of "is on the screen" */
+const STATE =
+  /开启|关闭|选中|勾选|置灰|禁用|不可点|消失|隐藏|前台|\b(?:un)?(?:checked|selected)\b|\b(?:en|dis)abled\b|\bgr[ae]yed\b|\b(?:hidden|gone|disappear(?:s|ed)?|foreground)\b|\b(?:is|are|still|stays|remains|turned|switched) (?:on|off)\b(?! (?:the|a|an)\b)/i
+
+/** An expect that quotes a text with a letter in it, which may be the App's wording, and has nothing
+ *  outside those quotes that holds in another UI language: no digit, count or state. A quote with
+ *  no letter in it, "7", is a number */
+function onlyCopy(expect: string): boolean {
+  const rest = expect.replace(QUOTED, (quote) => (/\p{L}/u.test(quote) ? ' ' : quote))
+  return rest !== expect && !/\p{Nd}/u.test(rest) && !COUNT.test(rest) && !STATE.test(rest)
+}
+
 interface Messages {
   unreadable(reason: string): string
   missing(field: Field): string
@@ -82,6 +104,7 @@ interface Messages {
   network(file: string): string
   conjunction(word: string): string
   vague(expect: string): string
+  copy(steps: readonly number[]): string
 }
 
 const ZH: Messages = {
@@ -100,6 +123,10 @@ const ZH: Messages = {
   network: (file) => `network 的文件 ${file} 不存在：路径相对 turtle.config.ts 所在的目录`,
   conjunction: (word) => `动作里有"${word}"，像是两个动作：一步只写一个动作`,
   vague: (expect) => `期望只写了"${expect}"：写出要看到的文字、元素或状态`,
+  copy: (steps) =>
+    `第 ${steps.join('、')} 步的期望只靠引号里的文字：引号里是 App 界面文案的话，` +
+    '用例只在一种界面语言下成立，即它的 project 在 turtle.config.ts 里的 locale；' +
+    '同一件事能用数字、数量或状态说的，就那样写',
 }
 
 const EN: Messages = {
@@ -119,6 +146,13 @@ const EN: Messages = {
     'the path is relative to the directory of turtle.config.ts',
   conjunction: (word) => `"${word}" in the action reads as two actions: one step takes one action`,
   vague: (expect) => `the expect says only "${expect}": name the text, element or state to see`,
+  copy: (steps) =>
+    (steps.length === 1
+      ? `the expectation of step ${steps[0]} rests`
+      : `the expectations of steps ${steps.slice(0, -1).join(', ')} and ${steps.at(-1)} rest`) +
+    " on quoted text alone: where it is the App's wording, the case holds in one UI language only, " +
+    "its project's locale in turtle.config.ts; where a number, a count or a state says the same, " +
+    'write that',
 }
 
 /** The problems of one md, in the order of their lines */
@@ -171,6 +205,13 @@ export function lintCase(markdown: string, { name, projects, root }: LintContext
     if (step.expect !== null && onlyVague(step.expect)) {
       warning('vague-expect', step.expectLine!, say.vague(step.expect))
     }
+  }
+  // One warning a md, at the first of its steps, naming each by its place as step-numbers does: a
+  // warning a step would bury the others under a case of titles
+  const copy = md.steps.filter(({ expect }) => expect !== null && onlyCopy(expect))
+  const [first] = copy
+  if (first) {
+    warning('ui-copy', first.expectLine!, say.copy(copy.map((step) => md.steps.indexOf(step) + 1)))
   }
   return problems.sort((a, b) => a.line - b.line)
 }

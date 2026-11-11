@@ -40,8 +40,18 @@ function project(files: Record<string, string> = {}): string {
 const ROOT = project()
 
 /** The problems of a md named DEMO-001.md, as the fixtures' id has it, in ROOT */
-const lint = (md: string, name = 'DEMO-001') =>
+const lintAll = (md: string, name = 'DEMO-001') =>
   lintCase(md, { name, projects: PROJECTS, root: ROOT })
+
+/** Its problems but ui-copy, which the fixtures get for steps 1 and 2: the tests of each other rule
+ *  leave it to its own tests, and to those of whole outputs */
+const lint = (md: string, name = 'DEMO-001') =>
+  lintAll(md, name).filter(({ rule }) => rule !== 'ui-copy')
+
+/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Home", "Alpha" and "Beta" alone */
+const COPY =
+  '第 1、2 步的期望只靠引号里的文字：引号里是 App 界面文案的话，用例只在一种界面语言下成立，' +
+  '即它的 project 在 turtle.config.ts 里的 locale；同一件事能用数字、数量或状态说的，就那样写'
 
 /** Each problem as `<line> <level> <rule>`: what the templates have to agree on */
 const found = (problems: readonly Problem[]) =>
@@ -55,9 +65,10 @@ function edit(from: string, to: string, source = ZH): string {
   return source.replace(from, to)
 }
 
-test('the fixtures have no problem, in any template', () => {
-  // Step 2's expect has 并且 in it: a conjunction in an expect is no warning
-  for (const md of [ZH, EN, MIXED]) assert.deepEqual(lint(md), [])
+test('the fixtures have one problem, in any template: steps 1 and 2 expect quoted text alone', () => {
+  // Step 2's expect has 并且 in it: a conjunction in an expect is no warning. Step 4's has a
+  // number, 12:30
+  for (const md of [ZH, EN, MIXED]) assert.deepEqual(found(lintAll(md)), ['15 warning ui-copy'])
 })
 
 test('front matter that does not parse is an error at its line, and its fields are not checked', () => {
@@ -229,6 +240,158 @@ test('an expect with more than vague words is no warning: it says something to c
   }
 })
 
+/** The zh fixture with step 1 expecting `expect`, and step 2 quoting nothing: what ui-copy makes of
+ *  `expect` alone, as step 4's expect has a number, 12:30 */
+const expecting = (expect: string) =>
+  edit(
+    '页面标题是 "Home"',
+    expect,
+    edit('详情页显示 "Alpha"，\n   并且下方有 "Beta"', '详情页打开'),
+  )
+
+const UI_COPY = ['15 warning ui-copy']
+
+test('an expect that quotes a text with a letter in it, and has no digit, count or state besides, is a ui-copy warning at it', () => {
+  for (const expect of [
+    '标题是 "Tab two"',
+    '标题是 “Tab two”',
+    '显示 "你好"',
+    '"OK"',
+    // A digit in the quote is part of the App's wording
+    '标题是 "7 results"',
+    'the title is "Tab two"',
+  ]) {
+    assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+})
+
+test('a quote with no letter in it is a number, and no ui-copy, alone or beside text', () => {
+  for (const expect of ['角标是 "7"', '时间是 "12:30"', '标题是 "Tab two"，角标是 "7"']) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
+  }
+})
+
+test('a digit outside the quotes is no ui-copy', () => {
+  for (const expect of [
+    '标题是 "Tab two"，角标是 7',
+    '"Tab two" 下方的数字是 ７',
+    'the badge on "Tab Two" shows 7',
+  ]) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
+  }
+})
+
+test('a count is no ui-copy: a Chinese numeral and a classifier, or one to ten before a word', () => {
+  for (const expect of [
+    '有三张卡，都带 "PASSED" 标记',
+    '下面有 "Option C" 和 "Option D" 两个按钮',
+    '有十二条消息，最上面是 "Hi"',
+    'three cards show "PASSED"',
+    'Two buttons, "Send" and "Cancel"',
+  ]) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
+  }
+  // 一 is as often next, or the article, as one; 第 makes an ordinal; one of picks one
+  for (const expect of [
+    '下一张卡显示 "Title B"',
+    '弹出一个提示 "Saved"',
+    '第三张卡显示 "Title B"',
+    'one of the cards shows "Alex"',
+    'the first card shows "Alex"',
+  ]) {
+    assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+})
+
+test('a state word is no ui-copy, in either language; on is one only after is, are, still, stays, remains, turned or switched, and before no article', () => {
+  for (const expect of [
+    '"Wi-Fi" 的开关是开启状态',
+    '"Wi-Fi" 的开关是关闭状态',
+    '"Group B" 分组被选中',
+    '"记住我" 已勾选',
+    '"Done" 按钮置灰',
+    '"Done" 按钮被禁用',
+    '"Done" 不可点',
+    'the "Remember me" checkbox is checked',
+    'the "Remember me" checkbox is unchecked',
+    'the "Tab Two" tab is selected',
+    '"Done" is enabled',
+    '"Done" is disabled',
+    '"Done" is greyed out',
+    '"Done" is grayed out',
+    'the "Wi-Fi" switch is on',
+    'the "Wi-Fi" switch is off',
+    '"Wi-Fi" is turned on',
+    '"Wi-Fi" turned off',
+    'the "Wi-Fi" and "Bluetooth" switches are on',
+    'the "Wi-Fi" switch is still off',
+    'the "Wi-Fi" switch stays on',
+    'the "Wi-Fi" switch remains off',
+    '"Wi-Fi" is switched off',
+  ]) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
+  }
+  for (const expect of [
+    '"Tab two" shows on the title bar',
+    '"Tab two" is on the screen',
+    // In the quotes: the App's wording
+    '菜单里有 "Turn on/off smart replies"',
+    '"Enabled" 标签可见',
+    'the menu has "Selected"',
+  ]) {
+    assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+})
+
+test('gone, hidden or in the foreground is a state too, and no ui-copy: 消失、隐藏、前台, and hidden, gone, disappear, disappears, disappeared and foreground as whole words', () => {
+  for (const expect of [
+    '回到 "Tab Three" 页面，底部 "Tab Three" 角标消失',
+    '"Tab Three" 角标隐藏',
+    '标题是 "Tab two"；App 仍在前台',
+    'the "Tab Three" badge is hidden',
+    'the "Tab Three" badge is gone',
+    'the "Discard changes" dialog disappears',
+    'the "Discard changes" dialog disappeared',
+    'the "Discard changes" dialog does not disappear',
+    'the title is "Tab two" and the App is still in the foreground',
+  ]) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
+  }
+  for (const expect of [
+    // Not the whole word
+    'the "Row B" row is unhidden',
+    'the App foregrounds "Tab two"',
+    // In the quotes: the App's wording
+    'the "Gone" filter is shown',
+  ]) {
+    assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+})
+
+test('ui-copy is one warning a md, at the expect of the first step it names, and it names each', () => {
+  // Step 1 expects a number now, and step 4 text alone
+  const md = edit('页面标题是 "Home"', '角标是 7', edit('页面，时间是 12:30', '页面'))
+  const problems = lintAll(md)
+
+  assert.deepEqual(found(problems), ['18 warning ui-copy'])
+  assert.match(problems[0]!.message, /^第 2、4 步的期望只靠引号里的文字：/)
+})
+
+test("ui-copy is worded in the template's language, for one step or several", () => {
+  const four = (md: string) => edit('页面，时间是 12:30', '页面', md)
+  const advice =
+    "where it is the App's wording, the case holds in one UI language only, its project's locale " +
+    'in turtle.config.ts; where a number, a count or a state says the same, write that'
+
+  assert.deepEqual(messages(lintAll(four(ZH))), [COPY.replace('第 1、2 步', '第 1、2、4 步')])
+  assert.deepEqual(messages(lintAll(four(EN))), [
+    `the expectations of steps 1, 2 and 4 rest on quoted text alone: ${advice}`,
+  ])
+  assert.deepEqual(messages(lintAll(edit('页面标题是 "Home"', '角标是 7', EN))), [
+    `the expectation of step 2 rests on quoted text alone: ${advice}`,
+  ])
+})
+
 test('the same problems in each template are the same rules at the same lines, worded in its language', () => {
   const broken = (md: string, preconditions: string) =>
     [
@@ -240,9 +403,9 @@ test('the same problems in each template are the same rules at the same lines, w
       ['3. 向上滑动列表', '3. 向上滑动列表，然后点 "Beta"'],
       ['回到 "Home" 页面，时间是 12:30', '正常'],
     ].reduce((source, [from, to]) => edit(from!, to!, source), md)
-  const zh = lint(broken(ZH, '## 前置'), 'DEMO-002')
-  const en = lint(broken(EN, '## Preconditions'), 'DEMO-002')
-  const mixed = lint(broken(MIXED, '## 前置'), 'DEMO-002')
+  const zh = lintAll(broken(ZH, '## 前置'), 'DEMO-002')
+  const en = lintAll(broken(EN, '## Preconditions'), 'DEMO-002')
+  const mixed = lintAll(broken(MIXED, '## 前置'), 'DEMO-002')
 
   assert.deepEqual(found(zh), [
     '1 error front-matter',
@@ -250,6 +413,7 @@ test('the same problems in each template are the same rules at the same lines, w
     '2 error id-matches-file',
     '5 error devices',
     '6 error network-file',
+    '15 warning ui-copy',
     '16 error step-numbers',
     '20 warning one-action',
     '22 warning vague-expect',
@@ -264,6 +428,8 @@ test('the same problems in each template are the same rules at the same lines, w
     'the id is DEMO-001 and the file is DEMO-002.md: they must be the same',
     'pixel-9 in devices is not a project of turtle.config.ts: they are android-emu, ios-sim',
     'the network file scenarios/missing.json does not exist: the path is relative to the directory of turtle.config.ts',
+    // By their places, as step-numbers names them: step 2 is the one numbered 3
+    "the expectations of steps 1 and 2 rest on quoted text alone: where it is the App's wording, the case holds in one UI language only, its project's locale in turtle.config.ts; where a number, a count or a state says the same, write that",
     'step 2 is numbered 3: number the steps 1, 2, 3 and on',
     '"然后" in the action reads as two actions: one step takes one action',
     'the expect says only "正常": name the text, element or state to see',
@@ -296,10 +462,15 @@ async function turtle(cwd: string, ...argv: string[]) {
 /** The zh fixture as the case `id` */
 const named = (id: string, md = ZH) => edit('id: DEMO-001', `id: ${id}`, md)
 
-/** One warning: a conjunction in step 3 */
+/** One warning more than the fixture's ui-copy: a conjunction in step 3 */
 const CONJUNCTION = edit('3. 向上滑动列表', '3. 向上滑动列表，然后点 "Beta"')
 const CONJUNCTION_LINE =
   'cases/B.md:20: warning 动作里有"然后"，像是两个动作：一步只写一个动作 [one-action]'
+
+/** The fixture's ui-copy, as the line of `file` */
+const copyLine = (file: string) => `${file}:15: warning ${COPY} [ui-copy]`
+
+const COPY_PROBLEM = { line: 15, level: 'warning', rule: 'ui-copy', message: COPY }
 
 test('turtle lint checks each md in the cases directory, and with warnings alone exits 0', async () => {
   const dir = project({
@@ -311,7 +482,16 @@ test('turtle lint checks each md in the cases directory, and with warnings alone
   const { code, out, err } = await turtle(dir, 'lint')
 
   assert.deepEqual([code, err], [0, ''])
-  assert.equal(out, `${CONJUNCTION_LINE}\n2 files, 0 errors, 1 warning\n`)
+  assert.equal(
+    out,
+    [
+      copyLine('cases/A.md'),
+      copyLine('cases/B.md'),
+      CONJUNCTION_LINE,
+      '2 files, 0 errors, 3 warnings',
+      '',
+    ].join('\n'),
+  )
 })
 
 test('turtle lint --json: the problems by file, with their lines and rules, and ok with warnings alone', async () => {
@@ -324,10 +504,11 @@ test('turtle lint --json: the problems by file, with their lines and rules, and 
     ok: true,
     data: {
       files: [
-        { file: 'cases/A.md', problems: [] },
+        { file: 'cases/A.md', problems: [COPY_PROBLEM] },
         {
           file: 'cases/B.md',
           problems: [
+            COPY_PROBLEM,
             {
               line: 20,
               level: 'warning',
@@ -338,7 +519,7 @@ test('turtle lint --json: the problems by file, with their lines and rules, and 
         },
       ],
       errors: 0,
-      warnings: 1,
+      warnings: 3,
     },
     warnings: [],
   })
@@ -357,10 +538,13 @@ test('an error fails turtle lint with LINT_FAILED, exit 5: a line for each probl
   assert.equal(
     text.err,
     [
+      copyLine('cases/A.md'),
+      copyLine('cases/B.md'),
       CONJUNCTION_LINE,
       'cases/C.md:2: error id 是 X，文件名是 C.md：两者要一致 [id-matches-file]',
       'cases/C.md:5: error devices 里的 pixel-9 不是 turtle.config.ts 的 project：可选的有 android-emu、ios-sim [devices]',
-      'LINT_FAILED: 3 files, 2 errors, 1 warning',
+      copyLine('cases/C.md'),
+      'LINT_FAILED: 3 files, 2 errors, 4 warnings',
       '',
     ].join('\n'),
   )
@@ -369,19 +553,19 @@ test('an error fails turtle lint with LINT_FAILED, exit 5: a line for each probl
   const { ok, error } = JSON.parse(json.out)
   assert.deepEqual([json.code, ok], [5, false])
   assert.deepEqual(Object.keys(error), ['code', 'message', 'data'])
-  assert.deepEqual([error.code, error.message], ['LINT_FAILED', '3 files, 2 errors, 1 warning'])
+  assert.deepEqual([error.code, error.message], ['LINT_FAILED', '3 files, 2 errors, 4 warnings'])
   assert.deepEqual(
     error.data.files.map(({ file, problems }: { file: string; problems: Problem[] }) => [
       file,
       found(problems),
     ]),
     [
-      ['cases/A.md', []],
-      ['cases/B.md', ['20 warning one-action']],
-      ['cases/C.md', ['2 error id-matches-file', '5 error devices']],
+      ['cases/A.md', ['15 warning ui-copy']],
+      ['cases/B.md', ['15 warning ui-copy', '20 warning one-action']],
+      ['cases/C.md', ['2 error id-matches-file', '5 error devices', '15 warning ui-copy']],
     ],
   )
-  assert.deepEqual([error.data.errors, error.data.warnings], [2, 1])
+  assert.deepEqual([error.data.errors, error.data.warnings], [2, 4])
 })
 
 test('turtle lint takes files and directories, relative to the directory it runs in', async () => {
@@ -425,6 +609,6 @@ test("network: is relative to the directory of turtle.config.ts, and not to the 
     JSON.parse(out).error.data.files.map(({ problems }: { problems: Problem[] }) =>
       found(problems),
     ),
-    [[], ['6 error network-file']],
+    [['15 warning ui-copy'], ['6 error network-file', '15 warning ui-copy']],
   )
 })

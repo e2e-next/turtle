@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
+import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import { EXIT_CODES } from '../src/errors.ts'
 
@@ -179,4 +180,32 @@ test('Translating a case opens the session on the case, and accepts the lock onc
 test('a sandboxed Codex is sent to the profile init --codex writes, not to danger-full-access', () => {
   assert.ok(!GUIDE.includes('danger-full-access'))
   assert.ok(section('Errors').text.join('\n').includes('init --codex'))
+})
+
+/** A section's text outside its code blocks, its lines run together as one */
+const prose = (heading: string) => section(heading).text.join(' ').replace(/\s+/g, ' ')
+
+test("the Errors table has the DEVICE_NOT_READY row of a device in another language than the project's locale, with the data it has", () => {
+  const row = section('Errors').text.find(
+    (line) => line.startsWith('| `DEVICE_NOT_READY`') && line.includes('`locale`'),
+  )
+
+  assert.ok(row, 'no DEVICE_NOT_READY row for the locale')
+  assert.match(row, /`deviceLocale`/)
+  assert.match(row, /environment and preconditions/)
+})
+
+test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {
+  assert.match(prose('Assertions'), /`net` is an auto fixture/)
+  assert.match(prose('Assertions'), /whether or not the case takes `net`/)
+})
+
+test('Writing a case md names the rule lint warns with of expectations that rest on quoted text alone', () => {
+  const md =
+    '---\nid: X-001\ntitle: T\n---\n## 前置\n- 无\n\n## 步骤\n1. 点 "Home"\n   期望：标题是 "Home"\n'
+  const [problem, ...others] = lintCase(md, { name: 'X-001', projects: [], root: '.' })
+
+  assert.equal(others.length, 0)
+  assert.ok(problem)
+  assert.ok(prose('Writing a case md').includes(`\`${problem.rule}\``), problem.rule)
 })

@@ -10,6 +10,6 @@ status: draft
 
 ## 步骤
 1. 冷启动 App，进入首页
-   期望：底部导航显示 "Home"
+   期望：底部导航可见，"Home" 被选中
 2. 点底部导航的 "Settings"
-   期望：标题是 "Settings"
+   期望：标题是 "Settings"，底部导航的 "Settings" 被选中
