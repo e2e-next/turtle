@@ -11,6 +11,7 @@ import type { Exchange, Scene } from '../src/contracts.ts'
 import { toText } from '../src/engine/tree.ts'
 import type { ViewNode } from '../src/engine/types.ts'
 import { TurtleError } from '../src/errors.ts'
+import { expect as playwrightExpect } from '../src/engine/index.ts'
 import { wrap } from '../src/engine/mobilewright.ts'
 import { CaseEvidence, type StepSources } from '../src/evidence.ts'
 import type { Tier0Failure } from '../src/expect.ts'
@@ -70,6 +71,16 @@ const mismatch = () =>
     `expect(screen.getByTestId('title')).toHaveText('Alpha'): got "Beta" after 5000 ms`,
     { data: TIER0 },
   )
+
+/** What Playwright's own matcher throws on a plain value that does not hold: a box's y, say */
+function playwrightFailure(): Error {
+  try {
+    playwrightExpect(242).not.toBeGreaterThanOrEqual(176)
+  } catch (error) {
+    return error as Error
+  }
+  throw new Error('it held')
+}
 
 /** A case's evidence in a directory of its own, on a clock that starts at 1000 ms */
 function setup() {
@@ -566,6 +577,48 @@ test("case.json of an action that failed has the TurtleError's data as it is: th
     code: 'ASSERTION_FAILED',
     message: failure.message,
     data,
+  })
+})
+
+test("a matcher of Playwright's expect that failed a step, on a plain value, is ASSERTION_FAILED in case.json, with Playwright's message; told by the error it throws, not by its text", async () => {
+  const failed = async (failure: Error) => {
+    const { dir, evidence } = setup()
+    await assert.rejects(
+      evidence.step(2, sources(), async () => {
+        throw failure
+      }),
+    )
+    evidence.end({ passed: false })
+    return JSON.parse(read(dir, 'case.json')).failure
+  }
+  const playwrights = playwrightFailure()
+
+  assert.deepEqual(await failed(playwrights), {
+    step: 2,
+    code: 'ASSERTION_FAILED',
+    message: playwrights.message,
+  })
+  assert.equal((await failed(new Error(playwrights.message))).code, null)
+})
+
+test('expect.soft on a plain value, whose failure goes to the step as soft, fails it as ASSERTION_FAILED in action.log as in case.json', async () => {
+  const { dir, evidence } = setup()
+  const playwrights = playwrightFailure()
+
+  await evidence.step(1, sources(), async () => {
+    const code = 'expect(…).not.toBeGreaterThanOrEqual(176)'
+    evidence.record({ at: 1000, code, ms: 1, error: playwrights, soft: true })
+  })
+  evidence.end({ passed: false })
+
+  assert.match(
+    read(dir, 'step-1/action.log'),
+    /failed {2}expect\(…\)\.not\.toBeGreaterThanOrEqual\(176\) {2}ASSERTION_FAILED\n/,
+  )
+  assert.deepEqual(JSON.parse(read(dir, 'case.json')).failure, {
+    step: 1,
+    code: 'ASSERTION_FAILED',
+    message: playwrights.message,
   })
 })
 

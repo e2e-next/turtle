@@ -45,7 +45,7 @@ const OWN = [OWN_CODE.href, fileURLToPath(OWN_CODE)]
 
 /** The stack without the frames in turtle's own code, so that its first frame, whose code
  *  Playwright shows for a failure, is the code that called turtle: a case's line */
-function fromCaller(stack: string | undefined): string | undefined {
+export function fromCaller(stack: string | undefined): string | undefined {
   return stack
     ?.split('\n')
     .filter(

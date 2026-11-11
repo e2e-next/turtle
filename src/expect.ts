@@ -13,7 +13,7 @@ import type { expect as playwrightExpect } from './engine/index.ts'
 import { escapeInvisible, literal } from './engine/mobilewright.ts'
 import { isTextField } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
-import { TurtleError } from './errors.ts'
+import { fromCaller, TurtleError } from './errors.ts'
 import { type Exchange, hasQuery, matchesPartly, NetRequest, NetRequests } from './net.ts'
 
 /** The least time from the start of one read to the next, in ms. A read takes 100 to 250 ms on a
@@ -624,6 +624,39 @@ class RequestsMatchers implements RequestsAssertions {
   }
 }
 
+/** Playwright's matchers on a plain value, for expect.soft: its expect()'s, whose failure, thrown or
+ *  rejected with, goes to the runner as a failure of turtle's soft matchers does, logged to the
+ *  step as soft. Playwright's own expect.soft keeps a failure to itself, and the evidence would
+ *  have it outside every step, with no code. `code` is the call so far, without the value, which
+ *  may be a whole tree */
+function softly<T extends object>(matchers: T, code: string, runner: Runner): T {
+  return new Proxy(matchers, {
+    get(target, key) {
+      const member: unknown = Reflect.get(target, key)
+      const path = `${code}.${String(key)}`
+      // .not, .resolves and .rejects
+      if (typeof member === 'object' && member !== null) return softly(member, path, runner)
+      if (typeof member !== 'function') return member
+      return (...args: unknown[]) => {
+        const at = performance.now()
+        const failed = (error: unknown) => {
+          // Playwright's stack has this call in it, where the case's line would come first
+          if (error instanceof Error) error.stack = fromCaller(error.stack)
+          const call = `${path}(${args.map(literal).join(', ')})`
+          runner.log?.({ at, code: call, ms: performance.now() - at, error, soft: true })
+          runner.failSoftly(error as Error)
+        }
+        try {
+          const result: unknown = member(...args)
+          return result instanceof Promise ? result.catch(failed) : result
+        } catch (error) {
+          return failed(error)
+        }
+      }
+    },
+  })
+}
+
 /** A façade locator: nothing else has nodes() and describe() */
 function isLocator(value: unknown): value is Locator {
   const candidate = value as Partial<Locator> | null | undefined
@@ -637,7 +670,7 @@ export function createExpect(runner: Runner): Expect {
       const how = { negated: false, soft, runner, opts: undefined }
       if (target instanceof NetRequest) return new RequestMatchers(target, how)
       if (target instanceof NetRequests) return new RequestsMatchers(target, how)
-      return soft ? runner.expect!.soft(target) : runner.expect!(target)
+      return soft ? softly(runner.expect!(target), 'expect(…)', runner) : runner.expect!(target)
     }) as Matchers
   return Object.assign(matchers(false), {
     soft: matchers(true),

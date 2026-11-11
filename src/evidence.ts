@@ -53,7 +53,8 @@ export interface StepRecord {
 export interface CaseFailure {
   /** The step it failed in: null for a failure outside every step */
   step: number | null
-  /** A TurtleError's: null for any other error */
+  /** A TurtleError's, or ASSERTION_FAILED for a matcher of Playwright's expect: null for any other
+   *  error */
   code: ErrorCode | null
   message: string
   /** A failed matcher's */
@@ -126,10 +127,19 @@ function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
   return Promise.race([promise.catch(() => undefined), late]).finally(() => clearTimeout(timer))
 }
 
+/** An error's code: a TurtleError's; ASSERTION_FAILED for a matcher of Playwright's expect, on a
+ *  plain value, that did not hold, whose error has the matcherResult that Playwright's own report
+ *  tells it by (testInfo.ts); null for any other */
+const errorCode = (error: unknown): ErrorCode | null =>
+  error instanceof TurtleError
+    ? error.code
+    : error instanceof Error && 'matcherResult' in error
+      ? 'ASSERTION_FAILED'
+      : null
+
 /** How a failure is named at the end of its line: its code, or the name of an error turtle has no
  *  code for */
-const named = (error: unknown) =>
-  error instanceof TurtleError ? error.code : ((error as Error | null)?.name ?? 'error')
+const named = (error: unknown) => errorCode(error) ?? (error as Error | null)?.name ?? 'error'
 
 /** A line of action.log: when it started in the step, how long it took and how it went, and what it
  *  was, as the case writes it. An interrupt has its name where that would be */
@@ -294,7 +304,7 @@ export class CaseEvidence {
     const { bundleId } = step.sources
     this.#failure ??= {
       step: step.n,
-      code: error instanceof TurtleError ? error.code : null,
+      code: errorCode(error),
       message: error instanceof Error ? error.message : String(error),
       ...(entry?.tier0
         ? { tier0: entry.tier0 }

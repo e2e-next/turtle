@@ -15,8 +15,10 @@ import type {
   TestError,
   TestResult,
 } from '@playwright/test/reporter'
+import { parseCase } from '../../src/case/load.ts'
 import type { NetConfig } from '../../src/config.ts'
-import type { CaseRecord, StepRecord } from '../../src/evidence.ts'
+import { expect as playwrightExpect } from '../../src/engine/index.ts'
+import { CaseEvidence, type CaseRecord, type StepRecord } from '../../src/evidence.ts'
 import type { Tier0Failure } from '../../src/expect.ts'
 import setup from '../../src/net-setup.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
@@ -579,6 +581,62 @@ test('a failure of the environment is exit code 4, before a timeout: its own cod
     [declared('DEMO-003'), outcome('failed')],
   ])
   assert.equal(tunnel?.exitCode, 4)
+})
+
+test("mobilecli's dump of the screen that came back empty fails a case as the device's: DEVICE_NOT_READY in run.json, triaged as the environment, exit code 4", async () => {
+  const { root, runDir } = project()
+  const said =
+    'failed to dump UI from device Pixel_8_API_35: failed to get view tree dump: no XML content found in uiautomator dump'
+  caseJson(runDir, {
+    id: 'DEMO-002',
+    result: 'failed',
+    steps: [step(1, '冷启动 App', { ok: false })],
+    failure: { step: 1, code: null, message: said },
+  })
+
+  const { run } = await report(root, runDir, [[declared('DEMO-002'), outcome('failed')]])
+
+  const failure = run?.cases[0]?.failure
+  assert.deepEqual(
+    [failure?.code, failure?.message, failure?.triage.category, failure?.triage.code],
+    ['DEVICE_NOT_READY', said, 'environment', 'DEVICE_NOT_READY'],
+  )
+  assert.equal(run?.exitCode, 4)
+})
+
+test("a step a matcher of Playwright's expect failed, on a plain value, is ASSERTION_FAILED from its evidence on: case.json, run.json and triage's reason agree; exit code 1", async () => {
+  const { root, runDir } = project()
+  const evidence = new CaseEvidence({
+    dir: join(runDir, 'DEMO-002', 'android-emu'),
+    id: 'DEMO-002',
+    project: 'android-emu',
+    md: parseCase(MDS['DEMO-002']!),
+  })
+  const sources = {
+    hook: { dumps: 0, dumpMs: 0, firstTree: null, lastTree: null },
+    logs: async () => '',
+    screenshot: async () => Buffer.from('png'),
+  }
+  await assert.rejects(
+    evidence.step(1, sources, async () => {
+      // A box's y, which the case compares with Playwright's own matcher
+      playwrightExpect(242).not.toBeGreaterThanOrEqual(176)
+    }),
+  )
+  evidence.end({ passed: false })
+
+  const { run } = await report(root, runDir, [[declared('DEMO-002'), outcome('failed')]])
+
+  const recorded = JSON.parse(
+    readFileSync(join(runDir, 'DEMO-002', 'android-emu', 'case.json'), 'utf8'),
+  )
+  const failure = run?.cases[0]?.failure
+  assert.deepEqual([recorded.failure.code, failure?.code], ['ASSERTION_FAILED', 'ASSERTION_FAILED'])
+  assert.match(
+    failure?.triage.reason ?? '',
+    /^规则判断不了：ASSERTION_FAILED，expect\(received\)\.not\.toBeGreaterThanOrEqual\(expected\)（run\.json）/,
+  )
+  assert.equal(run?.exitCode, 1)
 })
 
 test("the run's setup that finds no tunnel is exit code 4: Playwright hands its error on as text, and its code and hint come from net-setup", async () => {

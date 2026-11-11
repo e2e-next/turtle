@@ -739,6 +739,31 @@ test("any other value goes to Playwright's expect, soft or not", async () => {
   turtleExpect({ count: 2 }).toEqual({ count: 2 })
 })
 
+test("expect.soft on a plain value hands the failure of Playwright's matcher to the runner and goes on, logged to the step as soft as turtle's own are; one that holds hands it nothing", async () => {
+  const { expect, soft, logged } = await setup(screenOf())
+
+  expect.soft(242).not.toBeGreaterThanOrEqual(176)
+  expect.soft('Tab Two').toBe('Tab Two')
+  await expect.soft(Promise.resolve(2)).resolves.toBe(3)
+
+  const failures: unknown[] = soft
+  assert.deepEqual(
+    failures.map((error) => (error as { matcherResult?: { name: string } }).matcherResult?.name),
+    ['toBeGreaterThanOrEqual', 'toBe'],
+  )
+  // The value is left out: it may be a whole tree
+  assert.deepEqual(
+    logged.map(({ code, error, soft }) => [code, error, soft]),
+    [
+      ['expect(…).not.toBeGreaterThanOrEqual(176)', failures[0], true],
+      ['expect(…).resolves.toBe(3)', failures[1], true],
+    ],
+  )
+  // No frame of turtle's: in a case, where Playwright leaves its own out, the first is the case's
+  const { stack } = failures[0] as Error
+  assert.ok(!stack?.includes(fileURLToPath(new URL('../src/', import.meta.url))), stack)
+})
+
 test('expect.ai() fails at once with JUDGE_UNAVAILABLE', () => {
   for (const call of [
     () => turtleExpect.ai(),

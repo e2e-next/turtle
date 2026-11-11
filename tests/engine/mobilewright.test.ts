@@ -1040,3 +1040,27 @@ test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVIC
   const first = 'create daemon dir: mkdir /Users/ada/.mobilecli: operation not permitted'
   assert.equal(deviceNotReady(new Error(first), 'Open the session again')?.hint, error.hint)
 })
+
+test("mobilecli's dump of the screen that came back empty, as uiautomator's does now and then, is DEVICE_NOT_READY on any device; a dump that failed some other way is not", () => {
+  const hint = 'Open the session again'
+  for (const id of ['Pixel_8_API_35', 'R58M41ABCDE']) {
+    // mobilecli's error, as Mobilewright's driver hands it on (rpc-client.js)
+    const said = `failed to dump UI from device ${id}: failed to get view tree dump: no XML content found in uiautomator dump`
+    const error = deviceNotReady(new Error(said), hint)
+
+    assert.ok(error instanceof TurtleError, said)
+    assert.deepEqual(
+      [error.code, error.message, error.hint, error.data],
+      [
+        'DEVICE_NOT_READY',
+        "the device's dump of the screen came back empty",
+        hint,
+        { error: said },
+      ],
+    )
+  }
+  // Not seen yet, and for all turtle knows the App's doing
+  const other =
+    'failed to dump UI from device Pixel_8_API_35: failed to get view tree dump: no hierarchy found in device server dump'
+  assert.equal(deviceNotReady(new Error(other), hint), undefined)
+})

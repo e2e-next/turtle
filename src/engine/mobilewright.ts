@@ -559,12 +559,18 @@ export const NOT_IN_FOREGROUND = /^launchApp: timed out waiting for ".*" to be i
  *  turtle says it: a mobilecli server it started, finding none, that did not come up (server.js);
  *  an App launched that did not come to the foreground in time; no device online that a project
  *  names, or none allocated in time, as the test fixture asks for one (driver.js, fixtures.js,
- *  device-pool.js) */
+ *  device-pool.js). And mobilecli's own, through the driver: a dump of the screen with no XML in
+ *  it, which uiautomator gives now and then, so far on a device under load, and a read again does
+ *  not. That one alone: a dump that fails some other way has not been seen, and may be the App's */
 const OTHERWISE: [RegExp, string][] = [
   [/^mobilecli server did not become ready within \d+s\./, 'the mobilecli server did not start'],
   [NOT_IN_FOREGROUND, 'the App did not come to the foreground'],
   [/^no device matches criteria /, 'no device that the project names is online'],
   [/^device allocation timed out after \d+ms/, 'no device was allocated in time'],
+  [
+    /^failed to dump UI from device \S+: failed to get view tree dump: no XML content found in uiautomator dump$/,
+    "the device's dump of the screen came back empty",
+  ],
 ]
 
 /** How mobilecli says it cannot write its state directory, ~/.mobilecli: the lock it takes before
