@@ -198,10 +198,10 @@ export async function run(
     })
   }
 
-  // Before anything starts: a device that is not online, or that another tool holds, fails the run
-  // later, with an error that says neither
-  const { assertDevicesFree } = await import('./doctor.ts')
-  await assertDevicesFree(config, options.project, { adb, driver })
+  // Before anything starts: a device that is not online, that another tool holds, or in another
+  // language than the cases, fails the run later, with an error that says none of it
+  const { assertDevicesReady } = await import('./doctor.ts')
+  await assertDevicesReady(config, options.project, { adb, driver })
 
   const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
   const runDir = runDirectory(config.metadata.turtle.runs)

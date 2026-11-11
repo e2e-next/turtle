@@ -1,15 +1,23 @@
 // turtle doctor (spec, CLI): whether turtle can work here, check by check. Each is ok; degraded,
 // which works with a cost or a gap; or blocked, which does not work; and says what to do about it.
 // doctor changes nothing: it stops no process and touches no setting or certificate. A device that
-// is off is a check that says so, and the checks that need no device go on. turtle run makes one of
-// them before it starts: whether another tool holds UiAutomation on the device.
+// is off is a check that says so, and the checks that need no device go on. turtle run makes two of
+// them before it starts: whether another tool holds UiAutomation on the device, and whether the
+// device's language is the one the cases are written in.
 import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { type Adb, adb as realAdb, onlineSerials, serialOf } from './engine/android.ts'
+import {
+  type Adb,
+  adb as realAdb,
+  checkLocale,
+  deviceLocale,
+  onlineSerials,
+  serialOf,
+} from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
@@ -210,6 +218,13 @@ async function app(adb: Adb, serial: string, { name, use }: Project): Promise<Fo
   )
 }
 
+/** The device's language is the one the project's cases are written in */
+async function language(adb: Adb, serial: string, name: string, locale: string): Promise<Found> {
+  const device = await deviceLocale(adb, serial)
+  checkLocale(name, serial, locale, device)
+  return ok(`${name}: its cases are written for ${locale}, and ${serial}'s language is ${device}`)
+}
+
 const STOP = "stop it, then check again: turtle stops no other tool's process"
 
 /** Where Android keeps the user's CA certificates, which a user build keeps adb out of */
@@ -364,6 +379,10 @@ export async function doctor(
     // Where the device is online: one that is not, the device's own check says so
     const online = serial
     if (online !== undefined) checks.push(await check('app', () => app(adb, online, project)))
+    const locale = config?.metadata.turtle.projects[project.name]?.locale
+    if (online !== undefined && locale !== undefined) {
+      checks.push(await check('locale', () => language(adb, online, project.name, locale)))
+    }
   }
   checks.push(
     await check('mobilecli', () =>
@@ -420,12 +439,13 @@ export async function doctor(
   })
 }
 
-/** Before turtle run starts anything: a device of the run's projects that is not online, or that
- *  another tool holds UiAutomation on, is DEVICE_NOT_READY, which says so. The run would fail on
- *  either later, with an error of Mobilewright's that names neither: for no device, once its wait
- *  for one is over; for the other tool, after the App's cold start. These are the checks: what else
- *  is wrong with a device, the run says as it does */
-export async function assertDevicesFree(
+/** Before turtle run starts anything: a device of the run's projects that is not online, that
+ *  another tool holds UiAutomation on, or whose language is not the one the project's cases are
+ *  written in, is DEVICE_NOT_READY, which says so. The run would fail on each later, with an error
+ *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
+ *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
+ *  the checks: what else is wrong with a device, the run says as it does */
+export async function assertDevicesReady(
   config: LoadedConfig,
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
@@ -453,12 +473,23 @@ export async function assertDevicesFree(
   for (const each of projects) {
     // adb that fails here fails the run as well, which says so itself
     const found = await held(online(each).id).catch(() => undefined)
-    if (found === undefined || found.others.length === 0) continue
+    if (found === undefined) continue
     const { serial, others } = found
-    const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
-    throw new TurtleError('DEVICE_NOT_READY', `${holds}, which turtle drives the device through`, {
-      hint: `${STOP}. turtle doctor checks the rest`,
-      data: { project: each.name, serial, others },
-    })
+    if (others.length > 0) {
+      const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
+      throw new TurtleError(
+        'DEVICE_NOT_READY',
+        `${holds}, which turtle drives the device through`,
+        {
+          hint: `${STOP}. turtle doctor checks the rest`,
+          data: { project: each.name, serial, others },
+        },
+      )
+    }
+    const { locale } = config.metadata.turtle.projects[each.name] ?? {}
+    if (locale === undefined) continue
+    // Here as well: adb that fails leaves the run to say so
+    const device = await deviceLocale(adb, serial).catch(() => undefined)
+    if (device !== undefined) checkLocale(each.name, serial, locale, device)
   }
 }

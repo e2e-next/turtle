@@ -165,12 +165,13 @@ test("--codex: the same Skill in .agents/skills, the line in AGENTS.md, and mobi
   assert.equal(existsSync(join(cwd, '.claude')), false)
 })
 
-test("the config's placeholders say what to change: the project's device and App, launchActivity if need be, the interrupt registry; net is an example in a comment", () => {
+test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment", () => {
   const config = template('turtle.config.ts')
 
   assert.match(config, /^import \{ defineConfig \} from 'turtle-use'$/m)
   assert.match(config, /\/\/ .*device.*\n\s+device: \{ type: 'emulator', name: \/Pixel\/ \},/)
   assert.match(config, /\/\/ .*package name\n\s+bundleId: 'com\.example\.app',/)
+  assert.match(config, /\/\/ The UI language the cases are written in: .*\n\s+locale: 'en',/)
   assert.match(config, /\/\/ Optional: .*\n\s+\/\/ launchActivity: /)
   assert.match(
     config,

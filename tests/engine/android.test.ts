@@ -1,5 +1,6 @@
-// What turtle does with adb, on a fake adb: which serial a mobilecli id is, and the command lines
-// that save an App's data, put it back and grant it permissions. Nothing here reaches a device.
+// What turtle does with adb, on a fake adb: which serial a mobilecli id is, the command lines that
+// save an App's data, put it back and grant it permissions, and the device's language and whether a
+// project's cases are written for it. Nothing here reaches a device.
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,8 @@ import { test } from 'node:test'
 import {
   type Adb,
   appLog,
+  checkLocale,
+  deviceLocale,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -266,4 +269,77 @@ test('appLog keeps the last 1000 lines, nearest the failure', async () => {
   const log = await appLog(adb, SERIAL, PKG, Date.now())
 
   assert.equal(log, `${lines.slice(500).join('\n')}\n`)
+})
+
+const PICKED = `-s ${SERIAL} shell getprop persist.sys.locale`
+const IMAGE = `-s ${SERIAL} shell getprop ro.product.locale`
+
+test('deviceLocale: the language a person picked, which the system keeps in persist.sys.locale', async () => {
+  const { adb, calls } = fakeAdb({ [PICKED]: 'zh-Hans-CN\n', [IMAGE]: 'en-US\n' })
+
+  assert.equal(await deviceLocale(adb, SERIAL), 'zh-Hans-CN')
+  assert.deepEqual(calls, [PICKED])
+})
+
+test("deviceLocale: with none picked, persist.sys.locale is empty, and the language is the image's own, ro.product.locale", async () => {
+  const { adb, calls } = fakeAdb({ [PICKED]: '\n', [IMAGE]: 'en-US\n' })
+
+  assert.equal(await deviceLocale(adb, SERIAL), 'en-US')
+  assert.deepEqual(calls, [PICKED, IMAGE])
+})
+
+test("checkLocale: the subtags of the project's locale, case aside and _ read as -, start the device's language", () => {
+  const check = (locale: string, device: string) => () =>
+    checkLocale('android-emu', SERIAL, locale, device)
+  for (const [locale, device] of [
+    ['en', 'en'],
+    ['en', 'en-US'],
+    ['en', 'en-GB'],
+    ['en-US', 'en-US'],
+    ['en-us', 'EN_US'],
+    ['zh', 'zh-CN'],
+    ['zh', 'zh-Hans-CN'],
+    ['zh-Hans', 'zh-Hans-CN'],
+  ]) {
+    assert.doesNotThrow(check(locale!, device!), `${locale} on ${device}`)
+  }
+  for (const [locale, device] of [
+    ['en-US', 'en-GB'],
+    ['en-US', 'en'],
+    // Whole subtags: en is not the start of eng
+    ['en', 'eng'],
+    ['zh', 'en-US'],
+    // Nothing smarter: a script between the language and the region is a subtag like any
+    ['zh-CN', 'zh-Hans-CN'],
+  ]) {
+    assert.throws(
+      check(locale!, device!),
+      { name: 'TurtleError', code: 'DEVICE_NOT_READY' },
+      `${locale} on ${device}`,
+    )
+  }
+})
+
+test('checkLocale: a device in another language is DEVICE_NOT_READY, which says both, and that turtle does not change it', () => {
+  assert.throws(
+    () => checkLocale('android-emu', SERIAL, 'en', 'zh-CN'),
+    (error) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.equal(
+        error.message,
+        `the cases of android-emu are written for en, and ${SERIAL}'s language is zh-CN`,
+      )
+      assert.match(error.hint ?? '', /^turtle does not change a device's language: /)
+      assert.match(error.hint ?? '', new RegExp(`switch ${SERIAL} to en\\b`))
+      assert.match(error.hint ?? '', /run the cases written for zh-CN/)
+      assert.deepEqual(error.data, {
+        project: 'android-emu',
+        serial: SERIAL,
+        locale: 'en',
+        deviceLocale: 'zh-CN',
+      })
+      return true
+    },
+  )
 })

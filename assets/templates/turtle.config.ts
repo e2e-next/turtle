@@ -19,6 +19,8 @@ export default defineConfig({
       device: { type: 'emulator', name: /Pixel/ },
       // Your App's package name
       bundleId: 'com.example.app',
+      // The UI language the cases are written in: doctor, run and session open check the device's
+      locale: 'en',
       // Optional: the activity to launch the App with, when it has more than one launcher activity
       // launchActivity: '.MainActivity',
     },

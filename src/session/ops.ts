@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
-import { type Adb, serialOf } from '../engine/android.ts'
+import { type Adb, checkLocale, deviceLocale, serialOf } from '../engine/android.ts'
 import {
   type Connection,
   connect,
@@ -196,9 +196,9 @@ export interface OpenParams {
   attach?: boolean
 }
 
-/** session open: the project's device, a mobilecli server that outlives the calls, the case's
- *  scenario applied, the snapshot put back and the App launched, as asked. Only then is there a
- *  session, and its first line */
+/** session open: the project's device, in the language its cases are written in, a mobilecli
+ *  server that outlives the calls, the case's scenario applied, the snapshot put back and the App
+ *  launched, as asked. Only then is there a session, and its first line */
 export function open(params: OpenParams, deps: Deps): Promise<Output> {
   return opening(params, deps).catch((error: unknown) => {
     // No session to close yet
@@ -235,10 +235,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let serial: string | null
   try {
     device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
+    serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
+    // Before anything starts: on a device in another language, the translation would find the md
+    // and the screen disagree at its first step
+    const { locale } = turtle.projects[project.name] ?? {}
+    if (serial !== null && locale !== undefined) {
+      checkLocale(project.name, serial, locale, await deviceLocale(deps.adb, serial))
+    }
     await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
     const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
     try {
-      serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
       if (params.snapshot !== undefined) await connection.app.launch({ snapshot: params.snapshot })
       else if (!params.attach) await connection.app.launch()
     } finally {

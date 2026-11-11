@@ -16,6 +16,9 @@ export interface ProjectConfig {
   bundleId: string
   /** The activity the App is launched with: a debug build with two LAUNCHER activities needs it */
   launchActivity?: string
+  /** The UI language the project's cases are written in, a BCP 47 tag as 'en' or 'en-US': the
+   *  text they assert is that language's. Where it is given, the device's has to be it */
+  locale?: string
 }
 
 export type NetConfig = { adminUrl: string; session?: string } | false
@@ -41,10 +44,13 @@ export interface TurtleMetadata {
   snapshots: string
   interrupts?: string
   net: NetConfig
-  projects: Record<string, { app?: string; launchActivity?: string }>
+  projects: Record<string, { app?: string; launchActivity?: string; locale?: string }>
 }
 
 const PLATFORMS: readonly string[] = ['android', 'ios']
+
+/** A BCP 47 tag, as far as turtle reads one: subtags of letters and digits, joined by - */
+const LOCALE = /^[a-z\d]+(?:-[a-z\d]+)*$/i
 
 /** Playwright's 30 s is a web page's: a mobile case starts with a cold start of the App, which
  *  alone takes 15 to 20 s on the emulator it was measured on (spike-notes §2) */
@@ -70,7 +76,7 @@ function check(config: TurtleConfig): void {
       'a project has a name, platform, device and bundleId',
     )
   }
-  for (const { name, platform, device, bundleId } of config.projects) {
+  for (const { name, platform, device, bundleId, locale } of config.projects) {
     if (!PLATFORMS.includes(platform)) {
       throw invalid(
         `project ${name}: unknown platform ${platform}`,
@@ -86,6 +92,13 @@ function check(config: TurtleConfig): void {
     }
     if (bundleId === undefined) {
       throw invalid(`project ${name} has no bundleId`, "bundleId is the App's id: com.example.app")
+    }
+    if (locale !== undefined && !(typeof locale === 'string' && LOCALE.test(locale))) {
+      throw invalid(
+        `project ${name}: locale ${JSON.stringify(locale)} is not a language tag`,
+        'locale is the UI language the cases are written in, as a BCP 47 tag: letters and ' +
+          "digits, subtags joined by -, as 'en' or 'en-US'",
+      )
     }
   }
   for (const field of ['judge', 'gate']) {
@@ -121,11 +134,12 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
     net: adminPort(config.net ?? false),
     projects: Object.fromEntries(
-      config.projects.map(({ name, app, launchActivity }) => [
+      config.projects.map(({ name, app, launchActivity, locale }) => [
         name,
         {
           ...(app !== undefined && { app: resolve(app) }),
           ...(launchActivity !== undefined && { launchActivity }),
+          ...(locale !== undefined && { locale }),
         },
       ]),
     ),

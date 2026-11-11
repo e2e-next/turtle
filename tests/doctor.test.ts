@@ -1,6 +1,6 @@
 // turtle doctor, check by check, each passing and failing, on a phone faked at adb's command line
 // and in mobilecli's listing, in a project directory of the test's own, against a real tunnel
-// started in this process; and the one check turtle run makes of a device before it starts.
+// started in this process; and the checks turtle run makes of a device before it starts.
 import assert from 'node:assert/strict'
 import { X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
@@ -106,6 +106,8 @@ const HEALTHY: Record<string, string | Buffer | Error> = {
   [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
   [`-s ${SERIAL} shell dumpsys notification`]: CA_NOTIFIED,
   [`-s ${SERIAL} shell pm list packages com.example.app`]: 'package:com.example.app\n',
+  // The image's language: no person picked one, so persist.sys.locale is empty
+  [`-s ${SERIAL} shell getprop ro.product.locale`]: 'en-US\n',
 }
 
 /** adb as on the healthy phone, save for `answers`: an Error fails the call, as adb fails it */
@@ -131,15 +133,16 @@ const driverOf =
   }
 
 /** A project directory: turtle.config.ts as defineConfig returns it, with one Android project on a
- *  Pixel 8 emulator, and the tunnel given: this test's, and its session clean, by default */
-function project(net: unknown = { adminUrl, session: 'clean' }): string {
+ *  Pixel 8 emulator, its cases written for the locale given, if one is, and the tunnel given: this
+ *  test's, and its session clean, by default */
+function project(net: unknown = { adminUrl, session: 'clean' }, locale?: string): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
     net,
-    projects: { 'android-emu': {} },
+    projects: { 'android-emu': locale === undefined ? {} : { locale } },
   }
   const use = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: 'com.example.app', autoAppLaunch: false }`
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
@@ -333,6 +336,52 @@ test("the project's App not on its device is blocked, DEVICE_NOT_READY: a bundle
     assert.match(row(examined, 'app').detail, /com\.example\.app is not installed on emulator-5554/)
     assert.match(row(examined, 'app').fix ?? '', /bundleId in turtle\.config\.ts/)
     assert.match(row(examined, 'app').fix ?? '', /install/)
+  }
+})
+
+test("the project's locale: ok where the device's language is it, which the line names with the locale; blocked, DEVICE_NOT_READY, where it is another, and turtle does not change it", async () => {
+  const en = await examine(deps(project(undefined, 'en')))
+
+  assert.equal(en.verdict, 'ready')
+  assert.deepEqual(statuses(en).slice(3, 6), [
+    ['device', 'ok'],
+    ['app', 'ok'],
+    ['locale', 'ok'],
+  ])
+  assert.equal(
+    row(en, 'locale').detail,
+    `android-emu: its cases are written for en, and ${SERIAL}'s language is en-US`,
+  )
+
+  const zh = await examine(deps(project(undefined, 'zh')))
+
+  assert.equal(zh.error?.code, 'DEVICE_NOT_READY')
+  assert.equal(EXIT_CODES[zh.error!.code], 4)
+  assert.equal(row(zh, 'locale').status, 'blocked')
+  assert.equal(
+    row(zh, 'locale').detail,
+    `the cases of android-emu are written for zh, and ${SERIAL}'s language is en-US`,
+  )
+  assert.match(row(zh, 'locale').fix ?? '', /^turtle does not change a device's language/)
+  assert.match(zh.error!.message, /^locale: the cases of android-emu/)
+  assert.equal(zh.text.trimEnd().split('\n').at(-1), 'blocked: locale')
+
+  // A language a person picked is the device's, over the image's
+  const picked = await examine(
+    deps(project(undefined, 'zh'), {
+      adb: adbOf({ [`-s ${SERIAL} shell getprop persist.sys.locale`]: 'zh-Hans-CN\n' }),
+    }),
+  )
+  assert.equal(row(picked, 'locale').status, 'ok')
+  assert.match(row(picked, 'locale').detail, /language is zh-Hans-CN$/)
+})
+
+test('no locale is checked for a project that names none, nor without its device online', async () => {
+  const none = await examine(deps(project()))
+  const offline = await examine(deps(project(undefined, 'en'), { driver: driverOf([]) }))
+
+  for (const examined of [none, offline]) {
+    assert.ok(!examined.checks.some(({ name }) => name === 'locale'), examined.text)
   }
 })
 
@@ -577,4 +626,43 @@ test('turtle run with no device of the project online is DEVICE_NOT_READY before
   }
   assert.deepEqual(launched, [])
   assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+})
+
+test("turtle run checks the device's language before it starts anything: another than the project's locale is DEVICE_NOT_READY, which says both; one adb cannot read leaves the run to say what is wrong", async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false, 'zh')
+
+  await assert.rejects(
+    run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.equal(
+        error.message,
+        `the cases of android-emu are written for zh, and ${SERIAL}'s language is en-US`,
+      )
+      assert.match(error.hint ?? '', /^turtle does not change a device's language/)
+      assert.deepEqual(error.data, {
+        project: 'android-emu',
+        serial: SERIAL,
+        locale: 'zh',
+        deviceLocale: 'en-US',
+      })
+      return true
+    },
+  )
+  assert.deepEqual(launched, [])
+  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+
+  const unread = adbOf({ [`-s ${SERIAL} shell getprop persist.sys.locale`]: new Error('closed') })
+  await run({ all: true }, { launch, json: false, cwd, adb: unread, driver: driverOf() })
+  assert.equal(launched.length, 1)
+
+  const en = project(false, 'en')
+  await run({ all: true }, { launch, json: false, cwd: en, adb: adbOf(), driver: driverOf() })
+  assert.equal(launched.length, 2)
 })

@@ -53,6 +53,35 @@ export async function serialOf(adb: Adb, id: string): Promise<string> {
   })
 }
 
+/** The device's language, a BCP 47 tag: the one a person picked, which the system keeps in
+ *  persist.sys.locale, else the image's own, which is the language till someone picks one */
+export async function deviceLocale(adb: Adb, serial: string): Promise<string> {
+  const prop = async (name: string) =>
+    String(await adb(['-s', serial, 'shell', 'getprop', name])).trim()
+  return (await prop('persist.sys.locale')) || prop('ro.product.locale')
+}
+
+/** A tag's subtags, case aside, and a _ taken for a -, as Java's Locale writes en_US */
+const subtags = (tag: string) => tag.toLowerCase().split(/[-_]/)
+
+/** The device's language is the one the project's cases are written in: the subtags of `locale`
+ *  start the device's, so that en is en-US and en-GB, and en-US is not en-GB. A device in another
+ *  is DEVICE_NOT_READY, which says both: the text the cases assert would match nothing on it */
+export function checkLocale(project: string, serial: string, locale: string, device: string): void {
+  const have = subtags(device)
+  if (subtags(locale).every((subtag, i) => subtag === have[i])) return
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `the cases of ${project} are written for ${locale}, and ${serial}'s language is ${device}`,
+    {
+      hint:
+        `turtle does not change a device's language: switch ${serial} to ${locale}, or run ` +
+        `the cases written for ${device}`,
+      data: { project, serial, locale, deviceLocale: device },
+    },
+  )
+}
+
 /** A snapshot's two files: the App's data, and what it was saved from */
 export interface SnapshotFiles {
   tar: string

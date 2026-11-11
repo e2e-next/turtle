@@ -52,9 +52,10 @@ const OTHERS: DeviceInfo[] = [
 
 const REGISTRY = fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url))
 
-/** A project directory: turtle.config.ts with one Android project of a Pixel 8 emulator, and the
- *  interrupt registry of tests/fixtures, or the one given; net: false, or the tunnel given */
-function project(net: unknown = false, interrupts = REGISTRY): string {
+/** A project directory: turtle.config.ts with one Android project of a Pixel 8 emulator, its cases
+ *  written for the locale given, if one is, and the interrupt registry of tests/fixtures, or the one
+ *  given; net: false, or the tunnel given */
+function project(net: unknown = false, interrupts = REGISTRY, locale?: string): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
     cases: join(cwd, 'cases'),
@@ -62,7 +63,9 @@ function project(net: unknown = false, interrupts = REGISTRY): string {
     snapshots: join(cwd, '.turtle', 'snapshots'),
     interrupts,
     net,
-    projects: { 'android-emu': { launchActivity: '.Login' } },
+    projects: {
+      'android-emu': { launchActivity: '.Login', ...(locale !== undefined && { locale }) },
+    },
   }
   const use = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: '${PKG}', autoAppLaunch: false }`
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
@@ -90,6 +93,8 @@ function phone(screen: ViewNode[] = VIEWS) {
   const adb = fakeAdb({
     devices: devices('emulator-5554 device'),
     '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
+    // The image's language: no person picked one, so persist.sys.locale is empty
+    '-s emulator-5554 shell getprop ro.product.locale': 'en-US\n',
   })
   const deps = {
     adb: adb.adb,
@@ -416,6 +421,35 @@ test("session open with no device of the project's online is DEVICE_NOT_READY, a
   assert.deepEqual([code, error.code], [4, 'DEVICE_NOT_READY'])
   assert.deepEqual(on.state.server.ensured, [])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+})
+
+test("session open on a device in another language than the project's cases is DEVICE_NOT_READY, which says both, before anything starts: no server, no connection, no App, no session", async () => {
+  const cwd = project(false, REGISTRY, 'zh')
+  const on = phone()
+
+  const { code, error } = await json(cwd, on, 'session', 'open')
+
+  assert.deepEqual([code, error.code], [4, 'DEVICE_NOT_READY'])
+  assert.equal(
+    error.message,
+    "the cases of android-emu are written for zh, and emulator-5554's language is en-US",
+  )
+  assert.match(error.hint, /^turtle does not change a device's language/)
+  assert.deepEqual(error.data, {
+    project: 'android-emu',
+    serial: 'emulator-5554',
+    locale: 'zh',
+    deviceLocale: 'en-US',
+  })
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.deepEqual(
+    on.state.drivers.map(({ connected, calls }) => [connected, calls]),
+    [[undefined, []]],
+  )
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+
+  const en = await json(project(false, REGISTRY, 'en'), phone(), 'session', 'open')
+  assert.equal(en.code, 0)
 })
 
 test('session open: a driver that cannot reach the device is DEVICE_NOT_READY, whose hint has no session to close; mobilecli kept out of ~/.mobilecli says what it needs', async () => {

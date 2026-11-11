@@ -26,7 +26,12 @@ const EVERYTHING: TurtleConfig = {
   interrupts: 'interrupts.ts',
   net: { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
   projects: [
-    { ...PROJECT, app: 'build/app-debug.apk', launchActivity: '.ui.LoginActivity' },
+    {
+      ...PROJECT,
+      app: 'build/app-debug.apk',
+      launchActivity: '.ui.LoginActivity',
+      locale: 'en-US',
+    },
   ],
   timeouts: { action: 3_000, expect: 4_000, case: 120_000 },
 }
@@ -51,6 +56,7 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
           'android-emu': {
             app: resolve('build/app-debug.apk'),
             launchActivity: '.ui.LoginActivity',
+            locale: 'en-US',
           },
         },
       },
@@ -191,6 +197,25 @@ test('what this version cannot do is CONFIG_INVALID', () => {
       code: 'CONFIG_INVALID',
       message,
     })
+  }
+})
+
+test("a project's locale is a BCP 47 tag, subtags of letters and digits joined by -: any other is CONFIG_INVALID, which names the project and says how to write one", () => {
+  for (const locale of ['en', 'en-US', 'zh-Hans-CN', 'es-419']) {
+    assert.doesNotThrow(() => defineConfig({ projects: [{ ...PROJECT, locale }] }), locale)
+  }
+  for (const locale of ['', 'en_US', 'en-', '-en', 'en--US', 'en US', 'en.US', 1, null]) {
+    assert.throws(
+      () => defineConfig({ projects: [{ ...PROJECT, locale } as ProjectConfig] }),
+      (error) => {
+        assert.ok(error instanceof TurtleError, String(error))
+        assert.equal(error.code, 'CONFIG_INVALID')
+        assert.match(error.message, /^project android-emu: locale /)
+        assert.match(error.hint ?? '', /'en-US'/)
+        return true
+      },
+      String(locale),
+    )
   }
 })
 
