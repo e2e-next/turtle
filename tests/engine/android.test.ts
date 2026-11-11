@@ -104,7 +104,7 @@ test('a device adb does not have online is DEVICE_NOT_READY', async () => {
   }
 })
 
-const FRONT = `-s ${SERIAL} shell dumpsys activity activities | grep topResumedActivity=`
+const FRONT = `-s ${SERIAL} shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:`
 const STACK = `-s ${SERIAL} shell am stack list`
 const SETTINGS = 'com.android.settings/.Settings'
 /** The prompt Android shows for a runtime permission an App asks for, in the App's task */
@@ -157,7 +157,11 @@ function notInFront(said: RegExp, foreground: string | null) {
     assert.equal(error.code, 'DEVICE_NOT_READY')
     assert.match(error.message, /^com\.example\.app did not come to the foreground in \S+ s/)
     assert.match(error.message, said)
-    assert.match(String(error.hint), /task.*recents/)
+    // What is in front tells why, and each why has its own way out
+    assert.match(String(error.hint), /^What is in front tells why: /)
+    for (const why of [/task.*recents/, /browser.*log in/, /store.*forced update/, /home screen/]) {
+      assert.match(String(error.hint), why)
+    }
     assert.deepEqual(error.data, { bundleId: PKG, foreground })
     return true
   }
@@ -191,6 +195,38 @@ test('waitInFront: with no read that named an App, DEVICE_NOT_READY says turtle 
   const wait = waitInFront(adb, SERIAL, PKG, { timeout: 30, interval: 5 })
 
   await assert.rejects(wait, notInFront(/turtle could not tell what was in front/, null))
+})
+
+/** The line of the resumed activity as Android 12 and earlier write it, one for each stack, top to
+ *  bottom: they write no topResumedActivity */
+const mResumed = (component: string, task: number) =>
+  `    mResumedActivity: ActivityRecord{7d3e5e5 u0 ${component} t${task}}\n`
+
+test('waitInFront on Android 12 and earlier: the first mResumedActivity line is the activity on top, read as topResumedActivity is', async () => {
+  const { adb, calls } = fakeAdb({
+    [FRONT]: [mResumed(SETTINGS, 359), mResumed(`${PKG}/.Main`, 848)],
+    [STACK]: stackList(SETTINGS_TASK, APP_TASK),
+  })
+
+  await waitInFront(adb, SERIAL, PKG, { timeout: 10_000, interval: 0 })
+
+  assert.deepEqual(calls, [FRONT, STACK, FRONT])
+})
+
+test('waitInFront: with both lines, the activity on top is the topResumedActivity, whichever comes first', async () => {
+  const { adb, calls } = fakeAdb({ [FRONT]: mResumed(SETTINGS, 359) + topResumed(`${PKG}/.Main`) })
+
+  await waitInFront(adb, SERIAL, PKG, { timeout: 10_000, interval: 0 })
+
+  assert.deepEqual(calls, [FRONT])
+  const { adb: other } = fakeAdb({
+    [FRONT]: mResumed(`${PKG}/.Main`, 848) + topResumed(SETTINGS, 359),
+    [STACK]: stackList(SETTINGS_TASK, APP_TASK),
+  })
+  await assert.rejects(
+    waitInFront(other, SERIAL, PKG, { timeout: 30, interval: 5 }),
+    notInFront(/com\.android\.settings\/\.Settings was in front/, SETTINGS),
+  )
 })
 
 test('save: the App data as run-as tars it, and beside it the App version and the time', async () => {
@@ -387,7 +423,7 @@ test("deviceLocale: with none picked, persist.sys.locale is empty, and the langu
   assert.deepEqual(calls, [PICKED, IMAGE])
 })
 
-test("checkLocale: the subtags of the project's locale, case aside and _ read as -, start the device's language", () => {
+test("checkLocale: the subtags of the project's locale, case aside, _ read as -, start the device's language, a script counting only where both name one", () => {
   const check = (locale: string, device: string) => () =>
     checkLocale('android-emu', SERIAL, locale, device)
   for (const [locale, device] of [
@@ -399,6 +435,12 @@ test("checkLocale: the subtags of the project's locale, case aside and _ read as
     ['zh', 'zh-CN'],
     ['zh', 'zh-Hans-CN'],
     ['zh-Hans', 'zh-Hans-CN'],
+    // A script, four letters between the language and the region, either way round
+    ['zh-CN', 'zh-Hans-CN'],
+    ['zh-Hans-CN', 'zh-CN'],
+    ['zh-TW', 'zh-Hant-TW'],
+    ['zh-Hant-TW', 'zh-TW'],
+    ['sr-RS', 'sr-Latn-RS'],
   ]) {
     assert.doesNotThrow(check(locale!, device!), `${locale} on ${device}`)
   }
@@ -408,8 +450,12 @@ test("checkLocale: the subtags of the project's locale, case aside and _ read as
     // Whole subtags: en is not the start of eng
     ['en', 'eng'],
     ['zh', 'en-US'],
-    // Nothing smarter: a script between the language and the region is a subtag like any
-    ['zh-CN', 'zh-Hans-CN'],
+    // The region still counts
+    ['zh-CN', 'zh-Hant-TW'],
+    ['zh-Hant-TW', 'zh-Hans-CN'],
+    // And the script, where both name one: Traditional is not Simplified
+    ['zh-Hant', 'zh-Hans-CN'],
+    ['sr-Latn', 'sr-Cyrl-RS'],
   ]) {
     assert.throws(
       check(locale!, device!),
@@ -419,7 +465,7 @@ test("checkLocale: the subtags of the project's locale, case aside and _ read as
   }
 })
 
-test('checkLocale: a device in another language is DEVICE_NOT_READY, which says both, and that turtle does not change it', () => {
+test('checkLocale: a device in another language is DEVICE_NOT_READY, which says both, that turtle does not change it, and the ways out', () => {
   assert.throws(
     () => checkLocale('android-emu', SERIAL, 'en', 'zh-CN'),
     (error) => {
@@ -432,6 +478,11 @@ test('checkLocale: a device in another language is DEVICE_NOT_READY, which says 
       assert.match(error.hint ?? '', /^turtle does not change a device's language: /)
       assert.match(error.hint ?? '', new RegExp(`switch ${SERIAL} to en\\b`))
       assert.match(error.hint ?? '', /run the cases written for zh-CN/)
+      // The locale itself may be what is wrong
+      assert.match(
+        error.hint ?? '',
+        /if the cases of android-emu are written for zh-CN, set its locale in turtle\.config\.ts to zh-CN$/,
+      )
       assert.deepEqual(error.data, {
         project: 'android-emu',
         serial: SERIAL,

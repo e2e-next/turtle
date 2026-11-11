@@ -739,7 +739,8 @@ test('so does a stand-in that hands on to the device: the hook is one per driver
 
 const PKG = 'com.example.app'
 /** The read of the activity in front, which the wait for the App launched makes on Android */
-const FRONT = '-s emulator-5554 shell dumpsys activity activities | grep topResumedActivity='
+const FRONT =
+  '-s emulator-5554 shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:'
 
 /** The App on a fake device of the platform, with a fake adb whose calls land in the driver's
  *  calls, so that their order with the driver's shows. The App is in front, once launched. The
@@ -1055,7 +1056,7 @@ test("Mobilewright's test fixture finding no device the project names online, or
   }
 })
 
-test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVICE_NOT_READY that says what it needs', () => {
+test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVICE_NOT_READY that says what it needs, as doctor does: for Codex, the permission profile init --codex writes, not danger-full-access', () => {
   const said = [
     'Command failed: /p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64 devices',
     'claim spawn lock: mkdir /Users/ada/.mobilecli/spawn.lock: operation not permitted',
@@ -1067,8 +1068,9 @@ test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVIC
   assert.ok(error instanceof TurtleError)
   assert.equal(error.code, 'DEVICE_NOT_READY')
   assert.deepEqual(error.data, { error: said })
-  assert.match(error.hint ?? '', /write access to ~\/\.mobilecli/)
-  assert.match(error.hint ?? '', /danger-full-access/)
+  assert.match(error.hint ?? '', /~\/\.mobilecli: let it write there/)
+  assert.match(error.hint ?? '', /Codex lets it with a permission profile: turtle init --codex/)
+  assert.doesNotMatch(error.hint ?? '', /danger-full-access/)
   // Before mobilecli has ever run, its directory is not there to put the lock in
   const first = 'create daemon dir: mkdir /Users/ada/.mobilecli: operation not permitted'
   assert.equal(deviceNotReady(new Error(first), 'Open the session again')?.hint, error.hint)

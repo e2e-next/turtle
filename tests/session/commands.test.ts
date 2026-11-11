@@ -96,9 +96,8 @@ function phone(screen: ViewNode[] = VIEWS) {
     // The image's language: no person picked one, so persist.sys.locale is empty
     '-s emulator-5554 shell getprop ro.product.locale': 'en-US\n',
     // The App in front, as soon as launched
-    '-s emulator-5554 shell dumpsys activity activities | grep topResumedActivity=': topResumed(
-      `${PKG}/.Login`,
-    ),
+    '-s emulator-5554 shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:':
+      topResumed(`${PKG}/.Login`),
   })
   const deps = {
     adb: adb.adb,
@@ -454,6 +453,21 @@ test("session open on a device in another language than the project's cases is D
 
   const en = await json(project(false, REGISTRY, 'en'), phone(), 'session', 'open')
   assert.equal(en.code, 0)
+})
+
+test('session open on a device whose language turtle cannot read, neither property set, opens the session: doctor says so', async () => {
+  const cwd = project(false, REGISTRY, 'zh')
+  const on = phone()
+  const { adb } = on.deps
+  on.deps.adb = async (args) =>
+    args.join(' ') === '-s emulator-5554 shell getprop ro.product.locale'
+      ? Buffer.from('\n')
+      : adb(args)
+
+  const { code, data } = await json(cwd, on, 'session', 'open')
+
+  assert.equal(code, 0)
+  assert.ok(existsSync(join(cwd, '.turtle', 'sessions', data.sessionId)))
 })
 
 test('session open: a driver that cannot reach the device is DEVICE_NOT_READY, whose hint has no session to close; mobilecli kept out of ~/.mobilecli says what it needs', async () => {

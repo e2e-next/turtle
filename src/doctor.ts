@@ -218,9 +218,18 @@ async function app(adb: Adb, serial: string, { name, use }: Project): Promise<Fo
   )
 }
 
-/** The device's language is the one the project's cases are written in */
+/** The device's language is the one the project's cases are written in. One turtle cannot read
+ *  stops nothing: a person can see it */
 async function language(adb: Adb, serial: string, name: string, locale: string): Promise<Found> {
   const device = await deviceLocale(adb, serial)
+  if (device === '') {
+    return degraded(
+      `${name}: turtle could not read ${serial}'s language: persist.sys.locale and ` +
+        'ro.product.locale are empty',
+      `make sure ${serial}'s language is ${locale}: turtle run and session open go on without ` +
+        'checking it',
+    )
+  }
   checkLocale(name, serial, locale, device)
   return ok(`${name}: its cases are written for ${locale}, and ${serial}'s language is ${device}`)
 }
@@ -500,8 +509,9 @@ export async function assertDevicesReady(
     }
     const { locale } = config.metadata.turtle.projects[each.name] ?? {}
     if (locale === undefined) continue
-    // Here as well: adb that fails leaves the run to say so
-    const device = await deviceLocale(adb, serial).catch(() => undefined)
-    if (device !== undefined) checkLocale(each.name, serial, locale, device)
+    // Here as well: adb that fails leaves the run to say so. A language turtle cannot read, which
+    // doctor says, stops nothing either
+    const device = await deviceLocale(adb, serial).catch(() => '')
+    if (device !== '') checkLocale(each.name, serial, locale, device)
   }
 }

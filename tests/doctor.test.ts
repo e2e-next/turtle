@@ -376,6 +376,24 @@ test("the project's locale: ok where the device's language is it, which the line
   assert.match(row(picked, 'locale').detail, /language is zh-Hans-CN$/)
 })
 
+test("a device's language turtle cannot read, neither property set, is degraded, not blocked: the line says which properties turtle read", async () => {
+  const blank = adbOf({ [`-s ${SERIAL} shell getprop ro.product.locale`]: '\n' })
+
+  const examined = await examine(deps(project(undefined, 'en'), { adb: blank }))
+
+  assert.equal(examined.error, undefined)
+  assert.equal(examined.verdict, 'degraded')
+  assert.equal(row(examined, 'locale').status, 'degraded')
+  assert.equal(
+    row(examined, 'locale').detail,
+    `android-emu: turtle could not read ${SERIAL}'s language: persist.sys.locale and ro.product.locale are empty`,
+  )
+  // A person can see it: run and session open go on without it
+  assert.match(row(examined, 'locale').fix ?? '', new RegExp(`${SERIAL}.* en\\b`))
+  assert.match(row(examined, 'locale').fix ?? '', /run and session open/)
+  assert.equal(examined.text.trimEnd().split('\n').at(-1), 'degraded: locale')
+})
+
 test('no locale is checked for a project that names none, nor without its device online', async () => {
   const none = await examine(deps(project()))
   const offline = await examine(deps(project(undefined, 'en'), { driver: driverOf([]) }))
@@ -672,7 +690,7 @@ test('turtle run whose mobilecli cannot list the devices is DEVICE_NOT_READY bef
   assert.deepEqual(launched, [])
 })
 
-test("turtle run checks the device's language before it starts anything: another than the project's locale is DEVICE_NOT_READY, which says both; one adb cannot read leaves the run to say what is wrong", async () => {
+test("turtle run checks the device's language before it starts anything: another than the project's locale is DEVICE_NOT_READY, which says both; one adb cannot read leaves the run to say what is wrong, and one turtle cannot read, neither property set, does not stop it", async () => {
   const launched: unknown[] = []
   const launch = () => {
     launched.push(1)
@@ -706,7 +724,11 @@ test("turtle run checks the device's language before it starts anything: another
   await run({ all: true }, { launch, json: false, cwd, adb: unread, driver: driverOf() })
   assert.equal(launched.length, 1)
 
+  const blank = adbOf({ [`-s ${SERIAL} shell getprop ro.product.locale`]: '\n' })
+  await run({ all: true }, { launch, json: false, cwd, adb: blank, driver: driverOf() })
+  assert.equal(launched.length, 2)
+
   const en = project(false, 'en')
   await run({ all: true }, { launch, json: false, cwd: en, adb: adbOf(), driver: driverOf() })
-  assert.equal(launched.length, 2)
+  assert.equal(launched.length, 3)
 })

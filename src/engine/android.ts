@@ -68,15 +68,21 @@ interface OnTop {
   task: string
 }
 
+/** How the activity manager names a resumed activity, a line each, top to bottom: Android 12L (API
+ *  32) and later the top one of each task, 12 and earlier, which have no such line, the one of each
+ *  stack. So AOSP's source has it; only API 35 was seen on a device */
+const TOP_RESUMED = /topResumedActivity=ActivityRecord\{\S+ u\d+ (\S+\/\S+) t(\d+)/
+const RESUMED = /mResumedActivity: ActivityRecord\{\S+ u\d+ (\S+\/\S+) t(\d+)/
+
 /** The activity on top: the first resumed one the activity manager lists, top to bottom.
  *  Undefined when the read fails or names none */
 async function onTop(adb: Adb, serial: string): Promise<OnTop | undefined> {
   // grep on the device: the dump is 30 kB, the line 100 B. It fails when no activity is resumed,
   // as while the App starts, once the one in front before it has paused
-  const grep = 'dumpsys activity activities | grep topResumedActivity='
+  const grep = 'dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:'
   const lines = String(await adb(['-s', serial, 'shell', grep]).catch(() => ''))
-  const [, activity, task] =
-    /topResumedActivity=ActivityRecord\{\S+ u\d+ (\S+\/\S+) t(\d+)/.exec(lines) ?? []
+  // A system that writes both is read as the newer ones are
+  const [, activity, task] = TOP_RESUMED.exec(lines) ?? RESUMED.exec(lines) ?? []
   return activity === undefined ? undefined : { activity, task: task! }
 }
 
@@ -117,8 +123,9 @@ export async function waitInFront(
     `${pkg} did not come to the foreground in ${timeout / 1000} s${said}`,
     {
       hint:
-        "Another App's task can come to the front as the App starts: one left in the recents, " +
-        'say. Clear the recents on the device, then launch the App again',
+        "What is in front tells why: another App's task left in the recents, which clearing the " +
+        'recents removes; a browser or a store the App opened itself, to log in or for a forced ' +
+        'update; the home screen, when the App died, with a crash in its log or without',
       data: { bundleId: pkg, foreground: front ?? null },
     },
   )
@@ -132,22 +139,39 @@ export async function deviceLocale(adb: Adb, serial: string): Promise<string> {
   return (await prop('persist.sys.locale')) || prop('ro.product.locale')
 }
 
-/** A tag's subtags, case aside, and a _ taken for a -, as Java's Locale writes en_US */
-const subtags = (tag: string) => tag.toLowerCase().split(/[-_]/)
+/** A tag as its language, its script, the four letters after the language where it names one, and
+ *  the rest, case aside, a _ taken for a -, as Java's Locale writes en_US */
+function parseTag(tag: string): { language: string; script?: string; rest: string[] } {
+  const [language = '', ...rest] = tag.toLowerCase().split(/[-_]/)
+  const script = /^[a-z]{4}$/.test(rest[0] ?? '') ? rest.shift() : undefined
+  return { language, script, rest }
+}
 
-/** The device's language is the one the project's cases are written in: the subtags of `locale`
- *  start the device's, so that en is en-US and en-GB, and en-US is not en-GB. A device in another
- *  is DEVICE_NOT_READY, which says both: the text the cases assert would match nothing on it */
+/** The device's language is the one the project's cases are written in: the same language, the
+ *  rest of `locale`'s subtags starting the device's, so that en is en-US and en-GB, and en-US is not
+ *  en-GB; and the same script where both name one: a device set to Chinese may say zh-Hans-CN where
+ *  the project says zh-CN, and zh-Hant is not zh-Hans. A device in another is DEVICE_NOT_READY,
+ *  which says both: the text the cases assert would match nothing on it */
 export function checkLocale(project: string, serial: string, locale: string, device: string): void {
-  const have = subtags(device)
-  if (subtags(locale).every((subtag, i) => subtag === have[i])) return
+  const want = parseTag(locale)
+  const have = parseTag(device)
+  const scripts =
+    want.script === undefined || have.script === undefined || want.script === have.script
+  if (
+    want.language === have.language &&
+    scripts &&
+    want.rest.every((subtag, i) => subtag === have.rest[i])
+  ) {
+    return
+  }
   throw new TurtleError(
     'DEVICE_NOT_READY',
     `the cases of ${project} are written for ${locale}, and ${serial}'s language is ${device}`,
     {
       hint:
         `turtle does not change a device's language: switch ${serial} to ${locale}, or run ` +
-        `the cases written for ${device}`,
+        `the cases written for ${device}; if the cases of ${project} are written for ${device}, ` +
+        `set its locale in turtle.config.ts to ${device}`,
       data: { project, serial, locale, deviceLocale: device },
     },
   )

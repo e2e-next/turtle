@@ -595,8 +595,9 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
   if (NO_STATE_DIR.test(error.message)) {
     return new TurtleError('DEVICE_NOT_READY', 'mobilecli cannot write its state directory', {
       hint:
-        'turtle drives the device through mobilecli, which needs write access to ~/.mobilecli: ' +
-        'run with that access, or outside the sandbox (Codex: --sandbox danger-full-access)',
+        'turtle drives the device through mobilecli, which keeps its lock and its daemon in ' +
+        '~/.mobilecli: let it write there. Codex lets it with a permission profile: turtle init ' +
+        '--codex writes one',
       data,
     })
   }

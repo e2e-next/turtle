@@ -240,7 +240,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // and the screen disagree at its first step
     const { locale } = turtle.projects[project.name] ?? {}
     if (serial !== null && locale !== undefined) {
-      checkLocale(project.name, serial, locale, await deviceLocale(deps.adb, serial))
+      const language = await deviceLocale(deps.adb, serial)
+      // One turtle cannot read stops nothing: doctor says so
+      if (language !== '') checkLocale(project.name, serial, locale, language)
     }
     await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
     const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
