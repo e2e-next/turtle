@@ -77,6 +77,12 @@ function changes(before: DeviceState, now: DeviceState): Record<string, string[]
   )
 }
 
+/** The ids of Settings' tasks: am stack list names a task by the activity it started with */
+async function settingsTasks(): Promise<string[]> {
+  const tasks = String(await adb(['-s', serial, 'shell', 'am', 'stack', 'list']))
+  return [...tasks.matchAll(/taskId=(\d+): com\.android\.settings\//g)].map(([, id]) => id!)
+}
+
 before(async () => {
   const [online] = (await listDevices('android')).filter(({ state }) => state === 'online')
   assert.ok(
@@ -97,6 +103,16 @@ after(async () => {
   await connection?.disconnect()
   await stopServer(serverDir)
   rmSync(temp, { recursive: true, force: true })
+  // Settings last, so that the rest is done when this fails. A task of it left behind comes back to
+  // the front when the App above it stops: a later run's cold start of that App waited under it,
+  // 45 s, for its first element
+  if (serial === undefined) return
+  for (const id of await settingsTasks()) {
+    await adb(['-s', serial, 'shell', 'am', 'stack', 'remove', id])
+  }
+  await adb(['-s', serial, 'shell', 'am', 'force-stop', SETTINGS])
+  // A removed task can stay on the list a few seconds
+  await until("Settings' tasks leave the recents", async () => (await settingsTasks()).length === 0)
 })
 
 /** Reads until `check` holds, for 10 s at most: a page takes a moment to come, or to go */
