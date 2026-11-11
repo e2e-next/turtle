@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
+import { agentAct } from './ai/act.ts'
 import { type AiStep, inStep } from './ai/step.ts'
 import { type ParsedCase, readCase } from './case/load.ts'
 import type { SyncState } from './case/sync.ts'
@@ -45,8 +46,13 @@ export interface CaseFixtures {
   /** The tunnel turtle.config.ts names, with the scenario of the md's network: applied: undefined
    *  with neither. Whatever the case does to the rules is undone as it ends, pass or fail */
   net: Net | undefined
-  /** The runtime AI, which takes an executor: this version has none */
-  agent: { act(goal: string): Promise<void>; explore(goal: string): Promise<unknown> }
+  /** The runtime AI (A§4.10): act does a step by its goal, from the replay cache, else live by the
+   *  executor turtle.config.ts names, held to its budget. explore takes an executor this version
+   *  does not have */
+  agent: {
+    act(goal: string, opts?: { budget?: { actions?: number; timeoutMs?: number } }): Promise<void>
+    explore(goal: string): Promise<unknown>
+  }
 }
 
 export type CaseFunction = (fixtures: CaseFixtures) => Promise<void>
@@ -171,9 +177,10 @@ export function logToStep(entry: Entry): void {
   recording?.record(entry)
 }
 
-/** On the executor socket, where none is the one executor there is */
+/** On the executor socket: act through the replay cache and the command executor, explore
+ *  through none, which has none */
 export const agent: CaseFixtures['agent'] = {
-  act: (goal) => none.act(goal),
+  act: (goal, opts) => agentAct(goal, opts),
   explore: (goal) => none.explore(goal),
 }
 
@@ -308,7 +315,7 @@ const playwright = mobilewright.extend<Fixtures>({
     },
     { auto: true },
   ],
-  step: async ({ device, net, evidence, bundleId }, use, testInfo) => {
+  step: async ({ device, net, evidence, bundleId, app }, use, testInfo) => {
     const id = caseIdOf(testInfo.annotations)
     const { screen, hook } = wrap({ device })
     hook.log = logToStep
@@ -324,8 +331,29 @@ const playwright = mobilewright.extend<Fixtures>({
     }
     const md = readCase(process.env.TURTLE_CASES_DIR, id)
     const root = dirname(testInfo.config.configFile!)
-    const { judge, executor } = testInfo.config.metadata.turtle as TurtleMetadata
+    const turtle = testInfo.config.metadata.turtle as TurtleMetadata
+    const { judge, executor } = turtle
     const project = testInfo.project.name
+    const info = process.env.TURTLE_RUN_INFO
+    const { apps, turtle: ran }: Partial<RunInfo> = info === undefined ? {} : JSON.parse(info)
+    const { deviceType } = testInfo.project.use as {
+      deviceType?: 'emulator' | 'simulator' | 'real'
+    }
+    // An executor's session is on the run's device, App and registry
+    const target = async () => {
+      const { id: deviceId, platform } = wrap({ device }).device.info()
+      return {
+        project,
+        device: {
+          id: deviceId,
+          platform,
+          type: deviceType ?? 'emulator',
+          serial: platform === 'android' ? await serialOf(adb, deviceId) : null,
+        },
+        app: launchTarget(turtle, project, bundleId),
+        interrupts: turtle.interrupts ?? null,
+      }
+    }
     // expect.ai and agent.act work with the step under way
     const ai = (n: number): AiStep => ({
       id,
@@ -345,6 +373,11 @@ const playwright = mobilewright.extend<Fixtures>({
       log: logToStep,
       heldByAi: () => evidence?.heldByAi(),
       counts: { ai: 0, act: 0 },
+      app,
+      target,
+      extendTimeout: (ms) => testInfo.setTimeout(testInfo.timeout + ms),
+      versions: { app: apps?.[project]?.versionName ?? null, turtle: ran?.sha ?? null },
+      pending: [],
     })
     const step = createStep({
       id,

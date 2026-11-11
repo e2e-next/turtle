@@ -390,6 +390,7 @@ test('every error code has the exit code of its category', () => {
     STEP_MISMATCH: 1,
     INTERRUPT_LOOP: 1,
     APP_CRASHED: 1,
+    ACT_FAILED: 1,
 
     USAGE: 2,
     CONFIG_INVALID: 2,

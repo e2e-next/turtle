@@ -3,6 +3,7 @@
 // the same lines, which later stages compare against.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { LocatorSpec } from '../engine/tree.ts'
 import type { ErrorCode } from '../errors.ts'
 import { sessionDir } from './state.ts'
 
@@ -27,14 +28,41 @@ export interface Line {
   /** A run's: whether it started Playwright. One refused before, as USAGE refuses one, tried
    *  nothing of the case. A line written before turtle kept it has none */
   started?: boolean
+  /** An act's, structured, as agent.act's replay cache keeps it: the action, the ref's locator, as
+   *  observe's refs have it, and the line of code it echoed */
+  act?: ActLine
+}
+
+/** What an act did, as the transcript keeps it */
+export interface ActLine {
+  action: string
+  locator?: LocatorSpec
+  text?: string
+  direction?: string
+  button?: string
+  url?: string
+  code: string
 }
 
 const file = (cwd: string, id: string) => join(sessionDir(cwd, id), 'transcript.jsonl')
 
 export function appendLine(cwd: string, line: Line): void {
-  const { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started } = line
+  const { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started, act } = line
   // In the spec's order, whichever order the line was built in
-  const ordered = { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started }
+  const ordered = {
+    ts,
+    session,
+    op,
+    args,
+    ok,
+    code,
+    ms,
+    treeHash,
+    interrupts,
+    runDir,
+    started,
+    act,
+  }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }
 

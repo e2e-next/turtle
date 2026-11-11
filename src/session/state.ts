@@ -28,6 +28,20 @@ export interface Session {
   hash: string | null
   /** ISO 8601, null while it is open */
   closedAt: string | null
+  /** An agent.act's session (local-ai-core, design 5), which its executor acts through, with what
+   *  the harness holds it to: none for a coding agent's */
+  executor?: ExecutorState
+}
+
+/** What an executor's session may still do, kept in session.json as each call is a process */
+export interface ExecutorState {
+  budget: { actions: number }
+  /** act calls so far, refused ones aside */
+  acts: number
+  /** The last two acts, each as what it did to what, for the loop guard */
+  last: string[]
+  /** Why the harness stopped it, if it did: its budget spent, or the same act a third time */
+  stopped?: 'budget' | 'loop'
 }
 
 const sessions = (cwd: string) => join(cwd, '.turtle', 'sessions')

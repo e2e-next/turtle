@@ -700,6 +700,36 @@ test('an expect.ai that held makes a case that passes passed-by-ai; its verdict 
   )
 })
 
+test('agent.act logs how it was done: under it in action.log, the cache, its status and what it did; in path.md, with a link to its transcript', async () => {
+  const { dir, clock, evidence } = keepingAll()
+  await evidence.step(1, sources(), async () => {
+    evidence.record({
+      at: 1000,
+      code: "agent.act('turn the switch off')",
+      ms: 41_000,
+      act: {
+        goal: 'turn the switch off',
+        cache: 'live',
+        actions: ["await screen.getByTestId('switch').tap()"],
+        status: 'done',
+        summary: 'turned it off',
+        dir: join('step-1', 'act-1'),
+      },
+    })
+    clock.ms = 43_000
+  })
+  evidence.end({ passed: true })
+
+  assert.equal(
+    read(dir, 'step-1/action.log').split('\n')[2],
+    `${' '.repeat(29)}live done: turned it off; actions await screen.getByTestId('switch').tap(); ${join('step-1', 'act-1')}`,
+  )
+  assert.match(
+    read(dir, 'path.md'),
+    /^ {2}- `turn the switch off`：实时，done：turned it off；动作 `await screen\.getByTestId\('switch'\)\.tap\(\)`；\[step-1\/act-1\]\(step-1\/act-1\/transcript\.jsonl\)$/m,
+  )
+})
+
 test('an expect.ai that held in a case that failed leaves it failed', async () => {
   const { dir, evidence } = setup()
   evidence.heldByAi()

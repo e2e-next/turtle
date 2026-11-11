@@ -336,16 +336,11 @@ test('a step that fails fails as its body did, recorded or not', async () => {
   assert.deepEqual(recorded, [[2, failure]])
 })
 
-test('agent.act() and agent.explore() go to executor none, which fails them at once with NO_EXECUTOR', (t) => {
-  const act = t.mock.method(none, 'act')
+test("agent.act() is a step's, through the replay cache and the command executor; agent.explore() goes to executor none, which fails it at once with NO_EXECUTOR", async (t) => {
   const explore = t.mock.method(none, 'explore')
 
-  assert.throws(() => agent.act('like the first profile'), failsWith('NO_EXECUTOR'))
+  await assert.rejects(agent.act('like the first profile'), failsWith('USAGE'))
   assert.throws(() => agent.explore('the settings page'), failsWith('NO_EXECUTOR'))
-  assert.deepEqual(
-    act.mock.calls.map((call) => call.arguments),
-    [['like the first profile']],
-  )
   assert.deepEqual(
     explore.mock.calls.map((call) => call.arguments),
     [['the settings page']],

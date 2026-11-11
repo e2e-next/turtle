@@ -17,6 +17,7 @@ import { main } from '../../src/cli.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import type { Launch } from '../../src/run.ts'
+import { closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
 import { avdName, devices, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
@@ -630,7 +631,7 @@ test('an observe whose screenshot cannot be saved changes nothing: the refs and 
   assert.match(data.outline, /Settings/)
 })
 
-test("act tap: the ref's locator, rebuilt, taps through the façade, and the call echoes its line of code", async () => {
+test("act tap: the ref's locator, rebuilt, taps through the façade, and the call echoes its line of code, which the transcript keeps with the action and the locator, structured", async () => {
   const { cwd, on, id } = await opened()
   const { hash } = (await json(cwd, on, 'observe')).data
 
@@ -652,6 +653,11 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
     code: null,
     treeHash: hash,
     interrupts: [],
+    act: {
+      action: 'tap',
+      locator: [{ testId: 'tab_three' }],
+      code: "await screen.getByTestId('tab_three').tap()",
+    },
   })
   assert.equal(
     (await turtle(cwd, on, 'act', 'tap', CHATS)).out,
@@ -1238,4 +1244,100 @@ test('--help lists the session commands', async () => {
   for (const command of ['session', 'observe', 'act', 'expect', 'screenshot']) {
     assert.match(out, new RegExp(`^ +${command} +\\S`, 'm'), command)
   }
+})
+
+/** A project with an executor's session open on its phone, as agent.act opens one, with a budget
+ *  of `actions` */
+async function executing(actions: number) {
+  const cwd = project()
+  const on = phone()
+  const session = openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions,
+  })
+  return { cwd, on, id: session.id }
+}
+
+test("an executor's session observes, acts and takes screenshots, and nothing else: expect, run, close and act launch are USAGE, recorded, and reach no device", async () => {
+  const { cwd, on, id } = await executing(5)
+  await json(cwd, on, 'observe', '-s', id)
+  assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', CHATS)).code, 0)
+  assert.equal((await json(cwd, on, 'screenshot', '-s', id)).code, 0)
+  const drivers = on.state.drivers.length
+
+  for (const argv of [
+    ['expect', '-s', id, 'visible', CHATS],
+    ['run', '-s', id, '--all'],
+    ['session', 'close', '-s', id],
+    ['act', '-s', id, 'launch'],
+  ]) {
+    const { code, error } = await json(cwd, on, ...argv)
+    assert.deepEqual([code, error.code], [2, 'USAGE'], argv.join(' '))
+  }
+  assert.equal(on.state.drivers.length, drivers)
+  assert.equal(sessionFile(cwd, id).closedAt, null)
+  assert.deepEqual(
+    transcript(cwd, id).map(({ op, ok }) => `${op} ${ok}`),
+    [
+      'open true',
+      'observe true',
+      'act true',
+      'screenshot true',
+      'expect false',
+      'run false',
+      'close false',
+      'act false',
+    ],
+  )
+})
+
+test("an executor's act past its budget is ACT_FAILED, budget, and reaches no device; session.json says why it stopped", async () => {
+  const { cwd, on, id } = await executing(2)
+  await json(cwd, on, 'observe', '-s', id)
+  await json(cwd, on, 'act', '-s', id, 'tap', CHATS)
+  await json(cwd, on, 'act', '-s', id, 'swipe', 'up')
+  const drivers = on.state.drivers.length
+
+  const { code, error } = await json(cwd, on, 'act', '-s', id, 'back')
+
+  assert.deepEqual([code, error.code, error.data], [1, 'ACT_FAILED', { reason: 'budget' }])
+  assert.equal(on.state.drivers.length, drivers)
+  assert.deepEqual(sessionFile(cwd, id).executor?.stopped, 'budget')
+  assert.equal(sessionFile(cwd, id).executor?.acts, 2)
+})
+
+test("an executor's same act on the same element a third time in a row is ACT_FAILED, loop; another act between them, or another element, is not", async () => {
+  const { cwd, on, id } = await executing(15)
+  await json(cwd, on, 'observe', '-s', id)
+  const tap = (ref: string) => json(cwd, on, 'act', '-s', id, 'tap', ref)
+
+  assert.deepEqual([(await tap(CHATS)).code, (await tap(CHATS)).code], [0, 0])
+  assert.equal((await tap(TITLE)).code, 0)
+  assert.deepEqual([(await tap(CHATS)).code, (await tap(CHATS)).code], [0, 0])
+  const { code, error } = await tap(CHATS)
+
+  assert.deepEqual([code, error.code, error.data], [1, 'ACT_FAILED', { reason: 'loop' }])
+  assert.equal(sessionFile(cwd, id).executor?.stopped, 'loop')
+})
+
+test('closeExecutor closes the session as turtle does, its transcript ending in a close, with what its guards stopped', async () => {
+  const { cwd, on, id } = await executing(1)
+  await json(cwd, on, 'observe', '-s', id)
+  await json(cwd, on, 'act', '-s', id, 'tap', CHATS)
+  await json(cwd, on, 'act', '-s', id, 'tap', TITLE)
+
+  const closed = closeExecutor(cwd, id)
+
+  assert.notEqual(closed.closedAt, null)
+  assert.equal(closed.executor?.stopped, 'budget')
+  assert.equal(transcript(cwd, id).at(-1)?.op, 'close')
+  assert.equal((await json(cwd, on, 'observe', '-s', id)).error.code, 'SESSION_NOT_FOUND')
 })

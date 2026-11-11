@@ -10,6 +10,7 @@ import { readCase } from '../case/load.ts'
 // 500 ms
 import { type Adb, checkLocale, deviceLocale, serialOf } from '../engine/android.ts'
 import {
+  type AppTarget,
   type Connection,
   connect,
   type DeviceSpec,
@@ -68,6 +69,34 @@ export interface Deps {
 
 const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
 
+/** What an executor's session takes: it reads the screen and acts, and turtle closes it */
+const EXECUTOR_OPS: readonly string[] = ['observe', 'act', 'screenshot']
+
+/** The loop guard's: the same act on the same element this many times in a row is refused */
+const LOOP = 3
+
+/** The harness's hold on an executor's act (A§4.10): refused once its budget is spent, or the same
+ *  act on the same element comes a third time in a row; counted, and kept in session.json, else */
+function guard(cwd: string, session: Session, signature: string): void {
+  const executor = session.executor!
+  const stop = (reason: 'budget' | 'loop', message: string) => {
+    saveSession(cwd, { ...session, executor: { ...executor, stopped: reason } })
+    return new TurtleError('ACT_FAILED', message, {
+      hint: 'Stop here, and write your result as blocked, saying what you tried',
+      data: { reason },
+    })
+  }
+  if (executor.acts >= executor.budget.actions) {
+    throw stop('budget', `the budget of ${executor.budget.actions} actions is spent`)
+  }
+  const last = executor.last.slice(-(LOOP - 1))
+  if (last.length === LOOP - 1 && last.every((each) => each === signature)) {
+    throw stop('loop', `the same action on the same element ${LOOP} times in a row`)
+  }
+  const acts = executor.acts + 1
+  saveSession(cwd, { ...session, executor: { ...executor, acts, last: [...last, signature] } })
+}
+
 const turtleDir = (cwd: string) => join(cwd, '.turtle')
 
 const usage = (message: string) =>
@@ -103,9 +132,11 @@ async function call(
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
-  more: Pick<Line, 'started'> = {},
+  more: Pick<Line, 'started' | 'act'> = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
+  // An executor's session reads the screen and acts on it, and that is all: turtle closes it
+  const executorOnly = session.executor !== undefined && !EXECUTOR_OPS.includes(op)
   const ts = new Date().toISOString()
   const started = performance.now()
   let connection: Connection | undefined
@@ -121,6 +152,11 @@ async function call(
   let output: Output | undefined
   let failure: unknown
   try {
+    if (executorOnly) {
+      throw usage(
+        `${op} is not for an executor's session, which takes ${EXECUTOR_OPS.join(', ')} alone`,
+      )
+    }
     output = await body(session, device)
     return output
   } catch (error) {
@@ -296,6 +332,61 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   }
 }
 
+/** What an executor's session works on: what a run already has */
+export interface ExecutorTarget {
+  project: string
+  device: DeviceSpec & { serial: string | null }
+  app: AppTarget
+  interrupts: string | null
+  /** act calls it may make */
+  actions: number
+}
+
+/** agent.act's session (local-ai-core, design 5), as session open --attach, opened by the run on
+ *  the device it is running on: no snapshot, no scenario, no launch, and the run's mobilecli server.
+ *  Its executor acts through the CLI, held to the budget */
+export function openExecutor(cwd: string, target: ExecutorTarget): Session {
+  const { actions, ...opened } = target
+  const startedAt = new Date().toISOString()
+  const session = createSession(cwd, {
+    ...opened,
+    network: null,
+    startedAt,
+    executor: { budget: { actions }, acts: 0, last: [] },
+  })
+  appendLine(cwd, {
+    ts: startedAt,
+    session: session.id,
+    op: 'open',
+    args: { executor: true, actions },
+    ok: true,
+    code: null,
+    ms: 0,
+    treeHash: null,
+    interrupts: [],
+  })
+  return session
+}
+
+/** Closes an executor's session, as turtle alone does: the session as it ended, with what its
+ *  guards stopped, if anything */
+export function closeExecutor(cwd: string, id: string): Session {
+  const session = { ...findSession(cwd, id, { closed: true }), closedAt: new Date().toISOString() }
+  saveSession(cwd, session)
+  appendLine(cwd, {
+    ts: session.closedAt,
+    session: id,
+    op: 'close',
+    args: {},
+    ok: true,
+    code: null,
+    ms: 0,
+    treeHash: null,
+    interrupts: null,
+  })
+  return session
+}
+
 /** The lines that say what else a call saw */
 function seen(interrupted: readonly string[]): string[] {
   return interrupted.length === 0 ? [] : [`interrupted: ${interrupted.join(', ')}`]
@@ -406,49 +497,81 @@ const ACTIONS: Record<NonNullable<ActParams['action']>, Exclude<keyof ActParams,
 }
 
 /** act: one action, through the façade on the ref's locator, as `run` does it; it echoes the line
- *  of code that does the same in a case */
+ *  of code that does the same in a case, and the transcript keeps it structured. In an executor's
+ *  session the harness holds it to its budget and its loop guard, and it launches nothing */
 export function act({ sessionId, ...args }: ActParams, deps: Deps): Promise<Output> {
-  return call(deps, sessionId, 'act', args, async (session, device) => {
-    check('act', args)
-    const { action, ref, text, direction, button, url, snapshot } = args
-    const missing = ACTIONS[action!].filter((key) => args[key] === undefined)
-    if (missing.length > 0) throw usage(`act ${action} takes ${missing.join(' and ')}`)
-    const suggestion = ref === undefined ? undefined : readRef(deps.cwd, session.id, ref)
-    const { screen, app, hook } = await device()
-    const locator = suggestion && rebuild(screen, suggestion.locator)
-    const on = locator ? `screen.${locator.describe()}` : 'screen'
-    let code: string
-    switch (action) {
-      case 'tap':
-        await locator!.tap()
-        code = `${on}.tap()`
-        break
-      case 'fill':
-        await locator!.fill(text!)
-        code = `${on}.fill(${literal(text)})`
-        break
-      case 'swipe':
-        await (locator ?? screen).swipe(direction!)
-        code = `${on}.swipe(${literal(direction)})`
-        break
-      case 'press':
-        await screen.pressButton(button!)
-        code = `screen.pressButton(${literal(button)})`
-        break
-      case 'back':
-        await screen.pressButton('BACK')
-        code = "screen.pressButton('BACK')"
-        break
-      case 'launch':
-        await app.launch({ snapshot })
-        code = `app.launch(${literal({ snapshot })})`
-        break
-      default:
-        await app.deeplink(url!)
-        code = `app.deeplink(${literal(url)})`
+  const more: Pick<Line, 'act'> = {}
+  return call(
+    deps,
+    sessionId,
+    'act',
+    args,
+    async (session, device) => acting(session, device, args, deps, more),
+    more,
+  )
+}
+
+async function acting(
+  session: Session,
+  device: () => Promise<Connection>,
+  args: Omit<ActParams, 'sessionId'>,
+  deps: Deps,
+  more: Pick<Line, 'act'>,
+): Promise<Output> {
+  check('act', args)
+  const { action, ref, text, direction, button, url, snapshot } = args
+  const missing = ACTIONS[action!].filter((key) => args[key] === undefined)
+  if (missing.length > 0) throw usage(`act ${action} takes ${missing.join(' and ')}`)
+  const suggestion = ref === undefined ? undefined : readRef(deps.cwd, session.id, ref)
+  if (session.executor !== undefined) {
+    if (action === 'launch') {
+      throw usage("an executor's session does not launch the App: the case does that")
     }
-    return echo(`await ${code}`, suggestion, hook.handled)
-  })
+    const what = [action, suggestion?.code ?? null, text, direction, button, url]
+    guard(deps.cwd, session, JSON.stringify(what))
+  }
+  const { screen, app, hook } = await device()
+  const locator = suggestion && rebuild(screen, suggestion.locator)
+  const on = locator ? `screen.${locator.describe()}` : 'screen'
+  let code: string
+  switch (action) {
+    case 'tap':
+      await locator!.tap()
+      code = `${on}.tap()`
+      break
+    case 'fill':
+      await locator!.fill(text!)
+      code = `${on}.fill(${literal(text)})`
+      break
+    case 'swipe':
+      await (locator ?? screen).swipe(direction!)
+      code = `${on}.swipe(${literal(direction)})`
+      break
+    case 'press':
+      await screen.pressButton(button!)
+      code = `screen.pressButton(${literal(button)})`
+      break
+    case 'back':
+      await screen.pressButton('BACK')
+      code = "screen.pressButton('BACK')"
+      break
+    case 'launch':
+      await app.launch({ snapshot })
+      code = `app.launch(${literal({ snapshot })})`
+      break
+    default:
+      await app.deeplink(url!)
+      code = `app.deeplink(${literal(url)})`
+  }
+  more.act = {
+    action: action!,
+    ...(suggestion !== undefined && { locator: suggestion.locator }),
+    ...Object.fromEntries(
+      Object.entries({ text, direction, button, url }).filter(([, v]) => v !== undefined),
+    ),
+    code: `await ${code}`,
+  }
+  return echo(`await ${code}`, suggestion, hook.handled)
 }
 
 export interface ExpectParams {

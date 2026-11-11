@@ -7,9 +7,11 @@ import type { ParsedCase } from '../case/load.ts'
 import type { TurtleMetadata } from '../config.ts'
 import type { Hook } from '../engine/hook.ts'
 import { literal } from '../engine/mobilewright.ts'
-import type { Locator, Screen } from '../engine/types.ts'
+import type { App, Locator, Screen } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
 import type { AiNote, Entry, StepSources } from '../evidence.ts'
+import type { ExecutorTarget } from '../session/ops.ts'
+import { type CacheRecord, writeRecord } from './act.ts'
 import { recordCall } from './command.ts'
 import { aiFailure, judge } from './judge.ts'
 
@@ -38,15 +40,28 @@ export interface AiStep {
   heldByAi(): void
   /** How many expect.ai and agent.act the step has called so far */
   counts: { ai: number; act: number }
+  /** The App, for an agent.act that replays a deeplink */
+  app?: App
+  /** What an executor's session works on: the run's device, App and registry */
+  target(): Promise<Omit<ExecutorTarget, 'actions'>>
+  /** Gives the case more time, for an agent.act that runs live */
+  extendTimeout(ms: number): void
+  /** The App's versionName and turtle's sha, which a settled act keeps */
+  versions: { app: string | null; turtle: string | null }
+  /** The acts done live in the step, which go to the cache once it passes */
+  pending: { key: string; record: CacheRecord }[]
 }
 
 let current: AiStep | undefined
 
-/** Runs a step's body as the step under way */
+/** Runs a step's body as the step under way. Once it passes, the acts it did live are settled in
+ *  the replay cache (A§4.10): one whose step fails stays in the evidence alone */
 export async function inStep<T>(step: AiStep, body: () => Promise<T>): Promise<T> {
   current = step
   try {
-    return await body()
+    const result = await body()
+    for (const { key, record } of step.pending) writeRecord(step.root, step.id, key, record)
+    return result
   } finally {
     if (current === step) current = undefined
   }

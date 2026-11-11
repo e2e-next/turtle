@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import type { ParsedCase } from '../case/load.ts'
 import type { SyncState } from '../case/sync.ts'
-import type { AiNote, CaseRecord, Kept, StepPath } from '../evidence.ts'
+import type { ActNote, AiNote, CaseRecord, Kept, StepPath } from '../evidence.ts'
 import type { RunInfo } from '../run.ts'
 import { RESULTS, seconds } from './trace.ts'
 
@@ -21,6 +21,13 @@ export interface PathInfo {
   /** The App of the case's project, as the device had it when the run started */
   app: RunInfo['apps'][string] | null
   turtle: RunInfo['turtle'] | null
+}
+
+/** How an agent.act was done */
+const CACHE: Record<ActNote['cache'], string> = {
+  hit: '缓存命中，重放',
+  live: '实时',
+  stale: '缓存失效，转实时',
 }
 
 /** Text in a table cell, on one line, where a | would end it */
@@ -116,6 +123,19 @@ function ran(
         ({ question, verdict, confidence, reason, evidence, dir }) =>
           `  - ${code(question)}：${verdict}（${confidence}），${cell(reason)}；引用 ${evidence.join('、') || '无'}；[${dir}](${dir.split(sep).join('/')}/verdict.json)`,
       ),
+    )
+  }
+  const acts = entries.flatMap((entry) => ('act' in entry && entry.act ? [entry.act] : []))
+  if (acts.length > 0) {
+    lines.push(
+      '- agent.act：',
+      ...acts.map(({ goal, cache, actions, status, summary, dir }) => {
+        const how = `${CACHE[cache]}${status === undefined ? '' : `，${status}`}${summary ? `：${cell(summary)}` : ''}`
+        const done = actions.map(code).join(' → ') || '无'
+        const link =
+          dir === undefined ? '' : `；[${dir}](${dir.split(sep).join('/')}/transcript.jsonl)`
+        return `  - ${code(goal)}：${how}；动作 ${done}${link}`
+      }),
     )
   }
   if (step.interrupts.length > 0) lines.push(`- 处理过的弹窗：${step.interrupts.join('、')}`)

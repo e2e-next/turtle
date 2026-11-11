@@ -15,6 +15,9 @@ export const EXIT_CODES = {
   INTERRUPT_LOOP: 1,
   /** The App died: its failure, as an assertion's is, which a retry would only hide */
   APP_CRASHED: 1,
+  /** agent.act could not do its goal: blocked, its budget spent, its loop guard tripped, its time
+   *  up (data.reason) */
+  ACT_FAILED: 1,
 
   // The call cannot work as made, which is why these stay out of the 4 that CI retries
   USAGE: 2,

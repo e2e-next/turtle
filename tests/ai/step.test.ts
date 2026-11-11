@@ -74,6 +74,10 @@ async function stepOf(n: number, script: string | null) {
     log: (entry) => void logged.push(entry),
     heldByAi: () => void (held += 1),
     counts: { ai: 0, act: 0 },
+    target: async () => assert.fail('expect.ai opens no session'),
+    extendTimeout: () => {},
+    versions: { app: null, turtle: null },
+    pending: [],
   }
   const calls = () =>
     readFileSync(join(root, 'ai-calls.jsonl'), 'utf8')

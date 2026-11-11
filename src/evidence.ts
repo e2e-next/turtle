@@ -33,9 +33,24 @@ export interface AiNote {
   dir: string
 }
 
-/** A line of action.log: an action or a matcher, expect.ai with its verdict, or an interrupt
- *  handled */
-export type Entry = (Checked & { ai?: AiNote }) | Handled
+/** What agent.act logs of how it was done */
+export interface ActNote {
+  goal: string
+  /** hit: replayed from the cache; live: done by the executor; stale: the cache's actions no
+   *  longer fit the screen, and the executor did it */
+  cache: 'hit' | 'live' | 'stale'
+  /** What was done, as code */
+  actions: string[]
+  /** A live act's: done, or why it was not: blocked, budget, loop, timeout */
+  status?: string
+  summary?: string
+  /** Its task directory, from the case's: step-4/act-1 */
+  dir?: string
+}
+
+/** A line of action.log: an action or a matcher, expect.ai with its verdict, agent.act with what
+ *  it did, or an interrupt handled */
+export type Entry = (Checked & { ai?: AiNote; act?: ActNote }) | Handled
 
 /** What a matcher read, written out and redacted: the actual value, the request by its seq, and the
  *  node it matched as the tree it read writes it, with the locator to it */
@@ -193,7 +208,9 @@ function line(entry: Kept, started: number): string {
       ? `\n${DETAIL}${readLine(entry.read)}`
       : entry.ai !== undefined
         ? `\n${DETAIL}${aiLine(entry.ai)}`
-        : ''
+        : entry.act !== undefined
+          ? `\n${DETAIL}${actLine(entry.act)}`
+          : ''
   if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}${read}`
   return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}${read}`
 }
@@ -226,6 +243,14 @@ const readLine = ({ actual, seq, node }: Read): string =>
 /** What a verdict was, as action.log writes it under expect.ai */
 const aiLine = ({ verdict, confidence, reason, evidence, dir }: AiNote): string =>
   `${verdict} (${confidence}): ${reason.replace(/\s+/g, ' ')}; evidence ${evidence.join(', ') || 'none'}; ${dir}`
+
+/** How an act was done, as action.log writes it under agent.act */
+const actLine = ({ cache, actions, status, summary, dir }: ActNote): string =>
+  [
+    `${cache}${status === undefined ? '' : ` ${status}`}${summary ? `: ${summary.replace(/\s+/g, ' ')}` : ''}`,
+    `actions ${actions.join(' → ') || 'none'}`,
+    ...(dir === undefined ? [] : [dir]),
+  ].join('; ')
 
 /** The first failure of a step: an expect.soft's, which the step went on after, else what the step
  *  threw, with the matcher that threw it. An action the case caught failed no step */
