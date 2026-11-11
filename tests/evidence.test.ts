@@ -664,6 +664,30 @@ test("a failed step asks the device once which App is in the foreground: case.js
   ])
 })
 
+test("a failure's message is kept redacted in case.json, as the code in action.log is: the token of a deeplink that failed goes, in a step, from a TurtleError outside every step, and from the text Playwright hands end()", async () => {
+  const said = (dir: string) => JSON.parse(read(dir, 'case.json')).failure.message
+  const opened = 'cannot open app://login?token=made-up-token in the App'
+  const redacted = 'cannot open app://login?token=[REDACTED] in the App'
+
+  const inStep = setup()
+  await assert.rejects(
+    inStep.evidence.step(1, sources(), async () => {
+      throw new Error(opened)
+    }),
+  )
+  inStep.evidence.end({ passed: false })
+  assert.equal(said(inStep.dir), redacted)
+
+  const fixture = setup()
+  fixture.evidence.failed(new TurtleError('USAGE', opened))
+  fixture.evidence.end({ passed: false, error: { message: `TurtleError: ${opened}` } })
+  assert.equal(said(fixture.dir), redacted)
+
+  const outside = setup()
+  outside.evidence.end({ passed: false, error: { message: `Error: ${opened}` } })
+  assert.equal(said(outside.dir), `Error: ${redacted}`)
+})
+
 test("a TurtleError outside every step keeps its code in case.json: a fixture's, or one for a step the md does not have, which is that step's failure. Playwright hands end() the error's text alone", async () => {
   const { dir, evidence } = setup()
   const gone = new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers at http://127.0.0.1:9', {

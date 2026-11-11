@@ -1,32 +1,44 @@
 // Redaction (A§7.3): what turtle takes out of an exchange or the App's log before a matcher reads
-// it or the evidence keeps it. A sensitive name is one tunnel redacts, or one that is a word that
-// names a secret, its separators aside, or that ends in one, in any case: x-auth-token,
-// sessionToken, access_token, or in one and then id: sessionId. A header or a JSON key by such a
-// name loses its value; so does such a
-// name in free text, and any Bearer token, and anything shaped like a JWT. It takes out too much
-// rather than too little: a value lost costs a look at the App, a token kept costs a login. Not a
-// name a word is merely inside of, though: author, authorId and tokens_left are things a
-// case asserts on, and a matcher that read [REDACTED] there would pass, or fail, for nothing.
+// it or the evidence keeps it. A sensitive name is one tunnel redacts, or one whose words name a
+// secret, in any case, a plural as its singular: a strong word anywhere in it, passwordConfirm,
+// secret_key, cookies; a weak word last, an id aside, access_token, sessionId, or before key, code
+// or hash, session_key, auth_code. A header or a JSON key by such a name loses its value; so does
+// such a name in free text, and any Bearer token, and anything shaped like a JWT. It takes out too
+// much rather than too little: a value lost costs a look at the App, a token kept costs a login.
+// Not a name a word is merely inside of, or a weak word goes on from, though: author, authorId,
+// tokens_left and x-auth-user are things a case asserts on, and a matcher that read [REDACTED]
+// there would pass, or fail, for nothing.
 
 export const REDACTED = '[REDACTED]'
 
-/** The words that make a name sensitive: one that is a word, or ends in one */
-const WORDS = [
-  'authorization',
-  'cookie',
-  'token',
-  'auth',
-  'secret',
-  'session',
-  'password',
-  'passwd',
-  'api-key',
-  'apikey',
-  'api_key',
-  'signature',
-  'credential',
-  'credentials',
+/** The words that make a name sensitive wherever they are in it */
+const STRONG = ['password', 'passwd', 'secret', 'credential', 'cookie']
+
+/** The words that make a name sensitive where it ends, or before key, code or hash: one that goes
+ *  on to another word says something else of it, x-auth-user, tokens_left */
+const WEAK = ['authorization', 'token', 'auth', 'session', 'signature', 'api key', 'apikey']
+
+/** One of the words, plural or not */
+const oneOf = (words: string[]) => `(?:${words.join('|')})s?`
+
+/** The rules, on a name's words a space apart: a strong word anywhere; a weak one before key, code
+ *  or hash; and a word of either kind where the name ends, an id aside, inside its last word too,
+ *  since a name in one case, SESSIONID or csrftoken, is one word whose words cannot be told apart */
+const RULES = [
+  new RegExp(String.raw`\b${oneOf(STRONG)}\b`),
+  new RegExp(String.raw`\b${oneOf(WEAK)} (?:key|code|hash)(?:e?s)?\b`),
+  new RegExp(String.raw`${oneOf([...STRONG, ...WEAK])}(?: ?ids?)?$`),
 ]
+
+/** A name's words in lower case, a space apart: split where its case turns, sessionId and APIKey,
+ *  between letters and digits, and at anything else, _, - and dots */
+const wordsOf = (name: string) =>
+  (
+    name
+      .replace(/([a-z\d])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$2 ')
+      .toLowerCase()
+      .match(/[a-z]+|\d+/g) ?? []
+  ).join(' ')
 
 /** A Bearer token, the word kept */
 const BEARER = /\b(bearer\s+)[^\s"',;]+/gi
@@ -38,6 +50,11 @@ const JWT = /eyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/g
  *  value after it. A value that opens an object or a list is left to the keys in it. Linear: from
  *  a quote, the key runs to the next one or the end of the line, and no run after it backtracks */
 const KEYED = /"([^"\\\n]*)"(\s*:\s*)(?:"(?:[^"\\\n]|\\.)*"|[^\s,}\]"{[]+)/g
+
+/** A name before a colon or an equals sign, read whole, to be judged, from where it starts: matched
+ *  from inside one, a long run of letters, a base64 string's say, would be read again for each
+ *  letter in it */
+const NAMED = /(?<![\w.-])([\w.-]+)\s*[:=]/g
 
 /** The Bearer tokens and the JWTs taken out, and nothing else */
 const tokens = (text: string) => text.replace(BEARER, `$1${REDACTED}`).replace(JWT, REDACTED)
@@ -64,45 +81,45 @@ export interface Redaction {
 export function redaction(names: Iterable<string> = []): Redaction {
   const given = new Set([...names].map((name) => name.toLowerCase()))
   const sensitive = (name: string) => {
-    const lower = name.toLowerCase()
-    return (
-      given.has(lower) ||
-      WORDS.includes(lower.replace(/[-_.]/g, '')) ||
-      WORDS.some((word) => lower.endsWith(word)) ||
-      // An id of a secret is a secret too: sessionId, session_id, token_ids
-      WORDS.some((word) => lower.replace(/_?ids?$/, '').endsWith(word))
-    )
+    const words = wordsOf(name)
+    return given.has(name.toLowerCase()) || RULES.some((rule) => rule.test(words))
   }
-  // In text, a name that ends in a word, or one given, from where the name starts: matched from
-  // inside one, a long run of letters, a base64 string's say, would be read again for each letter
-  // in it. The run before the word gives one letter at a time, and nothing unbounded follows the
-  // word, so a run is read once
-  const ending = String.raw`[\w.-]*?(?:${WORDS.map(escape).join('|')})(?:_?ids?)?`
-  const name = String.raw`(?<![\w.-])(?:${[ending, ...[...given].map(escape)].join('|')})`
-  // name=value, up to what ends a query parameter, a cookie or an item of a list
-  const assigned = new RegExp(String.raw`(${name}\s*=\s*)[^\s&;,"']+`, 'gi')
-  // name: value. In code, an object echoed into action.log say, where the name follows a brace, a
-  // parenthesis or a comma, only to what ends the value, a quote's pair or the next comma, brace,
-  // bracket or parenthesis, so that the rest of the object stays. Anywhere else, a header in a line
-  // of the App's log say, to the end of the line. One pass, so that a value redacted once is not
-  // read again as a name
-  const labelled = new RegExp(
-    String.raw`([{(,]\s*${name}\s*:[ \t]*)(?:'[^'\r\n]*'|"[^"\r\n]*"|[^,})\r\n\]]*)` +
-      String.raw`|(${name}\s*:[ \t]*)[^\r\n]*`,
-    'gi',
-  )
 
-  const text = (value: string) =>
-    tokens(
+  const text = (value: string) => {
+    const keyed = tokens(
       value.replace(KEYED, (match, key: string, colon: string) =>
         sensitive(key) ? `"${key}"${colon}"${REDACTED}"` : match,
       ),
     )
+    // No pattern on the text sees a name's words: the names in it are judged first, and only the
+    // sensitive ones looked for, as they are written
+    const found = [...new Set([...keyed.matchAll(NAMED)].map(([, name]) => name!))].filter(
+      sensitive,
+    )
+    if (found.length === 0) return keyed
+    const name = String.raw`(?<![\w.-])(?:${found.map(escape).join('|')})`
+    // name=value, up to what ends a query parameter, a cookie or an item of a list
+    const assigned = new RegExp(String.raw`(${name}\s*=\s*)[^\s&;,"']+`, 'g')
+    // name: value. In code, an object echoed into action.log say, where the name follows a brace, a
+    // parenthesis or a comma, only to what ends the value, a quote's pair or the next comma, brace,
+    // bracket or parenthesis, so that the rest of the object stays. In a string, the text of a
+    // label in code say, from a quote that opens it, which no letter is before, to the quote that
+    // closes it. Anywhere else, a header in a line of the App's log say, to the end of the line.
+    // One pass, so that a value redacted once is not read again as a name
+    const labelled = new RegExp(
+      String.raw`([{(,]\s*${name}\s*:[ \t]*)(?:'[^'\r\n]*'|"[^"\r\n]*"|[^,})\r\n\]]*)` +
+        String.raw`|((?<!\w)(['"])(?:(?!\3)[^\\\r\n]|\\.)*?${name}\s*:[ \t]*)(?:(?!\3)[^\\\r\n]|\\.)*` +
+        String.raw`|(${name}\s*:[ \t]*)[^\r\n]*`,
+      'g',
+    )
+    return keyed
       .replace(assigned, `$1${REDACTED}`)
       .replace(
         labelled,
-        (_, code: string | undefined, line: string | undefined) => `${code ?? line}${REDACTED}`,
+        (_, code?: string, quoted?: string, _quote?: string, line?: string) =>
+          `${code ?? quoted ?? line}${REDACTED}`,
       )
+  }
 
   const json = (value: unknown): unknown => {
     if (typeof value === 'string') return text(value)

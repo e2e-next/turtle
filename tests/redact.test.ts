@@ -33,37 +33,66 @@ test("headers: the ones tunnel redacts, and any whose name has a sensitive word 
   )
 })
 
-test('a name is sensitive when it is a sensitive word, its separators aside, or ends in one, an id of one included, or when tunnel redacts it, as a header, a JSON key or a name in text; not when a word is merely inside it: author, authorId and tokens_left are things to assert on', () => {
+test('a name is sensitive by its words, split at camelCase, _, - and dots, in any case and either number: a strong word anywhere in it; a weak one last, an id aside, or before key, code or hash; a name in one case, whose words cannot be told apart, by how it ends; and one tunnel redacts. As a header, a JSON key or a name in text. Not author, authorId, tokens_left: things to assert on', () => {
   const sensitive = [
+    // A strong word, anywhere
+    'passwordConfirm',
+    'password_hash',
+    'newPassword',
+    'passwd',
+    'password2',
+    'secret_key',
+    'secretAccessKey',
+    'client_secret',
+    'Cookie',
+    'cookies',
+    'set-cookie',
+    'credential',
+    'credentials',
+    // A weak word last, an id aside
     'authorization',
     'Proxy-Authorization',
-    'Cookie',
-    'set-cookie',
     'token',
+    'tokens',
     'x-auth-token',
     'sessionToken',
     'access_token',
     'csrf-token',
     'appInstanceIdToken',
     'auth',
+    'x-goog-firebase-installations-auth',
     'X-Goog-Firebase-Installations-Auth',
-    'client_secret',
     'session',
-    'newPassword',
-    'passwd',
-    'x-api-key',
+    'apiKey',
     'ApiKey',
     'api_key',
+    'x-api-key',
     'requestSignature',
-    'credential',
-    'credentials',
     'session_id',
     'sessionId',
-    'SESSIONID',
     'token_ids',
+    // A weak word before key, code or hash
+    'session_key',
+    'auth_code',
+    // In one case
+    'SESSIONID',
+    'csrftoken',
+    // tunnel's
     'x-signed-id',
   ]
-  const plain = ['author', 'authorId', 'tokens_left', 'x-auth-user', 'content-type', 'x-app']
+  const plain = [
+    'author',
+    'authorId',
+    'tokens_left',
+    'x-auth-user',
+    'session_count',
+    'sort_key',
+    'cache_key',
+    'passport',
+    'keywords',
+    'content-type',
+    'x-app',
+  ]
   const redact = redaction(['x-signed-id'])
 
   for (const name of sensitive) {
@@ -195,4 +224,23 @@ test('a name and a colon inside code loses its value alone, to the comma, brace 
     'D OkHttpClient: Authorization: [REDACTED]',
   )
   assert.equal(redact.text('x-auth-token: a, b'), 'x-auth-token: [REDACTED]')
+})
+
+test("a name and a colon inside a string, the text of a label in echoed code or a matcher's message, loses its value to the string's closing quote, and the rest of the line stays; a quote after a letter, an apostrophe, opens no string", () => {
+  const redact = redaction()
+
+  assert.equal(
+    redact.text("expect(screen.getByText('Password: at least 8 characters')).toBeVisible()"),
+    "expect(screen.getByText('Password: [REDACTED]')).toBeVisible()",
+  )
+  assert.equal(
+    redact.text(
+      "getByText('Your password: it\\'s 8 or more').tap(): got \"Token: a b\" after 5 ms",
+    ),
+    'getByText(\'Your password: [REDACTED]\').tap(): got "Token: [REDACTED]" after 5 ms',
+  )
+  assert.equal(
+    redact.text("D Login: user's password: it's made-up"),
+    "D Login: user's password: [REDACTED]",
+  )
 })

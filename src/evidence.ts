@@ -56,6 +56,7 @@ export interface CaseFailure {
   /** A TurtleError's, or ASSERTION_FAILED for a matcher of Playwright's expect: null for any other
    *  error */
   code: ErrorCode | null
+  /** Redacted, as the code in action.log is: run.json, trace.md and the console have it from here */
   message: string
   /** A failed matcher's */
   tier0?: Tier0Failure
@@ -175,7 +176,8 @@ const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
  *  and nothing tells which field is the password's, so all of it goes; the field stays */
 const TYPED = /\.fill\('(?:[^'\\]|\\.)*'/g
 
-/** By turtle's own names: a case's code has no header tunnel names */
+/** By turtle's own names: a case's code has no header tunnel names, and a failure outside every
+ *  step, whose message is kept as well, has no tunnel to ask */
 const redact = redaction()
 
 /** An entry as the evidence keeps it: the code a case ran with its values evaluated is written
@@ -305,7 +307,7 @@ export class CaseEvidence {
     this.#failure ??= {
       step: step.n,
       code: errorCode(error),
-      message: error instanceof Error ? error.message : String(error),
+      message: redact.text(error instanceof Error ? error.message : String(error)),
       ...(entry?.tier0
         ? { tier0: entry.tier0 }
         : error instanceof TurtleError && isPlain(error.data) && { data: error.data }),
@@ -371,7 +373,7 @@ export class CaseEvidence {
     this.#failure ??= {
       step,
       code: error.code,
-      message: error.message,
+      message: redact.text(error.message),
       ...(isPlain(error.data) && { data: error.data }),
     }
   }
@@ -393,7 +395,11 @@ export class CaseEvidence {
       writeFileSync(join(this.dir, `step-${this.#threw}`, 'screenshot.png'), screenshot)
     }
     const md = this.#md
-    const outside: CaseFailure = { step: null, code: null, message: error?.message ?? '' }
+    const outside: CaseFailure = {
+      step: null,
+      code: null,
+      message: redact.text(error?.message ?? ''),
+    }
     const record: CaseRecord = {
       id: this.#id,
       title: md.title,

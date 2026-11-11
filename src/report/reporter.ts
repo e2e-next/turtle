@@ -23,6 +23,7 @@ import { deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
+import { redaction } from '../redact.ts'
 import { CASE } from '../test.ts'
 import { seconds, traceMd } from './trace.ts'
 import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
@@ -83,6 +84,10 @@ export interface RunRecord {
 const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, '')
 
 const errorText = (error: TestError | undefined) => plain(error?.message ?? error?.value ?? '')
+
+/** What redacts a message Playwright hands over, as the evidence redacts case.json's: here is where
+ *  turtle first keeps it, and run.json, trace.md and the console have it from here */
+const redact = redaction()
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
@@ -196,12 +201,13 @@ export default class TurtleReporter implements Reporter {
     const setup = process.env[SETUP_FAILURE]
     const failure = setup === undefined ? undefined : (JSON.parse(setup) as RunError)
     // The setup's failure, as Playwright writes an error: its name, then its message
-    const entry =
+    const found =
       failure !== undefined && message === `TurtleError: ${failure.message}`
         ? failure
         : { code: codeOf(null, message), message }
+    const entry = { ...found, message: redact.text(found.message) }
     this.#errors.push(entry)
-    this.#out.write(text([entry.code === null ? message : `${entry.code}: ${entry.message}`]))
+    this.#out.write(text([entry.code === null ? entry.message : `${entry.code}: ${entry.message}`]))
   }
 
   onStdOut(chunk: string | Buffer): void {
@@ -313,7 +319,7 @@ export default class TurtleReporter implements Reporter {
     const failure = own ?? {
       step: stoppedIn(result),
       code: null,
-      message: errorText(result.errors[0]),
+      message: redact.text(errorText(result.errors[0])),
     }
     const { cases } = this.#config.metadata.turtle as TurtleMetadata
     const md = id === undefined || failure.step === null ? undefined : readCase(cases, id)

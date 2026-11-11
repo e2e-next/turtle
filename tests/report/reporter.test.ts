@@ -639,6 +639,47 @@ test("a step a matcher of Playwright's expect failed, on a plain value, is ASSER
   assert.equal(run?.exitCode, 1)
 })
 
+test("a failure's message is redacted where turtle first keeps it, and run.json, trace.md and the console have it so: case.json's, from its evidence; Playwright's, for a case that left none there and outside every case", async () => {
+  const { root, runDir } = project()
+  const opened = 'cannot open app://login?token=made-up-token in the App'
+  const evidence = new CaseEvidence({
+    dir: join(runDir, 'DEMO-002', 'android-emu'),
+    id: 'DEMO-002',
+    project: 'android-emu',
+    md: parseCase(MDS['DEMO-002']!),
+  })
+  const sources = {
+    hook: { dumps: 0, dumpMs: 0, firstTree: null, lastTree: null },
+    logs: async () => '',
+    screenshot: async () => Buffer.from('png'),
+  }
+  await assert.rejects(
+    evidence.step(1, sources, async () => {
+      throw new Error(opened)
+    }),
+  )
+  evidence.end({ passed: false })
+
+  const { run, trace, out } = await report(
+    root,
+    runDir,
+    [
+      [declared('DEMO-002'), outcome('failed')],
+      [declared('DEMO-003'), outcome('failed', { errors: [{ message: `Error: ${opened}` }] })],
+    ],
+    { errors: [{ message: `Error: ${opened}` }] },
+  )
+
+  const redacted = 'cannot open app://login?token=[REDACTED] in the App'
+  assert.deepEqual(
+    [...(run?.cases ?? []).map(({ failure }) => failure?.message), run?.errors[0]?.message],
+    [redacted, `Error: ${redacted}`, `Error: ${redacted}`],
+  )
+  for (const written of [JSON.stringify(run), trace, out]) {
+    assert.doesNotMatch(written ?? '', /made-up/)
+  }
+})
+
 test("the run's setup that finds no tunnel is exit code 4: Playwright hands its error on as text, and its code and hint come from net-setup", async () => {
   const { root, runDir } = project()
   const nowhere = 'http://127.0.0.1:9'
