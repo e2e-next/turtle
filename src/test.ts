@@ -255,7 +255,9 @@ const playwright = mobilewright.extend<Fixtures>({
           : pathInfo(runDir, dirname(testInfo.config.configFile!), {
               id,
               project,
-              ts: testInfo.file,
+              // Not testInfo.file, which is turtle's own module, where test.case called Playwright:
+              // the title path starts with the ts, from the project's testDir
+              ts: join(testInfo.project.testDir, testInfo.titlePath[0]!),
             })
       const evidence = new CaseEvidence({ dir: join(runDir, id, project), id, project, md, all })
       recording = evidence
