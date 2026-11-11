@@ -371,7 +371,7 @@ test('tunnel failing to reach a server is the environment, whichever rule sent t
   assert.notEqual(category(triage(MISMATCH, stepDir({ net: [gateway] }))), 'environment')
 })
 
-test("a crash in the App's log is the App's, APP_CRASHED, which CI retries (A§7.7): with the exception it died of, or a native crash's signal", () => {
+test("a crash in the App's log is the App's, APP_CRASHED, which CI does not retry (A§7.7): with the exception it died of, or a native crash's signal", () => {
   const result = triage(MISMATCH, stepDir({ logs: CRASH }))
   assert.equal(result.category, 'app')
   assert.equal(result.code, 'APP_CRASHED')
@@ -524,24 +524,33 @@ test("a permission prompt in front is a dialog, not the App gone, though its pac
   assert.match(left.reason, /App 退到了后台/)
 })
 
-test("the system's dialog for an App that is not responding, or keeps stopping, is the App's, APP_CRASHED, which CI retries, whatever failed with it: never an entry for the registry, which would close every freeze to come. Its aerr_ ids tell it in any language, its English title without them; a crash in the log is why before it", () => {
+test("the system's dialog for an App that is not responding is APP_NOT_RESPONDING, which CI retries, and the one for an App that keeps stopping is APP_CRASHED, which it does not: both the App's, whatever failed with them, and never an entry for the registry, which would close every freeze and crash to come. The ANR dialog's own button, aerr_wait, tells it in any language, its English title without ids; a crash in the log is why before either", () => {
   const anr = (after: string[], failure: Failure = notFound("getByTestId('tab_delta')")) =>
     triage(failure, stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...after] }))
 
   assert.deepEqual(anr(ANR_DIALOG), {
     category: 'app',
     reason:
-      '这一步结束时屏幕上是系统报 App 无响应或屡次停止运行的弹窗（tree.after.txt）：' +
+      '这一步结束时屏幕上是系统报 App 无响应的弹窗（tree.after.txt）：' +
       '标题 "Demo isn\'t responding"，按钮 "Close app"、"Wait"；' +
-      '可能是 App 卡住或崩溃了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死和崩溃就都被藏起来了',
+      '可能是 App 卡住了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死就都被藏起来了',
     patch: null,
-    code: 'APP_CRASHED',
+    code: 'APP_NOT_RESPONDING',
   })
   const stopping = ANR_DIALOG.map((line) =>
     line
       .replace("isn't responding", 'keeps stopping')
       .replace('"Wait" id=aerr_wait', '"App info" id=aerr_app_info'),
   )
+  assert.deepEqual(anr(stopping), {
+    category: 'app',
+    reason:
+      '这一步结束时屏幕上是系统报 App 屡次停止运行的弹窗（tree.after.txt）：' +
+      '标题 "Demo keeps stopping"，按钮 "Close app"、"App info"；' +
+      'App 崩溃了，不要登记它：登记表关掉它，以后的崩溃就都被藏起来了',
+    patch: null,
+    code: 'APP_CRASHED',
+  })
   const chinese = ANR_DIALOG.map((line) =>
     line
       .replace('"Demo isn\'t responding"', '"Demo 没有响应"')
@@ -549,17 +558,15 @@ test("the system's dialog for an App that is not responding, or keeps stopping, 
       .replace('"Wait"', '"等待"'),
   )
   const titled = ANR_DIALOG.map((line) => line.replace(/ id=aerr_\w+/, ''))
-  for (const [name, verdict] of Object.entries({
-    stopping: anr(stopping),
-    chinese: anr(chinese),
-    titled: anr(titled),
-    mismatch: anr(ANR_DIALOG, MISMATCH),
-  })) {
-    assert.deepEqual(
-      [verdict.category, verdict.code, verdict.patch],
-      ['app', 'APP_CRASHED', null],
-      name,
-    )
+  const stoppingTitled = stopping.map((line) => line.replace(/ id=aerr_\w+/, ''))
+  for (const [name, verdict, code] of [
+    ['chinese', anr(chinese), 'APP_NOT_RESPONDING'],
+    ['titled', anr(titled), 'APP_NOT_RESPONDING'],
+    ['mismatch', anr(ANR_DIALOG, MISMATCH), 'APP_NOT_RESPONDING'],
+    ['stopping, titled', anr(stoppingTitled), 'APP_CRASHED'],
+    ['stopping, mismatch', anr(stopping, MISMATCH), 'APP_CRASHED'],
+  ] as const) {
+    assert.deepEqual([verdict.category, verdict.code, verdict.patch], ['app', code, null], name)
   }
 
   const crashed = triage(

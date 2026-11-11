@@ -444,7 +444,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the `net.adminUrl` of `turtle.config.ts`, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach` | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
-| `APP_CRASHED` | 4 | The App's process died during the step: `logs.txt` of the step's evidence has the crash. Or the system's dialog that the App isn't responding or keeps stopping was on the screen when the step ended: the process may still be alive, and `logs.txt` may say nothing | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze and crash to come. CI retries it once, as it does the environment |
+| `APP_CRASHED` | 1 | The App's process died during the step: `logs.txt` of the step's evidence has the crash. Or the system's dialog that the App keeps stopping was on the screen when the step ended | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every crash to come. CI does not retry it: a crash is a failure, as an assertion's is |
+| `APP_NOT_RESPONDING` | 4 | The system's dialog that the App isn't responding (its buttons `aerr_close` and `aerr_wait`) was on the screen when the step ended: the App froze, or the device is too slow for it. The process may still be alive, and `logs.txt` may say nothing | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze to come. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint |
@@ -465,9 +466,9 @@ When `turtle run` fails:
    (`建议补丁`); and the command that reproduces it (`复现`).
 2. **The classification** is one of four:
    - **App**: the App did what the md says it must not: it crashed, or the system's dialog says
-     it isn't responding or keeps stopping (both `APP_CRASHED`, and that dialog never goes in the
-     registry); it left the foreground, with no dialog on the screen; or its real backend
-     answered 5xx. Report it; fix nothing in the ts.
+     it keeps stopping (`APP_CRASHED`, exit 1), or that it isn't responding (`APP_NOT_RESPONDING`,
+     exit 4), and neither dialog ever goes in the registry; it left the foreground, with no dialog
+     on the screen; or its real backend answered 5xx. Report it; fix nothing in the ts.
    - **测试, the test**: the ts's own: a locator that finds nothing while a node like it that can
      take its place is there (of its role, checkable for `toBeChecked`, a text field for `fill`
      and `clear`; the patch names it), a dialog the registry does not know, a permission prompt
@@ -613,7 +614,8 @@ export const interrupts: Interrupt[] = [
   person asks you to: every case shares it.
 - **Never an entry for the system's dialog that the App isn't responding or keeps stopping**, whose
   buttons' testIDs start with `aerr_`: never suggest one, never add one. That dialog is the App's
-  failure, `APP_CRASHED`, and an entry would close every freeze and crash to come.
+  failure, `APP_NOT_RESPONDING` or `APP_CRASHED`, and an entry would close every freeze and crash
+  to come.
 - **Android's permission prompt**: the `interrupts.ts` that `init` writes has an entry for it,
   commented out, which taps the prompt's deny button. When the App asks for a permission as it
   starts, and the case is neither about that permission nor needs it granted, suggest enabling

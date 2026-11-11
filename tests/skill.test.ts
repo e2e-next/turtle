@@ -151,6 +151,7 @@ test('each row of the Errors table names codes of errors.ts with their exit code
     'TUNNEL_UNREACHABLE',
     'UNMATCHED_REQUEST',
     'APP_CRASHED',
+    'APP_NOT_RESPONDING',
     'CASE_NOT_FOUND',
     'SYNC_DRIFT',
     'SYNC_UNLOCKED',

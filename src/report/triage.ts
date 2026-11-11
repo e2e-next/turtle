@@ -5,8 +5,9 @@
 // it changes no test and opens no PR. One rule reads less than A§5.7 has it: an unmatched request
 // is the environment's only when the failure is about that request, since an App polls endpoints
 // nobody recorded, in every step. A crash comes first: whatever failed with it, the App died, which
-// is APP_CRASHED, retried as the environment is (A§7.7). So is the system's dialog for an App that
-// is not responding or keeps stopping, which is never for the registry. Another App in front is
+// is APP_CRASHED, a failure CI does not retry (A§7.7). So is the system's dialog for an App that
+// keeps stopping; the one for an App not responding is APP_NOT_RESPONDING, which CI retries, since
+// a device too slow for the App shows it too. Neither is ever for the registry. Another App in front is
 // the App's on a screen with no dialog: a dialog is often another package's, a permission prompt.
 // A dialog that came up decides a failure that found nothing, and not one about the dialog itself,
 // which the step opened and looked into. In a step that launched the App first, one on the first
@@ -33,7 +34,8 @@ export interface Triage {
   /** Code to copy, where the test is at fault: the locator for a node like the one not found, or
    *  an entry for the interrupt registry. null for none */
   patch: string | null
-  /** For a failure CI retries, exit code 4: the environment's code, or APP_CRASHED */
+  /** The code the evidence gives the failure: the environment's or APP_NOT_RESPONDING, which CI
+   *  retries, exit code 4; APP_CRASHED, exit code 1 */
   code?: ErrorCode
 }
 
@@ -306,10 +308,19 @@ const signature = ({ node, texts, buttons }: Dialog) =>
 
 /** The system's dialog for an App that is not responding or keeps stopping, AOSP's
  *  AppNotRespondingDialog and AppErrorDialog: by the aerr_ ids of their buttons, which no language
- *  changes, else by the English title */
-const systemError = ({ node, texts }: Dialog) =>
-  preorder([node]).some(({ identifier }) => identifier?.startsWith('aerr_')) ||
-  / (isn't responding|keeps stopping)$/.test(texts[0]?.text ?? '')
+ *  changes, else by the English title. Only the ANR dialog has aerr_wait, as T23's on Android 15
+ *  showed. Undefined for any other dialog */
+function systemError({ node, texts }: Dialog): 'anr' | 'crash' | undefined {
+  const ids = preorder([node]).flatMap(({ identifier }) =>
+    identifier?.startsWith('aerr_') ? [identifier] : [],
+  )
+  const title = texts[0]?.text ?? ''
+  if (ids.includes('aerr_wait') || (ids.length === 0 && / isn't responding$/.test(title))) {
+    return 'anr'
+  }
+  if (ids.length > 0 || / keeps stopping$/.test(title)) return 'crash'
+  return undefined
+}
 
 /** The words of a button that turns a dialog down */
 const DECLINE =
@@ -567,16 +578,25 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
 
   // The App
   const dialogs = after === undefined ? [] : dialogsIn(after)
-  // The system's dialog for an App not responding or crashed: the App's, or a device too slow for
-  // it. An entry for it in the registry would close each one to come, and hide the freeze
-  const error = dialogs.find(systemError)
-  if (error !== undefined) {
-    return verdict(
-      'app',
-      `这一步结束时屏幕上是系统报 App 无响应或屡次停止运行的弹窗（tree.after.txt）：${dialogText(error)}；可能是 App 卡住或崩溃了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死和崩溃就都被藏起来了`,
-      null,
-      'APP_CRASHED',
-    )
+  // The system's dialog for an App not responding, which may be a device too slow for it, or for
+  // one that crashed. An entry for it in the registry would close each one to come, and hide them
+  for (const dialog of dialogs) {
+    const kind = systemError(dialog)
+    if (kind === undefined) continue
+    const said = `这一步结束时屏幕上是系统报 App ${kind === 'anr' ? '无响应' : '屡次停止运行'}的弹窗（tree.after.txt）：${dialogText(dialog)}；`
+    return kind === 'anr'
+      ? verdict(
+          'app',
+          `${said}可能是 App 卡住了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死就都被藏起来了`,
+          null,
+          'APP_NOT_RESPONDING',
+        )
+      : verdict(
+          'app',
+          `${said}App 崩溃了，不要登记它：登记表关掉它，以后的崩溃就都被藏起来了`,
+          null,
+          'APP_CRASHED',
+        )
   }
   // With a dialog up, the device may say its package is in front, a permission prompt's in the
   // App's task: the rules for dialogs decide
@@ -698,8 +718,8 @@ export const stepDirOf = (runDir: string, dir: string, step: number | null): str
   step === null ? undefined : join(runDir, dir, `step-${step}`)
 
 /** A§7.7, the first that holds: 4 for a failure CI retries, outside every case or one triage gave a
- *  code to, the environment's or a crash; 3 for a case its timeout stopped; 1 for any other
- *  failure. `status` is Playwright's */
+ *  code to, the environment's or an App not responding; 3 for a case its timeout stopped; 1 for
+ *  any other failure, a crash among them. `status` is Playwright's */
 export function exitCodeOf(
   cases: CaseEntry[],
   errors: RunError[],

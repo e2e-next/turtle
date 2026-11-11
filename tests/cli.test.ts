@@ -387,6 +387,7 @@ test('every error code has the exit code of its category', () => {
     AMBIGUOUS_LOCATOR: 1,
     STEP_MISMATCH: 1,
     INTERRUPT_LOOP: 1,
+    APP_CRASHED: 1,
 
     USAGE: 2,
     CONFIG_INVALID: 2,
@@ -400,7 +401,7 @@ test('every error code has the exit code of its category', () => {
     DEVICE_NOT_READY: 4,
     TUNNEL_UNREACHABLE: 4,
     UNMATCHED_REQUEST: 4,
-    APP_CRASHED: 4,
+    APP_NOT_RESPONDING: 4,
 
     SYNC_DRIFT: 5,
     SYNC_UNLOCKED: 5,

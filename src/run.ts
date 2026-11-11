@@ -125,11 +125,11 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
     where.length > 0
       ? `${where.length} of ${run.cases.length} cases failed: ${where.join(', ')}`
       : `the run failed outside its cases: ${error?.message ?? 'Playwright stopped it'}`
-  const retried = [
+  const made = [
     ...run.errors.map(({ code }) => code),
     ...run.cases.map(({ failure }) => failure?.triage.code ?? null),
-  ].find((code) => code !== null && EXIT_CODES[code] === 4)
-  const code = run.exitCode === 4 ? (retried ?? 'ASSERTION_FAILED') : 'ASSERTION_FAILED'
+  ].find((code) => code !== null && EXIT_CODES[code] === run.exitCode)
+  const code = run.exitCode === 3 ? 'ASSERTION_FAILED' : (made ?? 'ASSERTION_FAILED')
   const trace = `trace.md has each failure, step by step: ${relative(cwd, data.trace)}`
   return new TurtleError(code, message, {
     // An error outside every case, the setup's say, knows best what to do about it

@@ -828,7 +828,7 @@ test("Mobilewright's test fixture finding no device the project names, or none i
   }
 })
 
-test("an App that did not come to the foreground is left to triage: with a crash in its log it is APP_CRASHED, the App's, and without one DEVICE_NOT_READY; exit code 4 either way", async () => {
+test("an App that did not come to the foreground is left to triage: with a crash in its log it is APP_CRASHED, the App's, exit code 1, and without one DEVICE_NOT_READY, exit code 4", async () => {
   const launched = (logs: string) => {
     const { root, runDir } = project()
     caseJson(runDir, {
@@ -858,7 +858,7 @@ test("an App that did not come to the foreground is left to triage: with a crash
   const failure = crashed.run?.cases[0]?.failure
   assert.deepEqual(
     [failure?.code, failure?.triage.category, failure?.triage.code, crashed.run?.exitCode],
-    [null, 'app', 'APP_CRASHED', 4],
+    [null, 'app', 'APP_CRASHED', 1],
   )
 
   const quiet = await launched('11-10 01:30:00.100  4242  4242 D Demo: started\n')

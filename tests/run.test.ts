@@ -548,10 +548,14 @@ test("exit code 4 has the environment's code: the one triage gave a case's failu
   const [failure] = (tunnelDown.data as { failures: { code: string; category: string }[] }).failures
   assert.deepEqual([failure?.code, failure?.category], ['ASSERTION_FAILED', 'environment'])
 
-  // A crash is the App's, and CI retries it all the same (A§7.7)
+  // A crash is the App's, a failure as an assertion's, which CI does not retry; an App not
+  // responding may be a device too slow for it, which CI retries (A§7.7)
   const crashed = [triagedAs('DEMO-001', null, 'app', 'APP_CRASHED')]
-  const crash = await thrown(runFaked({ all: true }, { report: report(crashed, { exitCode: 4 }) }))
-  assert.deepEqual([crash.code, crash.exitCode], ['APP_CRASHED', 4])
+  const crash = await thrown(runFaked({ all: true }, { report: report(crashed, { exitCode: 1 }) }))
+  assert.deepEqual([crash.code, crash.exitCode], ['APP_CRASHED', 1])
+  const frozen = [triagedAs('DEMO-001', 'ASSERTION_FAILED', 'app', 'APP_NOT_RESPONDING')]
+  const anr = await thrown(runFaked({ all: true }, { report: report(frozen, { exitCode: 4 }) }))
+  assert.deepEqual([anr.code, anr.exitCode], ['APP_NOT_RESPONDING', 4])
 
   const errors = [
     {

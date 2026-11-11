@@ -13,6 +13,8 @@ export const EXIT_CODES = {
   AMBIGUOUS_LOCATOR: 1,
   STEP_MISMATCH: 1,
   INTERRUPT_LOOP: 1,
+  /** The App died: its failure, as an assertion's is, which a retry would only hide */
+  APP_CRASHED: 1,
 
   // The call cannot work as made, which is why these stay out of the 4 that CI retries
   USAGE: 2,
@@ -24,11 +26,12 @@ export const EXIT_CODES = {
   JUDGE_UNAVAILABLE: 2,
   NO_EXECUTOR: 2,
 
-  // The environment or the App: CI retries these once
+  // The environment, or an App not responding, which may be a device too slow for it: CI retries
+  // these once
   DEVICE_NOT_READY: 4,
   TUNNEL_UNREACHABLE: 4,
   UNMATCHED_REQUEST: 4,
-  APP_CRASHED: 4,
+  APP_NOT_RESPONDING: 4,
 
   // md and ts disagree or md is malformed: these block the case pipeline
   SYNC_DRIFT: 5,
