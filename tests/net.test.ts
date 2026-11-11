@@ -946,7 +946,7 @@ test('a network matcher logs itself to the step under way as the case writes it,
 
 // ---- The scenarios of the bench cases, which a session applies for each translation
 
-const BENCH = new URL('../docs/tasks/stage-1-skill-cli/bench-cases/', import.meta.url)
+const BENCH = new URL('../docs/tasks/task-done/stage-1-skill-cli/bench-cases/', import.meta.url)
 
 test(
   'every scenario of the bench cases applies, and restore takes it all back',
