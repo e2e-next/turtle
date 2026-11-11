@@ -269,6 +269,13 @@ function checkCase(id: string, project: Project): CaseSync {
   }
 }
 
+/** Whether a ts that does not parse, and so declares no case anyone can tell, may be the case
+ *  `id`'s: its source has the id in quotes, as test.case takes it */
+function namesId({ tss }: Project, file: string | null, id: string): boolean {
+  const source = tss.find((ts) => ts.file === file)?.source ?? ''
+  return ["'", '"', '`'].some((quote) => source.includes(`${quote}${id}${quote}`))
+}
+
 /** Every case, by id, and then each ts that does not parse */
 function checkAll(project: Project): CaseSync[] {
   const declared = project.tss.flatMap(({ bound }) => bound.cases.map(({ id }) => id))
@@ -427,14 +434,9 @@ export async function sync(
   if (args.length > 1) throw usage('sync --accept takes one id at most')
   const project = await loadProject(cwd)
   const [id] = args
-  /** Whether a ts that does not parse, and so declares no case anyone can tell, may be this one's:
-   *  its source has the id in quotes, as test.case takes it */
-  const namesId = (file: string | null) => {
-    const source = project.tss.find((ts) => ts.file === file)?.source ?? ''
-    return ["'", '"', '`'].some((quote) => source.includes(`${quote}${id}${quote}`))
-  }
   const found = checkAll(project).filter(
-    (entry) => id === undefined || entry.id === id || (entry.id === null && namesId(entry.ts)),
+    (entry) =>
+      id === undefined || entry.id === id || (entry.id === null && namesId(project, entry.ts, id)),
   )
   if (id !== undefined && found.length === 0) {
     throw new TurtleError('CASE_NOT_FOUND', `no md and no ts of ${id}`, {
@@ -501,4 +503,14 @@ export async function syncStates(
   return new Map(
     found.flatMap(({ id, state, ts }) => (id === null ? [] : [[id, { state, ts }] as const])),
   )
+}
+
+/** Why the case `id` has no ts, where a ts that may be its own does not parse: the problem sync
+ *  --check reports at the line the parser names. turtle run says it in place of "no ts" */
+export async function unparsedTs(cwd: string, id: string): Promise<Problem | undefined> {
+  const project = await loadProject(cwd)
+  const found = checkAll(project).find(
+    (entry) => entry.id === null && namesId(project, entry.ts, id),
+  )
+  return found?.problems[0]
 }

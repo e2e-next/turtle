@@ -188,10 +188,20 @@ export async function run(
   const config = await loadConfig(cwd)
   // As the files are when the run starts: the reporter marks a case whose ts is behind its md, and
   // runs it all the same. sync reads ts with Babel, which only this command waits for
-  const { syncStates } = await import('./case/sync.ts')
+  const { syncStates, unparsedTs } = await import('./case/sync.ts')
   const found = await syncStates(cwd)
   // Playwright finds no test for an md not translated yet, and fails with 1, as a failed case would
   if (options.case !== undefined && (found.get(options.case)?.ts ?? null) === null) {
+    // A ts that does not parse declares no case either: a ts to fix, as sync --check says, not one
+    // to write
+    const unparsed = await unparsedTs(cwd, options.case)
+    if (unparsed !== undefined) {
+      const { file, line, message } = unparsed
+      throw new TurtleError('SYNC_DRIFT', `${file}:${line}: ${message}`, {
+        hint: 'Fix the ts at that line first: turtle sync --check lists each ts that does not parse',
+        data: { case: options.case, file, line },
+      })
+    }
     throw new TurtleError('CASE_NOT_FOUND', `no ts declares test.case('${options.case}')`, {
       hint: 'Translate its md into a ts first: turtle sync --check lists each case and its ts',
       data: { case: options.case },

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileS
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
+import { type CaseSync, sync } from '../src/case/sync.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import { type Launch, type RunOptions, run } from '../src/run.ts'
@@ -220,6 +221,44 @@ test('--case of an md no ts declares yet is CASE_NOT_FOUND, exit code 2, before 
     assert.deepEqual(launched, [])
   }
   assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'turtle.config.ts'])
+})
+
+test("--case of a case whose ts does not parse is SYNC_DRIFT, exit code 5, before anything starts: the ts, the line and the parser's message, as sync --check gives them; not that the case has no ts", async () => {
+  const file = 'tests/DEMO-001.test.ts'
+  const cwd = project({
+    'cases/DEMO-001.md': '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n',
+    // A { too many
+    [file]: [
+      "import { test } from 'turtle-use'",
+      "test.case('DEMO-001', async ({ app, step }) => {",
+      '  await step(1, async () => {',
+      '  {',
+      '    await app.launch()',
+      '  })',
+      '})',
+      '',
+    ].join('\n'),
+  })
+  const launched: unknown[] = []
+  const launch: Launch = (...args) => launched.push(args)
+
+  const error = await thrown(run({ case: 'DEMO-001' }, { launch, json: false, cwd }))
+
+  const checked = await thrown(sync([], { check: true }, { cwd }))
+  const [parse] = (checked.data as { cases: CaseSync[] }).cases
+    .flatMap(({ problems }) => problems)
+    .filter(({ rule }) => rule === 'ts-parse')
+  assert.deepEqual([parse?.file, parse?.code], [file, 'SYNC_DRIFT'])
+  assert.match(parse!.message, /^the ts does not parse: Unexpected token/)
+  assert.deepEqual([error.code, EXIT_CODES[error.code]], ['SYNC_DRIFT', 5])
+  assert.equal(error.message, `${file}:${parse!.line}: ${parse!.message}`)
+  assert.deepEqual(error.data, { case: 'DEMO-001', file, line: parse!.line })
+  assert.deepEqual(launched, [])
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'tests', 'turtle.config.ts'])
+
+  // A ts that does not parse is one case's: of another, whose id it does not name, there is no ts
+  const other = await thrown(run({ case: 'DEMO-002' }, { launch, json: false, cwd }))
+  assert.equal(other.code, 'CASE_NOT_FOUND')
 })
 
 test('a run that starts in the same second as one before gets a directory of its own', async () => {

@@ -9,6 +9,8 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
+import type { TurtleError } from '../src/errors.ts'
+import { loadConfig } from '../src/load-config.ts'
 
 const template = (name: string) =>
   readFileSync(new URL(`../assets/templates/${name}`, import.meta.url), 'utf8')
@@ -163,6 +165,35 @@ test("--codex: the same Skill in .agents/skills, the line in AGENTS.md, and mobi
   assert.match(out, /^created \.codex\/config\.toml$/m)
   assert.match(out, /only in a project it trusts/)
   assert.equal(existsSync(join(cwd, '.claude')), false)
+})
+
+test('beside a package.json that says "type": "commonjs", as npm 11\'s npm init -y writes it, init says what loading turtle.config.ts will say, to set "type": "module", before the next step; and leaves package.json as it is', async () => {
+  const cwd = empty()
+  const pkg = '{\n  "name": "app",\n  "version": "1.0.0",\n  "type": "commonjs"\n}\n'
+  writeFileSync(join(cwd, 'package.json'), pkg)
+
+  const { code, out } = await turtle(cwd, 'init')
+
+  assert.equal(code, 0)
+  assert.equal(read(cwd, 'package.json'), pkg)
+  const { hint } = await loadConfig(cwd).then(
+    () => assert.fail('turtle.config.ts loaded'),
+    (error: TurtleError) => error,
+  )
+  assert.match(hint ?? '', /set "type": "module"/)
+  const lines = out.trimEnd().split('\n')
+  assert.equal(lines.at(-2), hint)
+  assert.match(lines.at(-1)!, /^Next: /)
+
+  for (const other of ['{ "type": "module" }\n', '{ "private": true }\n', 'no JSON\n']) {
+    const dir = empty()
+    writeFileSync(join(dir, 'package.json'), other)
+
+    const again = await turtle(dir, 'init')
+
+    assert.equal(again.code, 0, other)
+    assert.doesNotMatch(again.out, /commonjs/, other)
+  }
 })
 
 test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment", () => {

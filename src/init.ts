@@ -5,6 +5,7 @@
 // was copied from (spec, revision 7). A file there already stays as it is: init says it skipped it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { commonjsHint } from './load-config.ts'
 
 /** What the command ends with, as cli.ts prints it */
 interface Output {
@@ -109,6 +110,9 @@ export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): 
         'device, only in a project it trusts: trust this one when Codex asks',
     )
   }
+  // What every command that reads turtle.config.ts would fail with, said before the first
+  const commonjs = commonjsHint(cwd)
+  if (commonjs !== undefined) lines.push(commonjs)
   lines.push(
     'Next: change the project in turtle.config.ts to your device and App, then run npx turtle doctor',
   )

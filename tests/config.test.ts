@@ -3,7 +3,7 @@
 // CONFIG_INVALID. Paths resolve against the directory the tests run in, as they do against the one
 // turtle runs in.
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -239,10 +239,10 @@ test('a project without its device or its bundleId is CONFIG_INVALID, which name
 })
 
 /** A directory of its own with this turtle.config.ts, which imports turtle's defineConfig from the
- *  source, where a project's would import it from turtle-use */
-function configDir(source: string): string {
+ *  source, where a project's would import it from turtle-use, and a package.json of the type given */
+function configDir(source: string, type = 'module'): string {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-config-'))
-  writeFileSync(join(dir, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(join(dir, 'package.json'), `{ "type": "${type}" }\n`)
   writeFileSync(join(dir, 'turtle.config.ts'), source)
   return dir
 }
@@ -294,6 +294,30 @@ test('a turtle.config.ts Node cannot load is CONFIG_INVALID that says why, and w
       assert.match(error.hint ?? '', advice)
     }
   }
+})
+
+test('a turtle.config.ts under a package.json that says "type": "commonjs", as npm 11\'s npm init -y writes it, is CONFIG_INVALID whose hint names that package.json and says to set "type": "module"', async () => {
+  const sources = [
+    `import { defineConfig } from '${CONFIG_TS}'\nexport default defineConfig({ projects: [${PROJECT_TS}] })\n`,
+    // An export alone fails as well
+    'export default {}\n',
+  ]
+  for (const source of sources) {
+    const error = await invalid(configDir(source, 'commonjs'))
+
+    assert.match(error.message, /^cannot load turtle\.config\.ts: /)
+    assert.match(
+      error.hint ?? '',
+      /^package\.json says "type": "commonjs", .*: set "type": "module" in it/,
+    )
+  }
+
+  // The package.json Node goes by is the nearest: above, where there is none beside
+  const root = configDir('', 'commonjs')
+  mkdirSync(join(root, 'e2e'))
+  writeFileSync(join(root, 'e2e', 'turtle.config.ts'), sources[0]!)
+  const above = await invalid(join(root, 'e2e'))
+  assert.match(above.hint ?? '', /^\.\.\/package\.json says "type": "commonjs", /)
 })
 
 test('a turtle.config.ts without a default export is CONFIG_INVALID', async () => {

@@ -628,6 +628,50 @@ test('turtle run with no device of the project online is DEVICE_NOT_READY before
   assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
 })
 
+test('turtle run whose mobilecli cannot list the devices is DEVICE_NOT_READY before it starts anything, with what mobilecli said in data.error, as doctor has it: not that no device is online', async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false)
+  const failing = (said: string) => (): Driver =>
+    ({
+      listDevices: async () => {
+        throw new Error(said)
+      },
+    }) as unknown as Driver
+  // Codex's sandbox, which keeps mobilecli out of ~/.mobilecli; and no mobilecli at all
+  const sandboxed = [
+    'Command failed: /m/mobilecli-darwin-arm64 devices',
+    'claim spawn lock: mkdir /Users/ada/.mobilecli/spawn.lock: operation not permitted',
+    '',
+  ].join('\n')
+  const missing =
+    'mobilecli binary not found at /m/mobilecli-darwin-arm64. Please reinstall mobilecli.'
+
+  for (const [said, message, hint] of [
+    [sandboxed, 'mobilecli cannot write its state directory', /~\/\.mobilecli/],
+    [missing, `mobilecli cannot list the devices: ${missing}`, /turtle doctor/],
+  ] as const) {
+    const driver = failing(said)
+    await assert.rejects(
+      run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver }),
+      (error) => {
+        assert.ok(error instanceof TurtleError, String(error))
+        assert.deepEqual(
+          [error.code, error.message, error.data],
+          ['DEVICE_NOT_READY', message, { error: said }],
+        )
+        assert.match(error.hint ?? '', hint)
+        return true
+      },
+    )
+    assert.equal(row(await examine(deps(cwd, { driver })), 'device').detail, message)
+  }
+  assert.deepEqual(launched, [])
+})
+
 test("turtle run checks the device's language before it starts anything: another than the project's locale is DEVICE_NOT_READY, which says both; one adb cannot read leaves the run to say what is wrong", async () => {
   const launched: unknown[] = []
   const launch = () => {

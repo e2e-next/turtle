@@ -454,7 +454,19 @@ export async function assertDevicesReady(
     ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
   )
   if (projects.length === 0) return
-  const listed = await listDevices('android', driver?.()).catch(() => [])
+  // As doctor's device check has it: a listing that failed says nothing of the devices, and what
+  // mobilecli said, in data.error, tells a sandbox that keeps it out from no mobilecli at all
+  const hint = 'mobilecli devices lists the devices it sees. turtle doctor checks the rest'
+  const listed = await listDevices('android', driver?.()).catch((error) => {
+    const said = (error as Error).message
+    throw (
+      deviceNotReady(error, hint) ??
+      new TurtleError('DEVICE_NOT_READY', `mobilecli cannot list the devices: ${said}`, {
+        hint,
+        data: { error: said },
+      })
+    )
+  })
   const online = (each: LoadedConfig['projects'][number]) => {
     try {
       return deviceOf(listed, each)
