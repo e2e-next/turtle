@@ -1,53 +1,339 @@
 [
-  { "type": "android.widget.FrameLayout", "identifier": "com.android.systemui:id/status_bar_container", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 0, "width": 1080, "height": 74 }, "children": [
-    { "type": "android.widget.TextView", "identifier": "com.android.systemui:id/clock", "text": "9:41", "label": "9:41 AM", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 45, "width": 104, "height": 29 }, "children": [] },
-    { "type": "android.widget.ImageView", "label": "Android System notification", "isVisible": true, "isEnabled": true, "bounds": { "x": 167, "y": 1, "width": 58, "height": 73 }, "children": [] }
-  ] },
-  { "type": "android.widget.LinearLayout", "identifier": "com.example:id/action_bar_root", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 }, "children": [
-    { "type": "android.widget.FrameLayout", "identifier": "android:id/content", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 74, "width": 1080, "height": 2326 }, "children": [
-      { "type": "android.widget.RelativeLayout", "identifier": "com.example:id/top_bar", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 74, "width": 1080, "height": 126 }, "children": [
-        { "type": "android.widget.TextView", "identifier": "com.example:id/heading_text", "text": "Tab two", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 97, "width": 338, "height": 79 }, "children": [] },
-        { "type": "android.widget.ImageView", "identifier": "com.example:id/title_help", "label": "Learn more", "isVisible": true, "isEnabled": true, "bounds": { "x": 380, "y": 74, "width": 126, "height": 126 }, "children": [], "raw": { "clickable": true } }
-      ] },
-      { "type": "android.widget.FrameLayout", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 200, "width": 1080, "height": 1990 }, "children": [
-        { "type": "androidx.recyclerview.widget.RecyclerView", "identifier": "com.example:id/item_list", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 200, "width": 1080, "height": 600 }, "children": [
-          { "type": "android.widget.LinearLayout", "identifier": "com.example:id/row", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 200, "width": 1080, "height": 300 }, "children": [
-            { "type": "android.widget.TextView", "identifier": "com.example:id/name", "text": "Ada", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 240, "width": 400, "height": 60 }, "children": [] },
-            { "type": "android.widget.Button", "identifier": "com.example:id/message", "text": "Message", "isVisible": true, "isEnabled": true, "bounds": { "x": 780, "y": 230, "width": 258, "height": 120 }, "children": [], "raw": { "clickable": true } }
-          ], "raw": { "clickable": true } },
-          { "type": "android.widget.LinearLayout", "identifier": "com.example:id/row", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 500, "width": 1080, "height": 300 }, "children": [
-            { "type": "android.widget.TextView", "identifier": "com.example:id/name", "text": "Grace", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 540, "width": 400, "height": 60 }, "children": [] },
-            { "type": "android.widget.Button", "identifier": "com.example:id/message", "text": "Message", "isVisible": true, "isEnabled": true, "bounds": { "x": 780, "y": 530, "width": 258, "height": 120 }, "children": [], "raw": { "clickable": true } }
-          ], "raw": { "clickable": true } }
-        ] },
-        { "type": "android.widget.TextView", "text": "Banner text", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 840, "width": 996, "height": 60 }, "children": [] },
-        { "type": "android.widget.ImageButton", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 1000, "width": 157, "height": 157 }, "children": [], "raw": { "clickable": true } },
-        { "type": "android.widget.Button", "identifier": "com.example:id/button_a", "text": "Button A", "isVisible": true, "isEnabled": true, "bounds": { "x": 240, "y": 1000, "width": 300, "height": 157 }, "children": [], "raw": { "clickable": true } },
-        { "type": "android.widget.Button", "identifier": "com.example:id/undo", "text": "Undo", "isVisible": true, "isEnabled": false, "bounds": { "x": 580, "y": 1000, "width": 300, "height": 157 }, "children": [], "raw": { "clickable": true } },
-        { "type": "android.widget.TextView", "identifier": "com.example:id/hint", "text": "Swipe for more", "isVisible": false, "isEnabled": true, "bounds": { "x": 42, "y": 1200, "width": 996, "height": 60 }, "children": [] },
-        { "type": "android.widget.LinearLayout", "identifier": "com.example:id/empty_view", "isVisible": false, "isEnabled": true, "bounds": { "x": 0, "y": 1300, "width": 1080, "height": 400 }, "children": [
-          { "type": "android.widget.TextView", "text": "Nothing here yet", "isVisible": false, "isEnabled": true, "bounds": { "x": 42, "y": 1400, "width": 996, "height": 60 }, "children": [] }
-        ] }
-      ] },
-      { "type": "android.widget.FrameLayout", "identifier": "com.example:id/tab_bar", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 2190, "width": 1080, "height": 147 }, "children": [
-        { "type": "android.view.ViewGroup", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 2191, "width": 1080, "height": 146 }, "children": [
-          { "type": "android.view.ViewGroup", "identifier": "com.example:id/tab_one", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 2200, "width": 360, "height": 128 }, "children": [
-            { "type": "android.widget.ImageView", "identifier": "com.example:id/tab_icon", "isVisible": true, "isEnabled": true, "bounds": { "x": 148, "y": 2221, "width": 63, "height": 63 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_badge", "text": "1", "isVisible": true, "isEnabled": true, "bounds": { "x": 188, "y": 2209, "width": 50, "height": 51 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_text", "text": "Tab One", "isVisible": true, "isEnabled": true, "bounds": { "x": 110, "y": 2295, "width": 139, "height": 33 }, "children": [] }
-          ], "raw": { "clickable": true } },
-          { "type": "android.view.ViewGroup", "identifier": "com.example:id/tab_two", "isVisible": true, "isEnabled": true, "bounds": { "x": 360, "y": 2200, "width": 360, "height": 128 }, "children": [
-            { "type": "android.widget.ImageView", "identifier": "com.example:id/tab_icon", "isVisible": true, "isEnabled": true, "isSelected": true, "bounds": { "x": 508, "y": 2221, "width": 63, "height": 63 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_badge", "text": "7", "isVisible": true, "isEnabled": true, "bounds": { "x": 548, "y": 2209, "width": 50, "height": 51 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_text", "text": "Tab Two", "isVisible": true, "isEnabled": true, "bounds": { "x": 481, "y": 2295, "width": 117, "height": 33 }, "children": [] }
-          ], "raw": { "clickable": true } },
-          { "type": "android.view.ViewGroup", "identifier": "com.example:id/tab_three", "isVisible": true, "isEnabled": true, "bounds": { "x": 720, "y": 2200, "width": 360, "height": 128 }, "children": [
-            { "type": "android.widget.ImageView", "identifier": "com.example:id/tab_icon", "isVisible": true, "isEnabled": true, "bounds": { "x": 868, "y": 2221, "width": 63, "height": 63 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_badge", "text": "3", "isVisible": true, "isEnabled": true, "bounds": { "x": 908, "y": 2209, "width": 50, "height": 51 }, "children": [] },
-            { "type": "android.widget.TextView", "identifier": "com.example:id/tab_text", "text": "Tab Three", "isVisible": true, "isEnabled": true, "bounds": { "x": 863, "y": 2295, "width": 74, "height": 33 }, "children": [] }
-          ], "raw": { "clickable": true } }
-        ], "raw": { "clickable": true } }
-      ] }
-    ] }
-  ] }
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/status_bar_container",
+    "isVisible": true,
+    "isEnabled": true,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 74 },
+    "children": [
+      {
+        "type": "android.widget.TextView",
+        "identifier": "com.android.systemui:id/clock",
+        "text": "9:41",
+        "label": "9:41 AM",
+        "isVisible": true,
+        "isEnabled": true,
+        "bounds": { "x": 42, "y": 45, "width": 104, "height": 29 },
+        "children": []
+      },
+      {
+        "type": "android.widget.ImageView",
+        "label": "Android System notification",
+        "isVisible": true,
+        "isEnabled": true,
+        "bounds": { "x": 167, "y": 1, "width": 58, "height": 73 },
+        "children": []
+      }
+    ]
+  },
+  {
+    "type": "android.widget.LinearLayout",
+    "identifier": "com.example:id/action_bar_root",
+    "isVisible": true,
+    "isEnabled": true,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
+    "children": [
+      {
+        "type": "android.widget.FrameLayout",
+        "identifier": "android:id/content",
+        "isVisible": true,
+        "isEnabled": true,
+        "bounds": { "x": 0, "y": 74, "width": 1080, "height": 2326 },
+        "children": [
+          {
+            "type": "android.widget.RelativeLayout",
+            "identifier": "com.example:id/top_bar",
+            "isVisible": true,
+            "isEnabled": true,
+            "bounds": { "x": 0, "y": 74, "width": 1080, "height": 126 },
+            "children": [
+              {
+                "type": "android.widget.TextView",
+                "identifier": "com.example:id/heading_text",
+                "text": "Tab two",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 97, "width": 338, "height": 79 },
+                "children": []
+              },
+              {
+                "type": "android.widget.ImageView",
+                "identifier": "com.example:id/title_help",
+                "label": "Learn more",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 380, "y": 74, "width": 126, "height": 126 },
+                "children": [],
+                "raw": { "clickable": true }
+              }
+            ]
+          },
+          {
+            "type": "android.widget.FrameLayout",
+            "isVisible": true,
+            "isEnabled": true,
+            "bounds": { "x": 0, "y": 200, "width": 1080, "height": 1990 },
+            "children": [
+              {
+                "type": "androidx.recyclerview.widget.RecyclerView",
+                "identifier": "com.example:id/item_list",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 0, "y": 200, "width": 1080, "height": 600 },
+                "children": [
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "com.example:id/row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 0, "y": 200, "width": 1080, "height": 300 },
+                    "children": [
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/name",
+                        "text": "Ada",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 42, "y": 240, "width": 400, "height": 60 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.Button",
+                        "identifier": "com.example:id/message",
+                        "text": "Message",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 780, "y": 230, "width": 258, "height": 120 },
+                        "children": [],
+                        "raw": { "clickable": true }
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  },
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "com.example:id/row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 0, "y": 500, "width": 1080, "height": 300 },
+                    "children": [
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/name",
+                        "text": "Grace",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 42, "y": 540, "width": 400, "height": 60 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.Button",
+                        "identifier": "com.example:id/message",
+                        "text": "Message",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 780, "y": 530, "width": 258, "height": 120 },
+                        "children": [],
+                        "raw": { "clickable": true }
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  }
+                ]
+              },
+              {
+                "type": "android.widget.TextView",
+                "text": "Banner text",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 840, "width": 996, "height": 60 },
+                "children": []
+              },
+              {
+                "type": "android.widget.ImageButton",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 1000, "width": 157, "height": 157 },
+                "children": [],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.Button",
+                "identifier": "com.example:id/button_a",
+                "text": "Button A",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 240, "y": 1000, "width": 300, "height": 157 },
+                "children": [],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.Button",
+                "identifier": "com.example:id/undo",
+                "text": "Undo",
+                "isVisible": true,
+                "isEnabled": false,
+                "bounds": { "x": 580, "y": 1000, "width": 300, "height": 157 },
+                "children": [],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.TextView",
+                "identifier": "com.example:id/hint",
+                "text": "Swipe for more",
+                "isVisible": false,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 1200, "width": 996, "height": 60 },
+                "children": []
+              },
+              {
+                "type": "android.widget.LinearLayout",
+                "identifier": "com.example:id/empty_view",
+                "isVisible": false,
+                "isEnabled": true,
+                "bounds": { "x": 0, "y": 1300, "width": 1080, "height": 400 },
+                "children": [
+                  {
+                    "type": "android.widget.TextView",
+                    "text": "Nothing here yet",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "bounds": { "x": 42, "y": 1400, "width": 996, "height": 60 },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "android.widget.FrameLayout",
+            "identifier": "com.example:id/tab_bar",
+            "isVisible": true,
+            "isEnabled": true,
+            "bounds": { "x": 0, "y": 2190, "width": 1080, "height": 147 },
+            "children": [
+              {
+                "type": "android.view.ViewGroup",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 0, "y": 2191, "width": 1080, "height": 146 },
+                "children": [
+                  {
+                    "type": "android.view.ViewGroup",
+                    "identifier": "com.example:id/tab_one",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 0, "y": 2200, "width": 360, "height": 128 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "com.example:id/tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 148, "y": 2221, "width": 63, "height": 63 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_badge",
+                        "text": "1",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 188, "y": 2209, "width": 50, "height": 51 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_text",
+                        "text": "Tab One",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 110, "y": 2295, "width": 139, "height": 33 },
+                        "children": []
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  },
+                  {
+                    "type": "android.view.ViewGroup",
+                    "identifier": "com.example:id/tab_two",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 360, "y": 2200, "width": 360, "height": 128 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "com.example:id/tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": true,
+                        "bounds": { "x": 508, "y": 2221, "width": 63, "height": 63 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_badge",
+                        "text": "7",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 548, "y": 2209, "width": 50, "height": 51 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_text",
+                        "text": "Tab Two",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 481, "y": 2295, "width": 117, "height": 33 },
+                        "children": []
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  },
+                  {
+                    "type": "android.view.ViewGroup",
+                    "identifier": "com.example:id/tab_three",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 720, "y": 2200, "width": 360, "height": 128 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "com.example:id/tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 868, "y": 2221, "width": 63, "height": 63 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_badge",
+                        "text": "3",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 908, "y": 2209, "width": 50, "height": 51 },
+                        "children": []
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "com.example:id/tab_text",
+                        "text": "Tab Three",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 863, "y": 2295, "width": 74, "height": 33 },
+                        "children": []
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  }
+                ],
+                "raw": { "clickable": true }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
 ]

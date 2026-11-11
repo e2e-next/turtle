@@ -288,7 +288,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       totals: { cases: 2, passed: 2 - failed, 'passed-by-ai': 0, failed, skipped: 0 },
       errors: [],
       exitCode: { passed: 0, failed: 1, timedOut: 3 }[how],
-      modelUsage: null,
+      ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
     }
   }
 }

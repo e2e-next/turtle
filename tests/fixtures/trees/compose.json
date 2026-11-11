@@ -1,30 +1,155 @@
 [
-  { "type": "android.widget.FrameLayout", "identifier": "android:id/content", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 74, "width": 1080, "height": 2326 }, "children": [
-    { "type": "androidx.compose.ui.platform.ComposeView", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 75, "width": 1080, "height": 2325 }, "children": [
-      { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 0, "y": 76, "width": 1080, "height": 2324 }, "children": [
-        { "type": "android.widget.TextView", "text": "Edit profile", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 120, "width": 600, "height": 80 }, "children": [] },
-        { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 880, "y": 110, "width": 158, "height": 100 }, "children": [
-          { "type": "android.widget.TextView", "text": "Save", "isVisible": true, "isEnabled": true, "bounds": { "x": 910, "y": 130, "width": 98, "height": 60 }, "children": [] }
-        ], "raw": { "clickable": true } },
-        { "type": "android.widget.EditText", "text": "Ada", "isVisible": true, "isEnabled": true, "isFocused": true, "bounds": { "x": 42, "y": 300, "width": 996, "height": 160 }, "children": [
-          { "type": "android.widget.TextView", "text": "Display name", "isVisible": true, "isEnabled": true, "bounds": { "x": 84, "y": 316, "width": 300, "height": 40 }, "children": [] }
-        ], "raw": { "clickable": true } },
-        { "type": "android.widget.Switch", "label": "Toggle option", "isVisible": true, "isEnabled": true, "isChecked": true, "bounds": { "x": 900, "y": 520, "width": 138, "height": 80 }, "children": [], "raw": { "clickable": true } },
-        { "type": "android.widget.SeekBar", "value": "40", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 640, "width": 996, "height": 80 }, "children": [] },
-        { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 780, "width": 300, "height": 160 }, "children": [
-          { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 42, "y": 800, "width": 300, "height": 120 }, "children": [
-            { "type": "android.widget.TextView", "text": "Remove", "isVisible": true, "isEnabled": true, "bounds": { "x": 82, "y": 830, "width": 220, "height": 60 }, "children": [] }
-          ], "raw": { "clickable": true } }
-        ] },
-        { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 380, "y": 780, "width": 300, "height": 160 }, "children": [
-          { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 380, "y": 800, "width": 300, "height": 120 }, "children": [
-            { "type": "android.widget.TextView", "text": "Remove", "isVisible": true, "isEnabled": true, "bounds": { "x": 420, "y": 830, "width": 220, "height": 60 }, "children": [] }
-          ], "raw": { "clickable": true } }
-        ] },
-        { "type": "android.view.View", "isVisible": true, "isEnabled": true, "bounds": { "x": 960, "y": 1000, "width": 100, "height": 100 }, "children": [
-          { "type": "android.widget.ImageView", "isVisible": true, "isEnabled": true, "bounds": { "x": 980, "y": 1020, "width": 60, "height": 60 }, "children": [] }
-        ], "raw": { "clickable": true } }
-      ] }
-    ] }
-  ] }
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "android:id/content",
+    "isVisible": true,
+    "isEnabled": true,
+    "bounds": { "x": 0, "y": 74, "width": 1080, "height": 2326 },
+    "children": [
+      {
+        "type": "androidx.compose.ui.platform.ComposeView",
+        "isVisible": true,
+        "isEnabled": true,
+        "bounds": { "x": 0, "y": 75, "width": 1080, "height": 2325 },
+        "children": [
+          {
+            "type": "android.view.View",
+            "isVisible": true,
+            "isEnabled": true,
+            "bounds": { "x": 0, "y": 76, "width": 1080, "height": 2324 },
+            "children": [
+              {
+                "type": "android.widget.TextView",
+                "text": "Edit profile",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 120, "width": 600, "height": 80 },
+                "children": []
+              },
+              {
+                "type": "android.view.View",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 880, "y": 110, "width": 158, "height": 100 },
+                "children": [
+                  {
+                    "type": "android.widget.TextView",
+                    "text": "Save",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 910, "y": 130, "width": 98, "height": 60 },
+                    "children": []
+                  }
+                ],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.EditText",
+                "text": "Ada",
+                "isVisible": true,
+                "isEnabled": true,
+                "isFocused": true,
+                "bounds": { "x": 42, "y": 300, "width": 996, "height": 160 },
+                "children": [
+                  {
+                    "type": "android.widget.TextView",
+                    "text": "Display name",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 84, "y": 316, "width": 300, "height": 40 },
+                    "children": []
+                  }
+                ],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.Switch",
+                "label": "Toggle option",
+                "isVisible": true,
+                "isEnabled": true,
+                "isChecked": true,
+                "bounds": { "x": 900, "y": 520, "width": 138, "height": 80 },
+                "children": [],
+                "raw": { "clickable": true }
+              },
+              {
+                "type": "android.widget.SeekBar",
+                "value": "40",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 640, "width": 996, "height": 80 },
+                "children": []
+              },
+              {
+                "type": "android.view.View",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 42, "y": 780, "width": 300, "height": 160 },
+                "children": [
+                  {
+                    "type": "android.view.View",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 42, "y": 800, "width": 300, "height": 120 },
+                    "children": [
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "Remove",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 82, "y": 830, "width": 220, "height": 60 },
+                        "children": []
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  }
+                ]
+              },
+              {
+                "type": "android.view.View",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 380, "y": 780, "width": 300, "height": 160 },
+                "children": [
+                  {
+                    "type": "android.view.View",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 380, "y": 800, "width": 300, "height": 120 },
+                    "children": [
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "Remove",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "bounds": { "x": 420, "y": 830, "width": 220, "height": 60 },
+                        "children": []
+                      }
+                    ],
+                    "raw": { "clickable": true }
+                  }
+                ]
+              },
+              {
+                "type": "android.view.View",
+                "isVisible": true,
+                "isEnabled": true,
+                "bounds": { "x": 960, "y": 1000, "width": 100, "height": 100 },
+                "children": [
+                  {
+                    "type": "android.widget.ImageView",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "bounds": { "x": 980, "y": 1020, "width": 60, "height": 60 },
+                    "children": []
+                  }
+                ],
+                "raw": { "clickable": true }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
 ]

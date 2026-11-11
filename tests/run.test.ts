@@ -446,7 +446,7 @@ const report =
       totals,
       errors,
       exitCode: exitCode ?? (totals.failed > 0 || errors.length > 0 ? 1 : 0),
-      modelUsage: null,
+      ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
     }
   }
 

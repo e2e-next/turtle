@@ -23,6 +23,29 @@ export interface ProjectConfig {
 
 export type NetConfig = { adminUrl: string; session?: string } | false
 
+/** Who judges expect.ai (A§4.5): a headless command, `claude -p` or `codex exec`, run by the
+ *  command backend (src/ai/command.ts). file and api are names kept for later versions */
+export interface JudgeConfig {
+  mode: 'command'
+  /** argv, never through a shell: {taskDir}, {out} and {project} are filled in */
+  command: string[]
+  /** How long a verdict may take, CLI start included, in ms: 120 s by default */
+  timeoutMs?: number
+  /** Over turtle's environment; null takes a variable out, an API key say */
+  env?: Record<string, string | null>
+}
+
+/** What runs agent.act (A§4.10): a headless command that acts through a session of its own.
+ *  acp and builtin are names kept for later versions */
+export interface ExecutorConfig {
+  name: 'command'
+  /** argv, never through a shell: {taskDir}, {out}, {session} and {project} are filled in */
+  command: string[]
+  /** What one agent.act may spend: 15 actions and 300 s by default */
+  budget?: { actions?: number; timeoutMs?: number }
+  env?: Record<string, string | null>
+}
+
 export interface TurtleConfig {
   cases?: string
   tests?: string
@@ -33,7 +56,8 @@ export interface TurtleConfig {
   projects: ProjectConfig[]
   /** In ms: one action, one expect, one case */
   timeouts?: { action?: number; expect?: number; case?: number }
-  executor?: 'none'
+  judge?: JudgeConfig
+  executor?: 'none' | ExecutorConfig
 }
 
 /** turtle's own fields. JSON, since that is how Playwright hands metadata to its workers */
@@ -45,7 +69,15 @@ export interface TurtleMetadata {
   interrupts?: string
   net: NetConfig
   projects: Record<string, { app?: string; launchActivity?: string; locale?: string }>
+  /** With every default filled in: none, and expect.ai is JUDGE_UNAVAILABLE */
+  judge?: Required<JudgeConfig>
+  /** None for 'none', and agent.act is NO_EXECUTOR */
+  executor?: Required<ExecutorConfig> & { budget: { actions: number; timeoutMs: number } }
 }
+
+/** The defaults the spec's approval set (local-ai-core, pending 2) */
+const JUDGE_TIMEOUT = 120_000
+const ACT_BUDGET = { actions: 15, timeoutMs: 300_000 }
 
 const PLATFORMS: readonly string[] = ['android', 'ios']
 
@@ -101,17 +133,57 @@ function check(config: TurtleConfig): void {
       )
     }
   }
-  for (const field of ['judge', 'gate']) {
-    if (field in config) {
-      throw invalid(`${field} is not in this version of turtle`, 'every assertion is strict')
-    }
+  if ('gate' in config) {
+    throw invalid('gate is not in this version of turtle', 'every assertion is strict')
   }
-  if (config.executor !== undefined && config.executor !== 'none') {
-    throw invalid(`executor ${config.executor} is not in this version of turtle`, "it is 'none'")
+  const { judge, executor } = config
+  if (judge !== undefined) {
+    const mode = (judge as { mode?: unknown } | null)?.mode
+    if (mode !== 'command') {
+      throw invalid(
+        `judge mode ${String(mode)} is not in this version of turtle`,
+        "judge: { mode: 'command', command: ['claude', '-p', …] }: turtle init --claude or --codex writes one",
+      )
+    }
+    checkCommand('judge', judge.command)
+    positive('judge', 'timeoutMs', judge.timeoutMs)
+  }
+  if (executor !== undefined && executor !== 'none') {
+    const name = typeof executor === 'object' ? (executor as { name?: unknown }).name : executor
+    if (name !== 'command') {
+      throw invalid(
+        `executor ${String(name)} is not in this version of turtle`,
+        "executor: { name: 'command', command: ['claude', '-p', …] }, or 'none'",
+      )
+    }
+    checkCommand('executor', executor.command)
+    positive('executor', 'budget.actions', executor.budget?.actions)
+    positive('executor', 'budget.timeoutMs', executor.budget?.timeoutMs)
   }
   const { net } = config
   if (net !== undefined && net !== false && typeof net?.adminUrl !== 'string') {
     throw invalid('net is { adminUrl, session? } or false')
+  }
+}
+
+/** A command is argv: the program, then its arguments, all of them strings */
+function checkCommand(field: string, command: unknown): void {
+  if (
+    !Array.isArray(command) ||
+    command.length === 0 ||
+    !command.every((arg) => typeof arg === 'string')
+  ) {
+    throw invalid(
+      `${field}: command is the argv, an array of strings: ${JSON.stringify(command)}`,
+      `${field}: { command: ['claude', '-p', '--tools', 'Read,Write'] }, run without a shell`,
+    )
+  }
+}
+
+/** A count or a time, where one is given: more than nothing */
+function positive(field: string, name: string, value: unknown): void {
+  if (value !== undefined && !(typeof value === 'number' && value > 0)) {
+    throw invalid(`${field}: ${name} is a number above 0, not ${JSON.stringify(value)}`)
   }
 }
 
@@ -143,6 +215,22 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
         },
       ]),
     ),
+    ...(config.judge !== undefined && {
+      judge: {
+        mode: 'command' as const,
+        command: config.judge.command,
+        timeoutMs: config.judge.timeoutMs ?? JUDGE_TIMEOUT,
+        env: config.judge.env ?? {},
+      },
+    }),
+    ...(typeof config.executor === 'object' && {
+      executor: {
+        name: 'command' as const,
+        command: config.executor.command,
+        budget: { ...ACT_BUDGET, ...config.executor.budget },
+        env: config.executor.env ?? {},
+      },
+    }),
   }
   // test.case reads the md while Playwright collects the tests, before any fixture runs
   process.env.TURTLE_CASES_DIR = cases

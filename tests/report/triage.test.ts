@@ -1200,7 +1200,7 @@ function runDirectory(
     totals: { cases: 1, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 0 },
     errors: [],
     exitCode,
-    modelUsage: null,
+    ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
   }
   writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
   return runDir

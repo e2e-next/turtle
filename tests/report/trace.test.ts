@@ -87,7 +87,7 @@ function record(runDir: string, cases: CaseEntry[], more: Partial<RunRecord> = {
     totals,
     errors: [],
     exitCode: totals.failed > 0 ? 1 : 0,
-    modelUsage: null,
+    ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
     ...more,
   }
 }

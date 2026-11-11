@@ -251,7 +251,7 @@ function mixedRun(runDir: string) {
   })
 }
 
-test('run.json: the config in brief, the device, the tunnel; each case with its ts, its result, its steps from case.json, its sync state and its failure; the totals and the exit code; no model usage', async () => {
+test('run.json: the config in brief, the device, the tunnel; each case with its ts, its result, its steps from case.json, its sync state and its failure; the totals and the exit code; no call of a model', async () => {
   const { root, runDir } = project({ 'DEMO-001': 'synced', 'DEMO-002': 'stale' })
   mixedRun(runDir)
 
@@ -326,7 +326,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
     totals: { cases: 2, passed: 1, 'passed-by-ai': 0, failed: 1, skipped: 0 },
     errors: [],
     exitCode: 1,
-    modelUsage: null,
+    ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
   })
 })
 
@@ -343,6 +343,33 @@ test('run.json says what ran the run, as turtle run hands it on: turtle by its c
   })
 
   assert.deepEqual([run?.turtle, run?.apps], [info.turtle, info.apps])
+})
+
+test("run.json's ai sums up the calls of models the cases left in ai-calls.jsonl", async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })
+  const at = { case: 'DEMO-003', project: 'android-emu', step: 1, k: 1 }
+  writeFileSync(
+    join(runDir!, 'ai-calls.jsonl'),
+    [
+      { kind: 'judge', ...at, ms: 14_000, exitCode: 0, outcome: 'holds' },
+      { kind: 'act', ...at, cache: 'stale', ms: 50_000, exitCode: 0, outcome: 'done' },
+    ]
+      .map((call) => `${JSON.stringify(call)}\n`)
+      .join(''),
+  )
+
+  const { run } = await report(root, runDir, [[declared('DEMO-003'), outcome('passed')]])
+
+  assert.deepEqual(
+    { ...run?.ai, calls: run?.ai.calls.length },
+    {
+      calls: 2,
+      verdicts: 1,
+      act: { live: 0, hit: 0, stale: 1 },
+      ms: 64_000,
+    },
+  )
 })
 
 test('without a tunnel or a device annotation, run.json has none', async () => {

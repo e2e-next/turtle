@@ -11,9 +11,10 @@ import { TurtleError } from './errors.ts'
  * more than its budget and leaves the same transcript.
  */
 export interface Executor {
-  /** In the order they come: none replays alone; acp is a headless Claude Code or Codex; builtin
-   *  is turtle's own loop on the AI SDK */
-  readonly name: 'none' | 'acp' | 'builtin'
+  /** In the order they come: none replays alone; command is a headless Claude Code or Codex,
+   *  started by its command line (src/ai/command.ts); acp the same over ACP; builtin is turtle's
+   *  own loop on the AI SDK */
+  readonly name: 'none' | 'command' | 'acp' | 'builtin'
   /** A step done by its goal rather than by code */
   act(goal: string): Promise<void>
   explore(goal: string): Promise<unknown>

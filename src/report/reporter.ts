@@ -16,6 +16,7 @@ import type {
   TestResult,
 } from '@playwright/test/reporter'
 import { readCase } from '../case/load.ts'
+import { type AiUsage, aiUsage } from '../ai/command.ts'
 import type { SyncState } from '../case/sync.ts'
 import type { TurtleMetadata } from '../config.ts'
 import type { CaseResult, Gate } from '../contracts.ts'
@@ -81,8 +82,8 @@ export interface RunRecord {
   errors: RunError[]
   /** A§7.7 */
   exitCode: number
-  /** What the run spent on models: nothing, in this version */
-  modelUsage: null
+  /** What the run asked models: each call of expect.ai and agent.act, and the sums */
+  ai: AiUsage
 }
 
 /** Playwright's text without its colours */
@@ -266,7 +267,7 @@ export default class TurtleReporter implements Reporter {
         totals,
         errors: this.#errors,
         exitCode,
-        modelUsage: null,
+        ai: aiUsage(runDir),
       }
       const trace = join(runDir, 'trace.md')
       writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)

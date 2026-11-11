@@ -1,0 +1,155 @@
+// The command backend on fake commands, node scripts that answer as a headless agent would: by its
+// argv, its stdin and its environment, writing $TURTLE_OUT, or not, in time, or not.
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import {
+  aiUsage,
+  argvFor,
+  type CallPlaces,
+  envFor,
+  parseAnswer,
+  recordCall,
+  runCommand,
+} from '../../src/ai/command.ts'
+
+/** A task directory, its answer's file, and a project with this script in it */
+function places(script: string): CallPlaces & { script: string } {
+  const project = mkdtempSync(join(tmpdir(), 'turtle-command-'))
+  const taskDir = join(project, 'step-1', 'ai-1')
+  writeFileSync(join(project, 'agent.mjs'), script)
+  return { project, taskDir, out: join(taskDir, 'out.json'), script: join(project, 'agent.mjs') }
+}
+
+const node = (script: string) => [process.execPath, script]
+
+test('argv: each place it names is filled in, for permission rules that name the task; nothing else changes', () => {
+  assert.deepEqual(
+    argvFor(['claude', '-p', 'Read(/{taskDir}/**)', 'Edit(/{out})', '{session}{project}', '{x}'], {
+      taskDir: '/t',
+      out: '/t/out.json',
+      project: '/p',
+      session: 'a1',
+    }),
+    ['claude', '-p', 'Read(//t/**)', 'Edit(//t/out.json)', 'a1/p', '{x}'],
+  )
+})
+
+test("the environment: turtle's, the config's over it, a null taking a variable out, and where the task is", () => {
+  const env = envFor(
+    { ANTHROPIC_API_KEY: null, MODEL: 'sonnet' },
+    { taskDir: '/t', out: '/t/out.json', project: '/p', session: 'a1' },
+    { ANTHROPIC_API_KEY: 'sk-1', PATH: '/bin', MODEL: 'opus' },
+  )
+  assert.deepEqual(env, {
+    PATH: '/bin',
+    MODEL: 'sonnet',
+    TURTLE_TASK_DIR: '/t',
+    TURTLE_OUT: '/t/out.json',
+    TURTLE_SESSION: 'a1',
+  })
+})
+
+test('an answer is JSON as it is, or inside one fence', () => {
+  assert.deepEqual(parseAnswer('{"verdict":"holds"}'), { verdict: 'holds' })
+  assert.deepEqual(parseAnswer('```json\n{"verdict":"holds"}\n```\n'), { verdict: 'holds' })
+  assert.throws(() => parseAnswer('The verdict is holds'))
+})
+
+test('a command gets the prompt on its stdin, runs in the project, and its answer is what it wrote to $TURTLE_OUT; its output is kept beside the task, redacted', async () => {
+  const at = places(`
+    import { readFileSync, writeFileSync } from 'node:fs'
+    const prompt = readFileSync(0, 'utf8')
+    console.log('Authorization: Bearer abc.def.ghi')
+    console.error('cwd', process.cwd(), 'key', process.env.ANTHROPIC_API_KEY ?? 'none')
+    writeFileSync(process.env.TURTLE_OUT, JSON.stringify({ prompt, argv: process.argv.slice(2) }))
+  `)
+  process.env.ANTHROPIC_API_KEY = 'sk-test'
+  const result = await runCommand(
+    { command: [...node(at.script), '{out}'], env: { ANTHROPIC_API_KEY: null } },
+    at,
+    { prompt: 'Does the screen show a list?', timeoutMs: 10_000 },
+  )
+  delete process.env.ANTHROPIC_API_KEY
+
+  assert.equal(result.exitCode, 0)
+  assert.equal(result.timedOut, false)
+  assert.deepEqual(result.answer, { prompt: 'Does the screen show a list?', argv: [at.out] })
+  const log = (name: string) => readFileSync(join(at.taskDir, `command.${name}.log`), 'utf8')
+  assert.doesNotMatch(log('stdout'), /abc\.def\.ghi/)
+  assert.equal(log('stderr'), `cwd ${realpathSync(at.project)} key none\n`)
+})
+
+test('a command that ends without writing an answer has none, missing; one that wrote no JSON, not-json', async () => {
+  const silent = places('process.exit(3)')
+  const missing = await runCommand({ command: node(silent.script) }, silent, {
+    prompt: '',
+    timeoutMs: 10_000,
+  })
+  assert.deepEqual([missing.exitCode, missing.noAnswer, missing.answer], [3, 'missing', undefined])
+
+  const prose = places(
+    "import { writeFileSync } from 'node:fs'; writeFileSync(process.env.TURTLE_OUT, 'it holds')",
+  )
+  const notJson = await runCommand({ command: node(prose.script) }, prose, {
+    prompt: '',
+    timeoutMs: 10_000,
+  })
+  assert.equal(notJson.noAnswer, 'not-json')
+})
+
+test('a command that is not there did not start, and says why', async () => {
+  const at = places('')
+  const result = await runCommand({ command: ['turtle-no-such-agent'] }, at, {
+    prompt: '',
+    timeoutMs: 10_000,
+  })
+  assert.match(result.startError ?? '', /ENOENT/)
+  assert.equal(result.exitCode, null)
+})
+
+test('a command past its time is killed, and whatever it started with it', async () => {
+  const at = places(`
+    import { spawn } from 'node:child_process'
+    import { writeFileSync } from 'node:fs'
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    writeFileSync(process.env.TURTLE_TASK_DIR + '/child.pid', String(child.pid))
+    setInterval(() => {}, 1000)
+  `)
+  const started = Date.now()
+  const result = await runCommand({ command: node(at.script) }, at, {
+    prompt: '',
+    timeoutMs: 500,
+  })
+
+  assert.equal(result.timedOut, true)
+  assert.equal(result.exitCode, null)
+  assert.ok(Date.now() - started < 5_000)
+  const pid = Number(readFileSync(join(at.taskDir, 'child.pid'), 'utf8'))
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+})
+
+test("each call goes to the run's ai-calls.jsonl, which run.json sums up: the verdicts, the act calls by how each ran, the time", () => {
+  const runDir = mkdtempSync(join(tmpdir(), 'turtle-calls-'))
+  assert.deepEqual(aiUsage(runDir), {
+    calls: [],
+    verdicts: 0,
+    act: { live: 0, hit: 0, stale: 0 },
+    ms: 0,
+  })
+  const at = { case: 'APP-Z-002', project: 'android-emu', step: 4, k: 1 }
+  recordCall(runDir, { kind: 'judge', ...at, ms: 12_000, exitCode: 0, outcome: 'holds' })
+  recordCall(runDir, { kind: 'act', ...at, cache: 'live', ms: 40_000, outcome: 'done' })
+  recordCall(runDir, { kind: 'act', ...at, cache: 'hit', ms: 900, outcome: 'done' })
+  recordCall(undefined, { kind: 'act', ...at, cache: 'hit', ms: 1, outcome: 'done' })
+
+  const usage = aiUsage(runDir)
+  assert.equal(usage.calls.length, 3)
+  assert.deepEqual(
+    { ...usage, calls: undefined },
+    { calls: undefined, verdicts: 1, act: { live: 1, hit: 1, stale: 0 }, ms: 52_900 },
+  )
+  assert.ok(existsSync(join(runDir, 'ai-calls.jsonl')))
+})

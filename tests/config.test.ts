@@ -34,6 +34,8 @@ const EVERYTHING: TurtleConfig = {
     },
   ],
   timeouts: { action: 3_000, expect: 4_000, case: 120_000 },
+  judge: { mode: 'command', command: ['claude', '-p'], env: { ANTHROPIC_API_KEY: null } },
+  executor: { name: 'command', command: ['codex', 'exec', '-'], budget: { actions: 8 } },
 }
 
 test('each field lands where Playwright or Mobilewright reads it, and turtle keeps its own', () => {
@@ -58,6 +60,18 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
             launchActivity: '.ui.LoginActivity',
             locale: 'en-US',
           },
+        },
+        judge: {
+          mode: 'command',
+          command: ['claude', '-p'],
+          timeoutMs: 120_000,
+          env: { ANTHROPIC_API_KEY: null },
+        },
+        executor: {
+          name: 'command',
+          command: ['codex', 'exec', '-'],
+          budget: { actions: 8, timeoutMs: 300_000 },
+          env: {},
         },
       },
     },
@@ -184,9 +198,20 @@ test('what this version cannot do is CONFIG_INVALID', () => {
     [{}, /no project/],
     [{ projects: [] }, /no project/],
     [{ projects: [{ ...PROJECT, platform: 'windows' }] }, /platform windows/],
-    [{ judge: { mode: 'api' }, projects }, /judge/],
+    [{ judge: { mode: 'api' }, projects }, /judge mode api is not in this version/],
+    [{ judge: { mode: 'file' }, projects }, /judge mode file is not in this version/],
+    [{ judge: { mode: 'command' }, projects }, /judge: command is the argv/],
+    [{ judge: { mode: 'command', command: [] }, projects }, /judge: command is the argv/],
+    [{ judge: { mode: 'command', command: 'claude -p' }, projects }, /judge: command is the argv/],
+    [{ judge: { mode: 'command', command: ['claude'], timeoutMs: 0 }, projects }, /timeoutMs/],
     [{ gate: 'strict', projects }, /gate/],
-    [{ executor: 'builtin', projects }, /executor builtin/],
+    [{ executor: 'builtin', projects }, /executor builtin is not in this version/],
+    [{ executor: { name: 'acp' }, projects }, /executor acp is not in this version/],
+    [{ executor: { name: 'command' }, projects }, /executor: command is the argv/],
+    [
+      { executor: { name: 'command', command: ['codex'], budget: { actions: 0 } }, projects },
+      /budget/,
+    ],
     [{ net: { session: 'clean' }, projects }, /net/],
     [{ net: true, projects }, /net/],
     [{ net: 'http://127.0.0.1:8001', projects }, /net/],
@@ -219,8 +244,9 @@ test("a project's locale is a BCP 47 tag, subtags of letters and digits joined b
   }
 })
 
-test("executor 'none' is the one there is", () => {
-  assert.doesNotThrow(() => defineConfig({ executor: 'none', projects: [PROJECT] }))
+test("executor 'none', and no judge, leave the run as stage 1's: none in metadata", () => {
+  const { turtle } = defineConfig({ executor: 'none', projects: [PROJECT] }).metadata!
+  assert.deepEqual([turtle.judge, turtle.executor], [undefined, undefined])
 })
 
 test('a project without its device or its bundleId is CONFIG_INVALID, which names the project and the field', () => {
