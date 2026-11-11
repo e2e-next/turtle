@@ -170,6 +170,23 @@ test("apply clears the scripts' state, as tunnel asks of each case: a stateful s
   await net.restore()
 })
 
+test("a case without a scenario starts with tunnel's state cleared as well: a script's state and a sequence replay's place, which the case before left, start over", async (t) => {
+  const counter =
+    'function handler(ctx) { ctx.state.n = (ctx.state.n ?? 0) + 1; return { n: ctx.state.n } }'
+  // A rule of the person's, or a session's, which the case before called
+  const key = `GET:${HOST}/left-over`
+  await tunnel.applyScenario({ mocks: [{ key, mode: 'script', script: counter }] })
+  t.after(() => restoreRules(adminUrl, { [key]: null }))
+  const count = async () =>
+    JSON.parse((await tunnel.check('GET', `http://${HOST}/left-over`)).body.toString()).n
+  assert.deepEqual([await count(), await count()], [1, 2])
+
+  const net = await caseNet()
+  assert.equal(await count(), 1)
+
+  await net.restore()
+})
+
 test('a scenario that clears every rule, or sets the run’s mode or session, is USAGE, and changes nothing', async () => {
   for (const scenario of [
     { replace: true, mocks: [{ key: LIKES, mode: 'json' }] },
@@ -448,6 +465,8 @@ test("redaction() keeps tunnel's answer to GET /config, not a failure to get one
     if (request.url === '/__admin__/requests?last=1') {
       return void response.writeHead(200).end(json({ last_seq: 0 }))
     }
+    // What every case starts with
+    if (request.url === '/__admin__/state/reset') return void response.writeHead(200).end('{}')
     asked += 1
     // A tunnel that is gone for a moment
     if (asked === 1) return void response.destroy()

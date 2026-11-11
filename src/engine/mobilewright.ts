@@ -461,6 +461,21 @@ export function wrapApp(
   return {
     launch: (opts = {}) =>
       logged('launch', [opts], async () => {
+        // One it does not know would be left out without a word, and the case would go on as if
+        // it had, clearState above all
+        const unknown = Object.keys(opts).filter((key) => key !== 'snapshot')
+        if (unknown.length > 0) {
+          throw new TurtleError(
+            'USAGE',
+            `app.launch() takes { snapshot } alone, not ${unknown.join(', ')}`,
+            {
+              hint:
+                "The App's data is put back by a snapshot: app.launch({ snapshot: 'name' }), " +
+                'saved with app.snapshot() or turtle snapshot save',
+              data: { options: unknown },
+            },
+          )
+        }
         if (opts.snapshot !== undefined) {
           const serial = await serialFor('app.launch({ snapshot })')
           const warning = await android.restoreSnapshot(adb, serial, bundleId, files(opts.snapshot))

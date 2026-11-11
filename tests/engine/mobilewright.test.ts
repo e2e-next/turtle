@@ -787,6 +787,25 @@ test('on iOS, app.launch() leaves the wait for the App in front to Mobilewright,
   ])
 })
 
+test("app.launch() with an option it does not know, clearState or env, is USAGE that names it, and does nothing: the App's data is put back by a snapshot", async () => {
+  const { driver, app } = await appOn('android')
+
+  for (const [opts, named] of [
+    [{ clearState: true }, 'clearState'],
+    [{ env: { DEBUG: '1' }, snapshot: 'logged-in' }, 'env'],
+  ] as const) {
+    const error = await app.launch(opts as never).then(
+      () => assert.fail('it launched'),
+      (error: unknown) => error,
+    )
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'USAGE')
+    assert.match(error.message, new RegExp(`\\b${named}\\b`))
+    assert.match(error.hint ?? '', /snapshot/)
+  }
+  assert.deepEqual(driver.calls, [])
+})
+
 test('app.terminate() stops the App, and app.deeplink() opens the URL', async () => {
   const { driver, app } = await appOn('android')
 

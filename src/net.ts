@@ -547,8 +547,10 @@ export class CaseNet implements Net {
 }
 
 /** The net of a case, or of a session opened on one: on the tunnel turtle.config.ts names, with
- *  the scenario `network` names applied. Without a tunnel and a scenario there is none; a scenario
- *  without a tunnel is CONFIG_INVALID */
+ *  the scenario `network` names applied, and tunnel's state cleared with or without one, as tunnel
+ *  asks of each case: else the case before's script state and sequence replay's place answer this
+ *  one's requests. Without a tunnel and a scenario there is none; a scenario without a tunnel is
+ *  CONFIG_INVALID */
 export async function openNet(
   config: NetConfig,
   network: string | null,
@@ -565,6 +567,8 @@ export async function openNet(
     )
   }
   const net = new CaseNet(config.adminUrl, root, await lastSeq(config.adminUrl))
+  // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)
+  else await call(config.adminUrl, 'POST', '/state/reset')
   return net
 }
