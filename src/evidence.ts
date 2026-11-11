@@ -11,13 +11,19 @@ import { performance } from 'node:perf_hooks'
 import type { ParsedCase } from './case/load.ts'
 import type { CaseResult, Exchange, Scene } from './contracts.ts'
 import type { Handled, Hook } from './engine/hook.ts'
-import { toText } from './engine/tree.ts'
+import { escapeInvisible } from './engine/mobilewright.ts'
+import { lineOf, suggest, toText } from './engine/tree.ts'
+import type { ViewNode } from './engine/types.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
-import type { Checked, Tier0Failure } from './expect.ts'
+import type { Assertion, Checked, Tier0Failure } from './expect.ts'
 import { REDACTED, type Redaction, redaction } from './redact.ts'
 
 /** A line of action.log: an action or a matcher, or an interrupt handled */
 export type Entry = Checked | Handled
+
+/** An entry as the step keeps it: a matcher's with what it read written out, redacted, as the line
+ *  under its own: the tree it read is the hook's last one only as it logs itself */
+type Kept = Entry & { read?: string }
 
 /** What a step's evidence comes from */
 export interface StepSources {
@@ -98,7 +104,7 @@ interface Running {
   /** The hook's counts as it started */
   dumps: number
   dumpMs: number
-  entries: Entry[]
+  entries: Kept[]
   /** Recorded already: as it ended, or as cut() cut it short */
   done?: boolean
 }
@@ -142,14 +148,37 @@ const errorCode = (error: unknown): ErrorCode | null =>
  *  code for */
 const named = (error: unknown) => errorCode(error) ?? (error as Error | null)?.name ?? 'error'
 
+/** Where a matcher's details go under its line: below its code */
+const DETAIL = ' '.repeat(29)
+
 /** A line of action.log: when it started in the step, how long it took and how it went, and what it
- *  was, as the case writes it. An interrupt has its name where that would be */
-function line(entry: Entry, started: number): string {
+ *  was, as the case writes it, with what a matcher read on a line of its own. An interrupt has its
+ *  name where that would be */
+function line(entry: Kept, started: number): string {
   const at = `+${seconds(entry.at - started)}`.padStart(9)
   if ('interrupt' in entry) return `${at}  ${' '.repeat(8)}  interrupt ${entry.interrupt}`
   const took = seconds(entry.ms).padStart(8)
-  if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}`
-  return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}`
+  const read = entry.read === undefined ? '' : `\n${DETAIL}${entry.read}`
+  if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}${read}`
+  return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}${read}`
+}
+
+/** What a matcher read, as action.log writes it under the matcher: the actual value, and the node
+ *  it matched in `tree`, the one it read, with the locator to it, or the request by its seq */
+function readOf({ actual, node, seq }: Assertion, tree: ViewNode[] | null): string {
+  const value = typeof actual === 'string' ? escapeInvisible(JSON.stringify(actual)) : `${actual}`
+  const parts = [`actual ${value}`]
+  if (seq !== undefined) parts.push(`request seq ${seq}`)
+  const found = node && tree && lineOf(tree, node)
+  if (found) {
+    const path = suggest(tree!, node!)?.code
+    parts.push(
+      found.own
+        ? `node ${found.line}${path === undefined ? '' : `, ${path}`}`
+        : `node in ${found.line}, the node itself has no line`,
+    )
+  }
+  return parts.join(', ')
 }
 
 /** The first failure of a step: an expect.soft's, which the step went on after, else what the step
@@ -181,11 +210,16 @@ const TYPED = /\.fill\('(?:[^'\\]|\\.)*'/g
 const redact = redaction()
 
 /** An entry as the evidence keeps it: the code a case ran with its values evaluated is written
- *  for CI and a judge, so its tokens and secrets go, as the log's and the network's do */
-const redacted = (entry: Entry): Entry =>
-  'code' in entry
-    ? { ...entry, code: redact.text(entry.code.replace(TYPED, `.fill('${REDACTED}'`)) }
-    : entry
+ *  for CI and a judge, so its tokens and secrets go, as the log's and the network's do, and so do
+ *  they from what a matcher read, which it reads in `tree` */
+function redacted(entry: Entry, tree: ViewNode[] | null): Kept {
+  if (!('code' in entry)) return entry
+  const code = redact.text(entry.code.replace(TYPED, `.fill('${REDACTED}'`))
+  const { assertion } = entry
+  return assertion === undefined
+    ? { ...entry, code }
+    : { ...entry, code, read: redact.text(readOf(assertion, tree)) }
+}
 
 /** The evidence of one case in one project */
 export class CaseEvidence {
@@ -227,7 +261,8 @@ export class CaseEvidence {
   /** What the hook and expect log as the case runs, for the step under way: outside every step,
    *  nothing */
   record(entry: Entry): void {
-    this.#running?.entries.push(redacted(entry))
+    const running = this.#running
+    running?.entries.push(redacted(entry, running.sources.hook.lastTree))
   }
 
   /** Runs `body` as step n, which leaves its action.log once it ends, and the rest of its evidence

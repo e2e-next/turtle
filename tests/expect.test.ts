@@ -683,6 +683,42 @@ test('each matcher logs itself to the step under way as the case writes it, with
   assert.ok(logged[0]!.at >= before && logged.every(({ ms }) => ms >= 0))
 })
 
+test('each matcher logs what it compared on its last read, passed or failed: the matcher, the locator, what it expected and read, and the element a one-element matcher read', async () => {
+  const shown = item({ text: 'Tab Two' })
+  const { expect, it, logged, screen } = await setup(screenOf(shown))
+
+  await expect(it).toHaveText('Tab Two')
+  await expect(it).not.toBeHidden()
+  await expect(it)
+    .toHaveText('Screen A')
+    .catch(() => undefined)
+  await expect(screen.getByTestId('none'))
+    .toBeVisible()
+    .catch(() => undefined)
+
+  assert.deepEqual(
+    logged.map(({ assertion }) => assertion),
+    [
+      {
+        matcher: 'toHaveText',
+        target: LOCATOR,
+        expected: 'Tab Two',
+        actual: 'Tab Two',
+        node: shown,
+      },
+      { matcher: 'not.toBeHidden', target: LOCATOR, expected: 'hidden', actual: 'visible' },
+      {
+        matcher: 'toHaveText',
+        target: LOCATOR,
+        expected: 'Screen A',
+        actual: 'Tab Two',
+        node: shown,
+      },
+      { matcher: 'toBeVisible', target: "getByTestId('none')", expected: 'visible', actual: null },
+    ],
+  )
+})
+
 test('a matcher that fails logs the failure the case gets, with its Tier0Failure; expect.soft logs it as soft', async () => {
   const { expect, it, logged, soft } = await setup(screenOf(item({ text: 'Tab Two' })))
 

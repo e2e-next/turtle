@@ -158,6 +158,76 @@ test('a step that passes leaves its action.log alone: each action and expect wit
   assert.deepEqual(from.since, [])
 })
 
+test("each assertion in action.log says what it read, passed or failed: the actual value, the node it matched as the tree it read writes it, with the locator to it, or the request by its seq; a node the tree leaves out has its nearest ancestor's line", async () => {
+  const { dir, clock, evidence } = setup()
+  const from = sources()
+  const title = HOME[0]!.children[0]!
+  const row = node({ identifier: 'com.example:id/row', isVisible: true })
+  const plain = node({ type: 'android.view.View', isVisible: false })
+  const hidden = screenOf(node({ ...row, children: [plain] }))
+
+  await evidence.step(1, from, async () => {
+    from.hook.lastTree = HOME
+    evidence.record({
+      at: 1000,
+      code: "expect(screen.getByTestId('title')).toHaveText('Home')",
+      ms: 120,
+      assertion: {
+        matcher: 'toHaveText',
+        target: "getByTestId('title')",
+        expected: 'Home',
+        actual: 'Home',
+        node: title,
+      },
+    })
+    evidence.record({
+      at: 1200,
+      code: "expect(screen.getByTestId('title')).toHaveCount(1)",
+      ms: 100,
+      assertion: { matcher: 'toHaveCount', target: "getByTestId('title')", expected: 1, actual: 1 },
+    })
+    evidence.record({
+      at: 1300,
+      code: "expect(net.request('GET:/list_two')).toHaveStatus(200)",
+      ms: 80,
+      assertion: {
+        matcher: 'toHaveStatus',
+        target: "net.request('GET:/list_two')",
+        expected: 200,
+        actual: 200,
+        seq: 41,
+      },
+    })
+    from.hook.lastTree = hidden
+    evidence.record({
+      at: 1400,
+      code: "expect(screen.getByTestId('row').locator()).toBeHidden()",
+      ms: 90,
+      assertion: {
+        matcher: 'toBeVisible',
+        target: 'it',
+        expected: 'visible',
+        actual: 'hidden',
+        node: plain,
+      },
+    })
+    clock.ms = 1500
+  })
+
+  const lines = read(dir, 'step-1/action.log').split('\n')
+  const detail = ' '.repeat(29)
+  assert.deepEqual(lines.slice(1, 9), [
+    "  +0.000s    0.120s  ok      expect(screen.getByTestId('title')).toHaveText('Home')",
+    `${detail}actual "Home", node #n1 textview "Home" id=title (0,0,100,40), getByTestId('title')`,
+    "  +0.200s    0.100s  ok      expect(screen.getByTestId('title')).toHaveCount(1)",
+    `${detail}actual 1`,
+    "  +0.300s    0.080s  ok      expect(net.request('GET:/list_two')).toHaveStatus(200)",
+    `${detail}actual 200, request seq 41`,
+    "  +0.400s    0.090s  ok      expect(screen.getByTestId('row').locator()).toBeHidden()",
+    `${detail}actual "hidden", node in #n1 textview id=row (0,0,100,40), the node itself has no line`,
+  ])
+})
+
 test("a step a matcher fails leaves the screens as it started and as it was read last, the network and the App's log since it started, and the Scene a judge would get", async () => {
   const { dir, clock, evidence } = setup()
   const from = sources()

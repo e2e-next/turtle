@@ -672,6 +672,33 @@ function failure(code: string, expected: Omit<Tier0Failure, 'elapsed'>) {
   }
 }
 
+test('a request matcher logs the request it read by its seq, passed or failed, as it logs what it expected and read', async () => {
+  const net = await seeded()
+  const { expect, logged } = matchers()
+  const likes = net.request(LIKES)
+  const target = "net.request('GET:api.example.test/list_two')"
+
+  await expect(likes)
+    .toHaveStatus(200)
+    .catch(() => undefined)
+  await send('GET', '/list_two')
+  const [seq] = await net.requests({ key: LIKES }).read()
+  await expect(likes).toHaveStatus(200)
+  await expect(likes)
+    .toHaveStatus(500)
+    .catch(() => undefined)
+
+  assert.deepEqual(
+    logged.map(({ assertion }) => assertion),
+    [
+      { matcher: 'toHaveStatus', target, expected: 200, actual: null },
+      { matcher: 'toHaveStatus', target, expected: 200, actual: 200, seq },
+      { matcher: 'toHaveStatus', target, expected: 500, actual: 200, seq },
+    ],
+  )
+  await net.restore()
+})
+
 test('toHaveStatus: the status the request was answered with', async () => {
   const net = await seeded()
   const { expect } = matchers()

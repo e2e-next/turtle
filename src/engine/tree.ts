@@ -102,6 +102,35 @@ export function toText(tree: ViewNode[]): string {
   return lines.join('\n')
 }
 
+/** A node's line, as lineOf() finds it */
+export interface NodeLine {
+  line: string
+  /** false for the line of the nearest ancestor toText() writes, the node having none */
+  own: boolean
+}
+
+/** The line toText() writes for the node, `#n12 textview "Tab two" id=heading_text (…)`, without its
+ *  indent; for a node toText() leaves out, its nearest ancestor's that it writes, `own` false.
+ *  Undefined for a node that is not in the tree, or that no line stands for */
+export function lineOf(tree: ViewNode[], target: ViewNode): NodeLine | undefined {
+  let n = 0
+  const visit = (node: ViewNode, above: string | undefined): NodeLine | undefined => {
+    const own = shown(node)
+    const line = own ? `#n${(n += 1)} ${describe(node)} ${box(node)}` : above
+    if (node === target) return line === undefined ? undefined : { line, own }
+    for (const child of node.children) {
+      const found = visit(child, line)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  for (const root of tree) {
+    const found = visit(root, undefined)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 /** Whether a node is a text field, as Mobilewright's textfield role reads its type */
 export const isTextField = (node: ViewNode): boolean =>
   (ROLE_TYPE_MAP.textfield as readonly string[]).includes(bareTypeName(node.type))
