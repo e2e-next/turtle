@@ -12,7 +12,7 @@ import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
 import type { Exchange } from '../contracts.ts'
 import { escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
-import { hasRole, isTextField, suggest } from '../engine/tree.ts'
+import { hasRole, isTextField, roleName, suggest } from '../engine/tree.ts'
 import type { Role, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
@@ -383,7 +383,9 @@ function distance(a: string, b: string): number {
 }
 
 /** How a node is like the target, and how far off: undefined for not alike. Text a letter in five
- *  off; an id, which is a name someone gave, a letter in three */
+ *  off; an id, which is a name someone gave, a letter in three. A node of the role the target
+ *  names is compared by its name as well, as getByRole compares it, which is other than what the
+ *  node says only where it is the text inside it, a Compose button's caption */
 function likeness(target: Target, node: ViewNode): { distance: number; how: string } | undefined {
   const loose = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim()
   if (target.by === 'id') {
@@ -396,18 +398,24 @@ function likeness(target: Target, node: ViewNode): { distance: number; how: stri
     const most = Math.floor(Math.max(id.length, target.value.length) / 3)
     return d <= most ? { distance: d, how: `id 的编辑距离是 ${d}` } : undefined
   }
-  const said = [node.text, node.label, node.value, node.placeholder].filter((text) => text)
+  const own = [node.text, node.label, node.value, node.placeholder].flatMap((text) => text || [])
+  const { role } = target
+  const name = role !== undefined && hasRole(node, role) ? roleName(node, role) : ''
+  const said = [
+    ...own.map((text) => ({ what: '文字', text })),
+    ...(name !== '' && !own.includes(name) ? [{ what: '里面的文字', text: name }] : []),
+  ]
   let best: { distance: number; how: string } | undefined
-  for (const text of said as string[]) {
-    if (text === target.value) return { distance: 0, how: '文字相同' }
+  for (const { what, text } of said) {
+    if (text === target.value) return { distance: 0, how: `${what}相同` }
     if (loose(text) === loose(target.value)) {
-      best = { distance: 0, how: '文字只差大小写或空白' }
+      best = { distance: 0, how: `${what}只差大小写或空白` }
       continue
     }
     const d = distance(loose(text), loose(target.value))
     const most = Math.floor(Math.max(text.length, target.value.length) / 5)
     if (d <= most && (best === undefined || d < best.distance)) {
-      best = { distance: d, how: `文字的编辑距离是 ${d}` }
+      best = { distance: d, how: `${what}的编辑距离是 ${d}` }
     }
   }
   return best
@@ -427,6 +435,29 @@ function mostLike(target: Target, roots: ViewNode[]) {
     (a, b) => a.rank[0]! - b.rank[0]! || a.rank[1]! - b.rank[1]! || a.rank[2]! - b.rank[2]!,
   )
   return ranked[0]
+}
+
+/** The roles of a control with a checked state, as Mobilewright's check() has them */
+const CHECKABLE: Role[] = ['switch', 'checkbox', 'radio']
+
+/** Why the node most like the target is no patch: a locator for it would fail the step again, or
+ *  pass it on a label, as .not.toBeChecked() does, and clear(), which reads back the value a label
+ *  has none of. Not of the role the locator names; for a matcher of the checked state, neither of
+ *  a checkable role nor shown checked; for fill or clear, no text field. The tree says checked
+ *  only when it is on, so a switch Compose draws as a plain view is told from one only then.
+ *  undefined for a node that is a patch */
+function unfit(node: ViewNode, { role }: Target, { tier0, data }: Failure): string | undefined {
+  if (role !== undefined && !hasRole(node, role)) return `不是 ${role}`
+  const matcher = tier0?.matcher ?? ''
+  const checkable = node.isChecked || CHECKABLE.some((one) => hasRole(node, one))
+  if (matcher.replace(/^not\./, '') === 'toBeChecked' && !checkable) {
+    return `看不出能勾选（不是 ${CHECKABLE.join('、')}，也没有 checked），而 ${matcher} 读的是勾选状态`
+  }
+  const action = data?.action
+  if ((action === 'fill' || action === 'clear') && !isTextField(node)) {
+    return `不是 textfield，而 ${action}() 要的是输入框`
+  }
+  return undefined
 }
 
 /** Whether what a locator that found nothing was after is in the dialog: a node in it is like the
@@ -559,6 +590,13 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   }
   if (kind === 'not-found' && locator !== undefined && !locator.startsWith('net.')) {
     const like = target && after && mostLike(target, after.roots)
+    const why = like && unfit(like.node, target!, failure)
+    if (like && why) {
+      return verdict(
+        'undecided',
+        `${locator} 没找到，tree.after.txt 里相似的节点 ${after!.said.get(like.node)}（${like.like.how}）${why}，不拿它当补丁：要找的控件可能没有名字或 id，得 App 加 testID 才找得到，也可能是 App 删了它，由作者判断`,
+      )
+    }
     if (like) {
       const suggestion = suggest(after!.roots, like.node)
       return verdict(

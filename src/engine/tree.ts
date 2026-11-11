@@ -139,7 +139,7 @@ const childNames = (node: ViewNode) =>
 
 /** The name getByRole(role, { name }) compares, as Mobilewright reads it. A text field without a
  *  label is labelled by its children, where Compose keeps its floating label */
-function roleName(node: ViewNode, role: Role): string {
+export function roleName(node: ViewNode, role: Role): string {
   if (CONTENT_NAMED.has(role)) return contentName(node)
   const label = node.label || role !== 'textfield' ? node.label : childNames(node) || undefined
   return label ?? node.text ?? ''

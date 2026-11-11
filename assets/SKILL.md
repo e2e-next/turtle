@@ -461,15 +461,17 @@ When `turtle run` fails:
 2. **The classification** is one of four:
    - **App**: the App did what the md says it must not: it crashed, left the foreground, or its
      real backend answered 5xx. Report it; fix nothing in the ts.
-   - **测试, the test**: the ts's own: a locator that finds nothing while a node like it is there
-     (the patch names it), a dialog the registry does not know, `STEP_MISMATCH`,
+   - **测试, the test**: the ts's own: a locator that finds nothing while a node like it that can
+     take its place is there (of its role, checkable for `toBeChecked`, a text field for `fill`
+     and `clear`; the patch names it), a dialog the registry does not know, `STEP_MISMATCH`,
      `AMBIGUOUS_LOCATOR`. Fix the ts, or report the dialog.
    - **环境, the environment**: the device, the tunnel or its recordings, `DEVICE_NOT_READY`,
      `TUNNEL_UNREACHABLE`, `UNMATCHED_REQUEST`, exit 4. Nothing of yours: report it under
      `environment and preconditions`, and do not repair it.
    - **待定, undecided**: the screen, or the request, is not what the md says, an element is gone
-     with nothing like it, or it is behind a dialog the step itself opened. The author decides
-     whether the md or the App is wrong: report it under `md and screen disagree`.
+     with nothing like it, or with nothing like it that can take its place (a label beside a
+     switch: the control may need a testID), or it is behind a dialog the step itself opened. The
+     author decides whether the md or the App is wrong: report it under `md and screen disagree`.
 3. **`npx turtle triage --last`**, or `triage <runDir>`, classifies the failures of a run again
    from its evidence alone, offline, and rewrites `trace.md`: it touches neither the device nor
    the tunnel.

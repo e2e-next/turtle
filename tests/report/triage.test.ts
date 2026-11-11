@@ -693,6 +693,173 @@ test('of the nodes alike, one of the role the locator asks for comes first', () 
   assert.match(result.reason, /button "sign in" id=sign_in clickable/)
 })
 
+/** A settings page as Compose draws it: a label, and beside it the switch it names, a clickable
+ *  view with no text, no name and no id. The tree says checked only when it is on, so this one,
+ *  off, is a view like any other */
+const SETTINGS = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    textview "Privacy" id=title (42,97,338,79)',
+  '    textview "Show notices" id=notices_title (42,420,600,53)',
+  '    view clickable (901,400,137,93)',
+]
+
+/** A matcher of the checked state that found nothing */
+const notFoundChecked = (locator: string, matcher = 'toBeChecked'): Failure =>
+  notFound(locator, {
+    message: `expect(screen.${locator}).${matcher}(): nothing matched after 5000 ms`,
+    tier0: {
+      kind: 'not-found',
+      matcher,
+      expected: 'checked',
+      actual: null,
+      locator,
+      elapsed: 5_003,
+    },
+    expect: '"Show notices" 的开关是开启状态',
+  })
+
+test('a locator for a role whose like on the screen is of another role gets no patch: undecided, with the node and why, since the control may have no name or id to find it by', () => {
+  const result = triage(
+    notFound("getByRole('switch', { name: 'Show notices' })"),
+    stepDir({ after: [...STATUS_BAR, ...SETTINGS] }),
+  )
+  assert.deepEqual(result, {
+    category: 'undecided',
+    reason:
+      "getByRole('switch', { name: 'Show notices' }) 没找到，tree.after.txt 里相似的节点 " +
+      'textview "Show notices" id=notices_title（文字相同）不是 switch，不拿它当补丁：' +
+      '要找的控件可能没有名字或 id，得 App 加 testID 才找得到，也可能是 App 删了它，由作者判断',
+    patch: null,
+  })
+})
+
+test('a matcher of the checked state, with or without .not, gets no patch for a node that cannot be told to be checkable: a label is no switch', () => {
+  for (const matcher of ['toBeChecked', 'not.toBeChecked']) {
+    const result = triage(
+      notFoundChecked("getByTestId('notices_toggle')", matcher),
+      stepDir({ after: [...STATUS_BAR, ...SETTINGS] }),
+    )
+    assert.equal(result.category, 'undecided', matcher)
+    assert.equal(result.patch, null, matcher)
+    assert.match(
+      result.reason,
+      /相似的节点 textview "Show notices" id=notices_title（id 的编辑距离是 3）看不出能勾选/,
+    )
+    assert.match(result.reason, new RegExp(`${matcher.replace('.', '\\.')} 读的是勾选状态`))
+    assert.match(result.reason, /要找的控件可能没有名字或 id/)
+  }
+})
+
+test('a node of the role the locator asks for still gets its patch, and a checkable role is checkable to a matcher of the checked state, on or off', () => {
+  for (const state of ['', ' checked']) {
+    const after = [
+      ...STATUS_BAR,
+      'linearlayout id=action_bar_root (0,0,1080,2400)',
+      '  textview "Show notices" id=notices_title (42,420,600,53)',
+      `  switch label="Show notices" id=notices_switch clickable${state} (901,400,137,93)`,
+    ]
+    const locator = "getByRole('switch', { name: 'Show Notices' })"
+    const result = triage(notFoundChecked(locator), stepDir({ after }))
+    assert.equal(result.category, 'test', state)
+    assert.match(result.reason, /相似的节点 switch label="Show notices" id=notices_switch/)
+    assert.equal(
+      result.patch,
+      `// 原来：screen.${locator}\nscreen.getByTestId('notices_switch')`,
+      state,
+    )
+  }
+})
+
+test('a node the tree shows checked is checkable, whatever its role; off, a switch Compose draws is a plain view, and gets no patch', () => {
+  const settings = (state: string) => [
+    ...STATUS_BAR,
+    ...SETTINGS.slice(0, -1),
+    `    view id=notice_toggle clickable${state} (901,400,137,93)`,
+  ]
+  const failure = notFoundChecked("getByTestId('notices_toggle')")
+
+  const on = triage(failure, stepDir({ after: settings(' checked') }))
+  assert.equal(on.category, 'test')
+  assert.equal(
+    on.patch,
+    "// 原来：screen.getByTestId('notices_toggle')\nscreen.getByTestId('notice_toggle')",
+  )
+
+  const off = triage(failure, stepDir({ after: settings('') }))
+  assert.deepEqual([off.category, off.patch], ['undecided', null])
+  assert.match(
+    off.reason,
+    /相似的节点 view id=notice_toggle clickable（id 的编辑距离是 1）看不出能勾选/,
+  )
+})
+
+/** An action that found nothing, as case.json's data has it */
+const actionNotFound = (locator: string, action: string): Failure => ({
+  step: 2,
+  code: 'ASSERTION_FAILED',
+  message: `${locator}.${action}(): no matching element after 5000 ms`,
+  data: {
+    kind: 'not-found',
+    action,
+    locator,
+    reason: 'Locator: no matching element found after 5000ms',
+    elapsed: 5_001,
+  },
+  expect: null,
+})
+
+test("a role's name is what getByRole compares: a Compose button's is the text inside it, which makes the button like the target, and its patch taps the button", () => {
+  const after = [
+    ...STATUS_BAR,
+    'linearlayout id=action_bar_root (0,0,1080,2400)',
+    '  framelayout id=content (0,0,1080,2400)',
+    '    view clickable (42,2032,996,126)',
+    '      textview "Sign In" (457,2069,166,53)',
+  ]
+  const locator = "getByRole('button', { name: 'Sign in' })"
+  const result = triage(actionNotFound(locator, 'tap'), stepDir({ after }))
+  assert.deepEqual(result, {
+    category: 'test',
+    reason: `${locator} 没找到，tree.after.txt 里有相似的节点 view clickable（里面的文字只差大小写或空白）`,
+    patch: `// 原来：screen.${locator}\nscreen.getByRole('button', { name: 'Sign In' })`,
+  })
+})
+
+/** A form: a label above the field it names, whose hint is an example */
+const SIGN_IN = [
+  'linearlayout id=action_bar_root (0,0,1080,2400)',
+  '  framelayout id=content (0,0,1080,2400)',
+  '    textview "Email address" (42,300,600,53)',
+  '    edittext placeholder="you@example.com" id=email clickable (42,360,996,131)',
+]
+
+test('fill and clear on a locator that found nothing get no patch for a node like it that is no text field: undecided, with why', () => {
+  for (const action of ['fill', 'clear']) {
+    const result = triage(
+      actionNotFound("getByPlaceholder('Email address')", action),
+      stepDir({ after: [...STATUS_BAR, ...SIGN_IN] }),
+    )
+    assert.deepEqual([result.category, result.patch], ['undecided', null], action)
+    assert.match(
+      result.reason,
+      new RegExp(
+        `相似的节点 textview "Email address"（文字相同）不是 textfield，而 ${action}\\(\\)`,
+      ),
+    )
+  }
+})
+
+test('fill on a locator that found nothing gets a patch for a text field like it', () => {
+  const locator = "getByPlaceholder('You@example.com')"
+  const result = triage(
+    actionNotFound(locator, 'fill'),
+    stepDir({ after: [...STATUS_BAR, ...SIGN_IN] }),
+  )
+  assert.equal(result.category, 'test')
+  assert.equal(result.patch, `// 原来：screen.${locator}\nscreen.getByTestId('email')`)
+})
+
 test('a locator that found nothing, and nothing like it on the screen, is undecided: the element may be gone from the App, or the md may be out of date', () => {
   const result = triage(
     notFound("getByTestId('settings_gear')"),
