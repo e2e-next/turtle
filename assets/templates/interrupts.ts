@@ -9,4 +9,10 @@ export const interrupts: Interrupt[] = [
   //   when: (s) => s.getByTestId('rate_us_dialog'),
   //   handle: (_, s) => s.getByText('Not now').tap(),
   // },
+  // Android's permission prompt: enable it when the App asks for a permission as it starts
+  // {
+  //   name: 'permission-prompt',
+  //   when: (s) => s.getByTestId('permission_deny_button'),
+  //   handle: (deny) => deny.tap(),
+  // },
 ]

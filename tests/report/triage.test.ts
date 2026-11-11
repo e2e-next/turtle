@@ -1,6 +1,7 @@
 // Triage (A§5.7) on evidence a failed step left, all of it synthetic: text trees shaped as toText()
-// writes them, from screens shaped as the device reports them; tunnel's exchanges; an App's log.
-// Each rule has a case it decides and one it leaves to the next, and they are tried in order.
+// writes them, and one toText() wrote, from screens shaped as the device reports them; tunnel's
+// exchanges; an App's log. Each rule has a case it decides and one it leaves to the next, and they
+// are tried in order.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,8 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { main } from '../../src/cli.ts'
 import type { Exchange } from '../../src/contracts.ts'
+import { toText } from '../../src/engine/tree.ts'
+import type { ViewNode } from '../../src/engine/types.ts'
 import type { CaseFailure } from '../../src/evidence.ts'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
 import { type Triage, triage } from '../../src/report/triage.ts'
@@ -99,6 +102,33 @@ const ALERT_DIALOG = [
   '      button "Delete" id=button1 clickable (800,1300,180,100)',
 ]
 
+/** The same AlertDialog in a Chinese App, which asks to delete the account */
+const ALERT_DIALOG_ZH = [
+  'framelayout id=content (42,980,996,440)',
+  '  linearlayout id=parentPanel (42,980,996,440)',
+  '    linearlayout id=topPanel (42,980,996,120)',
+  '      textview "确定要删除账号吗？" id=alertTitle (108,1020,864,60)',
+  '    framelayout id=contentPanel (42,1100,996,160)',
+  '      textview "此操作无法撤销。" id=message (108,1120,864,53)',
+  '    scrollview id=buttonPanel (42,1280,996,140)',
+  '      button "取消" id=button2 clickable (600,1300,180,100)',
+  '      button "删除" id=button1 clickable (800,1300,180,100)',
+]
+
+/** The system's dialog for an App that is not responding, as Android 15 draws it: the buttons have
+ *  AOSP's aerr_ ids, which no language changes */
+const ANR_DIALOG = [
+  'framelayout id=content (70,1023,940,422)',
+  '  linearlayout id=parentPanel (70,1023,940,422)',
+  '    linearlayout id=topPanel (70,1023,940,110)',
+  '      linearlayout id=title_template (70,1023,940,110)',
+  '        textview "Demo isn\'t responding" id=alertTitle (133,1070,814,63)',
+  '    framelayout id=customPanel (70,1133,940,312)',
+  '      framelayout id=custom (70,1133,940,312)',
+  '        button "Close app" id=aerr_close clickable (70,1172,940,126)',
+  '        button "Wait" id=aerr_wait clickable (70,1298,940,126)',
+]
+
 /** A page with a picture across the top of it, clickable, and the page under it: no sheet */
 const HERO = [
   'linearlayout id=action_bar_root (0,0,1080,2400)',
@@ -123,11 +153,13 @@ function stepDir(files: {
   after?: string[]
   net?: Partial<Exchange>[]
   logs?: string
+  actions?: string[]
 }): string {
   const dir = join(mkdtempSync(join(tmpdir(), 'turtle-triage-')), 'step-2')
   mkdirSync(dir)
   if (files.before) writeFileSync(join(dir, 'tree.before.txt'), `${tree(...files.before)}\n`)
   if (files.after) writeFileSync(join(dir, 'tree.after.txt'), `${tree(...files.after)}\n`)
+  if (files.actions) writeFileSync(join(dir, 'action.log'), `${files.actions.join('\n')}\n`)
   if (files.net) {
     const lines = files.net.map((exchange) => `${JSON.stringify(exchange)}\n`)
     writeFileSync(join(dir, 'net.jsonl'), lines.join(''))
@@ -377,6 +409,167 @@ test("another App in the foreground as the step failed is the App's; with a cras
   )
 })
 
+/** A node as mobilecli reports it: Android's type and resource id, each with its package */
+const view = (
+  type: string,
+  [x, y, width, height]: [number, number, number, number],
+  more: Partial<ViewNode>,
+  children: ViewNode[] = [],
+): ViewNode => ({
+  type: `android.widget.${type}`,
+  isVisible: true,
+  isEnabled: true,
+  bounds: { x, y, width, height },
+  children,
+  ...more,
+})
+
+/** An id of the permission controller's, the package that draws the prompt */
+const granter = (id: string) => `com.google.android.permissioncontroller:id/${id}`
+
+/** Android 13's prompt for the permission to notify, which an App asks for as it starts: a window
+ *  of the permission controller's, in the App's task, floating in front of the App's */
+const PERMISSION_PROMPT: ViewNode[] = [
+  view(
+    'FrameLayout',
+    [0, 0, 1080, 74],
+    { identifier: 'com.android.systemui:id/status_bar_container' },
+    [
+      view('TextView', [42, 45, 104, 29], {
+        identifier: 'com.android.systemui:id/clock',
+        text: '9:41',
+      }),
+    ],
+  ),
+  view('FrameLayout', [63, 875, 954, 650], { identifier: 'android:id/content' }, [
+    view('LinearLayout', [63, 875, 954, 650], { identifier: granter('grant_dialog') }, [
+      view('ImageView', [498, 938, 84, 84], { identifier: granter('permission_icon') }),
+      view('TextView', [126, 1064, 828, 118], {
+        identifier: granter('permission_message'),
+        text: 'Allow Demo to send you notifications?',
+      }),
+      view('Button', [126, 1245, 828, 126], {
+        identifier: granter('permission_allow_button'),
+        text: 'Allow',
+        raw: { clickable: true },
+      }),
+      view('Button', [126, 1392, 828, 126], {
+        identifier: granter('permission_deny_button'),
+        text: "Don't allow",
+        raw: { clickable: true },
+      }),
+    ]),
+  ]),
+]
+
+/** action.log's lines, as evidence.ts writes them: the step's md sentence, each call with when it
+ *  started in the step, how long it took and how it went, and the reads */
+const STEP = '2. 打开 App，点底部的 "Delta"'
+const LAUNCH = "  +0.000s    8.215s  ok      app.launch({ snapshot: 'logged-in' })"
+const TAP = "  +0.000s    0.402s  ok      screen.getByTestId('tab_home').tap()"
+const LIKES =
+  "  +8.216s   45.003s  failed  expect(screen.getByTestId('tab_delta')).toBeVisible()  ASSERTION_FAILED"
+const READS = 'step 2: 53.221s, 90 reads in 41.002s'
+
+test("a permission prompt in front is a dialog, not the App gone, though its package is in front: the dialog rules decide, one that came up in the step being a dialog the registry does not know, as is one on the first screen a step read after it launched the App first; with no dialog on the screen, another App in front is the App's", () => {
+  const prompted = {
+    ...notFound("getByTestId('tab_delta')"),
+    bundleId: 'com.example.app',
+    foreground: 'com.google.android.permissioncontroller',
+  }
+  // The tree as the evidence writes it, by toText()
+  const prompt = `${toText(PERMISSION_PROMPT)}\n`
+  const unregistered = {
+    category: 'test',
+    reason:
+      '这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：' +
+      '标题 "Allow Demo to send you notifications?"，按钮 "Allow"、"Don\'t allow"',
+    patch: [
+      '{',
+      "  name: 'grant-dialog',",
+      "  when: (s) => s.getByTestId('grant_dialog'),",
+      "  handle: (_, s) => s.pressButton('BACK'),",
+      '},',
+    ].join('\n'),
+  }
+  const dir = stepDir({ before: [...STATUS_BAR, ...HOME] })
+  writeFileSync(join(dir, 'tree.after.txt'), prompt)
+  assert.deepEqual(triage(prompted, dir), unregistered)
+
+  /** A step whose first screen, and last, has the prompt on it */
+  const prompts = (actions: string[]) => {
+    const both = stepDir({ actions })
+    writeFileSync(join(both, 'tree.before.txt'), prompt)
+    writeFileSync(join(both, 'tree.after.txt'), prompt)
+    return both
+  }
+  // A step that launched the App first read no screen before the launch, which replaced the one
+  // the step started on: the prompt was up by its first read, and came up in the step
+  assert.deepEqual(triage(prompted, prompts([STEP, LAUNCH, LIKES, READS])), unregistered)
+  // A step that read the screen before it launched the App, or did not launch it, started on it
+  for (const actions of [
+    [STEP, TAP, LIKES, READS],
+    [STEP, TAP, LAUNCH.replace('+0.000s', '+0.403s'), LIKES, READS],
+  ]) {
+    assert.deepEqual(triage(prompted, prompts(actions)), {
+      category: 'undecided',
+      reason:
+        "getByTestId('tab_delta') 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断",
+      patch: null,
+    })
+  }
+
+  const left = triage(prompted, stepDir({ after: [...STATUS_BAR, ...HOME] }))
+  assert.equal(left.category, 'app')
+  assert.match(left.reason, /App 退到了后台/)
+})
+
+test("the system's dialog for an App that is not responding, or keeps stopping, is the App's, APP_CRASHED, which CI retries, whatever failed with it: never an entry for the registry, which would close every freeze to come. Its aerr_ ids tell it in any language, its English title without them; a crash in the log is why before it", () => {
+  const anr = (after: string[], failure: Failure = notFound("getByTestId('tab_delta')")) =>
+    triage(failure, stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...after] }))
+
+  assert.deepEqual(anr(ANR_DIALOG), {
+    category: 'app',
+    reason:
+      '这一步结束时屏幕上是系统报 App 无响应或屡次停止运行的弹窗（tree.after.txt）：' +
+      '标题 "Demo isn\'t responding"，按钮 "Close app"、"Wait"；' +
+      '可能是 App 卡住或崩溃了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死和崩溃就都被藏起来了',
+    patch: null,
+    code: 'APP_CRASHED',
+  })
+  const stopping = ANR_DIALOG.map((line) =>
+    line
+      .replace("isn't responding", 'keeps stopping')
+      .replace('"Wait" id=aerr_wait', '"App info" id=aerr_app_info'),
+  )
+  const chinese = ANR_DIALOG.map((line) =>
+    line
+      .replace('"Demo isn\'t responding"', '"Demo 没有响应"')
+      .replace('"Close app"', '"关闭应用"')
+      .replace('"Wait"', '"等待"'),
+  )
+  const titled = ANR_DIALOG.map((line) => line.replace(/ id=aerr_\w+/, ''))
+  for (const [name, verdict] of Object.entries({
+    stopping: anr(stopping),
+    chinese: anr(chinese),
+    titled: anr(titled),
+    mismatch: anr(ANR_DIALOG, MISMATCH),
+  })) {
+    assert.deepEqual(
+      [verdict.category, verdict.code, verdict.patch],
+      ['app', 'APP_CRASHED', null],
+      name,
+    )
+  }
+
+  const crashed = triage(
+    notFound("getByTestId('tab_delta')"),
+    stepDir({ after: [...STATUS_BAR, ...ANR_DIALOG], logs: CRASH }),
+  )
+  assert.equal(crashed.code, 'APP_CRASHED')
+  assert.match(crashed.reason, /logs\.txt 里有 FATAL EXCEPTION/)
+})
+
 test("a 5xx the real backend answered is the App's; one a scenario's rule answered is the case's own doing, and one replay took from a recording was there before the case ran", () => {
   const backend = triage(
     MISMATCH,
@@ -529,6 +722,42 @@ test("a dialog the step opened itself, whose title is not what the locator looks
   assert.equal(found.category, 'undecided')
   assert.equal(found.patch, null)
   assert.match(found.reason, /屏幕上是 "Beta"/)
+})
+
+test('Chinese, with no spaces between its words, says the same thing as another text when the two have two characters in a row in common: a title the App reworded is undecided, and a dialog in front of what the step looks for is still the test', () => {
+  const dialog = { before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...ALERT_DIALOG_ZH] }
+
+  const reworded = triage(
+    notFound("getByText('删除这个账号？')", { expect: '弹出 "删除这个账号？" 的确认框' }),
+    stepDir(dialog),
+  )
+  assert.deepEqual([reworded.category, reworded.patch], ['undecided', null])
+  assert.match(reworded.reason, /标题 "确定要删除账号吗？"/)
+
+  const behind = triage(notFound("getByText('第二页')"), stepDir(dialog))
+  assert.equal(behind.category, 'test')
+  assert.match(behind.patch ?? '', /when: \(s\) => s\.getByTestId\('parentPanel'\)/)
+})
+
+test("the commonest English words are no words in common: a locator's text that has only 'the' in common with a dialog looks for what is behind it, the test's, with the dialog's entry", () => {
+  const rate = RATE_DIALOG.map((line) => line.replace('"Enjoying Demo?"', '"Rate the app"'))
+
+  const result = triage(
+    notFound("getByText('Show all of the results')"),
+    stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...rate] }),
+  )
+
+  assert.equal(result.category, 'test')
+  assert.equal(
+    result.patch,
+    [
+      '{',
+      "  name: 'rate-dialog',",
+      "  when: (s) => s.getByTestId('rate_dialog'),",
+      "  handle: (_, s) => s.getByTestId('negative').tap(),",
+      '},',
+    ].join('\n'),
+  )
 })
 
 test('a clickable picture across the top of a page, or a wordless clickable top with text alone under it, is no scrim: a scrim is no image, and what follows it has a button or a field', () => {
@@ -889,7 +1118,11 @@ test('the first rule that holds decides: a crash before the environment, the env
   const launcher = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.example.launcher' }
   assert.equal(triage(MISMATCH, stepDir({ ...dialog, net: down, logs: CRASH })).code, 'APP_CRASHED')
   assert.equal(category(triage(launcher, stepDir({ ...dialog, net: down }))), 'environment')
-  assert.equal(category(triage(launcher, stepDir(dialog))), 'app')
+  // A node like the one not found is the test's, on a screen with no dialog
+  const like = { ...notFound("getByText('delta')"), bundleId: 'com.example.app' }
+  const home = stepDir({ after: [...STATUS_BAR, ...HOME] })
+  assert.equal(category(triage({ ...like, foreground: 'com.example.launcher' }, home)), 'app')
+  assert.equal(category(triage({ ...like, foreground: 'com.example.app' }, home)), 'test')
 })
 
 test("an App that crashed is APP_CRASHED, however the device or the tunnel failed with it: the crash is why. One that did not come to the foreground without crashing is the device's, DEVICE_NOT_READY", () => {

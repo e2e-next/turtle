@@ -5,8 +5,12 @@
 // it changes no test and opens no PR. One rule reads less than A§5.7 has it: an unmatched request
 // is the environment's only when the failure is about that request, since an App polls endpoints
 // nobody recorded, in every step. A crash comes first: whatever failed with it, the App died, which
-// is APP_CRASHED, retried as the environment is (A§7.7). A dialog that came up decides a failure
-// that found nothing, and not one about the dialog itself, which the step opened and looked into.
+// is APP_CRASHED, retried as the environment is (A§7.7). So is the system's dialog for an App that
+// is not responding or keeps stopping, which is never for the registry. Another App in front is
+// the App's on a screen with no dialog: a dialog is often another package's, a permission prompt.
+// A dialog that came up decides a failure that found nothing, and not one about the dialog itself,
+// which the step opened and looked into. In a step that launched the App first, one on the first
+// screen it read came up as well: the launch replaced the screen the step started on.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
@@ -56,9 +60,15 @@ interface Evidence {
   after?: Screen
   exchanges: Exchange[]
   logs?: string
+  /** Its first call was app.launch(), which reads no screen: the first screen it read, before's,
+   *  is the one the launch left, not the one the step started on */
+  launched: boolean
 }
 
 const LINE = /^( *)#n\d+ (.*) \((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)$/
+/** A line of action.log for app.launch(), as evidence.ts writes it: when it started in the step,
+ *  how long it took and how it went, then the call */
+const LAUNCH = /^ *\+\S+ +\S+ +(?:ok|failed) +app\.launch\(/
 /** A text in JSON's quotes, a field with one, or a word */
 const TOKEN = /"(?:[^"\\]|\\.)*"|(?:label|value|placeholder)="(?:[^"\\]|\\.)*"|\S+/g
 
@@ -135,6 +145,8 @@ function readEvidence(stepDir: string | undefined): Evidence {
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as Exchange),
     logs: read('logs.txt'),
+    // Its first line is the step's md sentence
+    launched: LAUNCH.test(read('action.log')?.split('\n')[1] ?? ''),
   }
 }
 
@@ -291,6 +303,13 @@ function dialogsIn({ roots }: Screen): Dialog[] {
 /** What tells a dialog from another */
 const signature = ({ node, texts, buttons }: Dialog) =>
   JSON.stringify([node.identifier, texts.map(({ text }) => text), buttons.map(({ text }) => text)])
+
+/** The system's dialog for an App that is not responding or keeps stopping, AOSP's
+ *  AppNotRespondingDialog and AppErrorDialog: by the aerr_ ids of their buttons, which no language
+ *  changes, else by the English title */
+const systemError = ({ node, texts }: Dialog) =>
+  preorder([node]).some(({ identifier }) => identifier?.startsWith('aerr_')) ||
+  / (isn't responding|keeps stopping)$/.test(texts[0]?.text ?? '')
 
 /** The words of a button that turns a dialog down */
 const DECLINE =
@@ -460,16 +479,32 @@ function unfit(node: ViewNode, { role }: Target, { tier0, data }: Failure): stri
   return undefined
 }
 
+/** The characters of Chinese and Japanese, which put no spaces between words, and of Korean, whose
+ *  words take endings */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
+
+/** English words too common to say what a text is about */
+const STOP_WORD =
+  /^(the|and|you|your|for|with|this|that|are|not|all|can|our|from|have|has|was|will|but|now)$/
+
+/** What a text says, to find in another: its words of three letters or more but the commonest
+ *  English ones, and its CJK two characters at a time, each pair in a row */
+function terms(text: string): string[] {
+  const lower = text.toLowerCase()
+  const words = lower.replace(CJK, ' ').match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const pairs = [...lower.matchAll(new RegExp(`(?=(${CJK.source}{2}))`, 'gu'))]
+  return [...words.filter((word) => !STOP_WORD.test(word)), ...pairs.map(([, pair]) => pair!)]
+}
+
 /** Whether what a locator that found nothing was after is in the dialog: a node in it is like the
- *  target, or, for a text, says a word of it, as a title the App reworded does */
+ *  target, or, for a text, says part of it, as a title the App reworded does */
 function targetIn(target: Target, dialog: Dialog): boolean {
   if (mostLike(target, [dialog.node]) !== undefined) return true
   if (target.by !== 'text') return false
-  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
-  const wanted = new Set(words(target.value))
+  const wanted = new Set(terms(target.value))
   return [...dialog.texts.map(({ text }) => text!), ...dialog.buttons.map(({ text }) => text)]
-    .flatMap(words)
-    .some((word) => wanted.has(word))
+    .flatMap(terms)
+    .some((term) => wanted.has(term))
 }
 
 const verdict = (
@@ -531,8 +566,27 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   }
 
   // The App
+  const dialogs = after === undefined ? [] : dialogsIn(after)
+  // The system's dialog for an App not responding or crashed: the App's, or a device too slow for
+  // it. An entry for it in the registry would close each one to come, and hide the freeze
+  const error = dialogs.find(systemError)
+  if (error !== undefined) {
+    return verdict(
+      'app',
+      `这一步结束时屏幕上是系统报 App 无响应或屡次停止运行的弹窗（tree.after.txt）：${dialogText(error)}；可能是 App 卡住或崩溃了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死和崩溃就都被藏起来了`,
+      null,
+      'APP_CRASHED',
+    )
+  }
+  // With a dialog up, the device may say its package is in front, a permission prompt's in the
+  // App's task: the rules for dialogs decide
   const { bundleId, foreground } = failure
-  if (bundleId !== undefined && foreground !== undefined && foreground !== bundleId) {
+  if (
+    bundleId !== undefined &&
+    foreground !== undefined &&
+    foreground !== bundleId &&
+    dialogs.length === 0
+  ) {
     return verdict(
       'app',
       `失败时前台是 ${foreground}，不是被测的 ${bundleId}（run.json）：App 退到了后台，或者进程没了`,
@@ -563,8 +617,10 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   // looked into in vain, which is the App's or the md's to settle: a handler for it would get rid
   // of every dialog like it
   if (after !== undefined && kind === 'not-found') {
-    const before = new Set(evidence.before ? dialogsIn(evidence.before).map(signature) : [])
-    const dialog = dialogsIn(after).find((one) => !before.has(signature(one)))
+    // A step that launched the App first has no screen it started on: the launch replaced it
+    const started = evidence.launched ? undefined : evidence.before
+    const before = new Set(started ? dialogsIn(started).map(signature) : [])
+    const dialog = dialogs.find((one) => !before.has(signature(one)))
     if (
       dialog !== undefined &&
       locator !== undefined &&

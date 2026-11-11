@@ -196,7 +196,7 @@ test('beside a package.json that says "type": "commonjs", as npm 11\'s npm init 
   }
 })
 
-test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment", () => {
+test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment, and so is the registry's entry for Android's permission prompt, by the id of its button that turns it down", () => {
   const config = template('turtle.config.ts')
 
   assert.match(config, /^import \{ defineConfig \} from 'turtle-use'$/m)
@@ -216,6 +216,11 @@ test("the config's placeholders say what to change: the project's device and App
   const registry = template('interrupts.ts')
   assert.match(registry, /^import type \{ Interrupt \} from 'turtle-use'$/m)
   assert.match(registry, /^export const interrupts: Interrupt\[\] = \[\n(?:\s+\/\/.*\n)*\]\n$/m)
+  // When to turn it on, then the entry
+  assert.match(
+    registry,
+    /^ {2}\/\/ .*permission prompt.*enable.*\n {2}\/\/ \{\n {2}\/\/ {3}name: 'permission-prompt',\n {2}\/\/ {3}when: \(s\) => s\.getByTestId\('permission_deny_button'\),\n/m,
+  )
 })
 
 test("the example case passes lint against the config's project, with no warning either", () => {
