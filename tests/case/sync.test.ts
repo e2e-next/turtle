@@ -506,6 +506,35 @@ test("a net key outside the scenario is looked up in the recordings of the confi
   )
 })
 
+test('a step whose only assertion is expect.ai, and an agent.act no tier 0 expect checks, are warnings: neither stops the case, and the case stays synced', async () => {
+  const ai = edit(
+    edit(
+      LOCKED,
+      "    await expect(screen.getByTestId('title')).toHaveText('Home')",
+      "    await expect.ai('the home page shows a photo')",
+    ),
+    "    await screen.getByText('Alpha').tap()",
+    "    await agent.act('open Alpha')",
+  )
+  const acted = edit(
+    edit(ai, '({ app, screen, step, net })', '({ app, screen, step, net, agent })'),
+    '    await expect(net!.request(ALPHA)).toHaveStatus(200)\n',
+    "    await expect(net!.request(ALPHA)).toHaveStatus(200)\n    await agent.act('go back')\n",
+  )
+  const { code, found, problems, cases } = await check(project({ [MD_FILE]: MD, [TS_FILE]: acted }))
+
+  assert.equal(code, 0)
+  assert.equal(cases[0]?.state, 'synced')
+  assert.deepEqual(found, [`${TS_FILE}:7 warning ai-only`, `${TS_FILE}:15 warning act-unchecked`])
+  assert.deepEqual(
+    problems.map(({ message }) => message),
+    [
+      "step(1)'s only assertion is expect.ai: assert what a tier 0 matcher can as well, and leave expect.ai what it cannot",
+      'agent.act() with no tier 0 expect after it in its step: check what it did, a state or the request it sent',
+    ],
+  )
+})
+
 test('an await outside every step is a warning, since --to-step does not stop it; building locators and except() are not', async () => {
   const early = edit(
     LOCKED,

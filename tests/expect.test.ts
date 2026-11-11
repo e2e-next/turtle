@@ -800,15 +800,16 @@ test("expect.soft on a plain value hands the failure of Playwright's matcher to 
   assert.ok(!stack?.includes(fileURLToPath(new URL('../src/', import.meta.url))), stack)
 })
 
-test('expect.ai() fails at once with JUDGE_UNAVAILABLE', () => {
-  for (const call of [
-    () => turtleExpect.ai(),
-    () => turtleExpect.ai('Is the photo of a cat?', { screenshot: true }),
-  ]) {
-    assert.throws(call, (error) => {
-      assert.ok(error instanceof TurtleError)
-      assert.equal(error.code, 'JUDGE_UNAVAILABLE')
-      return true
-    })
-  }
+test("the case's expect.ai() is a step's: outside every step it is USAGE; an expect with no judge of its runner's, as a session's, is JUDGE_UNAVAILABLE", async () => {
+  await assert.rejects(turtleExpect.ai('Is the photo of a cat?'), (error: unknown) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'USAGE')
+    assert.match(error.message, /runs in a step/)
+    return true
+  })
+  const { expect } = await setup(screenOf())
+  assert.throws(
+    () => expect.ai(),
+    (error: unknown) => error instanceof TurtleError && error.code === 'JUDGE_UNAVAILABLE',
+  )
 })

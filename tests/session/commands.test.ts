@@ -884,19 +884,74 @@ test('a failed expect carries its Tier0Failure', async () => {
   })
 })
 
-test('expect --ai is JUDGE_UNAVAILABLE, as expect.ai() is', async () => {
+test('expect --ai with no judge in turtle.config.ts is JUDGE_UNAVAILABLE, as expect.ai() is', async () => {
   const { cwd, on } = await opened()
 
-  const { code, error } = await json(
-    cwd,
-    on,
-    'expect',
-    'visible',
-    '--ai',
-    'Is the like button red?',
-  )
+  const { code, error } = await json(cwd, on, 'expect', '--ai', 'Is the like button red?')
 
   assert.deepEqual([code, error.code], [2, 'JUDGE_UNAVAILABLE'])
+})
+
+/** The project's config with a judge, a node script that answers `verdict` */
+function judged(cwd: string, verdict: string): void {
+  writeFileSync(
+    join(cwd, 'judge.mjs'),
+    `import { readFileSync, writeFileSync } from 'node:fs'
+     const prompt = readFileSync(0, 'utf8')
+     writeFileSync(process.env.TURTLE_OUT, JSON.stringify({ verdict: '${verdict}', confidence: 0.8,
+       reason: prompt.includes('from a session') ? 'the button is red' : 'no session', evidence: ['shot:after'] }))`,
+  )
+  const config = join(cwd, 'turtle.config.ts')
+  const judge = {
+    mode: 'command',
+    command: [process.execPath, join(cwd, 'judge.mjs')],
+    timeoutMs: 10_000,
+    env: {},
+  }
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace(
+      'metadata: { turtle: {',
+      `metadata: { turtle: { "judge": ${JSON.stringify(judge)},`,
+    ),
+  )
+}
+
+/** A session open on a project whose judge answers `verdict`: Node loads turtle.config.ts once */
+async function judging(verdict: string) {
+  const cwd = project()
+  judged(cwd, verdict)
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open')
+  return { cwd, on, id: data.sessionId as string }
+}
+
+test('expect --ai asks the judge about the screen as it is now, in a task directory of the session, and echoes the line of code; the transcript records it', async () => {
+  const { cwd, on, id } = await judging('holds')
+
+  const { code, data } = await json(cwd, on, 'expect', '--ai', 'Is the like button red?')
+
+  assert.equal(code, 0)
+  assert.equal(data.code, "await expect.ai('Is the like button red?')")
+  assert.deepEqual([data.verdict.verdict, data.verdict.reason], ['holds', 'the button is red'])
+  assert.ok(data.taskDir.startsWith(join(cwd, '.turtle', 'sessions', id)))
+  assert.ok(existsSync(join(data.taskDir, 'verdict.json')))
+  assert.ok(existsSync(join(data.taskDir, 'screenshot.png')))
+  assert.deepEqual(transcript(cwd, id).at(-1)?.args, { ai: 'Is the like button red?' })
+
+  const text = (await turtle(cwd, on, 'expect', '--ai', 'Is the like button red?')).out
+  assert.match(
+    text,
+    /^holds \(0\.8\): the button is red\nawait expect\.ai\('Is the like button red\?'\)\n$/,
+  )
+})
+
+test('expect --ai whose verdict is not holds is AI_ASSERTION_FAILED, exit 1, with the verdict', async () => {
+  const { cwd, on } = await judging('fails')
+
+  const { code, error } = await json(cwd, on, 'expect', '--ai', 'Is the like button red?')
+
+  assert.deepEqual([code, error.code, error.data.verdict], [1, 'AI_ASSERTION_FAILED', 'fails'])
 })
 
 test('screenshot: the screen, or what a ref holds, to -o or into the session directory', async () => {

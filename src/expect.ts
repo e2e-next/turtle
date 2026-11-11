@@ -134,6 +134,8 @@ export interface Runner {
   expect?: typeof playwrightExpect
   /** Where the step under way logs each matcher: nowhere in a session */
   log?(checked: Checked): void
+  /** expect.ai in the step under way: none in a session, which judges through its own command */
+  ai?(question?: string, opts?: { scope?: Locator }): Promise<void>
 }
 
 /** expect() and expect.soft(): turtle's matchers for a façade locator, and Playwright's for any
@@ -148,8 +150,11 @@ export interface Matchers {
 export interface Expect extends Matchers {
   /** The same matchers, but a failure fails the test and lets it go on */
   soft: Matchers
-  /** An AI judge's verdict on the screen (A§5.3), which takes a judge: this version has none */
-  ai(question?: string, opts?: { scope?: Locator; screenshot?: boolean }): Promise<void>
+  /** An AI judge's verdict on the screen as it settles (A§5.3; local-ai-core, design 4): the md's
+   *  expectation of the step without a question, of the part a scope locates with one. It takes
+   *  the judge turtle.config.ts names, holds, or fails the case at this line with
+   *  AI_ASSERTION_FAILED; a case it held in passes as passed-by-ai */
+  ai(question?: string, opts?: { scope?: Locator }): Promise<void>
 }
 
 type Actual = string | number | null
@@ -738,10 +743,12 @@ export function createExpect(runner: Runner): Expect {
     }) as Matchers
   return Object.assign(matchers(false), {
     soft: matchers(true),
-    ai: (): never => {
-      throw new TurtleError('JUDGE_UNAVAILABLE', 'expect.ai() takes a judge: there is none yet', {
-        hint: 'Assert what the step expects with a tier 0 matcher: toBeVisible(), toHaveText() …',
-      })
-    },
+    ai:
+      runner.ai ??
+      ((): never => {
+        throw new TurtleError('JUDGE_UNAVAILABLE', 'expect.ai() takes a judge, in a case', {
+          hint: 'In a session: turtle expect -s S --ai "the question"',
+        })
+      }),
   })
 }

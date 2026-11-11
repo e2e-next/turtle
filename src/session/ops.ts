@@ -23,6 +23,7 @@ import {
 import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
 import type { Direction, Screen, ViewNode } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
+import { aiFailure, judge } from '../ai/judge.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -485,11 +486,51 @@ const outsideRun = createExpect({
   },
 })
 
+/** expect --ai: the judge turtle.config.ts names, on the screen as it is now, as expect.ai() asks
+ *  it in a case, in a task directory of the session's; the verdict, and the line of code. A verdict
+ *  that is not holds is AI_ASSERTION_FAILED, as in a case */
+async function expectAi(
+  question: string,
+  session: Session,
+  device: () => Promise<Connection>,
+  deps: Deps,
+): Promise<Output> {
+  const config = (await loadConfig(deps.cwd)).metadata.turtle.judge
+  if (config === undefined) {
+    throw new TurtleError(
+      'JUDGE_UNAVAILABLE',
+      'expect --ai takes a judge: turtle.config.ts has none',
+      {
+        hint:
+          "judge: { mode: 'command', command: [...] } in turtle.config.ts: turtle init --claude or " +
+          '--codex writes one',
+      },
+    )
+  }
+  const { screen } = await device()
+  const taskDir = join(sessionDir(deps.cwd, session.id), `ai-${Date.now()}`)
+  const judged = await judge({
+    config,
+    project: deps.cwd,
+    taskDir,
+    question,
+    read: () => screen.viewTree(),
+    screenshot: () => screen.screenshot(),
+  })
+  if (judged.verdict !== 'holds') throw aiFailure(judged)
+  const code = `await expect.ai(${literal(question)})`
+  return {
+    data: { code, verdict: judged, taskDir },
+    text: `${judged.verdict} (${judged.confidence}): ${judged.reason}\n${code}\n`,
+  }
+}
+
 /** expect: one assertion through turtle's expect, with the timeout it has outside a run, and the
- *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure */
+ *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure. With
+ *  --ai, the judge's verdict instead */
 export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'expect', args, async (session, device) => {
-    if (args.ai !== undefined) await outsideRun.ai(args.ai)
+    if (args.ai !== undefined) return expectAi(args.ai, session, device, deps)
     check('expect', args)
     const [name, ...takes] = MATCHERS[args.matcher!]!
     if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {

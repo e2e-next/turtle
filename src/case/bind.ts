@@ -1,5 +1,6 @@
 // bind (A§4.2): what turtle sync reads of a case's ts, from its source, without running it: the
-// test.case it declares, its step(n) calls and whether each calls expect itself, the awaits outside
+// test.case it declares, its step(n) calls and whether each calls expect itself, and with expect.ai
+// alone or with an agent.act no tier 0 expect checks, the awaits outside
 // every step, the net keys it names, and the lock on its first line. @babel/parser reads it, and a
 // walk of a few lines stands in for @babel/traverse.
 import { parse } from '@babel/parser'
@@ -19,6 +20,10 @@ export interface StepCall {
   /** Whether the step's own function calls expect, expect.soft or expect.ai: one in a helper it
    *  calls is out of sight, as only running the case reaches it */
   expects: boolean
+  /** Its own assertions are expect.ai alone: no tier 0 matcher beside the AI's */
+  aiOnly?: true
+  /** The lines of its agent.act calls that no tier 0 expect follows in it */
+  unchecked?: number[]
 }
 
 export interface NetKey {
@@ -98,6 +103,31 @@ const isExpect = (node: Node) =>
   ((node.callee.type === 'Identifier' && node.callee.name === 'expect') ||
     member(node.callee, 'expect', ['soft', 'ai']) !== undefined)
 
+/** A tier 0 matcher's expect: expect() or expect.soft(), on the screen or a request */
+const isTier0 = (node: Node) =>
+  isExpect(node) && member((node as CallExpression).callee, 'expect', ['ai']) === undefined
+
+const isAct = (node: Node) =>
+  node.type === 'CallExpression' && member(node.callee, 'agent', ['act']) !== undefined
+
+/** What a step's own function asserts and does with AI, in the order of the source */
+function stepCall(n: Node | undefined, step: CallExpression, run: Node | undefined): StepCall {
+  const own = run === undefined ? [] : [...walk(run)]
+  const expects = own.some(isExpect)
+  const tier0 = own.filter(isTier0).map((node) => node.start!)
+  const unchecked = own
+    .filter(isAct)
+    .filter((act) => !tier0.some((at) => at > act.start!))
+    .map(lineOf)
+  return {
+    n: n?.type === 'NumericLiteral' ? n.value : null,
+    line: lineOf(step),
+    expects,
+    ...(expects && tier0.length === 0 && { aiOnly: true as const }),
+    ...(unchecked.length > 0 && { unchecked }),
+  }
+}
+
 /** The awaits below `node` that run as the case's own body runs: not those in a step, nor those of
  *  a function the body defines, which run where it is called */
 function awaitsOutside(node: Node): Node[] {
@@ -153,11 +183,7 @@ function caseCall(node: Node, texts: ReadonlyMap<string, string>): CaseCall | un
     line: lineOf(node),
     steps: below.filter(isStep).map((step) => {
       const [n, run] = step.arguments
-      return {
-        n: n?.type === 'NumericLiteral' ? n.value : null,
-        line: lineOf(step),
-        expects: run !== undefined && [...walk(run)].some(isExpect),
-      }
+      return stepCall(n, step, run)
     }),
     outside: body === undefined ? [] : awaitsOutside(body).map(lineOf),
     keys: below.flatMap((each) => (each.type === 'CallExpression' && keyOf(each, texts)) || []),

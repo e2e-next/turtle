@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
+import { type AiStep, inStep } from './ai/step.ts'
 import { type ParsedCase, readCase } from './case/load.ts'
 import type { SyncState } from './case/sync.ts'
 import type { TurtleMetadata } from './config.ts'
@@ -321,15 +322,40 @@ const playwright = mobilewright.extend<Fixtures>({
       bundleId,
       foreground: async () => (await device.getForegroundApp()).bundleId,
     }
+    const md = readCase(process.env.TURTLE_CASES_DIR, id)
+    const root = dirname(testInfo.config.configFile!)
+    const { judge, executor } = testInfo.config.metadata.turtle as TurtleMetadata
+    const project = testInfo.project.name
+    // expect.ai and agent.act work with the step under way
+    const ai = (n: number): AiStep => ({
+      id,
+      project,
+      md,
+      n,
+      root,
+      runDir: process.env.TURTLE_RUN_DIR,
+      // Without turtle run, beside the snapshots, which git ignores too
+      dir: evidence?.dir ?? join(root, '.turtle', 'ai', id, project),
+      judge,
+      executor,
+      screen,
+      hook,
+      sources,
+      startedAt: Date.now(),
+      log: logToStep,
+      heldByAi: () => evidence?.heldByAi(),
+      counts: { ai: 0, act: 0 },
+    })
     const step = createStep({
       id,
-      md: readCase(process.env.TURTLE_CASES_DIR, id),
+      md,
       hook,
       toStep: process.env.TURTLE_TO_STEP,
       annotations: testInfo.annotations,
       run: mobilewright.step,
       begin: net && (() => net.stepStarted()),
-      recordStep: evidence && ((n, body) => evidence.step(n, sources, body)),
+      recordStep: (n, body) =>
+        inStep(ai(n), () => (evidence === undefined ? body() : evidence.step(n, sources, body))),
       failed: evidence && ((error, n) => evidence.failed(error, n)),
     })
     await use(step)

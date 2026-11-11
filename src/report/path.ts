@@ -4,10 +4,10 @@
 // expected, what it read and the node it matched, the dialogs handled, and the screenshot. A step
 // that did not run says so. Written with --evidence all alone, beside case.json.
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { ParsedCase } from '../case/load.ts'
 import type { SyncState } from '../case/sync.ts'
-import type { CaseRecord, Kept, StepPath } from '../evidence.ts'
+import type { AiNote, CaseRecord, Kept, StepPath } from '../evidence.ts'
 import type { RunInfo } from '../run.ts'
 import { RESULTS, seconds } from './trace.ts'
 
@@ -32,9 +32,10 @@ const code = (text: string) => {
   return `${ticks}${cell(text)}${ticks}`
 }
 
-/** Whether an entry is a matcher's: one turtle's matchers logged, or a plain value's expect */
+/** Whether an entry is an assertion's: one turtle's matchers logged, expect.ai's, or a plain
+ *  value's expect */
 const isAssertion = (entry: Kept): boolean =>
-  'code' in entry && (entry.read !== undefined || /^expect(\.soft)?\(/.test(entry.code))
+  'code' in entry && (entry.read !== undefined || /^expect(\.soft|\.ai)?\(/.test(entry.code))
 
 function head({ record, info }: { record: CaseRecord; info: PathInfo }): string[] {
   const { id, title, result, durationMs, lock } = record
@@ -90,14 +91,31 @@ function ran(
       '  | 断言 | 结果 | 实际 | 匹配到的节点 |',
       '  | --- | --- | --- | --- |',
       ...assertions.map((entry) => {
-        const { code: written, read, error } = entry as Kept & { code: string; error?: unknown }
+        const {
+          code: written,
+          read,
+          error,
+          ai,
+        } = entry as Kept & { code: string; error?: unknown; ai?: AiNote }
         const where = [
           read?.node && code(read.node),
           read?.seq !== undefined && `请求 seq ${read.seq}`,
+          ai && 'AI 裁决，见下',
         ].filter(Boolean)
-        return `  | ${code(written)} | ${error === undefined ? '通过' : '失败'} | ${read ? code(read.actual) : '—'} | ${where.length === 0 ? '—' : where.join('，')} |`
+        const actual = read ? code(read.actual) : ai ? ai.verdict : '—'
+        return `  | ${code(written)} | ${error === undefined ? '通过' : '失败'} | ${actual} | ${where.length === 0 ? '—' : where.join('，')} |`
       }),
       '',
+    )
+  }
+  const judged = entries.flatMap((entry) => ('ai' in entry && entry.ai ? [entry.ai] : []))
+  if (judged.length > 0) {
+    lines.push(
+      '- AI 裁决：',
+      ...judged.map(
+        ({ question, verdict, confidence, reason, evidence, dir }) =>
+          `  - ${code(question)}：${verdict}（${confidence}），${cell(reason)}；引用 ${evidence.join('、') || '无'}；[${dir}](${dir.split(sep).join('/')}/verdict.json)`,
+      ),
     )
   }
   if (step.interrupts.length > 0) lines.push(`- 处理过的弹窗：${step.interrupts.join('、')}`)

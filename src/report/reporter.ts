@@ -301,7 +301,15 @@ export default class TurtleReporter implements Reporter {
       title: test.title.startsWith(`${id} `) ? test.title.slice(id.length + 1) : null,
       project,
       file: relative(this.#root, fileOf(test, this.#config.rootDir)),
-      result: status === 'passed' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed',
+      // A case an expect.ai held in passed by AI, as its case.json says
+      result:
+        status === 'passed'
+          ? record?.result === 'passed-by-ai'
+            ? 'passed-by-ai'
+            : 'passed'
+          : status === 'skipped'
+            ? 'skipped'
+            : 'failed',
       status,
       durationMs: Math.round(result?.duration ?? 0),
       steps,

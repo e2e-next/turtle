@@ -28,6 +28,8 @@ export type Rule =
   | 'lock-drift'
   | 'outside-step'
   | 'net-key'
+  | 'ai-only'
+  | 'act-unchecked'
 
 export interface Problem {
   /** The md's or the ts's, whichever has the line, relative to the directory of turtle.config.ts */
@@ -133,7 +135,19 @@ function stepProblems({ file }: Ts, call: CaseCall, { steps }: ParsedCase): Prob
     problems.push(error(file, line, 'step-calls', 'STEP_MISMATCH', message))
   const called = new Set<number>()
   let last = 0
-  for (const { n, line, expects } of call.steps) {
+  for (const { n, line, expects, aiOnly, unchecked = [] } of call.steps) {
+    if (aiOnly) {
+      const message =
+        `step(${n})'s only assertion is expect.ai: assert what a tier 0 matcher can as well, ` +
+        'and leave expect.ai what it cannot'
+      problems.push(warning(file, line, 'ai-only', message))
+    }
+    for (const at of unchecked) {
+      const message =
+        'agent.act() with no tier 0 expect after it in its step: check what it did, a state or ' +
+        'the request it sent'
+      problems.push(warning(file, at, 'act-unchecked', message))
+    }
     const step = n === null ? undefined : steps[n - 1]
     if (n === null) {
       mismatch(line, "step() takes the md step's number, written as a number")

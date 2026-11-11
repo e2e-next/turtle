@@ -74,9 +74,52 @@ test('expect, expect.soft and expect.ai count anywhere in the step, inline funct
     "await Promise.all(['Home'].map((name) => expect(screen.getByText(name)).toBeVisible()))",
   ]) {
     const source = declare(`  await step(1, async () => {\n    ${call}\n  })`)
+    const ai = call.includes('expect.ai') && { aiOnly: true }
 
-    assert.deepEqual(bind(source).cases[0]?.steps, [{ n: 1, line: 4, expects: true }], call)
+    assert.deepEqual(bind(source).cases[0]?.steps, [{ n: 1, line: 4, expects: true, ...ai }], call)
   }
+})
+
+test('a step whose only assertion is expect.ai says so; an agent.act that no tier 0 expect follows in its step says where it is', () => {
+  const source = declare(
+    [
+      '  await step(1, async () => {',
+      "    await expect.ai('the photo shows a dog')",
+      '  })',
+      '  await step(2, async () => {',
+      "    await expect(screen.getByText('Home')).toBeVisible()",
+      "    await expect.ai('the photo shows a dog')",
+      "    await agent.act('turn the switch off')",
+      '  })',
+      '  await step(3, async () => {',
+      "    await agent.act('turn the switch off')",
+      "    await expect(net.request('PATCH:/settings')).toHaveStatus(200)",
+      '  })',
+      '  await step(4, async () => {',
+      "    await agent!.act('turn the switch off')",
+      "    await expect.ai('the switch is off')",
+      '  })',
+    ].join('\n'),
+    '{ screen, step, net, agent }',
+  )
+  const [call] = bind(source).cases
+  assert.deepEqual(call!.steps, [
+    { n: 1, line: 4, expects: true, aiOnly: true },
+    {
+      n: 2,
+      line: 7,
+      expects: true,
+      unchecked: [lineOf(source, "agent.act('turn the switch off')")],
+    },
+    { n: 3, line: 12, expects: true },
+    {
+      n: 4,
+      line: 16,
+      expects: true,
+      aiOnly: true,
+      unchecked: [lineOf(source, "agent!.act('turn the switch off')")],
+    },
+  ])
 })
 
 test("an expect in a helper the step calls is not the step's own, nor is a method named expect", () => {

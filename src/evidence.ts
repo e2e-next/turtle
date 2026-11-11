@@ -21,8 +21,21 @@ import type { Assertion, Checked, Tier0Failure } from './expect.ts'
 import { REDACTED, type Redaction, redaction } from './redact.ts'
 import { type PathInfo, pathMd } from './report/path.ts'
 
-/** A line of action.log: an action or a matcher, or an interrupt handled */
-export type Entry = Checked | Handled
+/** What expect.ai logs of its verdict */
+export interface AiNote {
+  question: string
+  verdict: 'holds' | 'fails' | 'inconclusive'
+  confidence: number
+  /** The judge's, or why turtle made its answer inconclusive */
+  reason: string
+  evidence: string[]
+  /** Its task directory, from the case's: step-2/ai-1 */
+  dir: string
+}
+
+/** A line of action.log: an action or a matcher, expect.ai with its verdict, or an interrupt
+ *  handled */
+export type Entry = (Checked & { ai?: AiNote }) | Handled
 
 /** What a matcher read, written out and redacted: the actual value, the request by its seq, and the
  *  node it matched as the tree it read writes it, with the locator to it */
@@ -175,7 +188,12 @@ function line(entry: Kept, started: number): string {
   const at = `+${seconds(entry.at - started)}`.padStart(9)
   if ('interrupt' in entry) return `${at}  ${' '.repeat(8)}  interrupt ${entry.interrupt}`
   const took = seconds(entry.ms).padStart(8)
-  const read = entry.read === undefined ? '' : `\n${DETAIL}${readLine(entry.read)}`
+  const read =
+    entry.read !== undefined
+      ? `\n${DETAIL}${readLine(entry.read)}`
+      : entry.ai !== undefined
+        ? `\n${DETAIL}${aiLine(entry.ai)}`
+        : ''
   if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}${read}`
   return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}${read}`
 }
@@ -204,6 +222,10 @@ const readLine = ({ actual, seq, node }: Read): string =>
     ...(seq === undefined ? [] : [`request seq ${seq}`]),
     ...(node === undefined ? [] : [`node ${node}`]),
   ].join(', ')
+
+/** What a verdict was, as action.log writes it under expect.ai */
+const aiLine = ({ verdict, confidence, reason, evidence, dir }: AiNote): string =>
+  `${verdict} (${confidence}): ${reason.replace(/\s+/g, ' ')}; evidence ${evidence.join(', ') || 'none'}; ${dir}`
 
 /** The first failure of a step: an expect.soft's, which the step went on after, else what the step
  *  threw, with the matcher that threw it. An action the case caught failed no step */
@@ -264,6 +286,8 @@ export class CaseEvidence {
   #failure: CaseFailure | undefined
   /** The step whose failure ended the case: Mobilewright's screenshot of the failure is its */
   #threw: number | undefined
+  /** An expect.ai held: the case, if it passes, passed by AI */
+  #byAi = false
 
   /** `now` is the clock of the durations, performance.now() but in tests. `all`, for a run that
    *  keeps every step's evidence, is what path.md says of the case besides its steps */
@@ -453,6 +477,11 @@ export class CaseEvidence {
     return inFront
   }
 
+  /** An expect.ai held in a step: a case that passes is passed-by-ai (A§5.3) */
+  heldByAi(): void {
+    this.#byAi = true
+  }
+
   /** A TurtleError thrown outside every step: as a fixture is set up or torn down, or by step() for
    *  `step`, which the md does not have. Playwright hands end() its text alone, without its code */
   failed(error: unknown, step: number | null = null): void {
@@ -497,7 +526,7 @@ export class CaseEvidence {
         ...md.steps.map(({ hash }, i) => [`s${i + 1}`, hash]),
       ]),
       project: this.#project,
-      result: passed ? 'passed' : 'failed',
+      result: passed ? (this.#byAi ? 'passed-by-ai' : 'passed') : 'failed',
       durationMs: Math.round(this.#now() - this.#started),
       steps: this.#steps,
       ...(!passed && { failure: this.#failure ?? outside }),

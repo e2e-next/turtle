@@ -345,6 +345,16 @@ test('run.json says what ran the run, as turtle run hands it on: turtle by its c
   assert.deepEqual([run?.turtle, run?.apps], [info.turtle, info.apps])
 })
 
+test('a case that passed with an expect.ai holding is passed-by-ai in run.json, as its case.json says, and the run passes', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-003', result: 'passed-by-ai', steps: [step(1, '冷启动 App')] })
+
+  const { run } = await report(root, runDir, [[declared('DEMO-003'), outcome('passed')]])
+
+  assert.equal(run?.cases[0]?.result, 'passed-by-ai')
+  assert.deepEqual([run?.totals.passed, run?.totals['passed-by-ai'], run?.exitCode], [0, 1, 0])
+})
+
 test("run.json's ai sums up the calls of models the cases left in ai-calls.jsonl", async () => {
   const { root, runDir } = project()
   caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })

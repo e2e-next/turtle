@@ -13,7 +13,7 @@ import type { ViewNode } from '../src/engine/types.ts'
 import { TurtleError } from '../src/errors.ts'
 import { expect as playwrightExpect } from '../src/engine/index.ts'
 import { wrap } from '../src/engine/mobilewright.ts'
-import { CaseEvidence, type StepSources } from '../src/evidence.ts'
+import { CaseEvidence, type CaseRecord, type StepSources } from '../src/evidence.ts'
 import type { PathInfo } from '../src/report/path.ts'
 import type { Tier0Failure } from '../src/expect.ts'
 import { redaction } from '../src/redact.ts'
@@ -662,6 +662,49 @@ test('path.md, with --evidence all: the case at its head, then each step of the 
       '',
     ].join('\n'),
   )
+})
+
+test('an expect.ai that held makes a case that passes passed-by-ai; its verdict goes under it in action.log, and to path.md', async () => {
+  const { dir, clock, evidence } = keepingAll()
+  await evidence.step(1, sources(), async () => {
+    evidence.record({
+      at: 1000,
+      code: 'expect.ai(\'页面标题是 "Home"\')',
+      ms: 14_000,
+      ai: {
+        question: '页面标题是 "Home"',
+        verdict: 'holds',
+        confidence: 0.9,
+        reason: '标题是 Home',
+        evidence: ['shot:after', '#n1'],
+        dir: join('step-1', 'ai-1'),
+      },
+    })
+    evidence.heldByAi()
+    clock.ms = 15_000
+  })
+  evidence.end({ passed: true })
+
+  const record = JSON.parse(read(dir, 'case.json')) as CaseRecord
+  assert.equal(record.result, 'passed-by-ai')
+  assert.equal(
+    read(dir, 'step-1/action.log').split('\n')[2],
+    `${' '.repeat(29)}holds (0.9): 标题是 Home; evidence shot:after, #n1; ${join('step-1', 'ai-1')}`,
+  )
+  const path = read(dir, 'path.md')
+  assert.match(path, /^- 结果：AI 判定通过/m)
+  assert.match(path, /\| holds \| AI 裁决，见下 \|$/m)
+  assert.match(
+    path,
+    /^ {2}- `页面标题是 "Home"`：holds（0\.9），标题是 Home；引用 shot:after、#n1；\[step-1\/ai-1\]\(step-1\/ai-1\/verdict\.json\)$/m,
+  )
+})
+
+test('an expect.ai that held in a case that failed leaves it failed', async () => {
+  const { dir, evidence } = setup()
+  evidence.heldByAi()
+  evidence.end({ passed: false })
+  assert.equal((JSON.parse(read(dir, 'case.json')) as CaseRecord).result, 'failed')
 })
 
 test('with --evidence failures, a case leaves no path.md', async () => {

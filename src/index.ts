@@ -1,5 +1,6 @@
 // The package: what turtle.config.ts, the cases and the interrupt registry import
 import { expectTimeout, failSoftly, expect as playwrightExpect } from './engine/index.ts'
+import { expectAi } from './ai/step.ts'
 import { createExpect, type Expect } from './expect.ts'
 import { logToStep } from './test.ts'
 
@@ -14,4 +15,5 @@ export const expect: Expect = createExpect({
   failSoftly,
   expect: playwrightExpect,
   log: logToStep,
+  ai: expectAi,
 })

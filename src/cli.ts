@@ -232,7 +232,8 @@ const COMMANDS: readonly Command[] = [
     name: 'expect',
     summary:
       '[-s S] <matcher> <ref> [expected] [--attribute name]: visible, hidden, text, containText, ' +
-      'value, count, enabled, disabled, checked, selected, focused, attribute',
+      'value, count, enabled, disabled, checked, selected, focused, attribute; or [-s S] --ai ' +
+      '"question": the judge\'s verdict on the screen now',
     options: { ...SESSION, attribute: { type: 'string' }, ai: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args: [matcher, ref, expected, ...rest] }) => {
