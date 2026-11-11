@@ -5,6 +5,8 @@
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { TurtleError } from '../errors.ts'
 
@@ -51,6 +53,75 @@ export async function serialOf(adb: Adb, id: string): Promise<string> {
     hint: 'adb devices lists the devices adb has online',
     data: { device: id, online },
   })
+}
+
+/** How long an App launched has to come to the front. Longer than Mobilewright's 20 s: the App's first
+ *  activity resumed 6 s after its launch on an idle host, and an estimated 11 to 12 s on one as
+ *  loaded as the T23 runs were, where each read of the front took up to seconds itself */
+const LAUNCH_TIMEOUT = 30_000
+/** Between two reads of what is in front: a cold start takes seconds */
+const LAUNCH_POLL = 250
+
+/** The resumed activity on top, `com.example.app/.Main` say, and the id of its task */
+interface OnTop {
+  activity: string
+  task: string
+}
+
+/** The activity on top: the first resumed one the activity manager lists, top to bottom.
+ *  Undefined when the read fails or names none */
+async function onTop(adb: Adb, serial: string): Promise<OnTop | undefined> {
+  // grep on the device: the dump is 30 kB, the line 100 B. It fails when no activity is resumed,
+  // as while the App starts, once the one in front before it has paused
+  const grep = 'dumpsys activity activities | grep topResumedActivity='
+  const lines = String(await adb(['-s', serial, 'shell', grep]).catch(() => ''))
+  const [, activity, task] =
+    /topResumedActivity=ActivityRecord\{\S+ u\d+ (\S+\/\S+) t(\d+)/.exec(lines) ?? []
+  return activity === undefined ? undefined : { activity, task: task! }
+}
+
+/** Whether the activity on top is the App's: its own, or another package's in a task the App
+ *  started, as the permission prompt an App asks for as it starts is, which the registry closes.
+ *  am stack list names each task by its root, the activity that started it; a list that fails to
+ *  read, or does not have the task, is not yet */
+async function belongsToApp(adb: Adb, serial: string, pkg: string, top: OnTop): Promise<boolean> {
+  if (top.activity.startsWith(`${pkg}/`)) return true
+  const tasks = String(await adb(['-s', serial, 'shell', 'am', 'stack', 'list']).catch(() => ''))
+  return new RegExp(`taskId=${top.task}: ([^\\s/]+)/`).exec(tasks)?.[1] === pkg
+}
+
+/** Waits for the App launched to come to the front: the resumed activity on top is the App's. A
+ *  read that fails or names none is not yet. Not in front in time is DEVICE_NOT_READY, which names
+ *  what the last read to name one found in front */
+export async function waitInFront(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+  { timeout = LAUNCH_TIMEOUT, interval = LAUNCH_POLL } = {},
+): Promise<void> {
+  const deadline = performance.now() + timeout
+  let front: string | undefined
+  for (;;) {
+    const top = await onTop(adb, serial)
+    if (top !== undefined && (await belongsToApp(adb, serial, pkg, top))) return
+    front = top?.activity ?? front
+    if (performance.now() >= deadline) break
+    await sleep(interval)
+  }
+  const said =
+    front === undefined
+      ? ', and turtle could not tell what was in front'
+      : `: ${front} was in front`
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `${pkg} did not come to the foreground in ${timeout / 1000} s${said}`,
+    {
+      hint:
+        "Another App's task can come to the front as the App starts: one left in the recents, " +
+        'say. Clear the recents on the device, then launch the App again',
+      data: { bundleId: pkg, foreground: front ?? null },
+    },
+  )
 }
 
 /** The device's language, a BCP 47 tag: the one a person picked, which the system keeps in

@@ -1,6 +1,7 @@
-// What turtle does with adb, on a fake adb: which serial a mobilecli id is, the command lines that
-// save an App's data, put it back and grant it permissions, and the device's language and whether a
-// project's cases are written for it. Nothing here reaches a device.
+// What turtle does with adb, on a fake adb: which serial a mobilecli id is, the wait for an App
+// launched to come to the front, the command lines that save an App's data, put it back and grant
+// it permissions, and the device's language and whether a project's cases are written for it.
+// Nothing here reaches a device.
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,9 +18,18 @@ import {
   serialOf,
   type SnapshotFiles,
   snapshotFiles,
+  waitInFront,
 } from '../../src/engine/android.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { avdName, devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
+import {
+  avdName,
+  devices,
+  dumpsys,
+  fakeAdb,
+  stackList,
+  tarBytes,
+  topResumed,
+} from '../support/fake-adb.ts'
 
 const PKG = 'com.example.app'
 const SERIAL = 'emulator-5556'
@@ -92,6 +102,95 @@ test('a device adb does not have online is DEVICE_NOT_READY', async () => {
   for (const id of ['Pixel_9_API_36', 'emulator-5558', 'R58M40XXXXX']) {
     await assert.rejects(serialOf(fakeAdb(ONLINE).adb, id), failsWith('DEVICE_NOT_READY'), id)
   }
+})
+
+const FRONT = `-s ${SERIAL} shell dumpsys activity activities | grep topResumedActivity=`
+const STACK = `-s ${SERIAL} shell am stack list`
+const SETTINGS = 'com.android.settings/.Settings'
+/** The prompt Android shows for a runtime permission an App asks for, in the App's task */
+const PROMPT =
+  'com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity'
+/** The App's task, which its main activity started, and a task of Settings' own */
+const APP_TASK: [number, string] = [848, `${PKG}/${PKG}.Main`]
+const SETTINGS_TASK: [number, string] = [359, 'com.android.settings/com.android.settings.Settings']
+/** How a read fails: adb's own error, or the grep's when no activity is resumed */
+const OFFLINE = new TurtleError('DEVICE_NOT_READY', `adb ${FRONT}: device offline`)
+
+test('waitInFront: a read that names another App in a task of its own, fails, or names none is not yet: it reads on until the App is in front, and lists the tasks only for another package on top', async () => {
+  const { adb, calls } = fakeAdb({
+    [FRONT]: [topResumed(SETTINGS, 359), OFFLINE, 'unexpected\n', topResumed(`${PKG}/.Main`)],
+    [STACK]: stackList(SETTINGS_TASK, APP_TASK),
+  })
+
+  await waitInFront(adb, SERIAL, PKG, { timeout: 10_000, interval: 0 })
+
+  assert.deepEqual(calls, [FRONT, STACK, FRONT, FRONT, FRONT])
+})
+
+test("waitInFront: another package's activity in the App's task, as the permission prompt an App asks for as it starts, is the App in front: the registry closes the prompt", async () => {
+  // A task in picture-in-picture is listed above the App's
+  const { adb, calls } = fakeAdb({
+    [FRONT]: topResumed(PROMPT, 848),
+    [STACK]: stackList([902, 'com.example.video/com.example.video.Player'], APP_TASK),
+  })
+
+  await waitInFront(adb, SERIAL, PKG, { timeout: 10_000, interval: 0 })
+
+  assert.deepEqual(calls, [FRONT, STACK])
+})
+
+test('waitInFront: a list of the tasks that fails, or does not have the task on top, is not yet', async () => {
+  const { adb, calls } = fakeAdb({
+    [FRONT]: topResumed(PROMPT, 848),
+    [STACK]: [OFFLINE, stackList(SETTINGS_TASK), stackList(APP_TASK)],
+  })
+
+  await waitInFront(adb, SERIAL, PKG, { timeout: 10_000, interval: 0 })
+
+  assert.deepEqual(calls, [FRONT, STACK, FRONT, STACK, FRONT, STACK])
+})
+
+/** waitInFront's failure: DEVICE_NOT_READY, its message matching `said` */
+function notInFront(said: RegExp, foreground: string | null) {
+  return (error: unknown) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.match(error.message, /^com\.example\.app did not come to the foreground in \S+ s/)
+    assert.match(error.message, said)
+    assert.match(String(error.hint), /task.*recents/)
+    assert.deepEqual(error.data, { bundleId: PKG, foreground })
+    return true
+  }
+}
+
+test('waitInFront: another App in a task of its own till the time is up is DEVICE_NOT_READY, which names it, package and activity', async () => {
+  const { adb, calls } = fakeAdb({
+    [FRONT]: topResumed(SETTINGS, 359),
+    [STACK]: stackList(SETTINGS_TASK, APP_TASK),
+  })
+
+  const wait = waitInFront(adb, SERIAL, PKG, { timeout: 30, interval: 5 })
+
+  await assert.rejects(
+    wait,
+    notInFront(/com\.android\.settings\/\.Settings was in front/, SETTINGS),
+  )
+  assert.ok(calls.length > 2, calls.join('\n'))
+  // The last read that named one, when those after it failed
+  const { adb: failing } = fakeAdb({ [FRONT]: [topResumed(SETTINGS, 359), OFFLINE] })
+  const named = waitInFront(failing, SERIAL, PKG, { timeout: 30, interval: 5 })
+  await assert.rejects(
+    named,
+    notInFront(/com\.android\.settings\/\.Settings was in front/, SETTINGS),
+  )
+})
+
+test('waitInFront: with no read that named an App, DEVICE_NOT_READY says turtle could not tell what was in front', async () => {
+  const { adb } = fakeAdb({ [FRONT]: [OFFLINE, 'unexpected\n'] })
+
+  const wait = waitInFront(adb, SERIAL, PKG, { timeout: 30, interval: 5 })
+
+  await assert.rejects(wait, notInFront(/turtle could not tell what was in front/, null))
 })
 
 test('save: the App data as run-as tars it, and beside it the App version and the time', async () => {

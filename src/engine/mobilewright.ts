@@ -439,7 +439,8 @@ export interface AppTarget {
 }
 
 /** The façade over the App on a device Mobilewright connected. Its data and its permissions, which
- *  mobilecli does not reach, go through adb. The step logs each call as the case wrote it */
+ *  mobilecli does not reach, go through adb, as does the wait for it in front after a launch on
+ *  Android. The step logs each call as the case wrote it */
 export function wrapApp(
   device: MwDevice,
   { bundleId, launchActivity, snapshots }: AppTarget,
@@ -467,7 +468,13 @@ export function wrapApp(
           if (warning !== undefined) console.warn(warning)
         }
         await terminate()
-        await device.launchApp(bundleId, { activity: launchActivity })
+        if (info(device).platform !== 'android') {
+          return device.launchApp(bundleId, { activity: launchActivity })
+        }
+        // Mobilewright's own wait ends at the first foreground mobilecli cannot read, and goes on
+        // as if the App were in front
+        await device.launchApp(bundleId, { activity: launchActivity, noWaitAfter: true })
+        await android.waitInFront(adb, await android.serialOf(adb, device.id), bundleId)
       }),
     terminate: () => logged('terminate', [], terminate),
     deeplink: (url) => logged('deeplink', [url], () => device.openUrl(url)),

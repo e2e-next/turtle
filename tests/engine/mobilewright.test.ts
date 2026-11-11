@@ -23,7 +23,7 @@ import {
 } from '../../src/engine/mobilewright.ts'
 import type { Locator, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { devices, dumpsys, fakeAdb, tarBytes } from '../support/fake-adb.ts'
+import { avdName, devices, dumpsys, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
 
 const LIKE = node({
@@ -738,14 +738,21 @@ test('so does a stand-in that hands on to the device: the hook is one per driver
 })
 
 const PKG = 'com.example.app'
+/** The read of the activity in front, which the wait for the App launched makes on Android */
+const FRONT = '-s emulator-5554 shell dumpsys activity activities | grep topResumedActivity='
 
 /** The App on a fake device of the platform, with a fake adb whose calls land in the driver's
- *  calls, so that their order with the driver's shows. The snapshots directory starts empty */
+ *  calls, so that their order with the driver's shows. The App is in front, once launched. The
+ *  snapshots directory starts empty */
 async function appOn(platform: 'android' | 'ios', answers: Record<string, string | Buffer> = {}) {
   const driver = new FakeDriver(SETTINGS)
   const device = new Device(driver as unknown as MobilewrightDriver)
   await device.connect({ platform })
-  const fake = fakeAdb({ devices: devices('emulator-5554 device'), ...answers })
+  const fake = fakeAdb({
+    devices: devices('emulator-5554 device'),
+    [FRONT]: topResumed(`${PKG}/.Login`),
+    ...answers,
+  })
   const adb: Adb = (args) => {
     driver.calls.push(['adb', args.join(' ')])
     return fake.adb(args)
@@ -755,8 +762,21 @@ async function appOn(platform: 'android' | 'ios', answers: Record<string, string
   return { driver, app, snapshots, device }
 }
 
-test('app.launch() stops the App first, then starts it with its launch activity', async () => {
+test("app.launch() stops the App first, then starts it with its launch activity; on Android it waits for the App in front itself, by adb, rather than with Mobilewright's wait: a read, with the App in front", async () => {
   const { driver, app } = await appOn('android')
+
+  await app.launch()
+
+  assert.deepEqual(driver.calls, [
+    ['terminateApp', PKG],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
+    ['adb', 'devices'],
+    ['adb', FRONT],
+  ])
+})
+
+test('on iOS, app.launch() leaves the wait for the App in front to Mobilewright, and reads nothing through adb', async () => {
+  const { driver, app } = await appOn('ios')
 
   await app.launch()
 
@@ -799,7 +819,9 @@ test('app.launch({ snapshot }) puts the snapshot in place of the App data on the
     ],
     ['adb', '-s emulator-5554 shell rm /data/local/tmp/turtle-snapshot.tar'],
     ['terminateApp', PKG],
-    ['launchApp', PKG, { activity: '.Login' }],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
+    ['adb', 'devices'],
+    ['adb', FRONT],
   ])
 })
 
@@ -818,7 +840,11 @@ test('app.launch({ snapshot }) of another version of the App says so, and starts
 
   assert.equal(warn.mock.callCount(), 1)
   assert.match(String(warn.mock.calls[0]?.arguments[0]), /2\.10\.0 \(1000\).*2\.11\.0 \(1130\)/)
-  assert.deepEqual(driver.calls.at(-1), ['launchApp', PKG, { activity: '.Login' }])
+  assert.deepEqual(driver.calls.slice(-3), [
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
+    ['adb', 'devices'],
+    ['adb', FRONT],
+  ])
 })
 
 test('app.snapshot(name) saves the App data, as it is now, to the snapshots directory', async () => {
@@ -913,11 +939,16 @@ test('on iOS, snapshots and permissions are USAGE that says they are Android onl
 test('connect() reaches the device by its mobilecli id and type, and hands on the façade, its hook and the App', async () => {
   const driver = new FakeDriver(SETTINGS)
   const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const { adb, calls } = fakeAdb({
+    devices: devices('emulator-5554 device'),
+    '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
+    [FRONT]: topResumed(`${PKG}/.Login`),
+  })
 
   const { screen, device, hook, app, disconnect } = await connect(
     { id: 'Pixel_8_API_35', platform: 'android', type: 'emulator' },
     { bundleId: PKG, launchActivity: '.Login', snapshots },
-    { driver: driver as unknown as Driver },
+    { adb, driver: driver as unknown as Driver },
   )
 
   // With the type given, Mobilewright connects without listing the devices first
@@ -931,9 +962,11 @@ test('connect() reaches the device by its mobilecli id and type, and hands on th
   await disconnect()
   assert.deepEqual(driver.calls, [
     ['terminateApp', PKG],
-    ['launchApp', PKG, { activity: '.Login' }],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['disconnect'],
   ])
+  // The App's wait, through the adb given: an emulator, which adb knows by its serial
+  assert.deepEqual(calls, ['devices', '-s emulator-5554 emu avd name', FRONT])
 })
 
 test('listDevices() is what the driver lists for the platform', async () => {

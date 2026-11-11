@@ -1,18 +1,24 @@
 // An adb that answers from a table, so that what turtle does with adb is tested without a device.
 // Each call is recorded as its command line, and answered with what the table has for that line,
-// or with nothing.
+// or with nothing. A list answers the line's calls in turn, and its last answer from then on.
 import type { Adb } from '../../src/engine/android.ts'
 
-export function fakeAdb(answers: Record<string, string | Buffer> = {}): {
+/** What adb writes, or the error the call fails with */
+type Answer = string | Buffer | Error
+
+export function fakeAdb(answers: Record<string, Answer | Answer[]> = {}): {
   adb: Adb
   /** The command lines, in order, without `adb` */
   calls: string[]
 } {
   const calls: string[] = []
+  const left = new Map(Object.entries(answers).map(([line, answer]) => [line, [answer].flat()]))
   const adb: Adb = async (args) => {
     const line = args.join(' ')
     calls.push(line)
-    const answer = answers[line] ?? ''
+    const queue = left.get(line) ?? ['']
+    const answer = queue.length > 1 ? queue.shift()! : queue[0]!
+    if (answer instanceof Error) throw answer
     return typeof answer === 'string' ? Buffer.from(answer) : answer
   }
   return { adb, calls }
@@ -26,6 +32,27 @@ export function devices(...lines: string[]): string {
 /** `adb emu avd name` of an emulator */
 export function avdName(name: string): string {
   return `${name}\r\nOK\r\n`
+}
+
+/** What the grep of `dumpsys activity activities` for the resumed activity finds: the line of the
+ *  activity on top, `com.example.app/.Main` say, in its task, as API 35 writes it */
+export function topResumed(component: string, task = 848): string {
+  return `    topResumedActivity=ActivityRecord{d5963b6 u0 ${component} t${task}}\n`
+}
+
+/** What `am stack list` says of these tasks, top to bottom, each its id and its root, the
+ *  activity that started it, `com.example.app/com.example.app.Main` say: a root task each, as API
+ *  35 lists a task in full screen, cut down to the lines turtle reads */
+export function stackList(...tasks: [id: number, root: string][]): string {
+  return tasks
+    .map(([id, root]) =>
+      [
+        `RootTask id=${id} bounds=[0,0][1080,2400] displayId=0 userId=0`,
+        `  taskId=${id}: ${root} bounds=[0,0][1080,2400] userId=0 visible=true topActivity=ComponentInfo{${root}}`,
+        '',
+      ].join('\n'),
+    )
+    .join('\n')
 }
 
 /** What `dumpsys package` says of an App at this version, cut down to the lines turtle reads */

@@ -19,7 +19,7 @@ import type { ViewNode } from '../../src/engine/types.ts'
 import type { Launch } from '../../src/run.ts'
 import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
-import { avdName, devices, fakeAdb, tarBytes } from '../support/fake-adb.ts'
+import { avdName, devices, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
 
 const PKG = 'com.example.app'
@@ -95,6 +95,10 @@ function phone(screen: ViewNode[] = VIEWS) {
     '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
     // The image's language: no person picked one, so persist.sys.locale is empty
     '-s emulator-5554 shell getprop ro.product.locale': 'en-US\n',
+    // The App in front, as soon as launched
+    '-s emulator-5554 shell dumpsys activity activities | grep topResumedActivity=': topResumed(
+      `${PKG}/.Login`,
+    ),
   })
   const deps = {
     adb: adb.adb,
@@ -195,7 +199,7 @@ test("session open: the project's device, a mobilecli server, the App launched w
   assert.equal(connected?.connected?.deviceId, 'Pixel_8_API_35')
   assert.deepEqual(connected?.calls, [
     ['terminateApp', PKG],
-    ['launchApp', PKG, { activity: '.Login' }],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['disconnect'],
   ])
   const { startedAt, ...session } = sessionFile(cwd, id)
@@ -248,7 +252,7 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
   )
   assert.deepEqual(on.state.drivers.at(-1)?.calls, [
     ['terminateApp', PKG],
-    ['launchApp', PKG, { activity: '.Login' }],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['disconnect'],
   ])
 
@@ -667,7 +671,7 @@ test('act echoes each action as the case writes it', async () => {
       ['swipe', 'left', { startX: 540, startY: 500 }],
       ['pressButton', 'HOME'],
       ['pressButton', 'BACK'],
-      ['launchApp', PKG, { activity: '.Login' }],
+      ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
       ['openUrl', 'example://list'],
     ],
   )
