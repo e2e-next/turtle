@@ -84,10 +84,14 @@ async function settingsTasks(): Promise<string[]> {
 }
 
 before(async () => {
-  const [online] = (await listDevices('android')).filter(({ state }) => state === 'online')
+  // An emulator, never a phone: the cases drive Settings, and the teardown clears it from the
+  // recents and stops it. mobilecli may list a phone plugged in first
+  const [online] = (await listDevices('android')).filter(
+    ({ state, type }) => state === 'online' && type === 'emulator',
+  )
   assert.ok(
     online,
-    'the contract tests take an Android device: mobilecli devices lists none online',
+    'the contract tests take an Android emulator: mobilecli devices lists none online',
   )
   device = online
   await ensureServer(serverDir, mobilecliBinary())
