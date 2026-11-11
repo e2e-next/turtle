@@ -7,6 +7,7 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
+import { escapeInvisible } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES } from '../src/errors.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
@@ -55,6 +56,12 @@ function sections(): Section[] {
 
 const section = (heading: string): Section =>
   sections().find((candidate) => candidate.heading === heading)!
+
+test('the guide has no character nobody sees: it writes one as the escape turtle shows it as', () => {
+  for (const [i, line] of GUIDE.split('\n').entries()) {
+    assert.equal(escapeInvisible(line), line, `line ${i + 1}`)
+  }
+})
 
 test('outside its code blocks, the guide has the ten ## sections of A§6.12, in order, and no other', () => {
   assert.deepEqual(
@@ -140,6 +147,7 @@ test('each row of the Errors table names codes of errors.ts with their exit code
     }
   }
   for (const code of [
+    'CONFIG_INVALID',
     'TUNNEL_UNREACHABLE',
     'UNMATCHED_REQUEST',
     'APP_CRASHED',
@@ -203,7 +211,14 @@ test('the Network paragraph says net is an auto fixture: the scenario applies wh
 test('Writing a case md names the rule lint warns with of expectations that rest on quoted text alone', () => {
   const md =
     '---\nid: X-001\ntitle: T\n---\n## 前置\n- 无\n\n## 步骤\n1. 点 "Home"\n   期望：标题是 "Home"\n'
-  const [problem, ...others] = lintCase(md, { name: 'X-001', projects: [], root: '.' })
+  // On a project that names no locale: lint does not warn of one that does
+  const projects = ['android-emu']
+  const [problem, ...others] = lintCase(md, {
+    name: 'X-001',
+    projects,
+    withoutLocale: projects,
+    root: '.',
+  })
 
   assert.equal(others.length, 0)
   assert.ok(problem)

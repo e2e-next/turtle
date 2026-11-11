@@ -308,7 +308,7 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 | it carries a header | `await expect(net!.request(KEY)).toHaveHeader('x-app-version', '1.2.3')` |
 | exactly one such request | `await expect(net!.requests({ key: KEY })).toHaveLength(1)` |
 | at most 3 such requests | `await expect(net!.requests({ key: KEY })).toHaveCount({ max: 3 })` |
-| no request with `tab` and no `cursor` | `toHaveLength(1)` on `requests({ key: KEY })`, and `toHaveQuery({ cursor: '…' })` on the request |
+| no request with `tab` and no `cursor` | None: turtle cannot say that a query parameter is absent. Make up no `cursor` value the md does not give: report the line under `not checked, or in part` |
 
 - **A key is a rule key**, `METHOD:host/path`, as the scenario file writes it. `*` stands for any
   part of the host or of the path, and a key without a host, `PUT:/cart/items/*`, matches every
@@ -334,13 +334,16 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
   from the ts, `'status'` with `{ status: 500, body }`, `'delay'` with `{ ms }`, `'hang'`, `'close'`
   or `'garbage'`: only when the md says the endpoint fails and its scenario does not do it already.
 - **Redaction.** Before a matcher reads a request, and before the evidence keeps it, turtle blanks
-  the values of sensitive names: a header, a JSON key or a query parameter named `authorization`,
-  `cookie`, `token`, `auth`, `secret`, `session`, `password`, `api key`, `signature` or
-  `credential`, one that ends in one of these (`x-auth-token`, `access_token`, `sessionToken`) or in
-  one of these and `id` (`sessionId`, `session_id`), and any Bearer token or JWT wherever it is.
-  These read `[REDACTED]`: never assert on them, and `toHaveJson({ token: '…' })` cannot pass.
-  `author`, `authorId` and `tokens_left` are not sensitive. The text `fill()` types is hidden the
-  same way in echoed code and in the evidence.
+  the values of sensitive names, a header's, a JSON key's or a query parameter's. A name is
+  sensitive by its words, in any case, a plural as its singular: `password`, `passwd`, `secret`,
+  `credential` or `cookie` anywhere in it (`passwordConfirm`, `secret_key`, `cookies`); `token`,
+  `auth`, `session`, `authorization`, `signature` or `api key` where it ends, an `id` aside, or
+  before `key`, `code` or `hash` (`access_token`, `sessionId`, `auth_code`); or it is one the
+  tunnel redacts. Any Bearer token or JWT goes wherever it is. These read `[REDACTED]`: never
+  assert on them, and `toHaveJson({ token: '…' })` cannot pass. `author`, `authorId` and
+  `tokens_left` are not sensitive: `auth` is only inside a word there, and `tokens` goes on to
+  another. A failure's message is redacted the same way, so a `[REDACTED]` in it is turtle's, not
+  the App's. The text `fill()` types is hidden in the evidence too.
 
 ## Commands
 
@@ -405,7 +408,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 - **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
   as `toHaveAttribute('placeholder', '<hint>')`.
 - **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
-  in outlines, failures and echoed code: `"Tap me️"`. They are part of the text, so the md's
+  in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
   "Tap me" is part of a longer one there: `toContainText('Tap me')`.
 - **`act` and `expect`** print the line of code, and `ambiguous: …` under it when its locator needs
   `nth()`. `expect` waits up to 5 s, as in a case.
@@ -416,7 +419,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 - **`sync --check`** says of each case whether its ts is `synced`, `stale` (the md changed since
   the lock), `unlocked` (no lock yet), `invalid` or `draft`; `--accept <id>` writes the lock of
   that one ts, and refuses while the ts breaks the structure (two cases in one ts, a `step(n)`
-  whose n is not a number, an action outside every step).
+  whose n is not a number, a ts that does not parse). An action outside every step is a warning,
+  which fails neither: move it into its step all the same, since `--to-step` does not stop it.
 - **`--json`** prints one envelope on stdout, a failure included:
   `{ "ok": true, "data": { … }, "warnings": [] }` or
   `{ "ok": false, "error": { "code": "…", "message": "…", "hint": "…", "data": { … } } }`.
@@ -434,17 +438,18 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait` ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
-| `DEVICE_NOT_READY` | 4 | No device online, adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, another App's task left in the recents say | Do not repair the device or its environment yourself: report what the message and its hint say |
+| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms` | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
-| `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The device's language is not the `locale` of the project in `turtle.config.ts`: `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale` | Change neither the device's language nor the `locale`: report it under `environment and preconditions` |
-| `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: `data.error` says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
+| `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The device's language is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
+| `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the `net.adminUrl` of `turtle.config.ts`, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach` | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
-| `APP_CRASHED` | 4 | The App's process died during the step: `logs.txt` of the step's evidence has the crash | The App's, never the ts's to work around: report it. CI retries it once, as it does the environment |
+| `APP_CRASHED` | 4 | The App's process died during the step: `logs.txt` of the step's evidence has the crash. Or the system's dialog that the App isn't responding or keeps stopping was on the screen when the step ended: the process may still be alive, and `logs.txt` may say nothing | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze and crash to come. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
+| `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
-| `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; an action outside every step; two cases in one ts (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | Translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
+| `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
 | `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there | The author's: stop and report what `lint` printed |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `expect.ai()`, `agent.*`: not in this version | Write the step as locators, actions and `expect` |
 
@@ -459,12 +464,15 @@ When `turtle run` fails:
    `tree.after.txt`, the screenshot, `net.jsonl`, `logs.txt`, `action.log`; a patch to try
    (`建议补丁`); and the command that reproduces it (`复现`).
 2. **The classification** is one of four:
-   - **App**: the App did what the md says it must not: it crashed, left the foreground, or its
-     real backend answered 5xx. Report it; fix nothing in the ts.
+   - **App**: the App did what the md says it must not: it crashed, or the system's dialog says
+     it isn't responding or keeps stopping (both `APP_CRASHED`, and that dialog never goes in the
+     registry); it left the foreground, with no dialog on the screen; or its real backend
+     answered 5xx. Report it; fix nothing in the ts.
    - **测试, the test**: the ts's own: a locator that finds nothing while a node like it that can
      take its place is there (of its role, checkable for `toBeChecked`, a text field for `fill`
-     and `clear`; the patch names it), a dialog the registry does not know, `STEP_MISMATCH`,
-     `AMBIGUOUS_LOCATOR`. Fix the ts, or report the dialog.
+     and `clear`; the patch names it), a dialog the registry does not know, a permission prompt
+     in front of the App included, `STEP_MISMATCH`, `AMBIGUOUS_LOCATOR`. Fix the ts, or report
+     the dialog.
    - **环境, the environment**: the device, the tunnel or its recordings, `DEVICE_NOT_READY`,
      `TUNNEL_UNREACHABLE`, `UNMATCHED_REQUEST`, exit 4. Nothing of yours: report it under
      `environment and preconditions`, and do not repair it.
@@ -561,7 +569,8 @@ network: scenarios/cart.scenario.json
   `turtle.config.ts`: an expectation that only quotes text holds in that language alone. Where a
   number, a count or a state says the same, write that: the badge shows 7, three cards, the switch
   is off. `npx turtle lint` warns of an md whose expectations rest on quoted text alone, with the
-  rule `ui-copy`.
+  rule `ui-copy`, when a project it runs on (its `devices`, else every project) names no `locale`:
+  nothing then checks that the device's language is the one its quotes are in.
 - A network expectation names the request, its method and path, and what its body or query holds,
   one request a line.
 - A dialog that only turns up sometimes, a promotion or a rating prompt, is not a step: it belongs
@@ -602,3 +611,10 @@ export const interrupts: Interrupt[] = [
   of the case, do not handle it in the case: report it with its text and the testID or text that
   identifies it, and suggest an entry like the one above. Change `interrupts.ts` only when the
   person asks you to: every case shares it.
+- **Never an entry for the system's dialog that the App isn't responding or keeps stopping**, whose
+  buttons' testIDs start with `aerr_`: never suggest one, never add one. That dialog is the App's
+  failure, `APP_CRASHED`, and an entry would close every freeze and crash to come.
+- **Android's permission prompt**: the `interrupts.ts` that `init` writes has an entry for it,
+  commented out, which taps the prompt's deny button. When the App asks for a permission as it
+  starts, and the case is neither about that permission nor needs it granted, suggest enabling
+  it; a case about it turns it off with `interrupts.except('permission-prompt')`.

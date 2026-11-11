@@ -227,9 +227,12 @@ test("the example case passes lint against the config's project, with no warning
   const [, project] = /name: '([^']+)'/.exec(template('turtle.config.ts')) ?? []
 
   assert.deepEqual(
+    // As if the project named no locale, which it does: ui-copy, which lint gives only then,
+    // included
     lintCase(template('EXAMPLE-001.md'), {
       name: 'EXAMPLE-001',
       projects: [project!],
+      withoutLocale: [project!],
       root: empty(),
     }),
     [],

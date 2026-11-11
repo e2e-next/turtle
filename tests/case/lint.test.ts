@@ -20,12 +20,19 @@ const MIXED = fixture('mixed')
 
 const PROJECTS = ['android-emu', 'ios-sim']
 
-/** A project directory: turtle.config.ts with PROJECTS, the scenario the fixtures name, and `files`
- *  by their paths in it */
-function project(files: Record<string, string> = {}): string {
+/** A project directory: turtle.config.ts with PROJECTS, each with the locale `locales` gives it,
+ *  if any, the scenario the fixtures name, and `files` by their paths in it */
+function project(files: Record<string, string> = {}, locales: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-lint-'))
   const config = {
-    metadata: { turtle: { cases: join(dir, 'cases') } },
+    metadata: {
+      turtle: {
+        cases: join(dir, 'cases'),
+        projects: Object.fromEntries(
+          PROJECTS.map((name) => [name, name in locales ? { locale: locales[name] } : {}]),
+        ),
+      },
+    },
     projects: PROJECTS.map((name) => ({ name })),
   }
   writeFileSync(join(dir, 'package.json'), '{ "type": "module" }\n')
@@ -39,19 +46,21 @@ function project(files: Record<string, string> = {}): string {
 
 const ROOT = project()
 
-/** The problems of a md named DEMO-001.md, as the fixtures' id has it, in ROOT */
-const lintAll = (md: string, name = 'DEMO-001') =>
-  lintCase(md, { name, projects: PROJECTS, root: ROOT })
+/** The problems of a md named DEMO-001.md, as the fixtures' id has it, in ROOT, where the projects
+ *  `withoutLocale` name no locale: all of them unless given, so that ui-copy is there to test */
+const lintAll = (md: string, name = 'DEMO-001', withoutLocale: readonly string[] = PROJECTS) =>
+  lintCase(md, { name, projects: PROJECTS, withoutLocale, root: ROOT })
 
 /** Its problems but ui-copy, which the fixtures get for steps 1 and 2: the tests of each other rule
  *  leave it to its own tests, and to those of whole outputs */
 const lint = (md: string, name = 'DEMO-001') =>
   lintAll(md, name).filter(({ rule }) => rule !== 'ui-copy')
 
-/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Home", "Alpha" and "Beta" alone */
+/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Home", "Alpha" and "Beta" alone, on its
+ *  device android-emu, which names no locale */
 const COPY =
-  '第 1、2 步的期望只靠引号里的文字：引号里是 App 界面文案的话，用例只在一种界面语言下成立，' +
-  '即它的 project 在 turtle.config.ts 里的 locale；同一件事能用数字、数量或状态说的，就那样写'
+  '第 1、2 步的期望只靠引号里的文字，它只在一种界面语言下成立，' +
+  '而 project android-emu 没写是哪一种：在 turtle.config.ts 里用 locale 写上'
 
 /** Each problem as `<line> <level> <rule>`: what the templates have to agree on */
 const found = (problems: readonly Problem[]) =>
@@ -204,7 +213,14 @@ test('a conjunction in an action is a warning at the step: one step takes one ac
 })
 
 test('a conjunction in quoted text or inside a word is no warning', () => {
-  for (const action of ['点 "然后呢"', 'Tap "Then what?"', 'Tap “and then”', 'Swipe to Athens']) {
+  for (const action of [
+    '点 "然后呢"',
+    '点「然后呢」',
+    'Tap "Then what?"',
+    'Tap “and then”',
+    'Tap ‘and then’',
+    'Swipe to Athens',
+  ]) {
     assert.deepEqual(lint(edit('3. 向上滑动列表', `3. ${action}`)), [], action)
   }
 })
@@ -234,6 +250,8 @@ test('an expect with more than vague words is no warning: it says something to c
     'it works',
     '"OK" is shown',
     '"OK"',
+    '「OK」',
+    '‘OK’',
     '成功 3 次',
   ]) {
     assert.deepEqual(lint(edit('页面标题是 "Home"', expect)), [], expect)
@@ -262,6 +280,19 @@ test('an expect that quotes a text with a letter in it, and has no digit, count 
     'the title is "Tab two"',
   ]) {
     assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+})
+
+test('「」, 『』 and ‘’ quote as well, and an apostrophe, straight or curly, does not', () => {
+  for (const expect of ['标题是「Tab two」', '标题是『Tab two』', 'the title is ‘Tab two’']) {
+    assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
+  }
+  for (const expect of [
+    '标题是「Tab two」，角标是 7',
+    "the person's badge isn't shown",
+    'the person’s badge isn’t shown',
+  ]) {
+    assert.deepEqual(lintAll(expecting(expect)), [], expect)
   }
 })
 
@@ -374,21 +405,49 @@ test('ui-copy is one warning a md, at the expect of the first step it names, and
   const problems = lintAll(md)
 
   assert.deepEqual(found(problems), ['18 warning ui-copy'])
-  assert.match(problems[0]!.message, /^第 2、4 步的期望只靠引号里的文字：/)
+  assert.match(problems[0]!.message, /^第 2、4 步的期望只靠引号里的文字，/)
 })
 
 test("ui-copy is worded in the template's language, for one step or several", () => {
   const four = (md: string) => edit('页面，时间是 12:30', '页面', md)
   const advice =
-    "where it is the App's wording, the case holds in one UI language only, its project's locale " +
-    'in turtle.config.ts; where a number, a count or a state says the same, write that'
+    'on quoted text, which holds in one UI language, and project android-emu names none: ' +
+    'name it with locale in turtle.config.ts'
 
   assert.deepEqual(messages(lintAll(four(ZH))), [COPY.replace('第 1、2 步', '第 1、2、4 步')])
   assert.deepEqual(messages(lintAll(four(EN))), [
-    `the expectations of steps 1, 2 and 4 rest on quoted text alone: ${advice}`,
+    `the expectations of steps 1, 2 and 4 rest ${advice}`,
   ])
   assert.deepEqual(messages(lintAll(edit('页面标题是 "Home"', '角标是 7', EN))), [
-    `the expectation of step 2 rests on quoted text alone: ${advice}`,
+    `the expectation of step 2 rests ${advice}`,
+  ])
+})
+
+/** The ui-copy of a md, where the projects `withoutLocale` name no locale */
+const copyWhere = (md: string, withoutLocale: readonly string[]) =>
+  lintAll(md, 'DEMO-001', withoutLocale).filter(({ rule }) => rule === 'ui-copy')
+
+test('ui-copy is for a md on a project that names no locale, by its devices, else on every project: one that names it has its devices checked for it', () => {
+  // The fixture's devices are [android-emu]
+  assert.deepEqual(copyWhere(ZH, ['ios-sim']), [])
+  assert.deepEqual(messages(copyWhere(ZH, ['android-emu'])), [COPY])
+
+  const anywhere = edit('devices: [android-emu]\n', '')
+  assert.deepEqual(copyWhere(anywhere, []), [])
+  assert.deepEqual(messages(copyWhere(anywhere, ['ios-sim'])), [
+    COPY.replace('android-emu', 'ios-sim'),
+  ])
+})
+
+test("ui-copy names each project the md runs on that names no locale, in the template's language", () => {
+  const both = (md: string) => edit('[android-emu]', '[android-emu, ios-sim]', md)
+
+  assert.deepEqual(messages(copyWhere(both(ZH), PROJECTS)), [
+    COPY.replace('android-emu', 'android-emu、ios-sim'),
+  ])
+  assert.deepEqual(messages(copyWhere(both(EN), PROJECTS)), [
+    'the expectations of steps 1 and 2 rest on quoted text, which holds in one UI language, and ' +
+      'projects android-emu and ios-sim name none: name it with locale in turtle.config.ts',
   ])
 })
 
@@ -428,8 +487,9 @@ test('the same problems in each template are the same rules at the same lines, w
     'the id is DEMO-001 and the file is DEMO-002.md: they must be the same',
     'pixel-9 in devices is not a project of turtle.config.ts: they are android-emu, ios-sim',
     'the network file scenarios/missing.json does not exist: the path is relative to the directory of turtle.config.ts',
-    // By their places, as step-numbers names them: step 2 is the one numbered 3
-    "the expectations of steps 1 and 2 rest on quoted text alone: where it is the App's wording, the case holds in one UI language only, its project's locale in turtle.config.ts; where a number, a count or a state says the same, write that",
+    // By their places, as step-numbers names them: step 2 is the one numbered 3. Of the devices,
+    // the projects: pixel-9, which is none, the devices error names
+    'the expectations of steps 1 and 2 rest on quoted text, which holds in one UI language, and project android-emu names none: name it with locale in turtle.config.ts',
     'step 2 is numbered 3: number the steps 1, 2, 3 and on',
     '"然后" in the action reads as two actions: one step takes one action',
     'the expect says only "正常": name the text, element or state to see',
@@ -566,6 +626,32 @@ test('an error fails turtle lint with LINT_FAILED, exit 5: a line for each probl
     ],
   )
   assert.deepEqual([error.data.errors, error.data.warnings], [2, 4])
+})
+
+test("turtle lint reads each project's locale in turtle.config.ts: ui-copy only for a md on one that names none", async () => {
+  const dir = project(
+    {
+      'cases/A.md': named('A'),
+      'cases/B.md': named('B', edit('devices: [android-emu]\n', '')),
+      'cases/C.md': named('C', edit('[android-emu]', '[ios-sim]')),
+    },
+    { 'android-emu': 'en' },
+  )
+
+  const { code, out } = await turtle(dir, 'lint', '--json')
+
+  assert.equal(code, 0)
+  assert.deepEqual(
+    JSON.parse(out).data.files.map(({ file, problems }: { file: string; problems: Problem[] }) => [
+      file,
+      messages(problems),
+    ]),
+    [
+      ['cases/A.md', []],
+      ['cases/B.md', [COPY.replace('android-emu', 'ios-sim')]],
+      ['cases/C.md', [COPY.replace('android-emu', 'ios-sim')]],
+    ],
+  )
 })
 
 test('turtle lint takes files and directories, relative to the directory it runs in', async () => {

@@ -33,6 +33,8 @@ export interface LintContext {
   name: string
   /** The project names of turtle.config.ts */
   projects: readonly string[]
+  /** Those that name no locale, the UI language their cases are written in */
+  withoutLocale: readonly string[]
   /** The directory of turtle.config.ts */
   root: string
 }
@@ -61,14 +63,15 @@ const CONJUNCTION = /并且|然后|接着|\b(?:and then|then|after that)\b/i
 /** Words that say a step went well, without saying what is seen */
 const VAGUE = /正常|正确|成功|\b(?:works|correct|success|ok)\b/gi
 
-/** Quoted text is what the App shows, and none of the author's own words */
-const QUOTED = /"[^"]*"|“[^”]*”/g
+/** Quoted text is what the App shows, and none of the author's own words: in straight or curly
+ *  double quotes, curly single ones, or CJK brackets. Not in ', which is as often an apostrophe */
+const QUOTED = /"[^"]*"|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』/g
 
 /** Vague words and nothing else: no quote, and no other word or number. An expect that has more
  *  says something to check, however vaguely */
 function onlyVague(expect: string): boolean {
   const rest = expect.replace(VAGUE, '')
-  return rest !== expect && !/["“”\p{L}\p{N}]/u.test(rest)
+  return rest !== expect && !/["“”‘’「」『』\p{L}\p{N}]/u.test(rest)
 }
 
 /** A count: a Chinese numeral and a classifier, as 三张 or 两个, but not 一, as often next or an
@@ -104,7 +107,7 @@ interface Messages {
   network(file: string): string
   conjunction(word: string): string
   vague(expect: string): string
-  copy(steps: readonly number[]): string
+  copy(steps: readonly number[], projects: readonly string[]): string
 }
 
 const ZH: Messages = {
@@ -123,11 +126,14 @@ const ZH: Messages = {
   network: (file) => `network 的文件 ${file} 不存在：路径相对 turtle.config.ts 所在的目录`,
   conjunction: (word) => `动作里有"${word}"，像是两个动作：一步只写一个动作`,
   vague: (expect) => `期望只写了"${expect}"：写出要看到的文字、元素或状态`,
-  copy: (steps) =>
-    `第 ${steps.join('、')} 步的期望只靠引号里的文字：引号里是 App 界面文案的话，` +
-    '用例只在一种界面语言下成立，即它的 project 在 turtle.config.ts 里的 locale；' +
-    '同一件事能用数字、数量或状态说的，就那样写',
+  copy: (steps, projects) =>
+    `第 ${steps.join('、')} 步的期望只靠引号里的文字，它只在一种界面语言下成立，` +
+    `而 project ${projects.join('、')} 没写是哪一种：在 turtle.config.ts 里用 locale 写上`,
 }
+
+/** Two or more, as a, b and c */
+const and = (items: readonly (string | number)[]) =>
+  `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 
 const EN: Messages = {
   unreadable: (reason) => `the front matter does not parse: ${reason}`,
@@ -146,17 +152,22 @@ const EN: Messages = {
     'the path is relative to the directory of turtle.config.ts',
   conjunction: (word) => `"${word}" in the action reads as two actions: one step takes one action`,
   vague: (expect) => `the expect says only "${expect}": name the text, element or state to see`,
-  copy: (steps) =>
+  copy: (steps, projects) =>
     (steps.length === 1
       ? `the expectation of step ${steps[0]} rests`
-      : `the expectations of steps ${steps.slice(0, -1).join(', ')} and ${steps.at(-1)} rest`) +
-    " on quoted text alone: where it is the App's wording, the case holds in one UI language only, " +
-    "its project's locale in turtle.config.ts; where a number, a count or a state says the same, " +
-    'write that',
+      : `the expectations of steps ${and(steps)} rest`) +
+    ' on quoted text, which holds in one UI language, and ' +
+    (projects.length === 1
+      ? `project ${projects[0]} names none`
+      : `projects ${and(projects)} name none`) +
+    ': name it with locale in turtle.config.ts',
 }
 
 /** The problems of one md, in the order of their lines */
-export function lintCase(markdown: string, { name, projects, root }: LintContext): Problem[] {
+export function lintCase(
+  markdown: string,
+  { name, projects, withoutLocale, root }: LintContext,
+): Problem[] {
   const md = parseCase(markdown)
   // Without a steps heading there is no template to follow: Chinese is the default one
   const say = md.language === 'en' ? EN : ZH
@@ -207,11 +218,16 @@ export function lintCase(markdown: string, { name, projects, root }: LintContext
     }
   }
   // One warning a md, at the first of its steps, naming each by its place as step-numbers does: a
-  // warning a step would bury the others under a case of titles
+  // warning a step would bury the others under a case of titles. Only for the projects it runs on,
+  // its devices or all, that name no locale: doctor, run and session open check that the device of
+  // one that names it is in that language
+  const on = md.devices ?? projects
+  const unnamed = withoutLocale.filter((project) => on.includes(project))
   const copy = md.steps.filter(({ expect }) => expect !== null && onlyCopy(expect))
   const [first] = copy
-  if (first) {
-    warning('ui-copy', first.expectLine!, say.copy(copy.map((step) => md.steps.indexOf(step) + 1)))
+  if (first && unnamed.length > 0) {
+    const steps = copy.map((step) => md.steps.indexOf(step) + 1)
+    warning('ui-copy', first.expectLine!, say.copy(steps, unnamed))
   }
   return problems.sort((a, b) => a.line - b.line)
 }
@@ -249,6 +265,9 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 export async function lint(paths: readonly string[], { cwd }: { cwd: string }): Promise<Output> {
   const config = await loadConfig(cwd)
   const projects = config.projects.map(({ name }) => name)
+  const withoutLocale = projects.filter(
+    (name) => config.metadata.turtle.projects[name]?.locale === undefined,
+  )
   const targets =
     paths.length > 0 ? paths.map((path) => resolve(cwd, path)) : [config.metadata.turtle.cases]
   const files = mdFiles(targets, cwd).map((path) => ({
@@ -256,6 +275,7 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
     problems: lintCase(readFileSync(path, 'utf8'), {
       name: basename(path, '.md'),
       projects,
+      withoutLocale,
       root: cwd,
     }),
   }))

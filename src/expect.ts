@@ -86,8 +86,9 @@ export interface RequestAssertions {
    *  elements one by one, every one of them, any other value equal. As redacted: a sensitive
    *  key's value reads [REDACTED] */
   toHaveJson(json: object, opts?: MatcherOptions): Promise<void>
-  /** A header the App sent, by its name in any case. A sensitive one, tunnel's or one with a word
-   *  such as token, auth or cookie in its name, reads [REDACTED] */
+  /** A header the App sent, by its name in any case. A sensitive one reads [REDACTED]: tunnel's,
+   *  or one with a word such as cookie or secret anywhere in its name, or such as token or auth
+   *  where it ends, x-auth-token but not x-auth-user (redact.ts) */
   toHaveHeader(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
   /** Query parameters with these values, compared as text; the rest of the query is free */
   toHaveQuery(
