@@ -9,7 +9,7 @@ import { escapeInvisible } from '../engine/mobilewright.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import type { Category } from './triage.ts'
 
-const RESULTS: Record<CaseResult, string> = {
+export const RESULTS: Record<CaseResult, string> = {
   passed: '通过',
   'passed-by-ai': 'AI 判定通过',
   failed: '失败',
@@ -68,7 +68,12 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
   const results = (['passed', 'failed', 'skipped', 'passed-by-ai'] as const).filter(
     (result) => result === 'passed' || result === 'failed' || totals[result] > 0,
   )
-  const row = ({ id, title, project, result, status, durationMs, tsBehindMd }: CaseEntry) =>
+  // --evidence all leaves each case its path.md, which the agent reviewing the run reads
+  const path = (dir: string) => {
+    const file = join(dir, 'path.md')
+    return existsSync(join(runDir, file)) ? `[path.md](${file.split(sep).join('/')})` : ''
+  }
+  const row = ({ id, title, project, result, status, durationMs, tsBehindMd, dir }: CaseEntry) =>
     [
       id,
       cell(title ?? ''),
@@ -76,6 +81,7 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
       `${RESULTS[result]}${status === 'timedOut' ? '（超时）' : ''}`,
       seconds(durationMs),
       tsBehindMd ? BEHIND : '',
+      path(dir),
     ].join(' | ')
   return [
     '# turtle run',
@@ -84,8 +90,8 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
     `- 目录：\`${relative(root, runDir)}\``,
     `- 结果：${totals.cases} 条用例，${results.map((result) => `${RESULTS[result]} ${totals[result]}`).join('，')}`,
     '',
-    '| 用例 | 标题 | project | 结果 | 耗时 | 标记 |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| 用例 | 标题 | project | 结果 | 耗时 | 标记 | 执行路径 |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
     ...cases.map((entry) => `| ${row(entry)} |`),
     '',
   ]

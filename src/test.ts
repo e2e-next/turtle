@@ -2,9 +2,11 @@
 // case; turtle takes the title, the tags and each step's sentence from its md, and hands the case
 // the façade in place of Mobilewright's screen and device. Under turtle run, each case leaves its
 // evidence in the run's directory.
-import { dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
 import { type ParsedCase, readCase } from './case/load.ts'
+import type { SyncState } from './case/sync.ts'
 import type { TurtleMetadata } from './config.ts'
 import {
   adb,
@@ -23,6 +25,8 @@ import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 import { type CaseNet, type Net, openNet } from './net.ts'
+import type { PathInfo } from './report/path.ts'
+import type { RunInfo } from './run.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -204,6 +208,29 @@ export function launchTarget(
   }
 }
 
+/** What path.md says of a case besides its steps, from what turtle run left for the run: the
+ *  sync state of each case as it started, and TURTLE_RUN_INFO. Paths are from `root`, the
+ *  directory of turtle.config.ts */
+export function pathInfo(
+  runDir: string,
+  root: string,
+  { id, project, ts }: { id: string; project: string; ts: string | undefined },
+): PathInfo {
+  const syncFile = join(runDir, 'sync.json')
+  const states: Record<string, SyncState> = existsSync(syncFile)
+    ? JSON.parse(readFileSync(syncFile, 'utf8'))
+    : {}
+  const info = process.env.TURTLE_RUN_INFO
+  const { turtle, apps }: Partial<RunInfo> = info === undefined ? {} : JSON.parse(info)
+  return {
+    md: relative(root, join(process.env.TURTLE_CASES_DIR ?? join(root, 'cases'), `${id}.md`)),
+    ts: ts === undefined ? null : relative(root, ts),
+    sync: states[id] ?? null,
+    app: apps?.[project] ?? null,
+    turtle: turtle ?? null,
+  }
+}
+
 /** The fixtures as turtle makes them: net is a case's, which its steps mark, and the evidence is
  *  turtle's alone */
 type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & {
@@ -222,7 +249,15 @@ const playwright = mobilewright.extend<Fixtures>({
       const id = caseIdOf(testInfo.annotations)
       const project = testInfo.project.name
       const md = readCase(process.env.TURTLE_CASES_DIR, id)
-      const evidence = new CaseEvidence({ dir: join(runDir, id, project), id, project, md })
+      const all =
+        process.env.TURTLE_EVIDENCE === 'failures'
+          ? undefined
+          : pathInfo(runDir, dirname(testInfo.config.configFile!), {
+              id,
+              project,
+              ts: testInfo.file,
+            })
+      const evidence = new CaseEvidence({ dir: join(runDir, id, project), id, project, md, all })
       recording = evidence
       await use(evidence)
       recording = undefined

@@ -198,7 +198,7 @@ export interface SnapshotMeta {
 type Version = Pick<SnapshotMeta, 'versionName' | 'versionCode'>
 
 /** The version of the App installed on the device */
-async function installed(adb: Adb, serial: string, pkg: string): Promise<Version> {
+export async function installed(adb: Adb, serial: string, pkg: string): Promise<Version> {
   const dump = String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg]))
   return {
     versionName: /versionName=(\S+)/.exec(dump)?.[1] ?? '',

@@ -121,7 +121,7 @@ const COMMANDS: readonly Command[] = [
     name: 'run',
     summary:
       'run cases: --case <id> | --tags a,b | --all ' +
-      '[--project p] [--to-step n] [--stop-at-failure] [-s S]',
+      '[--project p] [--to-step n] [--stop-at-failure] [--evidence all|failures] [-s S]',
     options: {
       case: { type: 'string' },
       tags: { type: 'string' },
@@ -129,6 +129,7 @@ const COMMANDS: readonly Command[] = [
       project: { type: 'string' },
       'to-step': { type: 'string' },
       'stop-at-failure': { type: 'boolean' },
+      evidence: { type: 'string' },
       ...SESSION,
     },
     run: async (values, { json, deps }) => {

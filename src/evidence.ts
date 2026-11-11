@@ -1,10 +1,12 @@
 // The evidence of a run (A§6.9): under TURTLE_RUN_DIR, a directory for each case in each project,
 // <id>/<project>/, with step-<n>/ for each step that ran and case.json once the case is over. Every
-// step leaves its action.log, what it did as the case wrote it. A step that fails leaves as well the
-// screen as it started and as it was read last, the network and the App's log since it started, a
-// screenshot, and for a failed matcher the Scene a judge would be given; so does a step the case's
-// timeout cut short. Nothing here reads the screen: the trees are the ones the hook kept, and the
-// rest is asked for once a step has failed.
+// step leaves its action.log, what it did as the case wrote it, with what each matcher read. A step
+// that fails leaves as well the screen as it started and as it was read last, the network and the
+// App's log since it started, a screenshot, and for a failed matcher the Scene a judge would be
+// given; so does a step the case's timeout cut short. With --evidence all, the default, every step
+// leaves the screens, the network, the log and a screenshot, and the case its path.md, the execution
+// path a coding agent reviews (local-ai-core, design 6). Nothing here reads the tree: the trees are
+// the ones the hook kept, and the rest is asked for once a step has ended.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -17,13 +19,28 @@ import type { ViewNode } from './engine/types.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import type { Assertion, Checked, Tier0Failure } from './expect.ts'
 import { REDACTED, type Redaction, redaction } from './redact.ts'
+import { type PathInfo, pathMd } from './report/path.ts'
 
 /** A line of action.log: an action or a matcher, or an interrupt handled */
 export type Entry = Checked | Handled
 
-/** An entry as the step keeps it: a matcher's with what it read written out, redacted, as the line
- *  under its own: the tree it read is the hook's last one only as it logs itself */
-type Kept = Entry & { read?: string }
+/** What a matcher read, written out and redacted: the actual value, the request by its seq, and the
+ *  node it matched as the tree it read writes it, with the locator to it */
+export interface Read {
+  actual: string
+  seq?: number
+  node?: string
+}
+
+/** An entry as the step keeps it, a matcher's with what it read: the tree it read is the hook's
+ *  last one only as it logs itself */
+export type Kept = Entry & { read?: Read }
+
+/** A step that ran, as path.md writes it */
+export interface StepPath {
+  n: number
+  entries: Kept[]
+}
 
 /** What a step's evidence comes from */
 export interface StepSources {
@@ -158,28 +175,35 @@ function line(entry: Kept, started: number): string {
   const at = `+${seconds(entry.at - started)}`.padStart(9)
   if ('interrupt' in entry) return `${at}  ${' '.repeat(8)}  interrupt ${entry.interrupt}`
   const took = seconds(entry.ms).padStart(8)
-  const read = entry.read === undefined ? '' : `\n${DETAIL}${entry.read}`
+  const read = entry.read === undefined ? '' : `\n${DETAIL}${readLine(entry.read)}`
   if (entry.error === undefined) return `${at}  ${took}  ok      ${entry.code}${read}`
   return `${at}  ${took}  failed  ${entry.code}  ${named(entry.error)}${read}`
 }
 
-/** What a matcher read, as action.log writes it under the matcher: the actual value, and the node
- *  it matched in `tree`, the one it read, with the locator to it, or the request by its seq */
-function readOf({ actual, node, seq }: Assertion, tree: ViewNode[] | null): string {
+/** What a matcher read in `tree`, the one it read, redacted */
+function readOf({ actual, node, seq }: Assertion, tree: ViewNode[] | null): Read {
   const value = typeof actual === 'string' ? escapeInvisible(JSON.stringify(actual)) : `${actual}`
-  const parts = [`actual ${value}`]
-  if (seq !== undefined) parts.push(`request seq ${seq}`)
   const found = node && tree && lineOf(tree, node)
-  if (found) {
-    const path = suggest(tree!, node!)?.code
-    parts.push(
-      found.own
-        ? `node ${found.line}${path === undefined ? '' : `, ${path}`}`
-        : `node in ${found.line}, the node itself has no line`,
-    )
+  const path = found && found.own ? suggest(tree!, node!)?.code : undefined
+  const where =
+    found &&
+    (found.own
+      ? `${found.line}${path === undefined ? '' : `, ${path}`}`
+      : `in ${found.line}, the node itself has no line`)
+  return {
+    actual: redact.text(value),
+    ...(seq !== undefined && { seq }),
+    ...(where && { node: redact.text(where) }),
   }
-  return parts.join(', ')
 }
+
+/** What a matcher read, as action.log writes it under the matcher */
+const readLine = ({ actual, seq, node }: Read): string =>
+  [
+    `actual ${actual}`,
+    ...(seq === undefined ? [] : [`request seq ${seq}`]),
+    ...(node === undefined ? [] : [`node ${node}`]),
+  ].join(', ')
 
 /** The first failure of a step: an expect.soft's, which the step went on after, else what the step
  *  threw, with the matcher that threw it. An action the case caught failed no step */
@@ -218,7 +242,7 @@ function redacted(entry: Entry, tree: ViewNode[] | null): Kept {
   const { assertion } = entry
   return assertion === undefined
     ? { ...entry, code }
-    : { ...entry, code, read: redact.text(readOf(assertion, tree)) }
+    : { ...entry, code, read: readOf(assertion, tree) }
 }
 
 /** The evidence of one case in one project */
@@ -231,24 +255,32 @@ export class CaseEvidence {
   readonly #now: () => number
   readonly #started: number
   readonly #steps: StepRecord[] = []
+  /** For path.md: what each step that ran did */
+  readonly #paths: StepPath[] = []
+  /** What path.md says of the case besides its steps: none when the run keeps the failed steps'
+   *  evidence alone */
+  readonly #all: PathInfo | undefined
   #running: Running | undefined
   #failure: CaseFailure | undefined
   /** The step whose failure ended the case: Mobilewright's screenshot of the failure is its */
   #threw: number | undefined
 
-  /** `now` is the clock of the durations, performance.now() but in tests */
+  /** `now` is the clock of the durations, performance.now() but in tests. `all`, for a run that
+   *  keeps every step's evidence, is what path.md says of the case besides its steps */
   constructor({
     dir,
     id,
     project,
     md,
     now = () => performance.now(),
+    all,
   }: {
     dir: string
     id: string
     project: string
     md: ParsedCase
     now?: () => number
+    all?: PathInfo
   }) {
     this.dir = dir
     this.#id = id
@@ -256,6 +288,7 @@ export class CaseEvidence {
     this.#md = md
     this.#now = now
     this.#started = now()
+    this.#all = all
   }
 
   /** What the hook and expect log as the case runs, for the step under way: outside every step,
@@ -326,7 +359,11 @@ export class CaseEvidence {
       ok: failure === undefined,
       interrupts: entries.flatMap((entry) => ('interrupt' in entry ? [entry.interrupt] : [])),
     })
-    if (failure === undefined) return
+    this.#paths.push({ n: step.n, entries })
+    if (failure === undefined) {
+      if (this.#all !== undefined) await this.#gather(dir, step, { shoot: true, cut })
+      return
+    }
     const { error, entry } = failure
     if (threw !== undefined) this.#threw = step.n
     const actions = entry === undefined ? lines : lines.slice(0, entries.indexOf(entry))
@@ -351,17 +388,15 @@ export class CaseEvidence {
     }
   }
 
-  /** The evidence of a failed step, and the App in the foreground. Gathered as well as it can be:
-   *  what a tunnel or a device that fails now cannot give is left out, and the step fails with its
-   *  own error all the same; for a step cut short, what does not come in CUT_WAIT. The network
-   *  comes redacted; the App's log is redacted here, by turtle's names at least */
-  async #failed(
+  /** A step's screens, network, log and screenshot, and with `front` the App in the foreground.
+   *  Gathered as well as they can be: what a tunnel or a device that fails now cannot give is left
+   *  out; for a step cut short, what does not come in CUT_WAIT. The network comes redacted; the
+   *  App's log is redacted here, by turtle's names at least */
+  async #gather(
     dir: string,
     step: Running,
-    { entry, actions }: StepFailure & { actions: string[] },
-    shoot: boolean,
-    cut: boolean,
-  ): Promise<string | undefined> {
+    { shoot, cut, front = false }: { shoot: boolean; cut: boolean; front?: boolean },
+  ) {
     const { hook, net, logs, redactor, screenshot, foreground } = step.sources
     const gathered = <T>(promise: Promise<T> | undefined) =>
       promise === undefined
@@ -379,7 +414,7 @@ export class CaseEvidence {
       gathered(logs(step.startedAt)),
       gathered(redactor?.() ?? Promise.resolve(redaction())),
       shoot ? gathered(screenshot()) : undefined,
-      gathered(foreground?.()),
+      front ? gathered(foreground?.()) : undefined,
     ])
     const log = raw === undefined ? undefined : (redact ?? redaction()).text(raw)
     if (exchanges !== undefined) {
@@ -387,6 +422,23 @@ export class CaseEvidence {
     }
     if (log !== undefined) writeFileSync(join(dir, 'logs.txt'), log)
     if (shot !== undefined) writeFileSync(join(dir, 'screenshot.png'), shot)
+    return { before, after, exchanges, log, inFront }
+  }
+
+  /** The evidence of a failed step, and the App in the foreground: the step fails with its own error
+   *  all the same */
+  async #failed(
+    dir: string,
+    step: Running,
+    { entry, actions }: StepFailure & { actions: string[] },
+    shoot: boolean,
+    cut: boolean,
+  ): Promise<string | undefined> {
+    const { before, after, exchanges, log, inFront } = await this.#gather(dir, step, {
+      shoot,
+      cut,
+      front: true,
+    })
     if (entry?.tier0 === undefined) return inFront
     const scene: Scene = {
       case: { id: this.#id, title: this.#md.title ?? this.#id },
@@ -451,5 +503,9 @@ export class CaseEvidence {
       ...(!passed && { failure: this.#failure ?? outside }),
     }
     writeFileSync(join(this.dir, 'case.json'), `${JSON.stringify(record, null, 2)}\n`)
+    if (this.#all !== undefined) {
+      const path = pathMd({ record, md, info: this.#all, steps: this.#paths, dir: this.dir })
+      writeFileSync(join(this.dir, 'path.md'), path)
+    }
   }
 }

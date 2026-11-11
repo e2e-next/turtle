@@ -1,6 +1,7 @@
 // turtle run as Playwright's command line and environment, with Playwright's runner faked so that
 // nothing starts.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
@@ -8,7 +9,7 @@ import { test } from 'node:test'
 import { type CaseSync, sync } from '../src/case/sync.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
-import { type Launch, type RunOptions, run } from '../src/run.ts'
+import { type Launch, type RunInfo, type RunOptions, run } from '../src/run.ts'
 
 interface Launched {
   args: readonly string[]
@@ -160,14 +161,48 @@ test('--project goes to Playwright as it is, and --stop-at-failure stops at the 
   assert.deepEqual(args, [...config, '--project', 'android-emu', '-x', '--retries=0'])
 })
 
-test('the environment: no telemetry, a directory under runs for this run, and the last step', async () => {
+test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, and the last step', async () => {
   const { env } = await launchOf({ all: true })
 
-  assert.deepEqual(Object.keys(env), ['MOBILEWRIGHT_DISABLE_TELEMETRY', 'TURTLE_RUN_DIR'])
+  assert.deepEqual(Object.keys(env), [
+    'MOBILEWRIGHT_DISABLE_TELEMETRY',
+    'TURTLE_RUN_DIR',
+    'TURTLE_EVIDENCE',
+    'TURTLE_RUN_INFO',
+  ])
   assert.equal(env.MOBILEWRIGHT_DISABLE_TELEMETRY, '1')
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 
   assert.equal((await launchOf({ case: 'APP-NAV-001', 'to-step': '2' })).env.TURTLE_TO_STEP, '2')
+})
+
+test('--evidence: all by default, every step of every case; failures, the failed steps alone; anything else is USAGE', async () => {
+  assert.equal((await launchOf({ all: true })).env.TURTLE_EVIDENCE, 'all')
+  assert.equal(
+    (await launchOf({ all: true, evidence: 'failures' })).env.TURTLE_EVIDENCE,
+    'failures',
+  )
+  await assert.rejects(
+    run({ all: true, evidence: 'some' }, { launch: () => 0, json: false, cwd: project() }),
+    (error: unknown) =>
+      error instanceof TurtleError && error.code === 'USAGE' && /--evidence/.test(error.message),
+  )
+})
+
+test("what ran the run goes to the workers and the reporter: turtle's version, its commit and whether it has changes not committed, from the git it is in; and the App of each project, none here", async () => {
+  const info = JSON.parse((await launchOf({ all: true })).env.TURTLE_RUN_INFO!) as RunInfo
+  const repo = join(import.meta.dirname, '..')
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim()
+
+  assert.deepEqual(info, {
+    turtle: {
+      version: JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version,
+      sha: git('rev-parse', 'HEAD'),
+      dirty: git('status', '--porcelain') !== '',
+    },
+    apps: {},
+  })
 })
 
 test('a run makes a directory of its own under runs/ before Playwright starts, and names it whether it passes or not', async () => {
@@ -404,6 +439,8 @@ const report =
         gate: 'strict',
       },
       devices: {},
+      turtle: null,
+      apps: {},
       tunnel: null,
       cases,
       totals,

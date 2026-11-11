@@ -281,6 +281,8 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
         gate: 'strict',
       },
       devices: {},
+      turtle: null,
+      apps: {},
       tunnel: null,
       cases: [demo1, demo2],
       totals: { cases: 2, passed: 2 - failed, 'passed-by-ai': 0, failed, skipped: 0 },

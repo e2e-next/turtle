@@ -14,6 +14,7 @@ import { TurtleError } from '../src/errors.ts'
 import { expect as playwrightExpect } from '../src/engine/index.ts'
 import { wrap } from '../src/engine/mobilewright.ts'
 import { CaseEvidence, type StepSources } from '../src/evidence.ts'
+import type { PathInfo } from '../src/report/path.ts'
 import type { Tier0Failure } from '../src/expect.ts'
 import { redaction } from '../src/redact.ts'
 import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
@@ -518,6 +519,156 @@ test("the App's log is kept redacted, by the names tunnel redacts as well; with 
     await failed({ redactor: unreachable }),
     'D OkHttpClient: Authorization: [REDACTED]\nD OkHttpClient: X-Signed-Id: made-up\nD Net: fine\n',
   )
+})
+
+/** What path.md says of DEMO-001 besides its steps */
+const INFO: PathInfo = {
+  md: 'cases/DEMO-001.md',
+  ts: 'tests/DEMO-001.test.ts',
+  sync: 'synced',
+  app: { versionName: '2.12.0', versionCode: 1140 },
+  turtle: { version: '0.1.0', sha: '0123456789abcdef0123', dirty: true },
+}
+
+/** A case's evidence that keeps every step, as --evidence all does */
+function keepingAll() {
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-evidence-')), 'DEMO-001', 'android-emu')
+  const clock = { ms: 1000 }
+  const evidence = new CaseEvidence({
+    dir,
+    id: 'DEMO-001',
+    project: 'android-emu',
+    md: MD,
+    now: () => clock.ms,
+    all: INFO,
+  })
+  return { dir, clock, evidence }
+}
+
+test('with --evidence all, a step that passes leaves its screens, network, log and a screenshot as well, and no Scene; a failed one leaves what it did before', async () => {
+  const { dir, clock, evidence } = keepingAll()
+  const from = sources()
+
+  await evidence.step(1, from, async () => {
+    from.hook.firstTree = HOME
+    from.hook.lastTree = HOME
+    clock.ms = 2000
+  })
+
+  assert.deepEqual(readdirSync(join(dir, 'step-1')).sort(), [
+    'action.log',
+    'logs.txt',
+    'net.jsonl',
+    'screenshot.png',
+    'tree.after.txt',
+    'tree.before.txt',
+  ])
+  assert.equal(read(dir, 'step-1/screenshot.png'), 'png of now')
+  assert.equal(read(dir, 'step-1/tree.after.txt'), `${toText(HOME)}\n`)
+  assert.equal(from.since.length, 1)
+})
+
+test('path.md, with --evidence all: the case at its head, then each step of the md: what it says and expects, the actions, each assertion with what it read and the node it matched, the dialogs, the failure, the screenshot; a step that did not run says so', async () => {
+  const { dir, clock, evidence } = keepingAll()
+  const from = sources()
+  const title = HOME[0]!.children[0]!
+
+  await evidence.step(1, from, async () => {
+    from.hook.firstTree = HOME
+    evidence.record({ at: 1000, code: "screen.getByTestId('tab_home').tap()", ms: 300 })
+    evidence.record({ at: 1300, interrupt: 'rate-us' })
+    from.hook.lastTree = HOME
+    evidence.record({
+      at: 1400,
+      code: "expect(screen.getByTestId('title')).toHaveText('Home')",
+      ms: 120,
+      assertion: {
+        matcher: 'toHaveText',
+        target: "getByTestId('title')",
+        expected: 'Home',
+        actual: 'Home',
+        node: title,
+      },
+    })
+    clock.ms = 2000
+  })
+  const failure = mismatch()
+  await evidence
+    .step(2, from, async () => {
+      from.hook.lastTree = DETAIL
+      evidence.record({ at: 2000, code: "screen.getByText('Alpha').tap()", ms: 300 })
+      evidence.record({
+        at: 2300,
+        code: "expect(screen.getByTestId('title')).toHaveText('Alpha')",
+        ms: 5003,
+        error: failure,
+        tier0: TIER0,
+        assertion: {
+          matcher: 'toHaveText',
+          target: "getByTestId('title')",
+          expected: 'Alpha',
+          actual: 'Beta',
+          node: DETAIL[0]!.children[0]!,
+        },
+      })
+      clock.ms = 7400
+      throw failure
+    })
+    .catch(() => undefined)
+  evidence.end({ passed: false, screenshot: Buffer.from('png of the failure') })
+
+  assert.equal(
+    read(dir, 'path.md'),
+    [
+      '# DEMO-001 合成用例',
+      '',
+      '- 结果：失败，用时 6.4 s',
+      `- sync：synced；锁 ${['ctx', 's1', 's2', 's3'].map((key, i) => `${key}=${i === 0 ? MD.ctxHash : MD.steps[i - 1]!.hash}`).join(' ')}`,
+      '- md：`cases/DEMO-001.md`；ts：`tests/DEMO-001.test.ts`',
+      '- App：2.12.0（1140）',
+      '- turtle：0.1.0，`0123456789ab`，有未提交的改动',
+      '',
+      '## 1. 点底部导航的 "Home"：通过，1.0 s',
+      '',
+      '- 期望：页面标题是 "Home"',
+      '- 动作：',
+      "  - `await screen.getByTestId('tab_home').tap()`",
+      '- 断言：',
+      '',
+      '  | 断言 | 结果 | 实际 | 匹配到的节点 |',
+      '  | --- | --- | --- | --- |',
+      `  | \`expect(screen.getByTestId('title')).toHaveText('Home')\` | 通过 | \`"Home"\` | \`#n1 textview "Home" id=title (0,0,100,40), getByTestId('title')\` |`,
+      '',
+      '- 处理过的弹窗：rate-us',
+      '- 截图：[step-1/screenshot.png](step-1/screenshot.png)',
+      '',
+      '## 2. 点 "Alpha" 这一行：失败，5.4 s',
+      '',
+      '- 期望：详情页标题是 "Alpha"',
+      '- 动作：',
+      "  - `await screen.getByText('Alpha').tap()`",
+      '- 断言：',
+      '',
+      '  | 断言 | 结果 | 实际 | 匹配到的节点 |',
+      '  | --- | --- | --- | --- |',
+      `  | \`expect(screen.getByTestId('title')).toHaveText('Alpha')\` | 失败 | \`"Beta"\` | \`#n1 textview "Beta" id=title (0,0,100,40), getByTestId('title')\` |`,
+      '',
+      `- 失败：ASSERTION_FAILED：${failure.message}`,
+      '- 截图：[step-2/screenshot.png](step-2/screenshot.png)',
+      '',
+      '## 3. 点左上角的返回按钮：没跑到',
+      '',
+      '- 期望：无',
+      '',
+    ].join('\n'),
+  )
+})
+
+test('with --evidence failures, a case leaves no path.md', async () => {
+  const { dir, evidence } = setup()
+  await evidence.step(1, sources(), async () => {})
+  evidence.end({ passed: true })
+  assert.deepEqual(readdirSync(dir).sort(), ['case.json', 'step-1'])
 })
 
 test("case.json: the md's metadata and its hashes now, the project, the result, and each step that ran", async () => {

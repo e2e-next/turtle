@@ -2,7 +2,7 @@
 // Playwright, what step does with the md, and what the fixtures are made of. Playwright is a fake
 // that records what it is handed; the run on a device is the pilot's.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -19,6 +19,7 @@ import {
   facadeFirst,
   launchTarget,
   outsideSteps,
+  pathInfo,
 } from '../src/test.ts'
 
 const MD = `---
@@ -395,4 +396,44 @@ test("the App is the project's bundleId, launched with the project's launchActiv
     snapshots: '/e2e/.turtle/snapshots',
   })
   assert.throws(() => launchTarget(turtle, 'android-emu', undefined), failsWith('CONFIG_INVALID'))
+})
+
+test("pathInfo: path.md's head from what turtle run left for the run, the sync state of each case and TURTLE_RUN_INFO, with the md and the ts from the directory of turtle.config.ts", (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-path-'))
+  const runDir = join(root, 'runs', 'r1')
+  mkdirSync(runDir, { recursive: true })
+  writeFileSync(join(runDir, 'sync.json'), JSON.stringify({ 'DEMO-001': 'stale' }))
+  const info = {
+    turtle: { version: '0.1.0', sha: 'abc', dirty: false },
+    apps: { 'android-emu': { versionName: '2.12.0', versionCode: 1140 } },
+  }
+  const env = { cases: process.env.TURTLE_CASES_DIR, info: process.env.TURTLE_RUN_INFO }
+  t.after(() => {
+    for (const [key, value] of [
+      ['TURTLE_CASES_DIR', env.cases],
+      ['TURTLE_RUN_INFO', env.info],
+    ] as const) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  process.env.TURTLE_CASES_DIR = join(root, 'cases')
+  process.env.TURTLE_RUN_INFO = JSON.stringify(info)
+
+  const ts = join(root, 'tests', 'DEMO-001.test.ts')
+  assert.deepEqual(pathInfo(runDir, root, { id: 'DEMO-001', project: 'android-emu', ts }), {
+    md: join('cases', 'DEMO-001.md'),
+    ts: join('tests', 'DEMO-001.test.ts'),
+    sync: 'stale',
+    app: info.apps['android-emu'],
+    turtle: info.turtle,
+  })
+  delete process.env.TURTLE_RUN_INFO
+  assert.deepEqual(pathInfo(runDir, root, { id: 'DEMO-002', project: 'ios', ts: undefined }), {
+    md: join('cases', 'DEMO-002.md'),
+    ts: null,
+    sync: null,
+    app: null,
+    turtle: null,
+  })
 })

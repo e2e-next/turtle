@@ -1193,6 +1193,8 @@ function runDirectory(
     runDir,
     config: { projects: ['android-emu'], workers: 1, timeouts: { case: 300_000 }, gate: 'strict' },
     devices: {},
+    turtle: null,
+    apps: {},
     tunnel: null,
     cases: [entry],
     totals: { cases: 1, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 0 },

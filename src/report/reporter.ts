@@ -24,6 +24,7 @@ import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
 import { redaction } from '../redact.ts'
+import type { RunInfo } from '../run.ts'
 import { CASE } from '../test.ts'
 import { seconds, traceMd } from './trace.ts'
 import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
@@ -70,6 +71,10 @@ export interface RunRecord {
   config: { projects: string[]; workers: number; timeouts: { case: number }; gate: Gate }
   /** Each project's, as Mobilewright's fixture annotates a test with it: id, platform, type … */
   devices: Record<string, Record<string, string>>
+  /** What ran the run, as turtle run says: null outside turtle run */
+  turtle: RunInfo['turtle'] | null
+  /** The App of each project, by its version on the device as the run started */
+  apps: RunInfo['apps']
   tunnel: { adminUrl: string; session: string | null } | null
   cases: CaseEntry[]
   totals: { cases: number } & Record<CaseResult, number>
@@ -155,6 +160,7 @@ function caseLines({ id, title, project, durationMs, steps, failure, tsBehindMd 
 
 export default class TurtleReporter implements Reporter {
   readonly #runDir: string | undefined
+  readonly #info: RunInfo | undefined
   readonly #out: Writable
   readonly #err: Writable
   #config!: FullConfig
@@ -167,13 +173,15 @@ export default class TurtleReporter implements Reporter {
   readonly #errors: RunError[] = []
 
   /** Playwright gives none of these: the run's directory is the TURTLE_RUN_DIR turtle run sets,
-   *  where there is one, and the console the process's */
+   *  where there is one, what ran it its TURTLE_RUN_INFO, and the console the process's */
   constructor({
     runDir = process.env.TURTLE_RUN_DIR,
+    info = process.env.TURTLE_RUN_INFO,
     out = process.stdout,
     err = process.stderr,
-  }: { runDir?: string; out?: Writable; err?: Writable } = {}) {
+  }: { runDir?: string; info?: string; out?: Writable; err?: Writable } = {}) {
     this.#runDir = runDir
+    this.#info = info === undefined ? undefined : (JSON.parse(info) as RunInfo)
     this.#out = out
     this.#err = err
   }
@@ -251,6 +259,8 @@ export default class TurtleReporter implements Reporter {
           gate: 'strict',
         },
         devices: this.#devices,
+        turtle: this.#info?.turtle ?? null,
+        apps: this.#info?.apps ?? {},
         tunnel: net === false ? null : { adminUrl: net.adminUrl, session: net.session ?? null },
         cases,
         totals,

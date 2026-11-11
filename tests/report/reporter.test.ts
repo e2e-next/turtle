@@ -22,6 +22,7 @@ import { CaseEvidence, type CaseRecord, type StepRecord } from '../../src/eviden
 import type { Tier0Failure } from '../../src/expect.ts'
 import setup from '../../src/net-setup.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
+import type { RunInfo } from '../../src/run.ts'
 
 const MDS: Record<string, string> = {
   'DEMO-001': `---
@@ -182,7 +183,8 @@ async function report(
     errors = [],
     status,
     net,
-  }: { errors?: TestError[]; status?: FullResult['status']; net?: NetConfig } = {},
+    info,
+  }: { errors?: TestError[]; status?: FullResult['status']; net?: NetConfig; info?: RunInfo } = {},
 ) {
   let out = ''
   let err = ''
@@ -195,6 +197,7 @@ async function report(
     })
   const reporter = new TurtleReporter({
     runDir,
+    info: info === undefined ? undefined : JSON.stringify(info),
     out: sink((text) => (out += text)),
     err: sink((text) => (err += text)),
   })
@@ -268,6 +271,8 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
       gate: 'strict',
     },
     devices: { 'android-emu': { type: 'emulator', platform: 'android', id: 'Pixel_8_API_35' } },
+    turtle: null,
+    apps: {},
     tunnel: { adminUrl: 'http://127.0.0.1:8001', session: 'recorded' },
     cases: [
       {
@@ -323,6 +328,21 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
     exitCode: 1,
     modelUsage: null,
   })
+})
+
+test('run.json says what ran the run, as turtle run hands it on: turtle by its commit, and the App of each project', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })
+  const info: RunInfo = {
+    turtle: { version: '0.1.0', sha: 'b0a1c2d', dirty: true },
+    apps: { 'android-emu': { versionName: '2.12.0', versionCode: 1140 } },
+  }
+
+  const { run } = await report(root, runDir, [[declared('DEMO-003'), outcome('passed')]], {
+    info,
+  })
+
+  assert.deepEqual([run?.turtle, run?.apps], [info.turtle, info.apps])
 })
 
 test('without a tunnel or a device annotation, run.json has none', async () => {

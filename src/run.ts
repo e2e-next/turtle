@@ -5,12 +5,13 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Adb } from './engine/android.ts'
+import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
+import { version } from './version.ts'
 
 /** turtle run's options, by the names of its flags */
 export interface RunOptions {
@@ -22,6 +23,32 @@ export interface RunOptions {
   'stop-at-failure'?: boolean
   /** -s: the session whose transcript gets the run */
   session?: string
+  /** all, the default: every step's evidence and each case's path.md; failures: the failed steps' */
+  evidence?: string
+}
+
+/** What ran a run, which the workers and the reporter get as TURTLE_RUN_INFO: turtle, by its
+ *  commit, and the App of each Android project, as the device has it when the run starts */
+export interface RunInfo {
+  /** sha and dirty are null where turtle is not in a git checkout, as a package from npm */
+  turtle: { version: string; sha: string | null; dirty: boolean | null }
+  apps: Record<string, { versionName: string; versionCode: number }>
+}
+
+const EVIDENCE = ['all', 'failures']
+
+/** turtle's own checkout, where it runs from one: src/ and dist/ are in its root */
+function turtleGit(): Pick<RunInfo['turtle'], 'sha' | 'dirty'> {
+  const git = (...args: string[]) => {
+    const { status, stdout } = spawnSync('git', ['-C', join(import.meta.dirname, '..'), ...args], {
+      encoding: 'utf8',
+      timeout: 10_000,
+    })
+    return status === 0 ? stdout.trim() : null
+  }
+  const sha = git('rev-parse', 'HEAD')
+  const status = sha === null ? null : git('status', '--porcelain')
+  return { sha, dirty: status === null ? null : status !== '' }
 }
 
 /** Starts Playwright's test runner and returns its exit code. Its stdout goes to stderr on
@@ -162,6 +189,12 @@ export async function run(
   if (toStep !== undefined && !/^[1-9]\d*$/.test(toStep)) {
     throw new TurtleError('USAGE', `--to-step takes a step number, not ${toStep}`)
   }
+  const evidence = options.evidence ?? 'all'
+  if (!EVIDENCE.includes(evidence)) {
+    throw new TurtleError('USAGE', `--evidence takes all or failures, not ${evidence}`, {
+      hint: 'all keeps every step of every case, and each case its path.md; failures, the failed steps',
+    })
+  }
   const tags = options.tags
     ?.split(',')
     .map((tag) => tag.trim())
@@ -211,7 +244,14 @@ export async function run(
   // Before anything starts: a device that is not online, that another tool holds, or in another
   // language than the cases, fails the run later, with an error that says none of it
   const { assertDevicesReady } = await import('./doctor.ts')
-  await assertDevicesReady(config, options.project, { adb, driver })
+  const serials = await assertDevicesReady(config, options.project, { adb, driver })
+  const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
+  for (const [name, serial] of Object.entries(serials)) {
+    const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
+    // adb that fails here fails the run as well, which says so itself
+    const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
+    if (app !== undefined) info.apps[name] = app
+  }
 
   const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
   const runDir = runDirectory(config.metadata.turtle.runs)
@@ -219,6 +259,8 @@ export async function run(
   const env: Record<string, string> = {
     MOBILEWRIGHT_DISABLE_TELEMETRY: '1',
     TURTLE_RUN_DIR: runDir,
+    TURTLE_EVIDENCE: evidence,
+    TURTLE_RUN_INFO: JSON.stringify(info),
   }
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
 

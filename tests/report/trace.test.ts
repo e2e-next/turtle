@@ -80,6 +80,8 @@ function record(runDir: string, cases: CaseEntry[], more: Partial<RunRecord> = {
     runDir,
     config: { projects: ['android-emu'], workers: 1, timeouts: { case: 300_000 }, gate: 'strict' },
     devices: {},
+    turtle: null,
+    apps: {},
     tunnel: null,
     cases,
     totals,
@@ -105,8 +107,10 @@ const TREE_AFTER = [
   '  #n5 text "Beta" (0,400,1080,80)',
 ].join('\n')
 
-test('the head pastes into a PR: when the run started and how long it took, where its evidence is, how many cases of each result, and every case in a table', () => {
+test('the head pastes into a PR: when the run started and how long it took, where its evidence is, how many cases of each result, and every case in a table, linked to its path.md where --evidence all left one', () => {
   const { root, runDir } = project()
+  mkdirSync(join(runDir, 'DEMO-001', 'android-emu'), { recursive: true })
+  writeFileSync(join(runDir, 'DEMO-001', 'android-emu', 'path.md'), '# DEMO-001\n')
   const skipped: CaseEntry = {
     ...passed('DEMO-003', 'a | b'),
     result: 'skipped',
@@ -131,13 +135,13 @@ test('the head pastes into a PR: when the run started and how long it took, wher
       `- 目录：\`${join('runs', '2026-11-10T08-00-00')}\``,
       '- 结果：5 条用例，通过 2，失败 2，没跑 1',
       '',
-      '| 用例 | 标题 | project | 结果 | 耗时 | 标记 |',
-      '| --- | --- | --- | --- | --- | --- |',
-      '| DEMO-001 | 合成用例一 | android-emu | 通过 | 23.8 s |  |',
-      '| DEMO-002 | 合成用例二 | android-emu | 失败 | 18.3 s |  |',
-      '| DEMO-003 | a \\| b | android-emu | 没跑 | 0.0 s |  |',
-      '| DEMO-004 | 合成用例四 | android-emu | 通过 | 23.8 s | ts 落后于 md |',
-      '| DEMO-005 | 合成用例二 | android-emu | 失败（超时） | 18.3 s |  |',
+      '| 用例 | 标题 | project | 结果 | 耗时 | 标记 | 执行路径 |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| DEMO-001 | 合成用例一 | android-emu | 通过 | 23.8 s |  | [path.md](DEMO-001/android-emu/path.md) |',
+      '| DEMO-002 | 合成用例二 | android-emu | 失败 | 18.3 s |  |  |',
+      '| DEMO-003 | a \\| b | android-emu | 没跑 | 0.0 s |  |  |',
+      '| DEMO-004 | 合成用例四 | android-emu | 通过 | 23.8 s | ts 落后于 md |  |',
+      '| DEMO-005 | 合成用例二 | android-emu | 失败（超时） | 18.3 s |  |  |',
       '',
     ].join('\n'),
   )
@@ -302,7 +306,7 @@ test('a ts behind its md says so in its section as well as in the table (AC 11)'
 
   const trace = traceMd(record(runDir, [{ ...FAILED, sync: 'stale', tsBehindMd: true }]), root)
 
-  assert.match(trace, /^\| DEMO-002 \|.*\| ts 落后于 md \|$/m)
+  assert.match(trace, /^\| DEMO-002 \|.*\| ts 落后于 md \| .*\|$/m)
   assert.match(
     trace,
     /^project：android-emu，ts：`tests\/DEMO-002\.test\.ts`\n\n\*\*ts 落后于 md\*\*：.*`turtle sync --check`/m,

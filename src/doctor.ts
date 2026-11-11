@@ -453,16 +453,18 @@ export async function doctor(
  *  written in, is DEVICE_NOT_READY, which says so. The run would fail on each later, with an error
  *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
  *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
- *  the checks: what else is wrong with a device, the run says as it does */
+ *  the checks: what else is wrong with a device, the run says as it does. Resolves with the serial
+ *  of each Android project's device that adb could read */
 export async function assertDevicesReady(
   config: LoadedConfig,
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
-): Promise<void> {
+): Promise<Record<string, string>> {
+  const serials: Record<string, string> = {}
   const projects = config.projects.filter(
     ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
   )
-  if (projects.length === 0) return
+  if (projects.length === 0) return serials
   // As doctor's device check has it: a listing that failed says nothing of the devices, and what
   // mobilecli said, in data.error, tells a sandbox that keeps it out from no mobilecli at all
   const hint = 'mobilecli devices lists the devices it sees. turtle doctor checks the rest'
@@ -496,6 +498,7 @@ export async function assertDevicesReady(
     const found = await held(online(each).id).catch(() => undefined)
     if (found === undefined) continue
     const { serial, others } = found
+    serials[each.name] = serial
     if (others.length > 0) {
       const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
       throw new TurtleError(
@@ -514,4 +517,5 @@ export async function assertDevicesReady(
     const device = await deviceLocale(adb, serial).catch(() => '')
     if (device !== '') checkLocale(each.name, serial, locale, device)
   }
+  return serials
 }
