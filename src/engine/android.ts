@@ -55,9 +55,10 @@ export async function serialOf(adb: Adb, id: string): Promise<string> {
   })
 }
 
-/** How long an App launched has to come to the front. Longer than Mobilewright's 20 s: the App's first
- *  activity resumed 6 s after its launch on an idle host, and an estimated 11 to 12 s on one as
- *  loaded as the T23 runs were, where each read of the front took up to seconds itself */
+/** How long an App launched has to come to the front. Longer than Mobilewright's 20 s: the App it
+ *  was measured on resumed its first activity 6 s after its launch on an idle host, and an
+ *  estimated 11 to 12 s on one as loaded as the T23 runs were, where each read of the front took
+ *  up to seconds itself */
 const LAUNCH_TIMEOUT = 30_000
 /** Between two reads of what is in front: a cold start takes seconds */
 const LAUNCH_POLL = 250

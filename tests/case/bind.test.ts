@@ -176,7 +176,9 @@ test("the awaits of the case's own body outside every step, and not those of a f
 
 test('the net keys written as text, or as a top-level const of text, net! or net', () => {
   const source =
-    ["const LIKES = 'GET:api.example.test/list_two'", "let LATER = 'GET:/later'", ''].join('\n') +
+    ["const LIKES = 'GET:api.example.test/list_two'", "let LATER = 'GET:/later'", ''].join(
+      '\n',
+    ) +
     declare(
       [
         "  const local = 'GET:/local'",

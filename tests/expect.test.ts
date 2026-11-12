@@ -675,7 +675,12 @@ test('each matcher logs itself to the step under way as the case writes it, with
   assert.deepEqual(
     logged.map(({ code, error, tier0, soft }) => [code, error, tier0, soft]),
     [
-      ["expect(screen.getByTestId('it')).toHaveText('Tab Two')", undefined, undefined, undefined],
+      [
+        "expect(screen.getByTestId('it')).toHaveText('Tab Two')",
+        undefined,
+        undefined,
+        undefined,
+      ],
       ["expect(screen.getByTestId('it')).not.toBeHidden()", undefined, undefined, undefined],
       ["expect(screen.getByTestId('it')).toHaveCount(1)", undefined, undefined, undefined],
     ],

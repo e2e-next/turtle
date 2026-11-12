@@ -728,10 +728,7 @@ test('an act whose element has gone is ASSERTION_FAILED, in the envelope as any 
   assert.match(error.hint, /observe again/)
   assert.deepEqual([error.data.kind, error.data.action], ['not-found', 'tap'])
   assert.equal(text.code, 1)
-  assert.match(
-    text.err,
-    /^ASSERTION_FAILED: getByTestId\('tab_three'\)\.tap\(\): no matching /,
-  )
+  assert.match(text.err, /^ASSERTION_FAILED: getByTestId\('tab_three'\)\.tap\(\): no matching /)
   assert.doesNotMatch(text.err, /^\s+at /m)
   assert.deepEqual(
     transcript(cwd, id)

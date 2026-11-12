@@ -449,7 +449,9 @@ test('request(key) is the newest request the key matches since the step began; r
 
 test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', async () => {
   const net = await seeded()
-  await send('GET', '/list_two', { headers: { authorization: 'Bearer secret', 'x-app': '10.11' } })
+  await send('GET', '/list_two', {
+    headers: { authorization: 'Bearer secret', 'x-app': '10.11' },
+  })
 
   const exchange = await net.request(LIKES).read()
 
