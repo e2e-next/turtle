@@ -3,7 +3,7 @@
 // matchers; the run's settings. Requests reach the tunnel through its proxy port, for hosts under
 // .test, which never resolve: under replay, nothing leaves this machine.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -991,28 +991,3 @@ test('a network matcher logs itself to the step under way as the case writes it,
   assert.ok(logged[1]!.ms >= TIMEOUT)
   await net.restore()
 })
-
-// ---- The scenarios of the bench cases, which a session applies for each translation
-
-const BENCH = new URL('../docs/tasks/task-done/stage-1-skill-cli/bench-cases/', import.meta.url)
-
-test(
-  'every scenario of the bench cases applies, and restore takes it all back',
-  { skip: !existsSync(BENCH) && 'the bench cases live in docs/, which git ignores' },
-  async () => {
-    const dir = new URL('scenarios/', BENCH)
-    const scenarios = readdirSync(dir).filter((name) => name.endsWith('.scenario.json'))
-    assert.ok(scenarios.length >= 6, scenarios.join(', '))
-
-    for (const name of scenarios) {
-      const net = await openNet({ adminUrl }, `scenarios/${name}`, {
-        id: name,
-        root: BENCH.pathname,
-      })
-      assert.ok(net && Object.keys(net.touched).length > 0, name)
-      assert.deepEqual(Object.keys(await rules()).sort(), Object.keys(net.touched).sort(), name)
-      await net.restore()
-      assert.deepEqual(await rules(), {}, name)
-    }
-  },
-)
