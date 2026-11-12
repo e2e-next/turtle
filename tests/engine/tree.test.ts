@@ -418,6 +418,34 @@ test("each ref, through refs.json and rebuilt on the façade's screen, matches i
   }
 })
 
+test("for an executor's session, a node with no other locator gets a ref by its place: its type under the nearest ancestor with an id, and nth(); marked as needing a testID still, and matching its node alone once rebuilt", async () => {
+  const result = outline(COMPOSE, undefined, { positional: true })
+  const line = result.outline.split('\n').at(-1)!
+
+  assert.equal(line, '  e13 view clickable [needs a testID, by its place] (960,1000,100,100)')
+  assert.deepEqual(result.refs.e13, {
+    locator: [{ testId: 'content' }, { type: 'android.view.View', nth: 6 }],
+    code: "getByTestId('content').getByType('android.view.View').nth(6)",
+    ambiguous: true,
+  })
+  // The ones a coding agent sees keep the refs they had
+  const plain = outline(COMPOSE)
+  for (const [ref, suggestion] of Object.entries(plain.refs)) {
+    assert.deepEqual(result.refs[ref], suggestion, ref)
+  }
+  for (const tree of [VIEWS, COMPOSE]) {
+    const positional = outline(tree, undefined, { positional: true })
+    const { device } = await fakeDevice(tree)
+    const { screen } = wrap({ device })
+    for (const [ref, { locator, code }] of Object.entries(positional.refs)) {
+      const rebuilt = rebuild(screen, JSON.parse(JSON.stringify(locator)))
+      assert.equal((await rebuilt.nodes()).length, 1, `${ref}: ${code}`)
+      assert.equal(rebuilt.describe(), code)
+    }
+    assert.ok(!positional.outline.includes('- '), 'every node has a ref')
+  }
+})
+
 test('the hash is of what the outline says, not of where things are', () => {
   const { hash } = outline(VIEWS)
   const moved = structuredClone(VIEWS)

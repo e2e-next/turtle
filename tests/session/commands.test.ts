@@ -1299,6 +1299,26 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
   )
 })
 
+test("an executor's observe gives what nothing else locates a ref by its place, which it can act on; a coding agent's gives none", async () => {
+  const { cwd, on, id } = await executing(5)
+  const outline = (await json(cwd, on, 'observe', '-s', id)).data.outline as string
+  const byPlace = outline
+    .split('\n')
+    .filter((line) => line.includes('[needs a testID, by its place]'))
+
+  assert.ok(byPlace.length > 0)
+  assert.ok(!outline.split('\n').some((line) => line.trimStart().startsWith('- ')))
+  const ref = /^ *(e\d+) /.exec(byPlace[0]!)![1]!
+  const { code, data } = await json(cwd, on, 'act', '-s', id, 'tap', ref)
+  assert.equal(code, 0)
+  assert.match(data.code, /\.getByType\('[\w.]+'\)(\.nth\(\d+\))?\.tap\(\)$/)
+
+  const plain = await opened()
+  const theirs = (await json(plain.cwd, plain.on, 'observe')).data.outline as string
+  assert.ok(!theirs.includes('by its place'))
+  assert.ok(theirs.includes('[needs a testID]'))
+})
+
 test("an executor's act past its budget is ACT_FAILED, budget, and reaches no device; session.json says why it stopped", async () => {
   const { cwd, on, id } = await executing(2)
   await json(cwd, on, 'observe', '-s', id)

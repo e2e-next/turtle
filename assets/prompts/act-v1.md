@@ -13,7 +13,8 @@ the test checks itself once you are done: {{expect}}
 Run these commands, as written, in {{project}}, and no others:
 
 - `npx turtle observe -s {{session}}`: the screen as an outline, each element with a ref `eN`.
-  A ref lasts until the next observe.
+  A ref lasts until the next observe. An element marked `[needs a testID, by its place]` has a ref
+  all the same, by its type and its place: use it when it is the element the goal names.
 - `npx turtle act -s {{session}} tap eN`, `fill eN "text"`, `swipe [eN] up|down|left|right`,
   `press BACK|HOME|ENTER`, `back`: one action, on a ref of the last observe.
 - `npx turtle screenshot -s {{session}} -o {{taskDir}}/shot-N.png`: the screen as an image, which

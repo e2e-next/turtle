@@ -421,7 +421,9 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
         })
       }
     }
-    const { outline: text, refs, hash } = outline(tree, node)
+    // An executor's session reaches by its place what nothing else locates: agent.act is for that
+    const positional = session.executor !== undefined
+    const { outline: text, refs, hash } = outline(tree, node, { positional })
     const unchanged = hash === session.hash && !args.full
     const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
     // Before the refs and the hash change: an observe that fails, which the agent saw nothing of,

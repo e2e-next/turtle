@@ -161,6 +161,12 @@ class Finder<Source extends MwScreen | MwLocator> {
     return this.locator(this.source.getByPlaceholder(text, opts), 'getByPlaceholder', text, opts)
   }
 
+  /** By the node's type: what an executor's ref by its place is built with, and no case. Not in
+   *  the façade's types (types.ts), which are what a case is written against */
+  getByType(type: string): Locator {
+    return this.locator(this.source.getByType(type), 'getByType', type)
+  }
+
   /** A locator on this one, with its call added to the code */
   protected locator(raw: MwLocator, method: string, ...args: unknown[]): Locator {
     const code = callCode(method, args)

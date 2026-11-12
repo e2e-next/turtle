@@ -11,7 +11,12 @@ import type { Locator, Role, Screen, ViewNode } from './types.ts'
 /** One level of a locator, a call on the screen or on the level before it, as JSON: refs.json
  *  keeps it, and rebuild() makes it the locator again */
 export type LocatorLevel = (
-  { testId: string } | { placeholder: string } | { role: Role; name: string } | { text: string }
+  | { testId: string }
+  | { placeholder: string }
+  | { role: Role; name: string }
+  | { text: string }
+  // By the node's type, for an executor's session alone, where nothing else locates the node
+  | { type: string }
 ) & {
   nth?: number
 }
@@ -194,6 +199,12 @@ function call(level: LocatorLevel): { strategy: LocatorStrategy; code: string } 
       code: `getByRole(${literal(level.role)}, ${literal({ name: level.name })})`,
     }
   }
+  if ('type' in level) {
+    return {
+      strategy: { kind: 'type', value: level.type },
+      code: `getByType(${literal(level.type)})`,
+    }
+  }
   return {
     strategy: { kind: 'text', value: level.text, exact: true },
     code: `getByText(${literal(level.text)}, ${literal({ exact: true })})`,
@@ -253,6 +264,7 @@ const specOf = ({ anchor, own }: Candidate): LocatorSpec =>
  */
 function suggester(
   tree: ViewNode[],
+  { positional = false }: { positional?: boolean } = {},
 ): (node: ViewNode, ancestors: ViewNode[]) => Suggestion | undefined {
   const roles = new Map<ViewNode, Role[]>()
   for (const role of NAMED_ROLES) {
@@ -317,7 +329,9 @@ function suggester(
     const usable = candidates.filter((candidate) => matches(specOf(candidate)).includes(node))
     const unique = usable.find((candidate) => alone(specOf(candidate), node))
     if (unique !== undefined) return { locator: specOf(unique), code: codeOf(specOf(unique)) }
-    const [best] = usable
+    // By its place, for an executor alone: its type under the anchor, which nth() picks it out of
+    const byPlace: Candidate = { ...(anchor && { anchor: anchor.id }), own: { type: node.type } }
+    const [best] = usable.length > 0 || !positional ? usable : [byPlace]
     if (best === undefined) return undefined
     const nth = matches(specOf(best)).indexOf(node)
     const picked = specOf({ ...best, own: { ...best.own, nth } })
@@ -342,9 +356,16 @@ export function suggest(tree: ViewNode[], node: ViewNode): Suggestion | undefine
 /** The tree as an agent reads it to act, for observe: the nodes with text, an id or a tap, without
  *  system UI, indented by depth among them, and an eN ref on each that has a locator. A node
  *  without one is listed with a `-`, as needing a testID. `scope`, a node of the tree, outlines its
- *  subtree alone, with locators that are still for the whole screen */
-export function outline(tree: ViewNode[], scope?: ViewNode): Outline {
-  const suggest = suggester(tree)
+ *  subtree alone, with locators that are still for the whole screen. `positional`, for an
+ *  executor's session alone (agent.act), gives such a node a ref by its place, its type under the
+ *  nearest ancestor with an id and nth(), still marked as needing a testID: what agent.act exists
+ *  for, and what no case should be written with */
+export function outline(
+  tree: ViewNode[],
+  scope?: ViewNode,
+  { positional = false }: { positional?: boolean } = {},
+): Outline {
+  const suggest = suggester(tree, { positional })
   const refs: Record<string, Suggestion> = {}
   const lines: { content: string; box: string }[] = []
   let count = 0
@@ -360,7 +381,13 @@ export function outline(tree: ViewNode[], scope?: ViewNode): Outline {
         ref = `e${count}`
         refs[ref] = suggestion
       }
-      const missing = suggestion === undefined ? ' [needs a testID]' : ''
+      const byPlace = suggestion?.locator.some((level) => 'type' in level)
+      const missing =
+        suggestion === undefined
+          ? ' [needs a testID]'
+          : byPlace
+            ? ' [needs a testID, by its place]'
+            : ''
       lines.push({
         content: `${'  '.repeat(depth)}${ref} ${describe(node)}${missing}`,
         box: box(node),
@@ -379,6 +406,9 @@ export function outline(tree: ViewNode[], scope?: ViewNode): Outline {
   }
 }
 
+/** What the façade has beside its public calls: getByType, for an executor's refs alone */
+type ByType = { getByType(type: string): Locator }
+
 /** A level's call, on the screen or on the locator of the level before it */
 function apply(on: Screen | Locator, level: LocatorLevel): Locator {
   const locator =
@@ -388,7 +418,9 @@ function apply(on: Screen | Locator, level: LocatorLevel): Locator {
         ? on.getByPlaceholder(level.placeholder, { exact: true })
         : 'role' in level
           ? on.getByRole(level.role, { name: level.name })
-          : on.getByText(level.text, { exact: true })
+          : 'type' in level
+            ? (on as unknown as ByType).getByType(level.type)
+            : on.getByText(level.text, { exact: true })
   return level.nth === undefined ? locator : locator.nth(level.nth)
 }
 
