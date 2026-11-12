@@ -216,6 +216,11 @@ export function launchTarget(
   }
 }
 
+/** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no
+ *  timeout at all, stays 0 */
+export const extendedTimeout = (current: number, ms: number): number =>
+  current === 0 ? 0 : current + ms
+
 /** What path.md says of a case besides its steps, from what turtle run left for the run: the
  *  sync state of each case as it started, and TURTLE_RUN_INFO. Paths are from `root`, the
  *  directory of turtle.config.ts */
@@ -375,7 +380,7 @@ const playwright = mobilewright.extend<Fixtures>({
       counts: { ai: 0, act: 0 },
       app,
       target,
-      extendTimeout: (ms) => testInfo.setTimeout(testInfo.timeout + ms),
+      extendTimeout: (ms) => testInfo.setTimeout(extendedTimeout(testInfo.timeout, ms)),
       versions: { app: apps?.[project]?.versionName ?? null, turtle: ran?.sha ?? null },
       pending: [],
     })

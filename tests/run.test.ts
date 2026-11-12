@@ -2,7 +2,15 @@
 // nothing starts.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
@@ -179,10 +187,16 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
 test("turtle's commit is read from its own checkout alone: a turtle installed as a package inside another repo says it is in none", () => {
   const repo = mkdtempSync(join(tmpdir(), 'turtle-outer-'))
   spawnSync('git', ['init', '-q', repo])
+  // With a commit of its own, which git would answer with for a package inside it
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
+  spawnSync('git', ['-C', repo, ...who, 'commit', '-q', '--allow-empty', '-m', 'outer'])
   const inside = join(repo, 'node_modules', 'turtle-use')
   mkdirSync(join(inside, 'dist'), { recursive: true })
   assert.deepEqual(turtleGit(join(inside, 'dist')), { sha: null, dirty: null })
   assert.notEqual(turtleGit(join(import.meta.dirname, '..', 'src')).sha, null)
+  // On a file system that ignores case, the checkout reached by another case is the same one
+  const other = join(import.meta.dirname, '..', 'src').replace(/turtle/g, 'TURTLE')
+  if (existsSync(other)) assert.notEqual(turtleGit(other).sha, null)
 })
 
 test('--evidence: all by default, every step of every case; failures, the failed steps alone; anything else is USAGE', async () => {

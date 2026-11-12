@@ -18,6 +18,7 @@ import {
   declareCase,
   facadeFirst,
   launchTarget,
+  extendedTimeout,
   outsideSteps,
   pathInfo,
 } from '../src/test.ts'
@@ -431,4 +432,9 @@ test("pathInfo: path.md's head from what turtle run left for the run, the sync s
     app: null,
     turtle: null,
   })
+})
+
+test("a case's timeout given more for an AI call: added to, and 0, no timeout at all, left as it is", () => {
+  assert.equal(extendedTimeout(300_000, 135_000), 435_000)
+  assert.equal(extendedTimeout(0, 135_000), 0)
 })

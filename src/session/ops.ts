@@ -89,6 +89,12 @@ function guard(cwd: string, read: Session, signature: string): void {
       data: { reason },
     })
   }
+  // Closed since the call started: the act it was would reach the device after its agent.act
+  if (session.closedAt !== null) {
+    throw new TurtleError('SESSION_NOT_FOUND', `session ${session.id} is closed`, {
+      hint: 'Stop here: turtle closed the session',
+    })
+  }
   if (executor.acts >= executor.budget.actions) {
     throw stop('budget', `the budget of ${executor.budget.actions} actions is spent`)
   }
@@ -737,7 +743,11 @@ export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promis
     const putBack = network ? ', put back the rules of its scenario' : ''
     saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
     const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
-    const server = others ? 'none' : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
+    // An executor's session is on the server of the run, which goes on using it
+    const server =
+      others || session.executor !== undefined
+        ? 'none'
+        : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
     if (typeof server === 'object') {
       const pid = server.running
       const hint = `kill ${pid}, from outside any sandbox`

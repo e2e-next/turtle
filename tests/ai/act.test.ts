@@ -408,3 +408,57 @@ test('a cache file that does not parse, a merge left in it say, is CONFIG_INVALI
     },
   )
 })
+
+test("what the executor typed is taken out, word for word, of its command's logs, its summary and ACT_FAILED's message, where Codex writes each command it runs", async () => {
+  const FILL = {
+    action: 'fill',
+    locator: [{ testId: 'password' }],
+    text: 'hunter2',
+    code: "await screen.getByTestId('password').fill('hunter2')",
+  }
+  const script = executing({
+    acts: [FILL],
+    answer: { status: 'blocked', summary: 'typed hunter2, then found no login button' },
+  }).replace(
+    "const prompt = readFileSync(0, 'utf8')",
+    "const prompt = readFileSync(0, 'utf8')\n  console.error('exec npx turtle act -s x fill e3 \"hunter2\"')\n  console.log('hunter2')",
+  )
+  const at = await stepOf(script)
+  await assert.rejects(
+    inStep(at.step, () => agentAct(GOAL)),
+    (error: unknown) => {
+      assert.doesNotMatch((error as Error).message, /hunter2/)
+      assert.doesNotMatch(JSON.stringify((error as TurtleError).data), /hunter2/)
+      return true
+    },
+  )
+  const dir = join(at.step.dir, 'step-2', 'act-1')
+  for (const file of ['command.stderr.log', 'command.stdout.log', 'transcript.jsonl']) {
+    const text = readFileSync(join(dir, file), 'utf8')
+    assert.doesNotMatch(text, /hunter2/, file)
+  }
+  assert.match(readFileSync(join(dir, 'command.stderr.log'), 'utf8'), /fill e3 "\[REDACTED\]"/)
+  assert.doesNotMatch(JSON.stringify(at.notes()), /hunter2/)
+})
+
+test("the transcript the evidence copies keeps the session's id and what is no secret: only what was typed, and tokens, go", async () => {
+  const at = await stepOf(executing({ answer: { status: 'done', summary: 'ok' } }))
+  await inStep(at.step, () => agentAct(GOAL))
+  const [id] = readdirSync(join(at.root, '.turtle', 'sessions'))
+  const lines = readFileSync(join(at.step.dir, 'step-2', 'act-1', 'transcript.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+  const open = lines.find(({ op }) => op === 'open')
+  assert.equal(open.session, id)
+  assert.equal(lines.find(({ op }) => op === 'act').act.code, TAP.code)
+})
+
+test('a cache file that parses as something else than a cache, {} or null as a merge may leave, is CONFIG_INVALID as well', () => {
+  for (const content of ['{}', 'null', '{"entries": []}']) {
+    const root = mkdtempSync(join(tmpdir(), 'turtle-act-cache-'))
+    mkdirSync(join(root, 'act-cache'))
+    writeFileSync(join(root, 'act-cache', 'DEMO-002.json'), content)
+    assert.throws(() => readCache(root, 'DEMO-002'), failsWith('CONFIG_INVALID'), content)
+  }
+})

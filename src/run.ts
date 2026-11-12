@@ -49,7 +49,10 @@ export function turtleGit(from = import.meta.dirname): Pick<RunInfo['turtle'], '
     return status === 0 ? stdout.trim() : null
   }
   const top = git('rev-parse', '--show-toplevel')
-  if (top === null || realpathSync(top) !== realpathSync(root)) return { sha: null, dirty: null }
+  // As the file system names them both: git writes a path in the case it found it in
+  if (top === null || realpathSync.native(top) !== realpathSync.native(root)) {
+    return { sha: null, dirty: null }
+  }
   const sha = git('rev-parse', 'HEAD')
   const status = sha === null ? null : git('status', '--porcelain')
   return { sha, dirty: status === null ? null : status !== '' }

@@ -1285,6 +1285,8 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
   assert.equal(sessionFile(cwd, id).closedAt, null)
   assert.equal((await json(cwd, on, 'session', 'close', '-s', id)).code, 0)
   assert.notEqual(sessionFile(cwd, id).closedAt, null)
+  // The mobilecli server is the run's, which goes on using it
+  assert.equal(on.state.server.stops, 0)
   assert.deepEqual(
     transcript(cwd, id).map(({ op, ok }) => `${op} ${ok}`),
     [

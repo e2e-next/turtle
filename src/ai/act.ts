@@ -59,11 +59,16 @@ export function readCache(root: string, id: string): ActCache {
   const file = cacheFile(root, id)
   if (!existsSync(file)) return { entries: {} }
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as ActCache
+    const cache = JSON.parse(readFileSync(file, 'utf8')) as ActCache | null
+    const { entries } = cache ?? {}
+    if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
+      throw new Error('it has no entries by key')
+    }
+    return cache!
   } catch (error) {
     throw new TurtleError(
       'CONFIG_INVALID',
-      `act-cache/${id}.json does not parse: ${(error as Error).message}`,
+      `act-cache/${id}.json does not parse as a cache: ${(error as Error).message}`,
       {
         hint: 'A merge may have left its markers in it: resolve them, or delete the file, and the acts run live again',
       },
@@ -150,11 +155,19 @@ function resultOf(answer: unknown): { status: string; summary: string } | undefi
 /** A line of the session's transcript as the evidence keeps a copy of it: what fill typed goes,
  *  as from a case's code, and any token or secret */
 function redactLine(line: Line): string {
-  // A line from an older turtle, or another writer, may have no args
+  const redact = redaction()
+  // A line from an older turtle, or another writer, may have no args. Each value of them as
+  // free text, and what was typed whole; the line's own fields, its session say, are no secret
   const typed = line.op === 'act' && line.args?.action === 'fill'
+  const args = Object.fromEntries(
+    Object.entries(line.args ?? {}).map(([key, value]) => [
+      key,
+      typed && key === 'text' ? REDACTED : typeof value === 'string' ? redact.text(value) : value,
+    ]),
+  )
   const copy: Line = {
     ...line,
-    ...(typed && { args: { ...line.args, text: REDACTED } }),
+    args,
     ...(line.act !== undefined && {
       act: {
         ...line.act,
@@ -163,7 +176,18 @@ function redactLine(line: Line): string {
       },
     }),
   }
-  return `${redaction().text(JSON.stringify(copy))}\n`
+  return `${JSON.stringify(copy)}\n`
+}
+
+/** What the executor typed in its session, which the transcript keeps: taken out, word for word,
+ *  of what turtle writes down of it besides, its command's output and its summary. A character or
+ *  two alone is left, which taking out would take out of every word */
+function typedIn(transcript: Line[]): (text: string) => string {
+  const typed = transcript.flatMap(({ op, args, act }) => {
+    const text = act?.text ?? (op === 'act' && args?.action === 'fill' ? args.text : undefined)
+    return typeof text === 'string' && text.length > 2 ? [text] : []
+  })
+  return (text) => typed.reduce((done, each) => done.replaceAll(each, REDACTED), text)
 }
 
 /** The reasons agent.act fails for, as data.reason and in its message */
@@ -254,7 +278,13 @@ export async function agentAct(
   // undo the session's own
   if (actions.length > budget.actions) guard ??= 'budget'
   const done = actions.map(({ code }) => redactCode(code))
-  const answered = resultOf(result.answer)
+  const untyped = typedIn(transcript)
+  for (const name of ['command.stdout.log', 'command.stderr.log']) {
+    const file = join(taskDir, name)
+    if (existsSync(file)) writeFileSync(file, untyped(readFileSync(file, 'utf8')))
+  }
+  const given = resultOf(result.answer)
+  const answered = given && { ...given, summary: redaction().text(untyped(given.summary)) }
 
   const fail = (reason: keyof typeof WHY, summary?: string) => {
     const error = new TurtleError(
