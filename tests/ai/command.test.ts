@@ -119,14 +119,15 @@ test('a command past its time is killed, and whatever it started with it', async
     setInterval(() => {}, 1000)
   `)
   const started = Date.now()
+  // Time for node to start it and write the pid, on a machine under load too
   const result = await runCommand({ command: node(at.script) }, at, {
     prompt: '',
-    timeoutMs: 500,
+    timeoutMs: 2_000,
   })
 
   assert.equal(result.timedOut, true)
   assert.equal(result.exitCode, null)
-  assert.ok(Date.now() - started < 5_000)
+  assert.ok(Date.now() - started < 8_000)
   const pid = Number(readFileSync(join(at.taskDir, 'child.pid'), 'utf8'))
   assert.throws(() => process.kill(pid, 0), /ESRCH/)
 })
