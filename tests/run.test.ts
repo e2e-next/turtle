@@ -594,6 +594,11 @@ test("exit code 4 has the environment's code: the one triage gave a case's failu
   const anr = await thrown(runFaked({ all: true }, { report: report(frozen, { exitCode: 4 }) }))
   assert.deepEqual([anr.code, anr.exitCode], ['APP_NOT_RESPONDING', 4])
 
+  // A judge or an executor that could not run is the call's, exit 2: no failure of the case's
+  const judge = [failedAt('DEMO-001', 1, 'JUDGE_BUDGET_EXCEEDED')]
+  const slow = await thrown(runFaked({ all: true }, { report: report(judge, { exitCode: 2 }) }))
+  assert.deepEqual([slow.code, slow.exitCode], ['JUDGE_BUDGET_EXCEEDED', 2])
+
   const errors = [
     {
       code: 'TUNNEL_UNREACHABLE' as const,

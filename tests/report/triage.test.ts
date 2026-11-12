@@ -12,9 +12,10 @@ import { main } from '../../src/cli.ts'
 import type { Exchange } from '../../src/contracts.ts'
 import { toText } from '../../src/engine/tree.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
+import type { ErrorCode } from '../../src/errors.ts'
 import type { CaseFailure } from '../../src/evidence.ts'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
-import { type Triage, triage } from '../../src/report/triage.ts'
+import { exitCodeOf, type Triage, triage } from '../../src/report/triage.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]) =>
@@ -1333,4 +1334,28 @@ test('turtle triage takes a run, or --last, and not both; a run without run.json
   const empty = await cli(['triage', 'runs/empty'], root)
   assert.equal(empty.code, 2)
   assert.match(empty.err, /run\.json/)
+})
+
+test("exit code 2 for a case that failed as a judge or an executor could not run, which is the call's: JUDGE_UNAVAILABLE, JUDGE_BUDGET_EXCEEDED, NO_EXECUTOR; 4 comes before it, and it before 3", () => {
+  const failed = (code: ErrorCode | null, more: Partial<CaseEntry> = {}): CaseEntry =>
+    ({
+      status: 'failed',
+      failure: { code, triage: { category: 'undecided', reason: '', patch: null } },
+      ...more,
+    }) as CaseEntry
+  for (const code of ['JUDGE_UNAVAILABLE', 'JUDGE_BUDGET_EXCEEDED', 'NO_EXECUTOR'] as const) {
+    assert.equal(exitCodeOf([failed(code)], [], 'failed'), 2, code)
+  }
+  assert.equal(exitCodeOf([failed('AI_ASSERTION_FAILED'), failed('ACT_FAILED')], [], 'failed'), 1)
+  assert.equal(
+    exitCodeOf([failed('NO_EXECUTOR'), failed(null, { status: 'timedOut' })], [], 'failed'),
+    2,
+  )
+  const anr = failed('ASSERTION_FAILED', {
+    failure: {
+      code: 'ASSERTION_FAILED',
+      triage: { category: 'app', reason: '', patch: null, code: 'APP_NOT_RESPONDING' },
+    } as CaseEntry['failure'],
+  })
+  assert.equal(exitCodeOf([failed('NO_EXECUTOR'), anr], [], 'failed'), 4)
 })

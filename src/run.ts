@@ -155,6 +155,7 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
   const made = [
     ...run.errors.map(({ code }) => code),
     ...run.cases.map(({ failure }) => failure?.triage.code ?? null),
+    ...run.cases.map(({ failure }) => failure?.code ?? null),
   ].find((code) => code !== null && EXIT_CODES[code] === run.exitCode)
   const code = run.exitCode === 3 ? 'ASSERTION_FAILED' : (made ?? 'ASSERTION_FAILED')
   const trace = `trace.md has each failure, step by step: ${relative(cwd, data.trace)}`
