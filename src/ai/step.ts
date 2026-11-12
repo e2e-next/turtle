@@ -50,9 +50,20 @@ export interface AiStep {
   versions: { app: string | null; turtle: string | null }
   /** The acts done live in the step, which go to the cache once it passes */
   pending: { key: string; record: CacheRecord }[]
+  /** An expect.soft failed in it: it did not pass, though its body went on */
+  softFailed?: boolean
 }
 
+/** What a case gets beside an AI call's own time: the screen settling, screenshots, the command
+ *  starting and stopping, a stale replay */
+export const AI_MARGIN = 15_000
+
 let current: AiStep | undefined
+
+/** An expect.soft failed in the step under way: what it did live settles nothing */
+export function noteSoftFailure(): void {
+  if (current !== undefined) current.softFailed = true
+}
 
 /** Runs a step's body as the step under way. Once it passes, the acts it did live are settled in
  *  the replay cache (A§4.10): one whose step fails stays in the evidence alone */
@@ -60,7 +71,9 @@ export async function inStep<T>(step: AiStep, body: () => Promise<T>): Promise<T
   current = step
   try {
     const result = await body()
-    for (const { key, record } of step.pending) writeRecord(step.root, step.id, key, record)
+    if (!step.softFailed) {
+      for (const { key, record } of step.pending) writeRecord(step.root, step.id, key, record)
+    }
     return result
   } finally {
     if (current === step) current = undefined
@@ -100,6 +113,8 @@ export async function expectAi(question?: string, opts: { scope?: Locator } = {}
     )
   }
   step.counts.ai += 1
+  // The case waits for the judge: past its own timeout, Playwright would tear it down under it
+  step.extendTimeout(step.judge.timeoutMs + AI_MARGIN)
   const task = join(`step-${n}`, `ai-${step.counts.ai}`)
   const code = `expect.ai(${literal(asked)})`
   const at = performance.now()

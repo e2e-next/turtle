@@ -6,18 +6,18 @@
 // actions, structured in the session's transcript, go to the cache once the step passes, its
 // checks after them included; never before.
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { literal } from '../engine/mobilewright.ts'
 import { rebuild } from '../engine/tree.ts'
 import { TurtleError } from '../errors.ts'
-import type { ActNote } from '../evidence.ts'
+import { type ActNote, redactCode } from '../evidence.ts'
+import { REDACTED, redaction } from '../redact.ts'
 import { closeExecutor, openExecutor } from '../session/ops.ts'
-import { sessionDir } from '../session/state.ts'
-import { type ActLine, readTranscript } from '../session/transcript.ts'
-import { recordCall, runCommand } from './command.ts'
-import { type AiStep, stepNow } from './step.ts'
+import { type ActLine, type Line, readTranscript } from '../session/transcript.ts'
+import { type CommandResult, recordCall, runCommand } from './command.ts'
+import { AI_MARGIN, type AiStep, stepNow } from './step.ts'
 
 /** The prompt's version */
 export const ACT_PROMPT = 'act-v1'
@@ -136,6 +136,25 @@ function resultOf(answer: unknown): { status: string; summary: string } | undefi
   return { status: given.status, summary: typeof given.summary === 'string' ? given.summary : '' }
 }
 
+/** A line of the session's transcript as the evidence keeps a copy of it: what fill typed goes,
+ *  as from a case's code, and any token or secret */
+function redactLine(line: Line): string {
+  // A line from an older turtle, or another writer, may have no args
+  const typed = line.op === 'act' && line.args?.action === 'fill'
+  const copy: Line = {
+    ...line,
+    ...(typed && { args: { ...line.args, text: REDACTED } }),
+    ...(line.act !== undefined && {
+      act: {
+        ...line.act,
+        ...(line.act.text !== undefined && { text: REDACTED }),
+        code: redactCode(line.act.code),
+      },
+    }),
+  }
+  return `${redaction().text(JSON.stringify(copy))}\n`
+}
+
 /** The reasons agent.act fails for, as data.reason and in its message */
 const WHY: Record<string, string> = {
   blocked: 'the executor could not do it',
@@ -166,7 +185,11 @@ export async function agentAct(
   if (cached !== undefined) {
     try {
       await replay(step, cached.actions)
-      const act: ActNote = { goal, cache: 'hit', actions: cached.actions.map(({ code }) => code) }
+      const act: ActNote = {
+        goal,
+        cache: 'hit',
+        actions: cached.actions.map(({ code }) => redactCode(code)),
+      }
       step.log({ at, code, ms: ms(), act })
       recordCall(step.runDir, { ...call, cache: 'hit', ms: ms(), outcome: 'done' })
       return
@@ -190,30 +213,36 @@ export async function agentAct(
   }
 
   const budget = { ...step.executor.budget, ...opts.budget }
-  step.extendTimeout(budget.timeoutMs)
+  step.extendTimeout(budget.timeoutMs + AI_MARGIN)
   mkdirSync(taskDir, { recursive: true })
   const session = openExecutor(step.root, { ...(await step.target()), actions: budget.actions })
   const out = join(taskDir, 'result.json')
-  const text = prompt(step, { goal, taskDir, out, session: session.id, actions: budget.actions })
-  writeFileSync(join(taskDir, 'prompt.md'), text)
-  writeFileSync(join(taskDir, 'start.png'), await step.screen.screenshot())
-  const result = await runCommand(
-    step.executor,
-    { taskDir, out, project: step.root, session: session.id },
-    { prompt: text, timeoutMs: budget.timeoutMs },
-  ).catch((error: unknown) => {
-    closeExecutor(step.root, session.id)
-    throw error
-  })
-  // What the session's guards stopped it for, if anything
-  const guard = closeExecutor(step.root, session.id).executor?.stopped
-  const transcript = join(sessionDir(step.root, session.id), 'transcript.jsonl')
-  if (existsSync(transcript)) copyFileSync(transcript, join(taskDir, 'transcript.jsonl'))
+  let result: CommandResult
+  let guard: 'budget' | 'loop' | undefined
+  try {
+    const text = prompt(step, { goal, taskDir, out, session: session.id, actions: budget.actions })
+    writeFileSync(join(taskDir, 'prompt.md'), text)
+    writeFileSync(join(taskDir, 'start.png'), await step.screen.screenshot())
+    result = await runCommand(
+      step.executor,
+      { taskDir, out, project: step.root, session: session.id },
+      { prompt: text, timeoutMs: budget.timeoutMs },
+    )
+  } finally {
+    // Closed whatever failed, or the session would stay open under the next case
+    guard = closeExecutor(step.root, session.id).executor?.stopped
+  }
+  const transcript = readTranscript(step.root, session.id)
+  writeFileSync(join(taskDir, 'transcript.jsonl'), transcript.map(redactLine).join(''))
   const end = await step.screen.screenshot().catch(() => undefined)
   if (end !== undefined) writeFileSync(join(taskDir, 'end.png'), end)
-  const actions = readTranscript(step.root, session.id)
+  const actions = transcript
     .filter(({ op, ok, act }) => op === 'act' && ok && act !== undefined)
     .map(({ act }) => act!)
+  // The guard's count counted once more: a call that wrote session.json back as it had read it can
+  // undo the session's own
+  if (actions.length > budget.actions) guard ??= 'budget'
+  const done = actions.map(({ code }) => redactCode(code))
   const answered = resultOf(result.answer)
 
   const fail = (reason: keyof typeof WHY, summary?: string) => {
@@ -226,14 +255,14 @@ export async function agentAct(
           reason,
           ...(summary && { summary }),
           taskDir,
-          actions: actions.map(({ code }) => code),
+          actions: done,
         },
       },
     )
     const act: ActNote = {
       goal,
       cache,
-      actions: actions.map(({ code }) => code),
+      actions: done,
       status: reason,
       ...(summary && { summary }),
       dir: task,
@@ -277,7 +306,7 @@ export async function agentAct(
   const act: ActNote = {
     goal,
     cache,
-    actions: actions.map(({ code }) => code),
+    actions: done,
     status: 'done',
     summary: answered.summary,
     dir: task,

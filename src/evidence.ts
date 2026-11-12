@@ -280,16 +280,30 @@ const TYPED = /\.fill\('(?:[^'\\]|\\.)*'/g
  *  step, whose message is kept as well, has no tunnel to ask */
 const redact = redaction()
 
+/** A line of code as the evidence keeps it: what fill() typed goes, and any token or secret */
+export const redactCode = (code: string): string =>
+  redact.text(code.replace(TYPED, `.fill('${REDACTED}'`))
+
 /** An entry as the evidence keeps it: the code a case ran with its values evaluated is written
  *  for CI and a judge, so its tokens and secrets go, as the log's and the network's do, and so do
- *  they from what a matcher read, which it reads in `tree` */
+ *  they from what a matcher read, which it reads in `tree`, and from what an act did */
 function redacted(entry: Entry, tree: ViewNode[] | null): Kept {
   if (!('code' in entry)) return entry
-  const code = redact.text(entry.code.replace(TYPED, `.fill('${REDACTED}'`))
-  const { assertion } = entry
-  return assertion === undefined
-    ? { ...entry, code }
-    : { ...entry, code, read: readOf(assertion, tree) }
+  const code = redactCode(entry.code)
+  const { assertion, act } = entry
+  const kept: Kept =
+    act === undefined
+      ? { ...entry, code }
+      : {
+          ...entry,
+          code,
+          act: {
+            ...act,
+            actions: act.actions.map(redactCode),
+            ...(act.summary !== undefined && { summary: redact.text(act.summary) }),
+          },
+        }
+  return assertion === undefined ? kept : { ...kept, read: readOf(assertion, tree) }
 }
 
 /** The evidence of one case in one project */

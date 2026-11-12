@@ -1,10 +1,19 @@
 // The command backend on fake commands, node scripts that answer as a headless agent would: by its
 // argv, its stdin and its environment, writing $TURTLE_OUT, or not, in time, or not.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import {
   aiUsage,
   argvFor,
@@ -153,4 +162,47 @@ test("each call goes to the run's ai-calls.jsonl, which run.json sums up: the ve
     { calls: undefined, verdicts: 1, act: { live: 1, hit: 1, stale: 0 }, ms: 52_900 },
   )
   assert.ok(existsSync(join(runDir, 'ai-calls.jsonl')))
+})
+
+test("an answer file left from a call before is no answer of this one's: a command that writes none has none", async () => {
+  const at = places('process.exit(1)')
+  mkdirSync(at.taskDir, { recursive: true })
+  writeFileSync(at.out, JSON.stringify({ verdict: 'holds' }))
+  const result = await runCommand({ command: node(at.script) }, at, {
+    prompt: '',
+    timeoutMs: 10_000,
+  })
+  assert.deepEqual([result.noAnswer, result.answer], ['missing', undefined])
+})
+
+test("a command still running as turtle's process exits is killed with whatever it started: a worker torn down, or a run stopped, leaves nothing acting on the device", async () => {
+  const at = places(`
+    import { spawn } from 'node:child_process'
+    import { writeFileSync } from 'node:fs'
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    writeFileSync(process.env.TURTLE_TASK_DIR + '/child.pid', String(child.pid))
+    setInterval(() => {}, 1000)
+  `)
+  const runner = join(at.project, 'runner.ts')
+  writeFileSync(
+    runner,
+    `import { runCommand } from ${JSON.stringify(new URL('../../src/ai/command.ts', import.meta.url).pathname)}
+     import { existsSync } from 'node:fs'
+     const places = ${JSON.stringify({ taskDir: at.taskDir, out: at.out, project: at.project })}
+     void runCommand({ command: [process.execPath, ${JSON.stringify(at.script)}] }, places, { prompt: '', timeoutMs: 60_000 })
+     const wait = setInterval(() => {
+       if (existsSync(places.taskDir + '/child.pid')) { clearInterval(wait); process.exit(0) }
+     }, 50)`,
+  )
+  const { status } = spawnSync(
+    process.execPath,
+    ['--disable-warning=ExperimentalWarning', runner],
+    {
+      timeout: 20_000,
+    },
+  )
+  assert.equal(status, 0)
+  const pid = Number(readFileSync(join(at.taskDir, 'child.pid'), 'utf8'))
+  await sleep(200)
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
 })

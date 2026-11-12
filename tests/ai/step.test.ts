@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { type AiStep, expectAi, inStep } from '../../src/ai/step.ts'
+import { AI_MARGIN, type AiStep, expectAi, inStep } from '../../src/ai/step.ts'
 import { parseCase } from '../../src/case/load.ts'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import { TurtleError } from '../../src/errors.ts'
@@ -46,6 +46,7 @@ async function stepOf(n: number, script: string | null) {
   const { device } = await fakeDevice(...Array(20).fill(PHOTO))
   const { screen, hook } = wrap({ device })
   const logged: Entry[] = []
+  const extended: number[] = []
   let held = 0
   const step: AiStep = {
     id: 'DEMO-001',
@@ -75,7 +76,7 @@ async function stepOf(n: number, script: string | null) {
     heldByAi: () => void (held += 1),
     counts: { ai: 0, act: 0 },
     target: async () => assert.fail('expect.ai opens no session'),
-    extendTimeout: () => {},
+    extendTimeout: (ms) => void extended.push(ms),
     versions: { app: null, turtle: null },
     pending: [],
   }
@@ -84,7 +85,7 @@ async function stepOf(n: number, script: string | null) {
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
-  return { step, logged, held: () => held, calls, root }
+  return { step, logged, held: () => held, calls, root, extended }
 }
 
 test("expect.ai() without a question asks the md's expectation of the step; a verdict that holds is logged, marks the case passed by AI, and goes to ai-calls.jsonl", async () => {
@@ -92,6 +93,8 @@ test("expect.ai() without a question asks the md's expectation of the step; a ve
 
   await inStep(at.step, () => expectAi())
 
+  // The case gets the judge's time, and some, as it waits for it
+  assert.deepEqual(at.extended, [10_000 + AI_MARGIN])
   assert.equal(at.held(), 1)
   assert.equal(at.logged.length, 1)
   const [entry] = at.logged as [Entry & { code: string }]

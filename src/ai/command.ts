@@ -6,7 +6,7 @@
 // writes a file answers the same way. A command past its time is killed with every process it
 // started. Each call goes to the run's ai-calls.jsonl, which run.json sums up.
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { redaction } from '../redact.ts'
@@ -90,6 +90,32 @@ function killGroup(pid: number | undefined, signal: NodeJS.Signals): void {
   }
 }
 
+/** The process groups of the commands running now. They are detached, so that a timeout kills
+ *  each whole, and so nothing kills them with turtle's process: this does, as it exits, or as a
+ *  signal ends it, a worker torn down or a run stopped. Else an executor would go on acting on the
+ *  device under the next case */
+const running = new Set<number>()
+
+function killRunning(): void {
+  for (const pid of running) killGroup(pid, 'SIGKILL')
+  running.clear()
+}
+
+let watching = false
+
+function watchExit(): void {
+  if (watching) return
+  watching = true
+  process.on('exit', killRunning)
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      killRunning()
+      // As the signal would have, with no listener of turtle's: one of the runner's goes on
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+    })
+  }
+}
+
 /** Runs the command on the prompt, and reads its answer. Its stdout and stderr go, redacted, to
  *  command.stdout.log and command.stderr.log in the task directory */
 export async function runCommand(
@@ -99,6 +125,9 @@ export async function runCommand(
 ): Promise<CommandResult> {
   const [program, ...args] = argvFor(config.command, places)
   mkdirSync(places.taskDir, { recursive: true })
+  // An answer a call before left there is no answer of this one's
+  rmSync(places.out, { force: true })
+  watchExit()
   const started = performance.now()
   const child = spawn(program!, args, {
     cwd: places.project,
@@ -107,6 +136,7 @@ export async function runCommand(
     detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
+  if (child.pid !== undefined) running.add(child.pid)
   const stdout: Buffer[] = []
   const stderr: Buffer[] = []
   child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk))
@@ -132,6 +162,7 @@ export async function runCommand(
   for (const timer of timers) clearTimeout(timer)
   // What it left running in its group goes too
   killGroup(child.pid, 'SIGKILL')
+  if (child.pid !== undefined) running.delete(child.pid)
   const ms = Math.round(performance.now() - started)
 
   const redact = redaction()

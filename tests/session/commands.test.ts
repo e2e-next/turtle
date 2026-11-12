@@ -1266,7 +1266,7 @@ async function executing(actions: number) {
   return { cwd, on, id: session.id }
 }
 
-test("an executor's session observes, acts and takes screenshots, and nothing else: expect, run, close and act launch are USAGE, recorded, and reach no device", async () => {
+test("an executor's session observes, acts and takes screenshots, and nothing else: expect, run and act launch are USAGE, recorded, and reach no device; session close closes it, one left open say", async () => {
   const { cwd, on, id } = await executing(5)
   await json(cwd, on, 'observe', '-s', id)
   assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', CHATS)).code, 0)
@@ -1276,7 +1276,6 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
   for (const argv of [
     ['expect', '-s', id, 'visible', CHATS],
     ['run', '-s', id, '--all'],
-    ['session', 'close', '-s', id],
     ['act', '-s', id, 'launch'],
   ]) {
     const { code, error } = await json(cwd, on, ...argv)
@@ -1284,6 +1283,8 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
   }
   assert.equal(on.state.drivers.length, drivers)
   assert.equal(sessionFile(cwd, id).closedAt, null)
+  assert.equal((await json(cwd, on, 'session', 'close', '-s', id)).code, 0)
+  assert.notEqual(sessionFile(cwd, id).closedAt, null)
   assert.deepEqual(
     transcript(cwd, id).map(({ op, ok }) => `${op} ${ok}`),
     [
@@ -1293,8 +1294,8 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
       'screenshot true',
       'expect false',
       'run false',
-      'close false',
       'act false',
+      'close true',
     ],
   )
 })
@@ -1317,6 +1318,24 @@ test("an executor's observe gives what nothing else locates a ref by its place, 
   const theirs = (await json(plain.cwd, plain.on, 'observe')).data.outline as string
   assert.ok(!theirs.includes('by its place'))
   assert.ok(theirs.includes('[needs a testID]'))
+})
+
+test("an observe keeps what another call wrote to session.json while it read the screen: an act's count, the guard's stop", async () => {
+  const { cwd, on, id } = await executing(5)
+  const file = join(cwd, '.turtle', 'sessions', id, 'session.json')
+  on.state.broken = (driver) => {
+    const read = driver.getViewHierarchy.bind(driver)
+    driver.getViewHierarchy = async () => {
+      const session = JSON.parse(readFileSync(file, 'utf8'))
+      const executor = { ...session.executor, acts: 4, stopped: 'loop' }
+      writeFileSync(file, JSON.stringify({ ...session, executor }))
+      return read()
+    }
+  }
+  await json(cwd, on, 'observe', '-s', id)
+  const { executor, hash } = sessionFile(cwd, id)
+  assert.deepEqual([executor?.acts, executor?.stopped], [4, 'loop'])
+  assert.notEqual(hash, null)
 })
 
 test("an executor's act past its budget is ACT_FAILED, budget, and reaches no device; session.json says why it stopped", async () => {

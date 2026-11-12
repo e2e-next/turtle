@@ -162,7 +162,8 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **The first run is slow**: an `agent.act` the cache does not have runs live, tens of seconds, and
   each `expect.ai` asks the judge on every run, 10 to 40 s. Once its step passes, a live
   `agent.act` settles in `act-cache/<id>.json`, which the next run replays in under a second:
-  commit it with the ts. Both need `judge` and `executor` in `turtle.config.ts`, which
+  commit it with the ts. It keeps what the executor typed, as a ts keeps what it fills in, though
+  the evidence does not: never give `agent.act` a goal with a password or a token in it. Both need `judge` and `executor` in `turtle.config.ts`, which
   `turtle init --claude` or `--codex` writes.
 
 **When the md and the screen disagree, stop.** The md says one text and the screen shows another;

@@ -1,6 +1,6 @@
 // The package: what turtle.config.ts, the cases and the interrupt registry import
 import { expectTimeout, failSoftly, expect as playwrightExpect } from './engine/index.ts'
-import { expectAi } from './ai/step.ts'
+import { expectAi, noteSoftFailure } from './ai/step.ts'
 import { createExpect, type Expect } from './expect.ts'
 import { logToStep } from './test.ts'
 
@@ -12,7 +12,11 @@ export { test } from './test.ts'
  *  for any other value. Each matcher is logged to the step under way */
 export const expect: Expect = createExpect({
   timeout: expectTimeout,
-  failSoftly,
+  failSoftly: (error) => {
+    // A step that failed softly did not pass, for the act cache too
+    noteSoftFailure()
+    failSoftly(error)
+  },
   expect: playwrightExpect,
   log: logToStep,
   ai: expectAi,

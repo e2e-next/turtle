@@ -69,15 +69,18 @@ export interface Deps {
 
 const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
 
-/** What an executor's session takes: it reads the screen and acts, and turtle closes it */
-const EXECUTOR_OPS: readonly string[] = ['observe', 'act', 'screenshot']
+/** What an executor's session takes: it reads the screen and acts; turtle closes it, and so may a
+ *  person or an agent, one left open say */
+const EXECUTOR_OPS: readonly string[] = ['observe', 'act', 'screenshot', 'close']
 
 /** The loop guard's: the same act on the same element this many times in a row is refused */
 const LOOP = 3
 
 /** The harness's hold on an executor's act (A§4.10): refused once its budget is spent, or the same
  *  act on the same element comes a third time in a row; counted, and kept in session.json, else */
-function guard(cwd: string, session: Session, signature: string): void {
+function guard(cwd: string, read: Session, signature: string): void {
+  // As session.json is now, not as the call read it as it started
+  const session = findSession(cwd, read.id, { closed: true })
   const executor = session.executor!
   const stop = (reason: 'budget' | 'loop', message: string) => {
     saveSession(cwd, { ...session, executor: { ...executor, stopped: reason } })
@@ -430,7 +433,8 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
     // leaves them the last one's
     if (screenshot !== null) await screen.screenshot({ path: screenshot })
     writeRefs(deps.cwd, session.id, refs)
-    saveSession(deps.cwd, { ...session, hash })
+    // As session.json is now: an executor's act may have counted itself in it meanwhile
+    saveSession(deps.cwd, { ...findSession(deps.cwd, session.id, { closed: true }), hash })
     const interrupted = [...hook.handled]
     // An empty outline, the same screen again or not, is mostly a screen on its way to the next
     const lines = [

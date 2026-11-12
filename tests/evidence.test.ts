@@ -730,6 +730,32 @@ test('agent.act logs how it was done: under it in action.log, the cache, its sta
   )
 })
 
+test("what an executor typed is redacted in the act's note, as a fill() in a case's code is: action.log and path.md keep the field, not the text", async () => {
+  const { dir, clock, evidence } = keepingAll()
+  await evidence.step(1, sources(), async () => {
+    evidence.record({
+      at: 1000,
+      code: "agent.act('log in')",
+      ms: 9_000,
+      act: {
+        goal: 'log in',
+        cache: 'live',
+        actions: ["await screen.getByTestId('password').fill('hunter2')"],
+        status: 'done',
+        summary: 'logged in',
+        dir: join('step-1', 'act-1'),
+      },
+    })
+    clock.ms = 11_000
+  })
+  evidence.end({ passed: true })
+  for (const file of ['step-1/action.log', 'path.md']) {
+    const text = read(dir, file)
+    assert.match(text, /getByTestId\('password'\)\.fill\('\[REDACTED\]'\)/, file)
+    assert.doesNotMatch(text, /hunter2/, file)
+  }
+})
+
 test('an expect.ai that held in a case that failed leaves it failed', async () => {
   const { dir, evidence } = setup()
   evidence.heldByAi()

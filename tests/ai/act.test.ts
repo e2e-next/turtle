@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { agentAct, cacheKey, readCache, writeRecord } from '../../src/ai/act.ts'
-import { type AiStep, inStep } from '../../src/ai/step.ts'
+import { AI_MARGIN, type AiStep, inStep, noteSoftFailure } from '../../src/ai/step.ts'
 import { parseCase } from '../../src/case/load.ts'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import { TurtleError } from '../../src/errors.ts'
@@ -144,7 +144,7 @@ test('a live act opens a session of its own, gives the executor the goal, the st
 
   await inStep(at.step, () => agentAct(GOAL))
 
-  assert.deepEqual(at.extended, [10_000])
+  assert.deepEqual(at.extended, [10_000 + AI_MARGIN])
   const dir = join(at.step.dir, 'step-2', 'act-1')
   assert.deepEqual(readdirSync(dir).sort(), [
     'command.stderr.log',
@@ -315,7 +315,75 @@ test('an executor whose command does not start, or that writes no result, is NO_
 test('agent.act takes a budget of its own over the config: the executor is told, and the case extended by it', async () => {
   const at = await stepOf(executing({ answer: { status: 'done', summary: 'ok' } }))
   await inStep(at.step, () => agentAct(GOAL, { budget: { actions: 3, timeoutMs: 60_000 } }))
-  assert.deepEqual(at.extended, [60_000])
+  assert.deepEqual(at.extended, [60_000 + AI_MARGIN])
   const prompt = readFileSync(join(at.step.dir, 'step-2', 'act-1', 'prompt.md'), 'utf8')
   assert.match(prompt, /You have 3 actions at most/)
+})
+
+test("the executor's session is closed whatever fails after it opened: a screenshot the device does not give, say; the error is the device's", async () => {
+  const at = await stepOf(executing({ answer: { status: 'done', summary: 'ok' } }))
+  at.step.screen.screenshot = async () => {
+    throw new Error('device offline')
+  }
+  await assert.rejects(
+    inStep(at.step, () => agentAct(GOAL)),
+    /device offline/,
+  )
+  const [id] = readdirSync(join(at.root, '.turtle', 'sessions'))
+  const session = JSON.parse(
+    readFileSync(join(at.root, '.turtle', 'sessions', id!, 'session.json'), 'utf8'),
+  )
+  assert.notEqual(session.closedAt, null)
+})
+
+test('a step that failed softly after its agent.act settles nothing in the cache: it did not pass', async () => {
+  const at = await stepOf(executing({ answer: { status: 'done', summary: 'ok' } }))
+  await inStep(at.step, async () => {
+    await agentAct(GOAL)
+    noteSoftFailure()
+  })
+  assert.ok(!existsSync(join(at.root, 'act-cache')))
+})
+
+test('an executor whose session has more acts than its budget, as a guard rolled back would let through, is ACT_FAILED, budget, all the same', async () => {
+  const at = await stepOf(
+    executing({ acts: [TAP, TAP, TAP], answer: { status: 'done', summary: 'ok' } }),
+  )
+  at.step.executor!.budget.actions = 2
+  await assert.rejects(
+    inStep(at.step, () => agentAct(GOAL)),
+    failsWith('ACT_FAILED', 'budget'),
+  )
+})
+
+test("what the executor typed is redacted wherever turtle writes it down, the act's note, ACT_FAILED's data and the transcript it copies; the cache keeps it, as the ts would", async () => {
+  const FILL = {
+    action: 'fill',
+    locator: [{ testId: 'password' }],
+    text: 'hunter2',
+    code: "await screen.getByTestId('password').fill('hunter2')",
+  }
+  const blocked = await stepOf(
+    executing({ acts: [FILL], answer: { status: 'blocked', summary: 'no login button' } }),
+  )
+  await assert.rejects(
+    inStep(blocked.step, () => agentAct(GOAL)),
+    (error: unknown) => {
+      assert.deepEqual(
+        (error as TurtleError).data && (error as { data: { actions: string[] } }).data.actions,
+        ["await screen.getByTestId('password').fill('[REDACTED]')"],
+      )
+      return true
+    },
+  )
+  assert.deepEqual(blocked.notes()[0]?.actions, [
+    "await screen.getByTestId('password').fill('[REDACTED]')",
+  ])
+  const copied = readFileSync(join(blocked.step.dir, 'step-2', 'act-1', 'transcript.jsonl'), 'utf8')
+  assert.doesNotMatch(copied, /hunter2/)
+
+  const done = await stepOf(executing({ acts: [FILL], answer: { status: 'done', summary: 'ok' } }))
+  await inStep(done.step, () => agentAct(GOAL))
+  assert.doesNotMatch(JSON.stringify(done.notes()), /hunter2/)
+  assert.deepEqual(readCache(done.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL)]?.actions, [FILL])
 })
