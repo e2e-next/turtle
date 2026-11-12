@@ -9,6 +9,47 @@ export default defineConfig({
   // tunnel, the mock server the App's traffic goes through, once you use one: its admin port, and
   // the session of recordings a run replays. Without net, the App talks to its real backend
   // net: { adminUrl: 'http://127.0.0.1:8000', session: 'default' },
+
+  // expect.ai's judge and agent.act's executor, headless commands of your coding agent:
+  // turtle init --claude or --codex writes them here. Without them, expect.ai() is
+  // JUDGE_UNAVAILABLE and agent.act() NO_EXECUTOR. Claude Code's, for one:
+  // judge: {
+  //   mode: 'command',
+  //   command: [
+  //     'claude',
+  //     '-p',
+  //     '--tools',
+  //     'Read,Write',
+  //     '--permission-mode',
+  //     'dontAsk',
+  //     '--allowedTools',
+  //     'Read(/{taskDir}/**)',
+  //     'Edit(/{out})',
+  //     '--no-session-persistence',
+  //   ],
+  //   env: { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null },
+  // },
+  // executor: {
+  //   name: 'command',
+  //   command: [
+  //     'claude',
+  //     '-p',
+  //     '--tools',
+  //     'Bash,Read,Write',
+  //     '--permission-mode',
+  //     'dontAsk',
+  //     '--allowedTools',
+  //     'Bash(npx turtle observe -s {session}:*)',
+  //     'Bash(npx turtle act -s {session}:*)',
+  //     'Bash(npx turtle screenshot -s {session}:*)',
+  //     'Read(/{taskDir}/**)',
+  //     'Read(/{project}/.turtle/sessions/{session}/**)',
+  //     'Edit(/{out})',
+  //     '--no-session-persistence',
+  //   ],
+  //   env: { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null },
+  // },
+
   projects: [
     {
       // The name a case's devices: and turtle run --project use

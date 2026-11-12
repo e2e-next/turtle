@@ -26,7 +26,8 @@ tests/<id>.test.ts   the case as code: what you write
 scenarios/           tunnel scenario files, the rules a case runs under: an md names its own with network:
 .turtle/snapshots/   saved App data, such as logged-in.tar, which holds a login: never commit it
 .turtle/sessions/    the state and transcript of each session
-runs/<time>/         what a run leaves behind: run.json, trace.md, and the evidence of each failed step
+act-cache/<id>.json  the actions agent.act settled for a case, which the next run replays: commit it
+runs/<time>/         what a run leaves behind: run.json, trace.md, each step's evidence, each case's path.md
 ```
 
 **The md is the truth and the ts follows it.** The ts names its md with `test.case('<id>')`, and
@@ -40,8 +41,8 @@ Three rules hold everywhere:
 
 1. **Assertions come from the md's expectations, never from the screen.** Translation is not
    recording: what the App happens to show is not what it should show.
-2. **A failing assertion fails the case.** This version has no AI judge; `expect.ai()` fails with
-   `JUDGE_UNAVAILABLE`. Never loosen or drop an assertion to get a run green.
+2. **A failing assertion fails the case**, an AI judge's as well. Never loosen or drop an assertion
+   to get a run green, and never reach for `expect.ai()` or `agent.act()` to get past one.
 3. **No sleeps.** Actions and `expect` wait by themselves; a case has no `setTimeout`, no polling
    loop, no fixed waits.
 
@@ -133,8 +134,8 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - The case takes the fixtures it uses: `app`, `screen`, `step`, `interrupts` when it needs it
   (see Interrupts), and `net` when it asserts on the md's network expectations or makes an
   endpoint fail: the md's `network:` scenario applies without it (see Assertions, Network).
-  `device.info()` names the device. `agent` has no executor in this version and fails with
-  `NO_EXECUTOR`.
+  `device.info()` names the device. `agent` is for a step with no locator to act with (see AI
+  steps below).
 - **The whole API a case can use is typed in the package**: `node_modules/turtle-use/dist/engine/types.d.ts`
   (screen, locators, app), `dist/expect.d.ts` (the matchers), `dist/net.d.ts` (`net`) and
   `dist/test.d.ts` (`test.case` and the fixtures). A case gets turtle's façade, not Mobilewright's
@@ -142,6 +143,27 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **Preconditions turtle cannot set up** (what the account holds, say) come with the snapshot and
   the scenario. Look at them in the session; when one does not hold, report it under `environment
   and preconditions` rather than working around it.
+
+**AI steps**, for what code cannot reach, and nothing else:
+
+- **An expectation tier 0 cannot assert**, what an image or a web view shows: write
+  `await expect.ai()` in its step, with no question: the question is the md's expectation, word for
+  word. Assert what the matchers can in the same step as well: `expect.ai()` is never a step's only
+  assertion, and `sync --check` warns of one that is. In the session,
+  `npx turtle expect --ai "<the md's expectation>"` asks the judge about the screen now and prints
+  the line. A verdict that does not hold fails the case with `AI_ASSERTION_FAILED`; a case it held
+  in passes as `passed-by-ai`.
+- **An action with no locator**, an element observe lists as `- … [needs a testID]`: write
+  `await agent.act('<the md's action, as a goal>')`, then, in the same step, a tier 0 check of what
+  it did: a state, or the request it sent. `sync --check` warns of one without. Where nothing in the
+  step can be checked, check its effect where it shows, in the next step's request say, and say so
+  in your report. Report the element under `needs a testID` all the same.
+- **Never to cover the md and the screen disagreeing**: stop and report it, as below.
+- **The first run is slow**: an `agent.act` the cache does not have runs live, tens of seconds, and
+  each `expect.ai` asks the judge on every run, 10 to 40 s. Once its step passes, a live
+  `agent.act` settles in `act-cache/<id>.json`, which the next run replays in under a second:
+  commit it with the ts. Both need `judge` and `executor` in `turtle.config.ts`, which
+  `turtle init --claude` or `--codex` writes.
 
 **When the md and the screen disagree, stop.** The md says one text and the screen shows another;
 the md names an element, a page or a state the screen does not have; or an expectation would hold
@@ -160,12 +182,14 @@ lock: written by sync --accept | not written: <why>
 environment and preconditions: none | <the App's own error on the screen, or a precondition that does not hold>
 md and screen disagree: none | step <n>: the md says "<its words>", the screen shows "<what it shows>"
 not checked, or in part: none | step <n>: "<the md's words>": <what the ts leaves out, and why>
-needs a testID: none | step <n>: <the element>: picked with nth() | out of reach
+AI steps: none | step <n>: expect.ai: "<question>" | agent.act: "<goal>", checked by <what>
+needs a testID: none | step <n>: <the element>: picked with nth() | out of reach | by agent.act
 dialogs the registry does not know: none | <the dialog's text>: <the testID or text that finds it>
 ```
 
-What the ts cannot assert, a colour or an image say, goes under `not checked`: looking at a
-screenshot while you translate checks nothing when the case runs.
+What the ts cannot assert, a colour or an image say, is an `expect.ai()`, or goes under
+`not checked` where the project has no judge: looking at a screenshot while you translate checks
+nothing when the case runs.
 
 ## Locators
 
@@ -274,7 +298,8 @@ it is false:
   action comes first.
 - `expect.soft(…)` records a failure and lets the case go on. `expect(value)` on a plain value has
   Playwright's matchers, `toBe`, `toEqual`, `toMatch`.
-- There is no `expect.ai()` in this version.
+- `expect.ai(question?, { scope? })` asks the judge `turtle.config.ts` names about the screen once
+  it settles: `scope`, a locator, narrows it to that part. See AI steps, under Translating a case.
 
 **Network.** An md's `network:` names a scenario file, the tunnel rules the case runs under, and its
 `## 网络期望` / `## Network expectations` section names the requests the App must send. Both go
@@ -373,10 +398,11 @@ npx turtle expect [-s S] <matcher> <ref> [expected] [--attribute name]
     matchers: visible hidden text containText value count enabled disabled checked selected
               focused attribute; text, containText, value and count take the expected value,
               attribute takes it with --attribute <name>
+npx turtle expect [-s S] --ai <question>             the judge's verdict on the screen now
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 
 npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
-npx turtle run --tags a,b | --all [--project p]
+npx turtle run --tags a,b | --all [--project p] [--evidence all|failures]
 npx turtle triage <runDir> | --last                 classify each failure of a run again, from its evidence alone
 npx turtle snapshot list | save <name> [--force] | rm <name>
 ```
@@ -452,7 +478,10 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
 | `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there | The author's: stop and report what `lint` printed |
-| `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `expect.ai()`, `agent.*`: not in this version | Write the step as locators, actions and `expect` |
+| `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: stop and report, as for any assertion. The question was not the md's: make it the md's |
+| `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
+| `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
+| `JUDGE_BUDGET_EXCEEDED` | 2 | The judge's command took longer than `judge.timeoutMs` and was stopped | Report it: a slow machine, or a model under load. Not the case's |
 
 ## Triage
 
@@ -488,6 +517,48 @@ When `turtle run` fails:
    `npx turtle observe -s <session>`.
 5. Never make an App or md problem pass by changing the ts.
 
+## Reviewing a run
+
+A run that passed is not yet a translation that holds: a ts can pass while it checks less than the
+md says, or checks the wrong element. When the person asks you to review a run, read its execution
+path, which `turtle run` keeps for every case, passed or not (`--evidence all`, the default). You
+judge it against the md; turtle judges nothing here. Change no ts while you review: what is wrong
+goes in the review, and the fix is a translation of its own.
+
+1. Read `runs/<time>/trace.md`, whose table links each case's `path.md`, then each `path.md`, the
+   md beside it.
+2. For each step, check six things:
+   1. **The action** is the one the md's sentence says.
+   2. **Every part of the expectation is asserted**: each clause, each quoted text and number.
+   3. **Each assertion matched the element the md means**: its node, in the assertions' table,
+      against the step's `screenshot.png`. A title asserted on a tab label that is always there
+      holds on every screen.
+   4. **The screenshot shows** what the md expects.
+   5. **An `expect.ai`'s question** is the md's words, or narrower, and its reason agrees with the
+      screenshot.
+   6. **An `agent.act`** took no detour (its transcript), and a tier 0 check after it confirms what
+      it did.
+3. Write `runs/<time>/review.md`:
+
+```
+# Review of runs/<time>
+
+reviewer: <you>, <date>
+cases: <n>, ok <n>, with problems <n>
+
+## <case id>: ok
+
+## <case id>: <n> problems
+- step <n>: <weaker | different | missing | wrong-target | screen-disagrees | ai-doubtful>: <what is wrong, in a sentence>
+  evidence: <path from the run's directory: APP-NAV-001/android-emu/step-3/screenshot.png>
+  fix: <the change to the ts, or the question for the md's author>
+```
+
+- **weaker**: the ts checks less than the md says. **different**: it checks something else.
+  **missing**: a clause of the md has no assertion. **wrong-target**: an assertion matched another
+  element than the one the md means. **screen-disagrees**: the screenshot is not what the md
+  expects, though the run passed. **ai-doubtful**: a verdict or an act you would not stand by.
+
 ## Never
 
 - Edit the md to match the screen, or to make a translation easier. The author decides; your
@@ -505,6 +576,8 @@ When `turtle run` fails:
   change system settings, the proxy or certificates.
 - Commit `.turtle/`, which holds logins, or `runs/`.
 - Wait with `sleep`, `setTimeout` or a loop, in a case or around one.
+- Write `expect.ai()` or `agent.act()` where a locator and a matcher would do, or to get past the md
+  and the screen disagreeing.
 
 ## Writing a case md
 

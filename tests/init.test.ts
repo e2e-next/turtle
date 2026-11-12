@@ -2,7 +2,14 @@
 // it writes from assets/templates, what it adds to .gitignore and AGENTS.md, and what it leaves as
 // it found it.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -167,6 +174,33 @@ test("--codex: the same Skill in .agents/skills, the line in AGENTS.md, and mobi
   assert.equal(existsSync(join(cwd, '.claude')), false)
 })
 
+test("--claude and --codex write that agent's judge and executor into turtle.config.ts, in place of the commented ones, and the config loads with them; without either they stay commented", async () => {
+  for (const [flag, program] of [
+    ['--claude', 'claude'],
+    ['--codex', 'codex'],
+  ] as const) {
+    const cwd = empty()
+    writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+    mkdirSync(join(cwd, 'node_modules'), { recursive: true })
+    symlinkSync(join(import.meta.dirname, '..'), join(cwd, 'node_modules', 'turtle-use'))
+    assert.equal((await turtle(cwd, 'init', flag)).code, 0)
+
+    const config = read(cwd, 'turtle.config.ts')
+    assert.ok(config.includes(template(`ai-${program}.txt`)), flag)
+    assert.doesNotMatch(config, /\/\/ judge: \{/)
+    const { judge, executor } = (await loadConfig(cwd)).metadata.turtle
+    assert.deepEqual([judge?.command[0], executor?.command[0]], [program, program], flag)
+    assert.deepEqual(judge?.env, { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null })
+  }
+  const plain = template('turtle.config.ts')
+  const commented = template('ai-claude.txt')
+    .split('\n')
+    .slice(3)
+    .filter((line) => line !== '')
+    .map((line) => `  // ${line.slice(2)}`)
+  assert.ok(plain.includes(commented.join('\n')))
+})
+
 test('beside a package.json that says "type": "commonjs", as npm 11\'s npm init -y writes it, init says what loading turtle.config.ts will say, to set "type": "module", before the next step; and leaves package.json as it is', async () => {
   const cwd = empty()
   const pkg = '{\n  "name": "app",\n  "version": "1.0.0",\n  "type": "commonjs"\n}\n'
@@ -224,7 +258,7 @@ test("the config's placeholders say what to change: the project's device and App
 })
 
 test("the example case passes lint against the config's project, with no warning either", () => {
-  const [, project] = /name: '([^']+)'/.exec(template('turtle.config.ts')) ?? []
+  const [, project] = /name: '([^']+)',\n\s+platform:/.exec(template('turtle.config.ts')) ?? []
 
   assert.deepEqual(
     // As if the project named no locale, which it does: ui-copy, which lint gives only then,

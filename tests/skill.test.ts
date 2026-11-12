@@ -21,6 +21,7 @@ const SECTIONS = [
   'Commands',
   'Errors',
   'Triage',
+  'Reviewing a run',
   'Never',
   'Writing a case md',
   'Interrupts',
@@ -63,7 +64,7 @@ test('the guide has no character nobody sees: it writes one as the escape turtle
   }
 })
 
-test('outside its code blocks, the guide has the ten ## sections of A§6.12, in order, and no other', () => {
+test('outside its code blocks, the guide has the ## sections of A§6.12 and Reviewing a run, in order, and no other', () => {
   assert.deepEqual(
     sections().map(({ heading }) => heading),
     SECTIONS,
@@ -152,6 +153,11 @@ test('each row of the Errors table names codes of errors.ts with their exit code
     'UNMATCHED_REQUEST',
     'APP_CRASHED',
     'APP_NOT_RESPONDING',
+    'AI_ASSERTION_FAILED',
+    'ACT_FAILED',
+    'JUDGE_UNAVAILABLE',
+    'JUDGE_BUDGET_EXCEEDED',
+    'NO_EXECUTOR',
     'CASE_NOT_FOUND',
     'SYNC_DRIFT',
     'SYNC_UNLOCKED',
@@ -224,4 +230,27 @@ test('Writing a case md names the rule lint warns with of expectations that rest
   assert.equal(others.length, 0)
   assert.ok(problem)
   assert.ok(prose('Writing a case md').includes(`\`${problem.rule}\``), problem.rule)
+})
+
+test("Reviewing a run has the six checks, review.md's template and its six kinds of problem; Translating a case says when to write expect.ai and agent.act, and that neither covers the md and the screen disagreeing", () => {
+  const review = section('Reviewing a run')
+  const text = review.text.join('\n')
+  assert.ok(review.code.some((block) => block.includes('# Review of runs/<time>')))
+  for (const kind of [
+    'weaker',
+    'different',
+    'missing',
+    'wrong-target',
+    'screen-disagrees',
+    'ai-doubtful',
+  ]) {
+    assert.match(text, new RegExp(`\\*\\*${kind}\\*\\*`), kind)
+  }
+  assert.match(text, /path\.md/)
+  const translating = section('Translating a case').text.join('\n')
+  assert.match(translating, /await expect\.ai\(\)/)
+  assert.match(translating, /await agent\.act\(/)
+  assert.match(translating, /act-cache\/<id>\.json/)
+  assert.match(translating, /Never to cover the md and the screen disagreeing/)
+  assert.doesNotMatch(GUIDE, /no AI judge|not in this version/)
 })

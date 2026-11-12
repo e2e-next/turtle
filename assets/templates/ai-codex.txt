@@ -1,0 +1,44 @@
+  // expect.ai's judge and agent.act's executor: headless Codex on your subscription, no API key
+  // passed on. The judge reads in a read-only sandbox; the executor acts through turtle in the
+  // permission profile .codex/config.toml has, given here as well, since Codex reads that file only
+  // in a project it trusts. turtle fills in {taskDir}, {out} and {project} for each call
+  judge: {
+    mode: 'command',
+    command: [
+      'codex',
+      'exec',
+      '-C',
+      '{taskDir}',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'read-only',
+      '--ephemeral',
+      '-o',
+      '{out}',
+      '-',
+    ],
+    env: { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null },
+  },
+  executor: {
+    name: 'command',
+    command: [
+      'codex',
+      'exec',
+      '-C',
+      '{project}',
+      '--skip-git-repo-check',
+      '--ephemeral',
+      '-c',
+      'default_permissions="turtle"',
+      '-c',
+      'permissions.turtle.extends=":workspace"',
+      '-c',
+      'permissions.turtle.network.enabled=true',
+      '-c',
+      'permissions.turtle.filesystem={"~/.mobilecli"="write"}',
+      '-o',
+      '{out}',
+      '-',
+    ],
+    env: { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null },
+  },

@@ -62,6 +62,17 @@ function addLines(file: string, lines: string[]): string[] {
   return missing
 }
 
+/** The commented judge and executor of the config's template, where it says init writes them */
+const COMMENTED_AI =
+  /^ {2}\/\/ expect\.ai's judge and agent\.act's executor, headless[\s\S]*?\n\n(?= {2}projects: \[)/m
+
+/** The config with the agent's judge and executor in place of the commented ones (local-ai-core,
+ *  design 3): headless commands on the agent's subscription */
+function withAi(config: string, agent: 'claude' | 'codex'): string {
+  const ai = readFileSync(new URL(`ai-${agent}.txt`, TEMPLATES), 'utf8')
+  return config.replace(COMMENTED_AI, `${ai}\n`)
+}
+
 /** turtle init [--claude] [--codex], in the directory `cwd` */
 export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): Output {
   const data = { created: [] as string[], appended: [] as string[], skipped: [] as string[] }
@@ -84,6 +95,8 @@ export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): 
   }
 
   const files = { ...PROJECT, ...(claude && CLAUDE), ...(codex && CODEX) }
+  // The judge and the executor of the agent named, Claude Code's of the two
+  const agent = claude ? 'claude' : codex ? 'codex' : undefined
   for (const [path, template] of Object.entries(files)) {
     const target = join(cwd, path)
     if (existsSync(target)) {
@@ -91,7 +104,11 @@ export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): 
       continue
     }
     mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, readFileSync(new URL(template, TEMPLATES)))
+    const content = readFileSync(new URL(template, TEMPLATES), 'utf8')
+    writeFileSync(
+      target,
+      path === 'turtle.config.ts' && agent !== undefined ? withAi(content, agent) : content,
+    )
     created(path)
   }
   for (const directory of DIRECTORIES) {
