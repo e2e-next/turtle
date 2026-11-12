@@ -2,7 +2,7 @@
 // process of its own, on the turtle.config.ts here, which is itself the Playwright config (A§4.12).
 // turtle's reporter reports the run, and its run.json says how the run ends (A§7.7).
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Adb, adb as realAdb, installed } from './engine/android.ts'
@@ -37,15 +37,19 @@ export interface RunInfo {
 
 const EVIDENCE = ['all', 'failures']
 
-/** turtle's own checkout, where it runs from one: src/ and dist/ are in its root */
-function turtleGit(): Pick<RunInfo['turtle'], 'sha' | 'dirty'> {
+/** turtle's own checkout, where it runs from one: `from`, its src/ or dist/, is in its root. A
+ *  turtle installed as a package inside another repo is in none: git would answer for that one */
+export function turtleGit(from = import.meta.dirname): Pick<RunInfo['turtle'], 'sha' | 'dirty'> {
+  const root = join(from, '..')
   const git = (...args: string[]) => {
-    const { status, stdout } = spawnSync('git', ['-C', join(import.meta.dirname, '..'), ...args], {
+    const { status, stdout } = spawnSync('git', ['-C', root, ...args], {
       encoding: 'utf8',
       timeout: 10_000,
     })
     return status === 0 ? stdout.trim() : null
   }
+  const top = git('rev-parse', '--show-toplevel')
+  if (top === null || realpathSync(top) !== realpathSync(root)) return { sha: null, dirty: null }
   const sha = git('rev-parse', 'HEAD')
   const status = sha === null ? null : git('status', '--porcelain')
   return { sha, dirty: status === null ? null : status !== '' }

@@ -57,7 +57,18 @@ const cacheFile = (root: string, id: string) => join(root, 'act-cache', `${id}.j
 
 export function readCache(root: string, id: string): ActCache {
   const file = cacheFile(root, id)
-  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ActCache) : { entries: {} }
+  if (!existsSync(file)) return { entries: {} }
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as ActCache
+  } catch (error) {
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `act-cache/${id}.json does not parse: ${(error as Error).message}`,
+      {
+        hint: 'A merge may have left its markers in it: resolve them, or delete the file, and the acts run live again',
+      },
+    )
+  }
 }
 
 /** Puts a record in the case's cache, in place of the key's last, the keys sorted so that git

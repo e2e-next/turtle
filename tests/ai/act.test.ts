@@ -2,7 +2,14 @@
 // executors, node scripts that do what a headless agent's session calls would leave: act lines in
 // the session's transcript, a stop in session.json, and a result in $TURTLE_OUT.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -386,4 +393,18 @@ test("what the executor typed is redacted wherever turtle writes it down, the ac
   await inStep(done.step, () => agentAct(GOAL))
   assert.doesNotMatch(JSON.stringify(done.notes()), /hunter2/)
   assert.deepEqual(readCache(done.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL)]?.actions, [FILL])
+})
+
+test('a cache file that does not parse, a merge left in it say, is CONFIG_INVALID, which names it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-act-cache-'))
+  mkdirSync(join(root, 'act-cache'))
+  writeFileSync(join(root, 'act-cache', 'DEMO-002.json'), '<<<<<<< HEAD\n{}\n')
+  assert.throws(
+    () => readCache(root, 'DEMO-002'),
+    (error: unknown) => {
+      assert.ok(failsWith('CONFIG_INVALID')(error))
+      assert.match((error as Error).message, /act-cache\/DEMO-002\.json/)
+      return true
+    },
+  )
 })

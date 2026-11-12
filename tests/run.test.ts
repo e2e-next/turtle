@@ -1,7 +1,7 @@
 // turtle run as Playwright's command line and environment, with Playwright's runner faked so that
 // nothing starts.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { type CaseSync, sync } from '../src/case/sync.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
-import { type Launch, type RunInfo, type RunOptions, run } from '../src/run.ts'
+import { type Launch, type RunInfo, type RunOptions, run, turtleGit } from '../src/run.ts'
 
 interface Launched {
   args: readonly string[]
@@ -174,6 +174,15 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 
   assert.equal((await launchOf({ case: 'APP-NAV-001', 'to-step': '2' })).env.TURTLE_TO_STEP, '2')
+})
+
+test("turtle's commit is read from its own checkout alone: a turtle installed as a package inside another repo says it is in none", () => {
+  const repo = mkdtempSync(join(tmpdir(), 'turtle-outer-'))
+  spawnSync('git', ['init', '-q', repo])
+  const inside = join(repo, 'node_modules', 'turtle-use')
+  mkdirSync(join(inside, 'dist'), { recursive: true })
+  assert.deepEqual(turtleGit(join(inside, 'dist')), { sha: null, dirty: null })
+  assert.notEqual(turtleGit(join(import.meta.dirname, '..', 'src')).sha, null)
 })
 
 test('--evidence: all by default, every step of every case; failures, the failed steps alone; anything else is USAGE', async () => {

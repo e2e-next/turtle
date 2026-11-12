@@ -1347,6 +1347,8 @@ test("exit code 2 for a case that failed as a judge or an executor could not run
     assert.equal(exitCodeOf([failed(code)], [], 'failed'), 2, code)
   }
   assert.equal(exitCodeOf([failed('AI_ASSERTION_FAILED'), failed('ACT_FAILED')], [], 'failed'), 1)
+  // So is any other code of exit 2 a case fails with: app.launch({ clearState }) is USAGE
+  assert.equal(exitCodeOf([failed('USAGE')], [], 'failed'), 2)
   assert.equal(
     exitCodeOf([failed('NO_EXECUTOR'), failed(null, { status: 'timedOut' })], [], 'failed'),
     2,
