@@ -238,6 +238,9 @@ export interface OpenParams {
   project?: string
   /** The case to translate: the scenario of its md's network: is applied before the App starts */
   case?: string
+  /** A scenario file to apply before the App starts, with no md: an intent's verification takes
+   *  one (intent-acceptance) */
+  scenario?: string
   snapshot?: string
   attach?: boolean
 }
@@ -261,17 +264,31 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       'session open takes --snapshot or --attach: a snapshot is put back with the App stopped',
     )
   }
+  if (params.case !== undefined && params.scenario !== undefined) {
+    throw usage('session open takes --case or --scenario: --case applies the scenario its md names')
+  }
   const config = await loadConfig(deps.cwd)
   const project = projectOf(config, params.project)
   const { turtle } = config.metadata
   // Every call of the session loads the registry: one that does not load opens none
   await loadInterrupts(turtle.interrupts)
+  if (params.scenario !== undefined && turtle.net === false) {
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `session open --scenario ${params.scenario} takes a tunnel, and turtle.config.ts has none`,
+      {
+        hint: "Name a running tunnel in turtle.config.ts: net: { adminUrl: 'http://127.0.0.1:8000' }",
+      },
+    )
+  }
   // Before the device: a case that is not there, or a scenario with no tunnel, needs none
-  const scenario = params.case === undefined ? null : readCase(turtle.cases, params.case).network
+  const scenario =
+    params.scenario ??
+    (params.case === undefined ? null : readCase(turtle.cases, params.case).network)
   const net =
     scenario === null
       ? undefined
-      : await openNet(turtle.net, scenario, { id: params.case!, root: deps.cwd })
+      : await openNet(turtle.net, scenario, { id: params.case ?? scenario, root: deps.cwd })
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,

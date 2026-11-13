@@ -4,7 +4,14 @@
 // adb and the mobilecli server are fakes too.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -386,6 +393,74 @@ test('session open --case with network: in the md and no tunnel in turtle.config
   assert.deepEqual([noMd.code, noMd.error.code], [2, 'CASE_NOT_FOUND'])
   assert.deepEqual(on.state.server.ensured, [])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+})
+
+test('session open --scenario applies a scenario file with no md before the App starts, and session close puts its rules back', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIKES_SCENARIO)
+  const on = phone()
+  let atLaunch: string[] = []
+  on.state.broken = (driver) => {
+    const launch = driver.launchApp.bind(driver)
+    driver.launchApp = async (...args) => {
+      atLaunch = (await tunnel.listRules()).map(({ key }) => key)
+      return launch(...args)
+    }
+  }
+
+  const opened = await turtle(
+    cwd,
+    on,
+    'session',
+    'open',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+  )
+
+  assert.equal(opened.code, 0)
+  assert.match(opened.out, /\nnetwork: scenarios\/list-two\.scenario\.json\n$/)
+  assert.deepEqual(atLaunch, [LIKES])
+  const id = readdirSync(join(cwd, '.turtle', 'sessions'))[0]!
+  assert.deepEqual(transcript(cwd, id)[0]?.args, { scenario: 'scenarios/list-two.scenario.json' })
+  const closed = await json(cwd, on, 'session', 'close')
+  assert.deepEqual(closed.data.restored, [LIKES])
+  assert.deepEqual(await tunnel.listRules(), [])
+})
+
+test('session open takes --case or --scenario, not both; --scenario with no tunnel in turtle.config.ts is CONFIG_INVALID; neither opens anything', async () => {
+  const withTunnel = project({ adminUrl: tunnel.adminUrl })
+  write(withTunnel, LIKES_SCENARIO)
+  const noTunnel = project()
+  write(noTunnel, LIKES_SCENARIO)
+  const on = phone()
+
+  const both = await json(
+    withTunnel,
+    on,
+    'session',
+    'open',
+    '--case',
+    'DEMO-NET',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+  )
+  const without = await json(
+    noTunnel,
+    on,
+    'session',
+    'open',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+  )
+
+  assert.deepEqual([both.code, both.error.code], [2, 'USAGE'])
+  assert.deepEqual([without.code, without.error.code], [2, 'CONFIG_INVALID'])
+  assert.match(without.error.message, /--scenario scenarios\/list-two\.scenario\.json takes a tunnel/)
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.deepEqual(await tunnel.listRules(), [])
+  for (const cwd of [withTunnel, noTunnel]) {
+    assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+  }
 })
 
 test('an interrupt registry Node cannot load is CONFIG_INVALID, which says why: session open opens nothing, and a call records it', async () => {
