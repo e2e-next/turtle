@@ -2,9 +2,9 @@
 // written by turtle from the session's transcript and nothing else, so that its evidence is what
 // the session did and no agent's account of it. A behavior's evidence is the calls since the
 // verdict or finding before its verdict; turtle points out a verdict the evidence does not carry: a
-// behavior with none, `holds` with no check that passed, and `holds` after a check failed and an
-// entry was jumped to by a deeplink or a launch, which is how a detour looks.
-import { relative } from 'node:path'
+// behavior with none, `holds` with no check that passed, and `holds` after a check or an action
+// failed and an entry was jumped to by a deeplink or a launch, which is how a detour looks.
+import { relative, resolve } from 'node:path'
 import type { Session } from '../session/state.ts'
 import type { Line } from '../session/transcript.ts'
 
@@ -12,6 +12,9 @@ const RESULTS = { holds: '成立', fails: '不成立', unchecked: '没查到' } 
 
 /** Code in Markdown, with a backtick in it fenced by two */
 const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``)
+
+/** Text in a table cell: a | would end the cell, and a line break the row */
+const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ')
 
 /** A transcript line with its number, from 1, as a person finds it in transcript.jsonl */
 interface Numbered {
@@ -32,7 +35,7 @@ function spans(lines: readonly Line[]): Span[] {
   let calls: Numbered[] = []
   for (const [index, line] of lines.entries()) {
     const numbered = { no: index + 1, line }
-    if (line.verdict !== undefined || line.finding !== undefined) {
+    if (line.ok && (line.verdict !== undefined || line.finding !== undefined)) {
       result.push({ calls, end: numbered })
       calls = []
     } else if (line.op !== 'open' && line.op !== 'close') {
@@ -49,9 +52,12 @@ const isEntry = ({ line }: Numbered) =>
 
 const passedCheck = ({ line }: Numbered) => line.op === 'expect' && line.ok
 
-/** Whether a check failed, and an entry was jumped to after it: a detour, perhaps */
+/** Whether a check or an action failed, and an entry was jumped to after it: a detour, perhaps.
+ *  An action that found nothing to act on is the user's path broken as much as a failed check */
 function detour(calls: readonly Numbered[]): boolean {
-  const failed = calls.findIndex(({ line }) => line.op === 'expect' && !line.ok)
+  const failed = calls.findIndex(
+    ({ line }) => (line.op === 'expect' || line.op === 'act') && !line.ok,
+  )
   return failed >= 0 && calls.slice(failed + 1).some(isEntry)
 }
 
@@ -107,7 +113,7 @@ export function acceptanceReport(
     '',
     `- 会话：${session.id}，${session.project}，设备 ${session.device.id}`,
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
-    ...(intent ? [`- 意图：${code(intent.file)}`] : []),
+    ...(intent ? [`- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}`] : []),
     `- 场景：${session.network?.scenario ? code(session.network.scenario) : '无'}`,
     `- 证据的编号是 ${code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))} 的行号`,
     '',
@@ -120,7 +126,7 @@ export function acceptanceReport(
     for (const { n, text } of intent.behaviors) {
       const given = last(n).at(-1)?.end?.line.verdict
       out.push(
-        `| ${n}. ${text} | ${given ? RESULTS[given.result] : '**没有结论**'} | ${given?.reason ?? ''} |`,
+        `| ${n}. ${cell(text)} | ${given ? RESULTS[given.result] : '**没有结论**'} | ${cell(given?.reason ?? '')} |`,
       )
     }
     out.push('')
@@ -145,7 +151,7 @@ export function acceptanceReport(
       }
       if (result === 'holds' && detour(span.calls)) {
         warnings.push(
-          `预期行为 ${n} 判了成立，但证据里先有检查失败，后面又用了 deeplink 或 launch：可能绕路`,
+          `预期行为 ${n} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
         )
       }
     }

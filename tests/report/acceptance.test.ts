@@ -115,7 +115,7 @@ test('turtle points out holds with no check that passed, and holds after a check
   assert.match(report, /- 预期行为 1 判了成立，但证据里没有一条通过的检查/)
   assert.match(
     report,
-    /- 预期行为 2 判了成立，但证据里先有检查失败，后面又用了 deeplink 或 launch：可能绕路/,
+    /- 预期行为 2 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路/,
   )
   assert.doesNotMatch(report, /预期行为 3 判了/)
   assert.match(report, /- 入口：#5 `await app\.deeplink\('app:\/\/profile'\)`/)
@@ -157,4 +157,33 @@ test('findings come under their own heading with their evidence; a session with 
     /## 发现\n\n### F1\. the badge stays after the chat is read\n\n- #2 `await screen\.getByText\('Tab Three'\)\.tap\(\)`\n/,
   )
   assert.equal(acceptanceReport(plain, [line('open'), act('await x')], CWD), null)
+})
+
+test('review M1: an action that failed before a deeplink is a detour too; holds with a check that passed and no jump is not pointed out; a | or a line break in a reason stays in its cell; an absolute intent path is shown relative; a verdict line that failed is no verdict', () => {
+  const absolute: Session = {
+    ...SESSION,
+    intent: { ...SESSION.intent!, file: '/p/intents/APP-REG-I01.md' },
+  }
+  const lines = [
+    line('open'),
+    line(
+      'act',
+      { act: { action: 'tap', code: "await screen.getByText('Verify').tap()" } },
+      'ASSERTION_FAILED',
+    ),
+    act("await app.deeplink('app://profile')", 'deeplink'),
+    check("await expect(screen.getByText('About you')).toBeVisible()"),
+    verdict(1, 'holds', 'shown | after a\nwait'),
+    check("await expect(screen.getByText('Code')).toBeVisible()"),
+    verdict(2, 'holds', 'the code page'),
+    line('verdict', { verdict: { n: 3, result: 'holds', reason: 'refused' } }, 'USAGE'),
+  ]
+
+  const report = acceptanceReport(absolute, lines, CWD)!
+
+  assert.match(report, /- 预期行为 1 判了成立，但证据里先有检查或操作失败/)
+  assert.doesNotMatch(report, /预期行为 2 判了成立/)
+  assert.match(report, /\| 成立 \| shown \\\| after a wait \|/)
+  assert.match(report, /- 意图：`intents\/APP-REG-I01\.md`/)
+  assert.match(report, /\| 3\. 资料填完后进入首页 \| \*\*没有结论\*\* \|/)
 })

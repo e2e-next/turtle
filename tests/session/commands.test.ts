@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { request as httpRequest } from 'node:http'
+import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -1751,4 +1752,74 @@ test('session report of a session that verified an intent writes acceptance.md f
   assert.match(report, /- 预期行为 2 没有结论/)
   assert.equal(none.data.acceptance, undefined)
   assert.equal(existsSync(join(plain.cwd, '.turtle', 'sessions', plain.id, 'acceptance.md')), false)
+})
+
+// ---- Review M1 of intent-acceptance: the paths it found untested
+
+/** An admin URL nothing answers at: a port that was free a moment ago */
+async function deadUrl(): Promise<string> {
+  const server = createNetServer()
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as { port: number }
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  return `http://127.0.0.1:${port}`
+}
+
+test('session open with a tunnel in turtle.config.ts that does not answer opens all the same, with no network; a request matcher then says the tunnel did not answer', async () => {
+  const cwd = project({ adminUrl: await deadUrl() })
+  const on = phone()
+
+  const { code, data } = await json(cwd, on, 'session', 'open')
+  const matcher = await json(cwd, on, 'expect', 'status', PHONE, '200')
+
+  assert.equal(code, 0)
+  assert.equal(sessionFile(cwd, data.sessionId).network, null)
+  assert.deepEqual([matcher.code, matcher.error.code], [2, 'CONFIG_INVALID'])
+  assert.match(matcher.error.message, /did not answer as the session opened/)
+})
+
+test('a session with no scenario closes with its tunnel gone', async () => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  const cwd = project({ adminUrl: own.adminUrl })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open')
+  assert.notEqual(sessionFile(cwd, data.sessionId).network, null)
+  await own.stop()
+
+  const closed = await json(cwd, on, 'session', 'close')
+
+  assert.equal(closed.code, 0)
+  assert.equal(closed.data.restored, undefined)
+  assert.notEqual(sessionFile(cwd, data.sessionId).closedAt, null)
+})
+
+test('a request matcher that fails keeps the seq of the request it read in the transcript; status that does not hold fails as json does; requests takes a whole number', async () => {
+  const { cwd, on, id } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+
+  const wrong = await json(cwd, on, 'expect', 'status', PHONE, '500')
+  const fraction = await json(cwd, on, 'expect', 'requests', PHONE, '1.5')
+
+  assert.deepEqual([wrong.code, wrong.error.code], [1, 'ASSERTION_FAILED'])
+  assert.equal(wrong.error.data.matcher, 'toHaveStatus')
+  assert.deepEqual([fraction.code, fraction.error.code], [2, 'USAGE'])
+  const [failed] = transcript(cwd, id).filter(({ op, ok }) => op === 'expect' && !ok)
+  assert.equal(failed!.expect!.seqs!.length, 1)
+})
+
+test("the requests sent before a verdict are the last behavior's too", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })
+  after(() => tunnel.deleteRule(PHONE))
+  await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+  const before = await turtle(cwd, on, 'expect', 'requests', PHONE, '1')
+
+  await turtle(cwd, on, 'verdict', '1', 'holds', 'sent once')
+  const afterVerdict = await turtle(cwd, on, 'expect', 'requests', PHONE, '0')
+
+  assert.equal(before.code, 0)
+  assert.equal(afterVerdict.code, 0)
 })

@@ -70,7 +70,7 @@ Three rules hold everywhere:
    - `npx turtle expect json POST:api.example.com/path '{"field":"value"}'`: check a network
      expectation of the md, with the key the scenario file writes. It reads the requests sent since
      the session opened and prints the line of code: copy it. In the case it reads those of the
-     step.
+     step, so a count, `expect requests`, can differ: check counts by running the case.
 5. **Write `tests/<id>.test.ts`** from the copied lines, as below.
 6. **Run it**: `npx turtle run --case <id> --stop-at-failure -s <session>`. When a step fails, the
    App stays on the screen where it failed: `npx turtle observe` shows what the step saw, and
@@ -470,7 +470,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 |---|---|---|---|
 | `AMBIGUOUS_LOCATOR` | 1 | A locator matched more than one visible element, for an action or a one-element matcher. `data` has the locator and the count | Narrow it (Locators). Never add `first()` just to get past it |
 | `STALE_REF` | 2 | The ref is not one of the last observe's, or with `--scope` it matches nothing now | Observe again and use the new refs |
-| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait` ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
+| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait` ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
@@ -483,7 +483,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `APP_NOT_RESPONDING` | 4 | The system's dialog that the App isn't responding (its buttons `aerr_close` and `aerr_wait`) was on the screen when the step ended: the App froze, or the device is too slow for it. The process may still be alive, and `logs.txt` may say nothing | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze to come. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
-| `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint |
+| `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: when it answers now, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
 | `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there | The author's: stop and report what `lint` printed |
@@ -599,8 +599,9 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
    - Check what it says: `expect` on the screen, `expect status|json|header|query|requests` on the
      requests, `expect --ai` only where no matcher can say it. A screenshot alone is no check.
    - Then `npx turtle verdict <n> holds|fails|unchecked "<reason>"`. Everything since the last
-     verdict is that behavior's evidence, and the request matchers after it read from there: check
-     a behavior's requests before its verdict.
+     verdict or finding is that behavior's evidence, and the request matchers after it read from
+     there: check a behavior's requests before its verdict, and record a finding only after the
+     verdict of the behavior you were on.
 3. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
    `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply.
 
@@ -619,7 +620,8 @@ The rules:
 - **`unchecked`** when the state the behavior needs could not be reached, no data or a flag that
   is off: say what was missing.
 - **Exploring**, read no code. After the calls that show what you found, record it with
-  `npx turtle finding "<title>"`.
+  `npx turtle finding "<title>"`. A finding, like a verdict, ends the evidence of what came before
+  it: in an intent's session, give the behavior you were on its verdict first.
 - Write no ts and no md while you verify. What deserves a regression case goes in your reply, for
   the person to decide.
 

@@ -30,7 +30,7 @@ import { acceptanceReport } from '../report/acceptance.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
-import { CaseNet, lastSeq, NetRequests, openNet, restoreRules } from '../net.ts'
+import { CaseNet, lastSeq, NetRequest, NetRequests, openNet, restoreRules } from '../net.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -777,7 +777,16 @@ async function expectRequest(
     )
   }
   const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
-  const target = args.matcher === 'requests' ? net.requests({ key }) : net.request(key)
+  // The seqs the matcher read last, passed or failed, rather than those of a read after it
+  let seqs: number[] = []
+  const target =
+    args.matcher === 'requests'
+      ? new NetRequests({ key }, async () => (seqs = await net.requests({ key }).read()))
+      : new NetRequest(key, async () => {
+          const exchange = await net.request(key).read()
+          seqs = exchange === null ? [] : [exchange.seq]
+          return exchange
+        })
   const on =
     args.matcher === 'requests'
       ? `net.requests(${literal({ key })})`
@@ -788,12 +797,11 @@ async function expectRequest(
     string,
     (...values: unknown[]) => Promise<void>
   >
-  await matchers[name]!(...values)
-  const seqs =
-    target instanceof NetRequests
-      ? await target.read()
-      : [(await target.read())?.seq].filter((seq) => seq !== undefined)
-  more.expect = { code, seqs }
+  try {
+    await matchers[name]!(...values)
+  } finally {
+    more.expect = { code, seqs }
+  }
   return { ...echo(code, undefined, []), data: { code, ambiguous: false, interrupted: [], seqs } }
 }
 
@@ -890,8 +898,9 @@ async function nextBehavior(session: Session, deps: Deps): Promise<void> {
   const { network } = session
   if (network === null) return
   const since = await lastSeq(network.adminUrl).catch(() => network.since)
+  // As session.json is now, as each call is a process of its own
   const now = findSession(deps.cwd, session.id, { closed: true })
-  saveSession(deps.cwd, { ...now, network: { ...network, since } })
+  saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, since } })
 }
 
 export interface VerdictParams {
