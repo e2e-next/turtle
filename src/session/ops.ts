@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
@@ -241,6 +242,8 @@ export interface OpenParams {
   /** A scenario file to apply before the App starts, with no md: an intent's verification takes
    *  one (intent-acceptance) */
   scenario?: string
+  /** The intent md the session verifies, relative to turtle.config.ts (intent-acceptance) */
+  intent?: string
   snapshot?: string
   attach?: boolean
 }
@@ -272,6 +275,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const { turtle } = config.metadata
   // Every call of the session loads the registry: one that does not load opens none
   await loadInterrupts(turtle.interrupts)
+  // Before anything starts: an intent that is no intent opens nothing
+  const read = params.intent === undefined ? undefined : readIntent(deps.cwd, params.intent)
+  const intent = read && {
+    file: params.intent!,
+    id: read.id,
+    behaviors: read.behaviors.map(({ n, text }) => ({ n, text })),
+  }
   if (params.scenario !== undefined && turtle.net === false) {
     throw new TurtleError(
       'CONFIG_INVALID',
@@ -339,6 +349,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     interrupts: turtle.interrupts ?? null,
     network,
     startedAt: ts,
+    ...(intent && { intent }),
   })
   appendLine(deps.cwd, {
     ts,

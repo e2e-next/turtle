@@ -79,6 +79,7 @@ interface SessionOptions {
   project?: string
   case?: string
   scenario?: string
+  intent?: string
   snapshot?: string
   attach?: boolean
   scope?: string
@@ -179,12 +180,13 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'session',
     summary:
-      'open [--project p] [--case id | --scenario file] [--snapshot name] [--attach] | list ' +
-      '| close [-s S] | report [-s S]',
+      'open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] ' +
+      '[--attach] | list | close [-s S] | report [-s S]',
     options: {
       project: { type: 'string' },
       case: { type: 'string' },
       scenario: { type: 'string' },
+      intent: { type: 'string' },
       snapshot: { type: 'string' },
       attach: { type: 'boolean' },
       ...SESSION,
@@ -197,12 +199,13 @@ const COMMANDS: readonly Command[] = [
         project,
         case: id,
         scenario,
+        intent,
         snapshot,
         attach,
       } = values as SessionOptions
       if (rest.length === 0) {
         if (action === 'open') {
-          return ops.open({ project, case: id, scenario, snapshot, attach }, deps)
+          return ops.open({ project, case: id, scenario, intent, snapshot, attach }, deps)
         }
         if (action === 'list') return ops.list(deps)
         if (action === 'close') return ops.close({ sessionId }, deps)

@@ -40,6 +40,9 @@ export interface Session {
   /** An agent.act's session (local-ai-core, design 5), which its executor acts through, with what
    *  the harness holds it to: none for a coding agent's */
   executor?: ExecutorState
+  /** The intent session open --intent read, its file as given: the behaviors a verdict names by
+   *  number, and an acceptance report lists (intent-acceptance) */
+  intent?: { file: string; id: string; behaviors: { n: number; text: string }[] }
 }
 
 /** What an executor's session may still do, kept in session.json as each call is a process */

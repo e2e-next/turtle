@@ -1577,3 +1577,57 @@ test('a request matcher in a session of a project with no tunnel is CONFIG_INVAL
 
   assert.deepEqual([none.code, none.error.code], [2, 'CONFIG_INVALID'])
 })
+
+// ---- Intents (intent-acceptance, step 3)
+
+const INTENT = [
+  '---',
+  'id: APP-REG-I01',
+  'priority: P0',
+  '---',
+  '## 预期行为',
+  '1. 号码格式不对时不能继续',
+  '2. 输入正确验证码后进入资料页',
+  '',
+].join('\n')
+
+test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+
+  const { code, data } = await json(
+    cwd,
+    on,
+    'session',
+    'open',
+    '--intent',
+    'intents/APP-REG-I01.md',
+  )
+
+  assert.equal(code, 0)
+  assert.deepEqual(sessionFile(cwd, data.sessionId).intent, {
+    file: 'intents/APP-REG-I01.md',
+    id: 'APP-REG-I01',
+    behaviors: [
+      { n: 1, text: '号码格式不对时不能继续' },
+      { n: 2, text: '输入正确验证码后进入资料页' },
+    ],
+  })
+  assert.deepEqual(transcript(cwd, data.sessionId)[0]?.args, { intent: 'intents/APP-REG-I01.md' })
+})
+
+test('session open --intent on an md that is no intent, or is not there, is CONFIG_INVALID naming the line, and opens nothing', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/BAD.md': '---\nid: BAD\n---\n## 预期行为\n2. b\n' })
+  const on = phone()
+
+  const bad = await json(cwd, on, 'session', 'open', '--intent', 'intents/BAD.md')
+  const missing = await json(cwd, on, 'session', 'open', '--intent', 'intents/NONE.md')
+
+  assert.deepEqual([bad.code, bad.error.code], [2, 'CONFIG_INVALID'])
+  assert.match(bad.error.message, /^intents\/BAD\.md:5: behavior 2 comes first/)
+  assert.deepEqual([missing.code, missing.error.code], [2, 'CONFIG_INVALID'])
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+})
