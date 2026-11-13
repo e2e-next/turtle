@@ -12,7 +12,7 @@ import { EXIT_CODES } from '../src/errors.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
-/** The ten sections of A§6.12, in order */
+/** The sections of A§6.12, in order */
 const SECTIONS = [
   'What turtle is',
   'Translating a case',
@@ -22,6 +22,7 @@ const SECTIONS = [
   'Errors',
   'Triage',
   'Reviewing a run',
+  'Verifying an intent',
   'Never',
   'Writing a case md',
   'Interrupts',
@@ -123,6 +124,10 @@ test('Commands names the commands of this version, and run takes --project', () 
     /^npx turtle sync --check \| --accept/m,
     /^npx turtle triage .*--last/m,
     /^npx turtle session open .*--case/m,
+    /^npx turtle session open .*--scenario .*--intent/m,
+    /^npx turtle expect .*<status|json|header|query|requests>/m,
+    /^npx turtle verdict /m,
+    /^npx turtle finding /m,
     /^npx turtle run --case <id> .*--project/m,
   ]) {
     assert.match(commands, usage)

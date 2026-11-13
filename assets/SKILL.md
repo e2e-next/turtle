@@ -67,8 +67,10 @@ Three rules hold everywhere:
      screen.
    - `npx turtle expect text e4 "Settings"`: check each thing the step's expectation names. It
      prints the assertion as a line of code: copy it.
-   - The session has no network command: write the network assertions from the md and the keys of
-     the scenario file, and check them by running the case.
+   - `npx turtle expect json POST:api.example.com/path '{"field":"value"}'`: check a network
+     expectation of the md, with the key the scenario file writes. It reads the requests sent since
+     the session opened and prints the line of code: copy it. In the case it reads those of the
+     step.
 5. **Write `tests/<id>.test.ts`** from the copied lines, as below.
 6. **Run it**: `npx turtle run --case <id> --stop-at-failure -s <session>`. When a step fails, the
    App stays on the screen where it failed: `npx turtle observe` shows what the step saw, and
@@ -382,10 +384,11 @@ npx turtle doctor                                   whether turtle can work here
 npx turtle lint [paths]                             check the case md files, all of cases/ without paths
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
 
-npx turtle session open [--project p] [--case id] [--snapshot name] [--attach]
+npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
 npx turtle session list
 npx turtle session close [-s S]
-npx turtle session report [-s S]                    duration, calls, whether the first whole run passed
+npx turtle session report [-s S]                    duration, calls, whether the first whole run passed; acceptance.md
+                                                    for a session with an intent or findings
 
 npx turtle observe [-s S] [--scope eN] [--screenshot path] [--full]
 npx turtle act [-s S] tap <ref>
@@ -399,8 +402,13 @@ npx turtle expect [-s S] <matcher> <ref> [expected] [--attribute name]
     matchers: visible hidden text containText value count enabled disabled checked selected
               focused attribute; text, containText, value and count take the expected value,
               attribute takes it with --attribute <name>
+npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name]
+    the requests the App sent, as a case's net matchers check them: status takes the status, json
+    and query JSON, header the value with --header <name>, requests how many
 npx turtle expect [-s S] --ai <question>             the judge's verdict on the screen now
 npx turtle screenshot [-s S] [--scope eN] [-o path]
+npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason>    behavior n of the session's intent
+npx turtle finding [-s S] <title>                    what an exploration found
 
 npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
 npx turtle run --tags a,b | --all [--project p] [--evidence all|failures]
@@ -560,6 +568,61 @@ cases: <n>, ok <n>, with problems <n>
   element than the one the md means. **screen-disagrees**: the screenshot is not what the md
   expects, though the run passed. **ai-doubtful**: a verdict or an act you would not stand by.
 
+## Verifying an intent
+
+When the person asks you to verify an intent, a developer's acceptance of a feature or a QA
+exploration, there is no md and no ts. You check the App against `intents/<id>.md`, a high-level
+case, in a session; turtle writes the report from what the session did. An intent:
+
+```md
+---
+id: APP-REG-I01
+priority: P0
+source: PRD §3.2
+---
+## 场景
+新用户用手机号注册。
+
+## 预期行为
+1. 号码格式不对时不能继续
+2. 输入正确验证码后进入资料页
+```
+
+The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, mean the same.
+
+1. **Open the session on it**: `npx turtle session open --intent intents/<id>.md`, with
+   `--scenario scenarios/<file>` for the state the behaviors need and `--snapshot <name>` for a
+   login. `session close` puts the scenario's rules back.
+2. **One behavior at a time, in order**:
+   - Get to where it shows by the user's path, as the intent or the requirement it cites describes
+     it: `observe`, `act`.
+   - Check what it says: `expect` on the screen, `expect status|json|header|query|requests` on the
+     requests, `expect --ai` only where no matcher can say it. A screenshot alone is no check.
+   - Then `npx turtle verdict <n> holds|fails|unchecked "<reason>"`. Everything since the last
+     verdict is that behavior's evidence, and the request matchers after it read from there: check
+     a behavior's requests before its verdict.
+3. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
+   `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply.
+
+The rules:
+
+- **What should happen comes from the intent**, and the requirement it cites: never from the
+  screen, never from the App's code. Code may tell you how to reach a screen or what data to set
+  up. What the App does that the intent does not say is a finding, or a question for the person,
+  not a verdict.
+- **`holds` takes a check that passed** and shows the behavior. turtle points out a `holds` with
+  none.
+- **No detours.** Take the user's path. When it does not work, the verdict is `fails`, even when
+  another way reaches the screen. `act deeplink` and `act launch` are for the intent's own entry, a
+  push or a link, or to start over; the report lists each under its behavior, and points out one
+  after a check that failed.
+- **`unchecked`** when the state the behavior needs could not be reached, no data or a flag that
+  is off: say what was missing.
+- **Exploring**, read no code. After the calls that show what you found, record it with
+  `npx turtle finding "<title>"`.
+- Write no ts and no md while you verify. What deserves a regression case goes in your reply, for
+  the person to decide.
+
 ## Never
 
 - Edit the md to match the screen, or to make a translation easier. The author decides; your
@@ -569,7 +632,8 @@ cases: <n>, ok <n>, with problems <n>
 - Change a test so that a change to the App passes. A test changes along with its md.
 - Write or edit the lock line, `// turtle-lock: …`: `sync --accept` does.
 - Apply, remove or change tunnel rules yourself, `npx tunnel apply` or `rm`, or its mode or
-  session: `session open --case` and `run` apply the md's scenario and put the rules back.
+  session: `session open --case` and `run` apply the md's scenario, `session open --scenario` the
+  one you name, and put the rules back.
 - Drive the device with anything but turtle while translating: no `adb shell input`, no other UI
   automation tool, no taps at coordinates. A case cannot do what the session did that way, and a
   second UI automation tool takes the device's UiAutomation from turtle.
