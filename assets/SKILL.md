@@ -15,7 +15,10 @@ a developer, writes a case in natural language in `cases/<id>.md`. You translate
 `tests/<id>.test.ts`, working against the App on a live device. `turtle run` then runs that code
 with no model involved, as often as anyone likes.
 
-Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`.
+Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`. Opened in
+another repository, the App's own say, find the cases repository first, the one with
+`turtle.config.ts`, `cases/` and `intents/`: ask the person when you do not know where it is,
+and run each command there, `cd <cases repository> && npx turtle …`.
 
 ```
 turtle.config.ts     the config, which is also the Playwright config: the project, its device and App,
