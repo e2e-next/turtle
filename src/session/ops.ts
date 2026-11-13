@@ -26,6 +26,7 @@ import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
 import type { Direction, Screen, ViewNode } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
+import { acceptanceReport } from '../report/acceptance.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -142,7 +143,7 @@ async function call(
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
-  more: Pick<Line, 'started' | 'act' | 'expect' | 'verdict' | 'finding'> = {},
+  more: Pick<Line, 'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding'> = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
@@ -451,59 +452,70 @@ export interface ObserveParams {
  *  screen whose outline the last observe sent is `unchanged`, and its outline not sent again: its
  *  refs are, which spares an agent that reads them alone a second call */
 export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Promise<Output> {
-  return call(deps, sessionId, 'observe', args, async (session, device) => {
-    const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
-    const { screen, hook } = await device()
-    let tree: ViewNode[]
-    let node: ViewNode | undefined
-    if (scope === undefined) {
-      tree = await screen.viewTree()
-    } else {
-      ;[node] = await rebuild(screen, scope.locator).nodes()
-      // The tree nodes() matched in, after any interrupt
-      tree = hook.lastTree!
-      if (node === undefined) {
-        throw new TurtleError('STALE_REF', `${args.scope} matches nothing on the screen now`, {
-          hint: `turtle observe -s ${session.id} reads the screen again`,
-          data: { ref: args.scope },
-        })
+  const more: Pick<Line, 'screenshot'> = {}
+  return call(
+    deps,
+    sessionId,
+    'observe',
+    args,
+    async (session, device) => {
+      const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
+      const { screen, hook } = await device()
+      let tree: ViewNode[]
+      let node: ViewNode | undefined
+      if (scope === undefined) {
+        tree = await screen.viewTree()
+      } else {
+        ;[node] = await rebuild(screen, scope.locator).nodes()
+        // The tree nodes() matched in, after any interrupt
+        tree = hook.lastTree!
+        if (node === undefined) {
+          throw new TurtleError('STALE_REF', `${args.scope} matches nothing on the screen now`, {
+            hint: `turtle observe -s ${session.id} reads the screen again`,
+            data: { ref: args.scope },
+          })
+        }
       }
-    }
-    // An executor's session reaches by its place what nothing else locates: agent.act is for that
-    const positional = session.executor !== undefined
-    const { outline: text, refs, hash } = outline(tree, node, { positional })
-    const unchanged = hash === session.hash && !args.full
-    const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
-    // Before the refs and the hash change: an observe that fails, which the agent saw nothing of,
-    // leaves them the last one's
-    if (screenshot !== null) await screen.screenshot({ path: screenshot })
-    writeRefs(deps.cwd, session.id, refs)
-    // As session.json is now: an executor's act may have counted itself in it meanwhile
-    saveSession(deps.cwd, { ...findSession(deps.cwd, session.id, { closed: true }), hash })
-    const interrupted = [...hook.handled]
-    // An empty outline, the same screen again or not, is mostly a screen on its way to the next
-    const lines = [
-      text === ''
-        ? 'empty: nothing to list, the screen may be changing: observe again'
-        : unchanged
-          ? 'unchanged: the screen is as the last observe saw it'
-          : text,
-      ...seen(interrupted),
-      ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
-      `hash: ${hash}`,
-    ]
-    return {
-      data: {
-        hash,
-        unchanged,
-        interrupted,
-        ...(!unchanged && { outline: text }),
-        refs,
-        screenshot,
-      },
-      text: `${lines.join('\n')}\n`,
-    }
-  })
+      // An executor's session reaches by its place what nothing else locates: agent.act is for that
+      const positional = session.executor !== undefined
+      const { outline: text, refs, hash } = outline(tree, node, { positional })
+      const unchanged = hash === session.hash && !args.full
+      const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
+      // Before the refs and the hash change: an observe that fails, which the agent saw nothing of,
+      // leaves them the last one's
+      if (screenshot !== null) {
+        await screen.screenshot({ path: screenshot })
+        more.screenshot = screenshot
+      }
+      writeRefs(deps.cwd, session.id, refs)
+      // As session.json is now: an executor's act may have counted itself in it meanwhile
+      saveSession(deps.cwd, { ...findSession(deps.cwd, session.id, { closed: true }), hash })
+      const interrupted = [...hook.handled]
+      // An empty outline, the same screen again or not, is mostly a screen on its way to the next
+      const lines = [
+        text === ''
+          ? 'empty: nothing to list, the screen may be changing: observe again'
+          : unchanged
+            ? 'unchanged: the screen is as the last observe saw it'
+            : text,
+        ...seen(interrupted),
+        ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
+        `hash: ${hash}`,
+      ]
+      return {
+        data: {
+          hash,
+          unchanged,
+          interrupted,
+          ...(!unchanged && { outline: text }),
+          refs,
+          screenshot,
+        },
+        text: `${lines.join('\n')}\n`,
+      }
+    },
+    more,
+  )
 }
 
 /** What act and expect end with: the line of code, whether its locator needs nth() to pick its
@@ -839,22 +851,32 @@ export interface ScreenshotParams {
 
 /** screenshot: the screen, or the element a ref locates, to `output`, or into the session */
 export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps): Promise<Output> {
-  return call(deps, sessionId, 'screenshot', args, async (session, device) => {
-    const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
-    const path = resolve(
-      deps.cwd,
-      args.output ?? join(sessionDir(deps.cwd, session.id), `screenshot-${Date.now()}.png`),
-    )
-    const { screen } = await device()
-    if (scope === undefined) {
-      await screen.screenshot({ path })
-    } else {
-      const png = await rebuild(screen, scope.locator).screenshot()
-      mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, png)
-    }
-    return { data: { path }, text: `${path}\n` }
-  })
+  const more: Pick<Line, 'screenshot'> = {}
+  return call(
+    deps,
+    sessionId,
+    'screenshot',
+    args,
+    async (session, device) => {
+      const scope = args.scope === undefined ? undefined : readRef(deps.cwd, session.id, args.scope)
+      const path = resolve(
+        deps.cwd,
+        args.output ?? join(sessionDir(deps.cwd, session.id), `screenshot-${Date.now()}.png`),
+      )
+      const { screen } = await device()
+      if (scope === undefined) {
+        await screen.screenshot({ path })
+      } else {
+        const png = await rebuild(screen, scope.locator).screenshot()
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, png)
+      }
+      // Once it is there: an acceptance report shows it as evidence
+      more.screenshot = path
+      return { data: { path }, text: `${path}\n` }
+    },
+    more,
+  )
 }
 
 /** What a behavior of an intent comes to: it holds, it does not, or it could not be checked */
@@ -1012,7 +1034,18 @@ export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps
     `calls: ${calls.join(', ')}`,
     `first whole run (without --to-step): ${firstRun}`,
   ]
-  return { data: { sessionId: session.id, ...summary }, text: `${lines.join('\n')}\n` }
+  // A session that verified an intent, or explored, has its acceptance written from the transcript
+  const accepted = acceptanceReport(session, readTranscript(cwd, session.id), cwd)
+  if (accepted === null) {
+    return { data: { sessionId: session.id, ...summary }, text: `${lines.join('\n')}\n` }
+  }
+  const acceptance = join(sessionDir(cwd, session.id), 'acceptance.md')
+  writeFileSync(acceptance, accepted)
+  lines.push(`acceptance: ${acceptance}`)
+  return {
+    data: { sessionId: session.id, ...summary, acceptance },
+    text: `${lines.join('\n')}\n`,
+  }
 }
 
 /** turtle run -s S: the run, as `run` makes it with `launch`, recorded in the session's

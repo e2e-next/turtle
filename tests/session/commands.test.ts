@@ -1719,3 +1719,36 @@ test("the requests sent before a verdict or a finding are the last behavior's: t
   assert.equal(afterFinding.code, 0)
   assert.equal(next.code, 0)
 })
+
+// ---- The acceptance report (intent-acceptance, step 5)
+
+test('session report of a session that verified an intent writes acceptance.md from its transcript, and says where; one with no intent and no finding writes none', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const id = data.sessionId
+  await turtle(cwd, on, 'observe')
+  await turtle(cwd, on, 'expect', 'visible', TITLE)
+  await turtle(cwd, on, 'screenshot')
+  await turtle(cwd, on, 'verdict', '1', 'holds', 'the title is shown')
+  await turtle(cwd, on, 'session', 'close')
+
+  const reported = await json(cwd, on, 'session', 'report', '-s', id)
+  const plain = await opened()
+  const none = await json(plain.cwd, plain.on, 'session', 'report')
+
+  const file = join(cwd, '.turtle', 'sessions', id, 'acceptance.md')
+  assert.equal(reported.data.acceptance, file)
+  const report = readFileSync(file, 'utf8')
+  assert.match(report, /^# 验收：APP-REG-I01\n/)
+  assert.match(report, /\| 1\. 号码格式不对时不能继续 \| 成立 \| the title is shown \|/)
+  assert.match(
+    report,
+    /- #3 `await expect\(screen\.getByTestId\('heading_text'\)\)\.toBeVisible\(\)`：通过/,
+  )
+  assert.match(report, /- #4 截图 `\.turtle\/sessions\/[0-9a-f]{6}\/screenshot-\d+\.png`/)
+  assert.match(report, /- 预期行为 2 没有结论/)
+  assert.equal(none.data.acceptance, undefined)
+  assert.equal(existsSync(join(plain.cwd, '.turtle', 'sessions', plain.id, 'acceptance.md')), false)
+})

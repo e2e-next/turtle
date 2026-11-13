@@ -1,0 +1,160 @@
+// acceptance.md from a session and its transcript (intent-acceptance, step 5)
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { acceptanceReport } from '../../src/report/acceptance.ts'
+import type { Session } from '../../src/session/state.ts'
+import type { Line } from '../../src/session/transcript.ts'
+
+const CWD = '/p'
+
+const SESSION: Session = {
+  id: 'abc123',
+  project: 'android-emu',
+  device: { id: 'Pixel_8_API_35', platform: 'android', type: 'emulator', serial: 'emulator-5554' },
+  app: { bundleId: 'com.example.app', launchActivity: '.Login', snapshots: '/p/.turtle/snapshots' },
+  interrupts: null,
+  network: {
+    adminUrl: 'http://127.0.0.1:8001',
+    scenario: 'scenarios/reg.json',
+    touched: {},
+    since: 0,
+  },
+  startedAt: '2026-11-13T00:00:00.000Z',
+  hash: null,
+  closedAt: '2026-11-13T00:10:00.000Z',
+  intent: {
+    file: 'intents/APP-REG-I01.md',
+    id: 'APP-REG-I01',
+    behaviors: [
+      { n: 1, text: '号码格式不对时不能继续' },
+      { n: 2, text: '输入正确验证码后进入资料页' },
+      { n: 3, text: '资料填完后进入首页' },
+    ],
+  },
+}
+
+let ts = 0
+/** A transcript line: ok, unless `failed` gives its error code */
+function line(op: string, more: Partial<Line> = {}, failed?: Line['code']): Line {
+  ts += 1
+  return {
+    ts: `2026-11-13T00:00:${String(ts).padStart(2, '0')}.000Z`,
+    session: 'abc123',
+    op,
+    args: {},
+    ok: failed === undefined,
+    code: failed ?? null,
+    ms: 10,
+    treeHash: null,
+    interrupts: [],
+    ...more,
+  }
+}
+
+const act = (code: string, action = 'tap') => line('act', { act: { action, code } })
+const check = (code: string, failed?: Line['code'], more: Partial<Line['expect']> = {}) =>
+  line('expect', { expect: { code, ...more } }, failed)
+const verdict = (n: number, result: 'holds' | 'fails' | 'unchecked', reason: string) =>
+  line('verdict', { verdict: { n, result, reason } })
+
+test('each behavior has its verdict, its reason and its evidence, the calls since the verdict before, with their numbers in the transcript; observes are counted, screenshots and verdicts of the judge and requests shown', () => {
+  const lines = [
+    line('open'),
+    line('observe'),
+    act("await screen.getByTestId('phone').fill('12')", 'fill'),
+    check("await expect(screen.getByTestId('next')).toBeDisabled()"),
+    line('screenshot', { screenshot: '/p/.turtle/sessions/abc123/screenshot-1.png' }),
+    verdict(1, 'holds', 'Next stays disabled'),
+    line('observe'),
+    line('observe'),
+    check(
+      "await expect(net.request('POST:/auth/verify')).toHaveJson({ code: '123456' })",
+      undefined,
+      {
+        seqs: [41],
+      },
+    ),
+    check("await expect.ai('the profile page is shown')", undefined, {
+      taskDir: '/p/.turtle/sessions/abc123/ai-1',
+    }),
+    verdict(2, 'holds', 'verified and on the profile page'),
+    line('close'),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(report, /^# 验收：APP-REG-I01\n/)
+  assert.match(report, /\| 1\. 号码格式不对时不能继续 \| 成立 \| Next stays disabled \|/)
+  assert.match(report, /\| 3\. 资料填完后进入首页 \| \*\*没有结论\*\* \| {2}\|/)
+  assert.match(
+    report,
+    /## 1\. 号码格式不对时不能继续：成立\n\n理由：Next stays disabled\n\n- #3 `await screen\.getByTestId\('phone'\)\.fill\('12'\)`\n- #4 `await expect\(screen\.getByTestId\('next'\)\)\.toBeDisabled\(\)`：通过\n- #5 截图 `\.turtle\/sessions\/abc123\/screenshot-1\.png`\n- 读屏 1 次\n/,
+  )
+  assert.match(report, /- #9 .*toHaveJson.*：通过；请求 seq 41/)
+  assert.match(report, /- #10 .*expect\.ai.*：通过；裁决 `\.turtle\/sessions\/abc123\/ai-1`/)
+  assert.match(report, /- 读屏 2 次/)
+  assert.match(report, /## 提醒\n\n- 预期行为 3 没有结论\n$/)
+})
+
+test('turtle points out holds with no check that passed, and holds after a check failed and a deeplink or launch jumped to an entry; a fails verdict, or holds with a passing check and no detour, it leaves alone', () => {
+  const lines = [
+    line('open'),
+    act("await screen.getByTestId('phone').fill('12')", 'fill'),
+    verdict(1, 'holds', 'looked right'),
+    check("await expect(screen.getByText('Verify')).toBeVisible()", 'ASSERTION_FAILED'),
+    act("await app.deeplink('app://profile')", 'deeplink'),
+    check("await expect(screen.getByText('About you')).toBeVisible()"),
+    verdict(2, 'holds', 'profile page shown'),
+    check("await expect(screen.getByText('Home')).toBeVisible()", 'ASSERTION_FAILED'),
+    act("await app.launch({ snapshot: 'in' })", 'launch'),
+    verdict(3, 'fails', 'home did not show'),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(report, /- 预期行为 1 判了成立，但证据里没有一条通过的检查/)
+  assert.match(
+    report,
+    /- 预期行为 2 判了成立，但证据里先有检查失败，后面又用了 deeplink 或 launch：可能绕路/,
+  )
+  assert.doesNotMatch(report, /预期行为 3 判了/)
+  assert.match(report, /- 入口：#5 `await app\.deeplink\('app:\/\/profile'\)`/)
+  assert.match(report, /- #4 .*toBeVisible\(\)`：失败（ASSERTION_FAILED）/)
+})
+
+test('a verdict given twice counts the last one, and says what came before it; calls after the last verdict are pointed out', () => {
+  const lines = [
+    line('open'),
+    check("await expect(screen.getByText('A')).toBeVisible()", 'ASSERTION_FAILED'),
+    verdict(1, 'fails', 'not there'),
+    check("await expect(screen.getByText('A')).toBeVisible()"),
+    verdict(1, 'holds', 'there after a wait'),
+    act("await screen.getByText('B').tap()"),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(
+    report,
+    /## 1\. 号码格式不对时不能继续：成立\n\n理由：there after a wait\n\n之前的结论：不成立（#3）\n/,
+  )
+  assert.match(report, /- 最后一条结论或发现之后还有 1 个调用，没有归到任何一条/)
+})
+
+test('findings come under their own heading with their evidence; a session with neither an intent nor a finding has no report', () => {
+  const plain: Session = { ...SESSION, intent: undefined }
+  const lines = [
+    line('open'),
+    act("await screen.getByText('Tab Three').tap()"),
+    line('finding', { finding: { title: 'the badge stays after the chat is read' } }),
+  ]
+
+  const report = acceptanceReport(plain, lines, CWD)!
+
+  assert.match(report, /^# 验收：会话 abc123\n/)
+  assert.match(
+    report,
+    /## 发现\n\n### F1\. the badge stays after the chat is read\n\n- #2 `await screen\.getByText\('Tab Three'\)\.tap\(\)`\n/,
+  )
+  assert.equal(acceptanceReport(plain, [line('open'), act('await x')], CWD), null)
+})
