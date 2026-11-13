@@ -31,6 +31,17 @@ export interface Line {
   /** An act's, structured, as agent.act's replay cache keeps it: the action, the ref's locator, as
    *  observe's refs have it, and the line of code it echoed */
   act?: ActLine
+  /** An expect's, passed or failed: the line of code it checks, the judge's task directory of one
+   *  with --ai, the seqs of the requests a network matcher read. An intent's acceptance report
+   *  shows it as evidence (intent-acceptance) */
+  expect?: ExpectLine
+}
+
+/** What an expect checked, as the transcript keeps it */
+export interface ExpectLine {
+  code: string
+  taskDir?: string
+  seqs?: number[]
 }
 
 /** What an act did, as the transcript keeps it */
@@ -47,7 +58,21 @@ export interface ActLine {
 const file = (cwd: string, id: string) => join(sessionDir(cwd, id), 'transcript.jsonl')
 
 export function appendLine(cwd: string, line: Line): void {
-  const { ts, session, op, args, ok, code, ms, treeHash, interrupts, runDir, started, act } = line
+  const {
+    ts,
+    session,
+    op,
+    args,
+    ok,
+    code,
+    ms,
+    treeHash,
+    interrupts,
+    runDir,
+    started,
+    act,
+    expect,
+  } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
     ts,
@@ -62,6 +87,7 @@ export function appendLine(cwd: string, line: Line): void {
     runDir,
     started,
     act,
+    expect,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

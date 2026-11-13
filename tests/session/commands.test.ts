@@ -12,6 +12,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -326,11 +327,14 @@ test("session open --case applies the scenario of the case's md before the App s
   assert.deepEqual((await tunnel.listRules(LIKES))[0]?.json_response, { count: 7 })
   const id = data.sessionId
   assert.deepEqual(data.network, { scenario: 'scenarios/list-two.scenario.json', rules: [LIKES] })
-  assert.deepEqual(sessionFile(cwd, id).network, {
+  const { since, ...network } = sessionFile(cwd, id).network!
+  assert.deepEqual(network, {
     adminUrl: tunnel.adminUrl,
     scenario: 'scenarios/list-two.scenario.json',
     touched: { [LIKES]: null },
   })
+  // Where its network matchers start: tunnel's log as the session opened
+  assert.equal(typeof since, 'number')
   assert.deepEqual(transcript(cwd, id)[0]?.args, { case: 'DEMO-NET' })
 
   const closed = await json(cwd, on, 'session', 'close')
@@ -363,7 +367,7 @@ test('session open --case says what it applied; session close says it put it bac
   assert.deepEqual(await tunnel.listRules(), [])
 })
 
-test('session open --case of an md without network: opens as ever, and touches no rule', async () => {
+test('session open --case of an md without network: opens as ever, and touches no rule; the session keeps the tunnel, for its network matchers', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
   write(cwd, { 'cases/DEMO-001.md': md('DEMO-001') })
   const on = phone()
@@ -372,7 +376,9 @@ test('session open --case of an md without network: opens as ever, and touches n
 
   assert.equal(code, 0)
   assert.equal(data.network, undefined)
-  assert.equal(sessionFile(cwd, data.sessionId).network, null)
+  const { since, ...network } = sessionFile(cwd, data.sessionId).network!
+  assert.deepEqual(network, { adminUrl: tunnel.adminUrl, scenario: null, touched: {} })
+  assert.equal(typeof since, 'number')
   assert.deepEqual(await tunnel.listRules(), [])
   assert.deepEqual((await json(cwd, on, 'session', 'close')).data, {
     sessionId: data.sessionId,
@@ -1453,4 +1459,121 @@ test('closeExecutor closes the session as turtle does, its transcript ending in 
   assert.equal(closed.executor?.stopped, 'budget')
   assert.equal(transcript(cwd, id).at(-1)?.op, 'close')
   assert.equal((await json(cwd, on, 'observe', '-s', id)).error.code, 'SESSION_NOT_FOUND')
+})
+
+// ---- The requests a session checks (intent-acceptance, step 2)
+
+const PHONE = 'POST:api.example.test/auth/phone'
+const ITEMS = 'GET:api.example.test/items'
+
+/** A request from the App, through tunnel's proxy port, which answers it by the rule its key has */
+function send(method: string, path: string, body?: unknown): Promise<number> {
+  const payload = body === undefined ? undefined : JSON.stringify(body)
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: tunnel.proxyPort,
+        method,
+        path: `http://api.example.test${path}`,
+        headers: {
+          host: 'api.example.test',
+          ...(payload !== undefined && { 'content-type': 'application/json' }),
+        },
+        agent: false,
+      },
+      (res) => {
+        res.resume()
+        res.on('end', () => resolve(res.statusCode ?? 0))
+      },
+    )
+    req.on('error', reject)
+    req.end(payload)
+  })
+}
+
+/** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */
+async function requestsSession() {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })
+  await tunnel.setRule({ key: ITEMS, mode: 'json', json_response: { items: [] } })
+  // Before the session: none of its matchers sees it
+  await send('POST', '/auth/phone', { phone: '+10000000000' })
+  const { data } = await json(cwd, on, 'session', 'open')
+  after(async () => {
+    await tunnel.deleteRule(PHONE)
+    await tunnel.deleteRule(ITEMS)
+  })
+  return { cwd, on, id: data.sessionId as string }
+}
+
+test('a session checks the requests sent since it opened with the network matchers of a case, and echoes the line of code that makes the same check', async () => {
+  const { cwd, on, id } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+  await send('GET', '/items?tab=all')
+  const drivers = on.state.drivers.length
+
+  const body = await turtle(cwd, on, 'expect', 'json', PHONE, '{"phone":"+15550100"}')
+  const status = await turtle(cwd, on, 'expect', 'status', PHONE, '200')
+  const header = await turtle(
+    cwd,
+    on,
+    'expect',
+    'header',
+    PHONE,
+    'application/json',
+    '--header',
+    'content-type',
+  )
+  const query = await turtle(cwd, on, 'expect', 'query', ITEMS, '{"tab":"all"}')
+  const count = await turtle(cwd, on, 'expect', 'requests', PHONE, '1')
+
+  assert.deepEqual(
+    [body, status, header, query, count].map(({ code, out }) => [code, out]),
+    [
+      [0, `await expect(net.request('${PHONE}')).toHaveJson({ phone: '+15550100' })\n`],
+      [0, `await expect(net.request('${PHONE}')).toHaveStatus(200)\n`],
+      [
+        0,
+        `await expect(net.request('${PHONE}')).toHaveHeader('content-type', 'application/json')\n`,
+      ],
+      [0, `await expect(net.request('${ITEMS}')).toHaveQuery({ tab: 'all' })\n`],
+      [0, `await expect(net.requests({ key: '${PHONE}' })).toHaveLength(1)\n`],
+    ],
+  )
+  const lines = transcript(cwd, id).filter(({ op }) => op === 'expect')
+  assert.equal(lines.length, 5)
+  assert.match(lines[0]!.expect!.code, /toHaveJson/)
+  assert.equal(lines[0]!.expect!.seqs!.length, 1)
+  // No device for a request: the call reached none
+  assert.deepEqual(
+    lines.map(({ interrupts }) => interrupts),
+    [null, null, null, null, null],
+  )
+  assert.equal(on.state.drivers.length, drivers)
+})
+
+test("a request matcher that does not hold fails as a case's does, ASSERTION_FAILED with what it read; one given what is no JSON, or no request key, is USAGE", async () => {
+  const { cwd, on } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+
+  const wrong = await json(cwd, on, 'expect', 'json', PHONE, '{"phone":"+19999999999"}')
+  const notJson = await json(cwd, on, 'expect', 'json', PHONE, '{phone')
+  const notKey = await json(cwd, on, 'expect', 'status', 'e4', '200')
+
+  assert.deepEqual([wrong.code, wrong.error.code], [1, 'ASSERTION_FAILED'])
+  assert.equal(wrong.error.data.matcher, 'toHaveJson')
+  assert.equal(wrong.error.data.locator, `net.request('${PHONE}')`)
+  assert.deepEqual([notJson.code, notJson.error.code], [2, 'USAGE'])
+  assert.deepEqual([notKey.code, notKey.error.code], [2, 'USAGE'])
+  assert.match(notKey.error.message, /request key/)
+})
+
+test('a request matcher in a session of a project with no tunnel is CONFIG_INVALID', async () => {
+  const { cwd, on } = await opened()
+
+  const none = await json(cwd, on, 'expect', 'status', PHONE, '200')
+
+  assert.deepEqual([none.code, none.error.code], [2, 'CONFIG_INVALID'])
 })

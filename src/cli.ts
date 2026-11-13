@@ -85,6 +85,7 @@ interface SessionOptions {
   screenshot?: string
   full?: boolean
   attribute?: string
+  header?: string
   ai?: string
   output?: string
 }
@@ -243,9 +244,16 @@ const COMMANDS: readonly Command[] = [
     name: 'expect',
     summary:
       '[-s S] <matcher> <ref> [expected] [--attribute name]: visible, hidden, text, containText, ' +
-      'value, count, enabled, disabled, checked, selected, focused, attribute; or [-s S] --ai ' +
-      '"question": the judge\'s verdict on the screen now',
-    options: { ...SESSION, attribute: { type: 'string' }, ai: { type: 'string' } },
+      'value, count, enabled, disabled, checked, selected, focused, attribute; or [-s S] ' +
+      '<status|json|header|query|requests> <METHOD:host/path> <expected> [--header name]: the ' +
+      'requests sent since the session opened, or since its last verdict or finding; or [-s S] ' +
+      '--ai "question": the judge\'s verdict on the screen now',
+    options: {
+      ...SESSION,
+      attribute: { type: 'string' },
+      header: { type: 'string' },
+      ai: { type: 'string' },
+    },
     takesArgs: true,
     run: async (values, { deps, args: [matcher, ref, expected, ...rest] }) => {
       if (rest.length > 0) {
@@ -253,8 +261,11 @@ const COMMANDS: readonly Command[] = [
           hint: USAGE_HINT,
         })
       }
-      const { session: sessionId, attribute, ai } = values as SessionOptions
-      return (await sessionOps()).expect({ sessionId, matcher, ref, expected, attribute, ai }, deps)
+      const { session: sessionId, attribute, header, ai } = values as SessionOptions
+      return (await sessionOps()).expect(
+        { sessionId, matcher, ref, expected, attribute, header, ai },
+        deps,
+      )
     },
   },
   {

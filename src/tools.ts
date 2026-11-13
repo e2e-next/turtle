@@ -65,7 +65,8 @@ export const TOOLS: readonly Tool[] = [
   },
   {
     name: 'expect',
-    description: 'Check one assertion on the screen and echo the turtle code line it equals.',
+    description:
+      'Check one assertion on the screen, or on a request the App sent, and echo the turtle code line it equals.',
     parameters: {
       type: 'object',
       properties: {
@@ -85,14 +86,25 @@ export const TOOLS: readonly Tool[] = [
             'selected',
             'focused',
             'attribute',
+            'status',
+            'json',
+            'header',
+            'query',
+            'requests',
           ],
         },
-        ref,
+        ref: {
+          type: 'string',
+          description:
+            'An eN ref from the last observe; for status, json, header, query and requests, a request key, METHOD:host/path',
+        },
         expected: {
           type: ['string', 'integer'],
-          description: 'What text, containText, value, count and attribute compare with',
+          description:
+            'What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests',
         },
         attribute: { type: 'string', description: 'The name of the attribute to read' },
+        header: { type: 'string', description: 'The name of the header the header matcher reads' },
         ai: { type: 'string', description: 'The question for expect.ai' },
       },
       required: ['sessionId', 'matcher'],

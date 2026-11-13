@@ -19,9 +19,18 @@ export interface Session {
    *  here, since loading the config loads Playwright, which alone takes much of a call's budget */
   app: AppTarget
   interrupts: string | null
-  /** The scenario of the case it opened on, as network: names it, applied on the tunnel, and the
-   *  rules it changed as they were: what session close puts back. null without one */
-  network: { adminUrl: string; scenario: string; touched: Touched } | null
+  /** The tunnel turtle.config.ts names, as the session opened: the scenario applied on it, of the
+   *  case it opened on or the file --scenario named, null for none, and the rules it changed as
+   *  they were, which session close puts back; `since`, the last seq of tunnel's log where the
+   *  session's network matchers start reading, as it opened, then as the last verdict or finding
+   *  was given. null with no tunnel, or one that did not answer as the session opened. A
+   *  session.json written before turtle kept `since` has none, and reads from 0 */
+  network: {
+    adminUrl: string
+    scenario: string | null
+    touched: Touched
+    since?: number
+  } | null
   /** ISO 8601 */
   startedAt: string
   /** Of the outline the last observe sent: the next one sends none while the screen keeps it */

@@ -28,7 +28,7 @@ import { aiFailure, judge } from '../ai/judge.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
-import { openNet, restoreRules } from '../net.ts'
+import { CaseNet, lastSeq, NetRequests, openNet, restoreRules } from '../net.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -141,7 +141,7 @@ async function call(
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
-  more: Pick<Line, 'started' | 'act'> = {},
+  more: Pick<Line, 'started' | 'act' | 'expect'> = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
@@ -289,6 +289,18 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     scenario === null
       ? undefined
       : await openNet(turtle.net, scenario, { id: params.case ?? scenario, root: deps.cwd })
+  // Where the session's network matchers start reading tunnel's log: before the App starts, so
+  // that what it sends as it starts counts. With no scenario, read without touching tunnel's state;
+  // a tunnel that does not answer leaves the session none, which a network matcher says
+  const tunnel = turtle.net
+  const network: Session['network'] = net
+    ? { adminUrl: net.adminUrl, scenario, touched: net.touched, since: net.since }
+    : tunnel === false
+      ? null
+      : await lastSeq(tunnel.adminUrl).then(
+          (since) => ({ adminUrl: tunnel.adminUrl, scenario: null, touched: {}, since }),
+          () => null,
+        )
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,
@@ -325,7 +337,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     device: { ...device, serial },
     app,
     interrupts: turtle.interrupts ?? null,
-    network: net ? { adminUrl: net.adminUrl, scenario: scenario!, touched: net.touched } : null,
+    network,
     startedAt: ts,
   })
   appendLine(deps.cwd, {
@@ -340,18 +352,17 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     interrupts: [],
   })
   const on = serial === null ? device.id : `${device.id} (${serial})`
-  const { network } = session
   const lines = [
     `session ${session.id}: ${session.project} on ${on}`,
-    ...(network ? [`network: ${network.scenario}`] : []),
+    ...(scenario !== null ? [`network: ${scenario}`] : []),
   ]
   return {
     data: {
       sessionId: session.id,
       project: session.project,
       device: session.device,
-      ...(network && {
-        network: { scenario: network.scenario, rules: Object.keys(network.touched) },
+      ...(net && {
+        network: { scenario, rules: Object.keys(net.touched) },
       }),
     },
     text: `${lines.join('\n')}\n`,
@@ -609,8 +620,23 @@ export interface ExpectParams {
   ref?: string
   expected?: string | number
   attribute?: string
+  /** The header toHaveHeader reads, by its name */
+  header?: string
   ai?: string
 }
+
+/** The network matchers, as a case calls them on net.request() or net.requests(): what each takes
+ *  besides the request's key, in its order (intent-acceptance) */
+const REQUEST_MATCHERS: Record<string, [string, ...('header' | 'expected')[]]> = {
+  status: ['toHaveStatus', 'expected'],
+  json: ['toHaveJson', 'expected'],
+  header: ['toHaveHeader', 'header', 'expected'],
+  query: ['toHaveQuery', 'expected'],
+  requests: ['toHaveLength', 'expected'],
+}
+
+/** A rule key, METHOD:[host]/path, as tunnel and net.request() take it */
+const KEY = /^[A-Z]+:\S+$/
 
 /** Each matcher as a case calls it, and what it takes besides the ref, in its order */
 const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
@@ -646,6 +672,7 @@ async function expectAi(
   session: Session,
   device: () => Promise<Connection>,
   deps: Deps,
+  more: Pick<Line, 'expect'>,
 ): Promise<Output> {
   const config = (await loadConfig(deps.cwd)).metadata.turtle.judge
   if (config === undefined) {
@@ -661,6 +688,8 @@ async function expectAi(
   }
   const { screen } = await device()
   const taskDir = join(sessionDir(deps.cwd, session.id), `ai-${Date.now()}`)
+  const code = `await expect.ai(${literal(question)})`
+  more.expect = { code, taskDir }
   const judged = await judge({
     config,
     project: deps.cwd,
@@ -670,45 +699,125 @@ async function expectAi(
     screenshot: () => screen.screenshot(),
   })
   if (judged.verdict !== 'holds') throw aiFailure(judged)
-  const code = `await expect.ai(${literal(question)})`
   return {
     data: { code, verdict: judged, taskDir },
     text: `${judged.verdict} (${judged.confidence}): ${judged.reason}\n${code}\n`,
   }
 }
 
+/** A network matcher on the requests tunnel logged since the session opened, or since its last
+ *  verdict or finding: as a case's on net.request() or net.requests(), with the same message when
+ *  it fails, and the line of code that makes it in a case. It reaches no device */
+async function expectRequest(
+  args: Omit<ExpectParams, 'sessionId'>,
+  session: Session,
+  deps: Deps,
+  more: Pick<Line, 'expect'>,
+): Promise<Output> {
+  const [name, ...takes] = REQUEST_MATCHERS[args.matcher!]!
+  const key = args.ref
+  if (key === undefined || !KEY.test(key)) {
+    throw usage(
+      `expect ${args.matcher} takes a request key, METHOD:host/path as a scenario writes it, not ${key ?? 'nothing'}`,
+    )
+  }
+  if (takes.some((take) => args[take] === undefined)) {
+    throw usage(`expect ${args.matcher} takes ${['a request key', ...takes].join(' and ')}`)
+  }
+  const values = takes.map((take) => {
+    if (take === 'header') return args.header
+    const expected = String(args.expected)
+    if (args.matcher === 'json' || args.matcher === 'query') {
+      try {
+        return JSON.parse(expected) as unknown
+      } catch {
+        throw usage(`expect ${args.matcher} takes JSON, not ${expected}`)
+      }
+    }
+    if (args.matcher === 'header') return expected
+    const number = Number(expected)
+    if (!Number.isInteger(number)) {
+      throw usage(`expect ${args.matcher} takes a whole number, not ${expected}`)
+    }
+    return number
+  })
+  const { network } = session
+  if (network === null) {
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `session ${session.id} has no tunnel to read requests from: turtle.config.ts names none, or it did not answer as the session opened`,
+      {
+        hint:
+          "Name a running tunnel in turtle.config.ts, net: { adminUrl: 'http://127.0.0.1:8000' }, " +
+          'and open a session again',
+      },
+    )
+  }
+  const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+  const target = args.matcher === 'requests' ? net.requests({ key }) : net.request(key)
+  const on =
+    args.matcher === 'requests'
+      ? `net.requests(${literal({ key })})`
+      : `net.request(${literal(key)})`
+  const code = `await expect(${on}).${name}(${values.map(literal).join(', ')})`
+  more.expect = { code }
+  const matchers = outsideRun(target as never) as unknown as Record<
+    string,
+    (...values: unknown[]) => Promise<void>
+  >
+  await matchers[name]!(...values)
+  const seqs =
+    target instanceof NetRequests
+      ? await target.read()
+      : [(await target.read())?.seq].filter((seq) => seq !== undefined)
+  more.expect = { code, seqs }
+  return { ...echo(code, undefined, []), data: { code, ambiguous: false, interrupted: [], seqs } }
+}
+
 /** expect: one assertion through turtle's expect, with the timeout it has outside a run, and the
  *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure. With
- *  --ai, the judge's verdict instead */
+ *  --ai, the judge's verdict instead; with a network matcher, on a request */
 export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promise<Output> {
-  return call(deps, sessionId, 'expect', args, async (session, device) => {
-    if (args.ai !== undefined) return expectAi(args.ai, session, device, deps)
-    check('expect', args)
-    const [name, ...takes] = MATCHERS[args.matcher!]!
-    if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {
-      throw usage(`expect ${args.matcher} takes ${['a ref', ...takes].join(' and ')}`)
-    }
-    const values = takes.map((key) =>
-      key === 'attribute'
-        ? args.attribute
-        : args.matcher === 'count'
-          ? Number(args.expected)
-          : String(args.expected),
-    )
-    if (args.matcher === 'count' && !Number.isInteger(values[0])) {
-      throw usage(`expect count takes a whole number, not ${args.expected}`)
-    }
-    const suggestion = readRef(deps.cwd, session.id, args.ref)
-    const { screen, hook } = await device()
-    const locator = rebuild(screen, suggestion.locator)
-    const matchers = outsideRun(locator) as unknown as Record<
-      string,
-      (...values: unknown[]) => Promise<void>
-    >
-    await matchers[name]!(...values)
-    const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
-    return echo(code, suggestion, hook.handled)
-  })
+  const more: Pick<Line, 'expect'> = {}
+  return call(
+    deps,
+    sessionId,
+    'expect',
+    args,
+    async (session, device) => {
+      if (args.ai !== undefined) return expectAi(args.ai, session, device, deps, more)
+      check('expect', args)
+      if (Object.hasOwn(REQUEST_MATCHERS, args.matcher!)) {
+        return expectRequest(args, session, deps, more)
+      }
+      const [name, ...takes] = MATCHERS[args.matcher!]!
+      if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {
+        throw usage(`expect ${args.matcher} takes ${['a ref', ...takes].join(' and ')}`)
+      }
+      const values = takes.map((key) =>
+        key === 'attribute'
+          ? args.attribute
+          : args.matcher === 'count'
+            ? Number(args.expected)
+            : String(args.expected),
+      )
+      if (args.matcher === 'count' && !Number.isInteger(values[0])) {
+        throw usage(`expect count takes a whole number, not ${args.expected}`)
+      }
+      const suggestion = readRef(deps.cwd, session.id, args.ref)
+      const { screen, hook } = await device()
+      const locator = rebuild(screen, suggestion.locator)
+      const matchers = outsideRun(locator) as unknown as Record<
+        string,
+        (...values: unknown[]) => Promise<void>
+      >
+      const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
+      more.expect = { code }
+      await matchers[name]!(...values)
+      return echo(code, suggestion, hook.handled)
+    },
+    more,
+  )
 }
 
 export interface ScreenshotParams {
@@ -754,7 +863,8 @@ export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
 export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'close', {}, async (session) => {
     // First: with the tunnel gone, the session stays open, to close once it is back
-    const { network } = session
+    // A session with no scenario changed no rule, and closes with its tunnel gone as well
+    const network = session.network?.scenario == null ? null : session.network
     if (network) await restoreRules(network.adminUrl, network.touched)
     const restored = network ? { restored: Object.keys(network.touched) } : {}
     const putBack = network ? ', put back the rules of its scenario' : ''

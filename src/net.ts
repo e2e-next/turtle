@@ -203,7 +203,7 @@ async function call<T>(
 }
 
 /** The last seq tunnel handed out: a request logged from now on has a higher one */
-async function lastSeq(adminUrl: string): Promise<number> {
+export async function lastSeq(adminUrl: string): Promise<number> {
   return (await call<{ last_seq: number }>(adminUrl, 'GET', '/requests?last=1')).last_seq
 }
 
