@@ -187,3 +187,19 @@ test('review M1: an action that failed before a deeplink is a detour too; holds 
   assert.match(report, /- 意图：`intents\/APP-REG-I01\.md`/)
   assert.match(report, /\| 3\. 资料填完后进入首页 \| \*\*没有结论\*\* \|/)
 })
+
+test('review M2: a stale ref or a wrong command before a launch is no detour; a finding with no calls of its own is pointed out', () => {
+  const lines = [
+    line('open'),
+    line('act', { act: { action: 'tap', code: "await screen.getByText('A').tap()" } }, 'STALE_REF'),
+    act("await app.launch({ snapshot: 'in' })", 'launch'),
+    check("await expect(screen.getByText('A')).toBeVisible()"),
+    verdict(1, 'holds', 'A stays after a restart'),
+    line('finding', { finding: { title: 'nothing shown for it' } }),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.doesNotMatch(report, /可能绕路/)
+  assert.match(report, /- 发现 F1 没有证据：记发现之前，先用 observe 或检查把它再现一次/)
+})

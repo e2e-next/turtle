@@ -52,12 +52,16 @@ const isEntry = ({ line }: Numbered) =>
 
 const passedCheck = ({ line }: Numbered) => line.op === 'expect' && line.ok
 
-/** Whether a check or an action failed, and an entry was jumped to after it: a detour, perhaps.
- *  An action that found nothing to act on is the user's path broken as much as a failed check */
+/** What failed on the App: a check that did not hold, or an action that found nothing to act on,
+ *  the user's path broken as much. A stale ref or a wrong command is the agent's, and no sign */
+const failedOnApp = ({ line }: Numbered) =>
+  (line.op === 'expect' || line.op === 'act') &&
+  (line.code === 'ASSERTION_FAILED' || line.code === 'AI_ASSERTION_FAILED')
+
+/** Whether a check or an action failed on the App, and an entry was jumped to after it: a detour,
+ *  perhaps */
 function detour(calls: readonly Numbered[]): boolean {
-  const failed = calls.findIndex(
-    ({ line }) => (line.op === 'expect' || line.op === 'act') && !line.ok,
-  )
+  const failed = calls.findIndex(failedOnApp)
   return failed >= 0 && calls.slice(failed + 1).some(isEntry)
 }
 
@@ -161,6 +165,9 @@ export function acceptanceReport(
     out.push('## 发现', '')
     for (const [index, span] of findings.entries()) {
       out.push(`### F${index + 1}. ${span.end!.line.finding!.title}`, '', ...body(span, cwd), '')
+      if (span.calls.length === 0) {
+        warnings.push(`发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次`)
+      }
     }
   }
 

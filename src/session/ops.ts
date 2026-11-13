@@ -751,11 +751,20 @@ async function expectRequest(
     if (take === 'header') return args.header
     const expected = String(args.expected)
     if (args.matcher === 'json' || args.matcher === 'query') {
+      let parsed: unknown
       try {
-        return JSON.parse(expected) as unknown
+        parsed = JSON.parse(expected)
       } catch {
         throw usage(`expect ${args.matcher} takes JSON, not ${expected}`)
       }
+      // A query is its parameters by name: anything but an object would hold for every request
+      if (
+        args.matcher === 'query' &&
+        (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+      ) {
+        throw usage(`expect query takes a JSON object of the parameters, not ${expected}`)
+      }
+      return parsed
     }
     if (args.matcher === 'header') return expected
     const number = Number(expected)
@@ -771,8 +780,8 @@ async function expectRequest(
       `session ${session.id} has no tunnel to read requests from: turtle.config.ts names none, or it did not answer as the session opened`,
       {
         hint:
-          "Name a running tunnel in turtle.config.ts, net: { adminUrl: 'http://127.0.0.1:8000' }, " +
-          'and open a session again',
+          "With no tunnel in turtle.config.ts, name one there: net: { adminUrl: 'http://127.0.0.1:8000' }. " +
+          `With one that did not answer: turtle session close -s ${session.id}, then open a session again once turtle doctor says the tunnel is ok`,
       },
     )
   }

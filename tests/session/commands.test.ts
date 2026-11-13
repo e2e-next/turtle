@@ -1823,3 +1823,41 @@ test("the requests sent before a verdict are the last behavior's too", async () 
   assert.equal(before.code, 0)
   assert.equal(afterVerdict.code, 0)
 })
+
+test('review M2: header, query and requests that do not hold fail as in a case; expect query takes a JSON object and nothing else; a tunnel that did not answer says to close the session first', async () => {
+  const { cwd, on } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+  await send('GET', '/items?tab=all')
+
+  const header = await json(
+    cwd,
+    on,
+    'expect',
+    'header',
+    PHONE,
+    'text/plain',
+    '--header',
+    'content-type',
+  )
+  const query = await json(cwd, on, 'expect', 'query', ITEMS, '{"tab":"mine"}')
+  const count = await json(cwd, on, 'expect', 'requests', PHONE, '2')
+  const notObject = await Promise.all(
+    ['[]', '1', 'true', 'null'].map((value) => json(cwd, on, 'expect', 'query', ITEMS, value)),
+  )
+
+  assert.deepEqual(
+    [header, query, count].map(({ code, error }) => [code, error.code, error.data.matcher]),
+    [
+      [1, 'ASSERTION_FAILED', 'toHaveHeader'],
+      [1, 'ASSERTION_FAILED', 'toHaveQuery'],
+      [1, 'ASSERTION_FAILED', 'toHaveLength'],
+    ],
+  )
+  for (const refused of notObject)
+    assert.deepEqual([refused.code, refused.error.code], [2, 'USAGE'])
+
+  const dead = project({ adminUrl: await deadUrl() })
+  await json(dead, on, 'session', 'open')
+  const none = await json(dead, on, 'expect', 'status', PHONE, '200')
+  assert.match(none.error.hint, /turtle session close -s [0-9a-f]{6}, then open a session again/)
+})
