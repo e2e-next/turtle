@@ -125,4 +125,34 @@ export const TOOLS: readonly Tool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'verdict',
+    description:
+      "Give a behavior of the session's intent its verdict, and why: the calls since the last verdict or finding are its evidence.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        behavior: { type: 'string', description: "The behavior's number in the intent" },
+        result: { type: 'string', enum: ['holds', 'fails', 'unchecked'] },
+        reason: { type: 'string', description: 'What the evidence shows' },
+      },
+      required: ['sessionId', 'behavior', 'result', 'reason'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'finding',
+    description:
+      'Record what an exploration found: the calls since the last verdict or finding are its evidence.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        title: { type: 'string', description: 'What was found' },
+      },
+      required: ['sessionId', 'title'],
+      additionalProperties: false,
+    },
+  },
 ]

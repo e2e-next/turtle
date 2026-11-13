@@ -1631,3 +1631,91 @@ test('session open --intent on an md that is no intent, or is not there, is CONF
   assert.deepEqual(on.state.server.ensured, [])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
 })
+
+// ---- Verdicts and findings (intent-acceptance, step 4)
+
+test('verdict gives a behavior of the intent its verdict and reason, in the transcript; a second one on the same behavior is kept too, the last one counting', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const drivers = on.state.drivers.length
+
+  const first = await turtle(cwd, on, 'verdict', '2', 'fails', 'the code page did not open')
+  const again = await turtle(cwd, on, 'verdict', '2', 'holds', 'opened', 'after', 'a', 'wait')
+
+  assert.equal(first.code, 0)
+  assert.equal(first.out, '2. 输入正确验证码后进入资料页: fails\n')
+  assert.equal(again.code, 0)
+  const verdicts = transcript(cwd, data.sessionId).flatMap(({ verdict }) =>
+    verdict ? [verdict] : [],
+  )
+  assert.deepEqual(verdicts, [
+    { n: 2, result: 'fails', reason: 'the code page did not open' },
+    { n: 2, result: 'holds', reason: 'opened after a wait' },
+  ])
+  // A verdict reaches no device
+  assert.equal(on.state.drivers.length, drivers)
+})
+
+test('verdict in a session with no intent, on a behavior the intent has not, with a result other than holds, fails or unchecked, or with no reason, is USAGE', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const plain = await json(cwd, on, 'session', 'open')
+  const noIntent = await json(cwd, on, 'verdict', '-s', plain.data.sessionId, '1', 'holds', 'ok')
+  const withIntent = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const s = withIntent.data.sessionId
+
+  const outOfRange = await json(cwd, on, 'verdict', '-s', s, '3', 'holds', 'ok')
+  const result = await json(cwd, on, 'verdict', '-s', s, '1', 'passed', 'ok')
+  const noReason = await json(cwd, on, 'verdict', '-s', s, '1', 'holds')
+
+  for (const refused of [noIntent, outOfRange, result, noReason]) {
+    assert.deepEqual([refused.code, refused.error.code], [2, 'USAGE'])
+  }
+  assert.match(noIntent.error.message, /verifies no intent/)
+  assert.match(outOfRange.error.message, /behaviors 1 to 2, not 3/)
+})
+
+test('finding records what an exploration found, with no intent needed; an executor session takes neither finding nor verdict', async () => {
+  const { cwd, on, id } = await opened()
+  const found = await turtle(cwd, on, 'finding', 'the badge', 'stays after the chat is read')
+  const executor = await executing(5)
+  const refusedFinding = await json(executor.cwd, executor.on, 'finding', '-s', executor.id, 'x')
+  const refusedVerdict = await json(
+    executor.cwd,
+    executor.on,
+    'verdict',
+    '-s',
+    executor.id,
+    '1',
+    'holds',
+    'x',
+  )
+
+  assert.deepEqual(
+    [found.code, found.out],
+    [0, 'finding: the badge stays after the chat is read\n'],
+  )
+  assert.deepEqual(
+    transcript(cwd, id).flatMap(({ finding }) => (finding ? [finding] : [])),
+    [{ title: 'the badge stays after the chat is read' }],
+  )
+  assert.deepEqual([refusedFinding.code, refusedFinding.error.code], [2, 'USAGE'])
+  assert.deepEqual([refusedVerdict.code, refusedVerdict.error.code], [2, 'USAGE'])
+})
+
+test("the requests sent before a verdict or a finding are the last behavior's: the network matchers after it read from there", async () => {
+  const { cwd, on } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550100' })
+  assert.equal((await turtle(cwd, on, 'expect', 'requests', PHONE, '1')).code, 0)
+
+  await turtle(cwd, on, 'finding', 'the phone was sent once')
+  const afterFinding = await turtle(cwd, on, 'expect', 'requests', PHONE, '0')
+  await send('POST', '/auth/phone', { phone: '+15550101' })
+  const next = await turtle(cwd, on, 'expect', 'json', PHONE, '{"phone":"+15550101"}')
+
+  assert.equal(afterFinding.code, 0)
+  assert.equal(next.code, 0)
+})

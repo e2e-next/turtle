@@ -35,6 +35,12 @@ export interface Line {
    *  with --ai, the seqs of the requests a network matcher read. An intent's acceptance report
    *  shows it as evidence (intent-acceptance) */
   expect?: ExpectLine
+  /** A screenshot's: where it went (intent-acceptance) */
+  screenshot?: string
+  /** A verdict's: the behavior of the intent, by its number, what it came to, and why */
+  verdict?: { n: number; result: 'holds' | 'fails' | 'unchecked'; reason: string }
+  /** A finding's: what was found */
+  finding?: { title: string }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -72,6 +78,9 @@ export function appendLine(cwd: string, line: Line): void {
     started,
     act,
     expect,
+    screenshot,
+    verdict,
+    finding,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -88,6 +97,9 @@ export function appendLine(cwd: string, line: Line): void {
     started,
     act,
     expect,
+    screenshot,
+    verdict,
+    finding,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

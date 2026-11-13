@@ -142,7 +142,7 @@ async function call(
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
-  more: Pick<Line, 'started' | 'act' | 'expect'> = {},
+  more: Pick<Line, 'started' | 'act' | 'expect' | 'verdict' | 'finding'> = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
@@ -855,6 +855,92 @@ export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps)
     }
     return { data: { path }, text: `${path}\n` }
   })
+}
+
+/** What a behavior of an intent comes to: it holds, it does not, or it could not be checked */
+const RESULTS = ['holds', 'fails', 'unchecked'] as const
+export type Result = (typeof RESULTS)[number]
+
+/** A behavior is verified at a time, and its evidence is what the session did since the verdict
+ *  or finding before: the requests of the next one count from here, tunnel's log as it is now. A
+ *  tunnel that does not answer leaves them where they were */
+async function nextBehavior(session: Session, deps: Deps): Promise<void> {
+  const { network } = session
+  if (network === null) return
+  const since = await lastSeq(network.adminUrl).catch(() => network.since)
+  const now = findSession(deps.cwd, session.id, { closed: true })
+  saveSession(deps.cwd, { ...now, network: { ...network, since } })
+}
+
+export interface VerdictParams {
+  sessionId?: string
+  behavior?: string
+  result?: string
+  reason?: string
+}
+
+/** verdict: behavior n of the session's intent holds, fails, or could not be checked, and why. It
+ *  reaches no device: `session report` shows it with the calls since the verdict or finding before,
+ *  its evidence (intent-acceptance) */
+export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'verdict'> = {}
+  return call(
+    deps,
+    sessionId,
+    'verdict',
+    args,
+    async (session) => {
+      const { intent } = session
+      if (intent === undefined) {
+        throw usage(
+          `session ${session.id} verifies no intent: session open --intent <file> opens one that does`,
+        )
+      }
+      const n = Number(args.behavior)
+      const behavior = intent.behaviors.find((each) => each.n === n)
+      if (behavior === undefined) {
+        throw usage(
+          `${intent.id} has behaviors 1 to ${intent.behaviors.length}, not ${args.behavior ?? 'none'}`,
+        )
+      }
+      const result = args.result as Result
+      if (!RESULTS.includes(result)) {
+        throw usage(`verdict takes ${RESULTS.join(', ')}, not ${args.result ?? 'nothing'}`)
+      }
+      const reason = args.reason?.trim() ?? ''
+      if (reason === '') throw usage('verdict takes a reason: what the evidence shows')
+      more.verdict = { n, result, reason }
+      await nextBehavior(session, deps)
+      return {
+        data: { behavior: n, result, reason },
+        text: `${n}. ${behavior.text}: ${result}\n`,
+      }
+    },
+    more,
+  )
+}
+
+/** finding: what an exploration found, by its title, with the calls since the verdict or finding
+ *  before as its evidence. No intent needed (intent-acceptance) */
+export function finding(
+  { sessionId, title }: { sessionId?: string; title?: string },
+  deps: Deps,
+): Promise<Output> {
+  const more: Pick<Line, 'finding'> = {}
+  return call(
+    deps,
+    sessionId,
+    'finding',
+    { title },
+    async (session) => {
+      const text = title?.trim() ?? ''
+      if (text === '') throw usage('finding takes a title: what was found')
+      more.finding = { title: text }
+      await nextBehavior(session, deps)
+      return { data: { title: text }, text: `finding: ${text}\n` }
+    },
+    more,
+  )
 }
 
 /** session list: every session of the directory, open or closed */

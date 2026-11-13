@@ -280,6 +280,32 @@ const COMMANDS: readonly Command[] = [
       return (await sessionOps()).screenshot({ sessionId, scope, output }, deps)
     },
   },
+  {
+    name: 'verdict',
+    summary:
+      "[-s S] <n> <holds|fails|unchecked> <reason>: behavior n of the session's intent, and why; " +
+      'the calls since the last verdict or finding are its evidence',
+    options: { ...SESSION },
+    takesArgs: true,
+    run: async (values, { deps, args: [behavior, result, ...reason] }) => {
+      const { session: sessionId } = values as SessionOptions
+      const why = reason.length === 0 ? undefined : reason.join(' ')
+      return (await sessionOps()).verdict({ sessionId, behavior, result, reason: why }, deps)
+    },
+  },
+  {
+    name: 'finding',
+    summary:
+      '[-s S] <title>: what an exploration found; the calls since the last verdict or finding ' +
+      'are its evidence',
+    options: { ...SESSION },
+    takesArgs: true,
+    run: async (values, { deps, args }) => {
+      const { session: sessionId } = values as SessionOptions
+      const title = args.length === 0 ? undefined : args.join(' ')
+      return (await sessionOps()).finding({ sessionId, title }, deps)
+    },
+  },
 ]
 
 /** The words after act's action, by the names act takes them as. A swipe without a ref is the
