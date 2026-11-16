@@ -369,3 +369,16 @@ test('a line under a step belongs to it even without the indent', () => {
 
   assert.deepEqual([step?.action, step?.expect], ['点 A', '看到 B 和 C'])
 })
+
+test('settings: goes into the lock of the md that has it, and the lock of one without stays as it was (iter-1)', () => {
+  const parsed = parseCase(ZH)
+  const withSettings = parseCase(ZH.replace('---\n', '---\nsettings:\n  animations: off\n'))
+
+  assert.equal(parsed.settings, null)
+  assert.deepEqual(withSettings.settings, { animations: 'off' })
+  assert.notEqual(withSettings.ctxHash, parsed.ctxHash)
+  assert.deepEqual(
+    withSettings.steps.map(({ hash }) => hash),
+    parsed.steps.map(({ hash }) => hash),
+  )
+})

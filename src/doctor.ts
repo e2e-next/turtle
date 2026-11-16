@@ -25,6 +25,7 @@ import { type Health, tunnelHealth, tunnelSessions } from './net.ts'
 import { serverState } from './session/mobilecli.ts'
 import { deviceOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
+import { animationsOff, SETTINGS } from './settings.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -287,6 +288,20 @@ async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise
   )
 }
 
+/** The device's animations are on, unless an open session turned them off: off with none open,
+ *  a run or a session stopped before it put back the settings its case or intent asked for (iter-1) */
+async function animations(adb: Adb, serial: string, cwd: string): Promise<Found> {
+  if (!(await animationsOff(adb, serial))) return ok(`${serial}: on`)
+  if (listSessions(cwd).some(({ closedAt }) => closedAt === null)) {
+    return ok(`${serial}: off, as a session open now may have set them`)
+  }
+  const { namespace, keys } = SETTINGS.animations!.android
+  return degraded(
+    `${serial}: off, and no session is open: a run or a session stopped before it put them back`,
+    keys.map((key) => `adb -s ${serial} shell settings put ${namespace} ${key} 1`).join(' && '),
+  )
+}
+
 /** The device's proxy is tunnel's: the emulator's way to this machine, or this machine on the
  *  network, and tunnel's proxy port */
 async function proxy(adb: Adb, serial: string, { proxy: tunnel }: Health): Promise<Found> {
@@ -391,6 +406,9 @@ export async function doctor(
     const locale = config?.metadata.turtle.projects[project.name]?.locale
     if (online !== undefined && locale !== undefined) {
       checks.push(await check('locale', () => language(adb, online, project.name, locale)))
+    }
+    if (online !== undefined) {
+      checks.push(await check('animations', () => animations(adb, online, cwd)))
     }
   }
   checks.push(

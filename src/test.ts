@@ -26,6 +26,13 @@ import { TurtleError } from './errors.ts'
 import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
+import {
+  applySettings,
+  restoreSettings,
+  type Settings,
+  settingsMessage,
+  settingsProblems,
+} from './settings.ts'
 import { type CaseNet, type Net, openNet } from './net.ts'
 import type { PathInfo } from './report/path.ts'
 import type { RunInfo } from './run.ts'
@@ -250,6 +257,8 @@ type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & {
   net: CaseNet | undefined
   /** None when the case does not run under turtle run, which names no directory for it */
   evidence: CaseEvidence | undefined
+  /** The device settings of the md's settings:, set before the case and put back after (iter-1) */
+  settings: void
 }
 
 const playwright = mobilewright.extend<Fixtures>({
@@ -317,6 +326,32 @@ const playwright = mobilewright.extend<Fixtures>({
       await use(net)
       // After a failure too: Playwright tears the fixtures down whatever the case did
       await outsideSteps(evidence, async () => net?.restore())
+    },
+    { auto: true },
+  ],
+  // After the net: torn down before it. Android's alone, as the settings are so far
+  settings: [
+    async ({ device, evidence, net: _net }, use, testInfo) => {
+      const { settings } = readCase(process.env.TURTLE_CASES_DIR, caseIdOf(testInfo.annotations))
+      const { id, platform } = wrap({ device }).device.info()
+      if (settings === null || platform !== 'android') return use()
+      const problems = settingsProblems(settings)
+      if (problems.length > 0) {
+        throw new TurtleError(
+          'CONFIG_INVALID',
+          `settings: ${problems.map(settingsMessage).join('; ')}`,
+          {
+            hint: 'turtle lint says what the md has wrong',
+          },
+        )
+      }
+      const serial = await outsideSteps(evidence, () => serialOf(adb, id))
+      const previous = await outsideSteps(evidence, () =>
+        applySettings(adb, serial, settings as Settings),
+      )
+      await use()
+      // After a failure too, as the rules are
+      await outsideSteps(evidence, () => restoreSettings(adb, serial, previous))
     },
     { auto: true },
   ],

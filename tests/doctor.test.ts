@@ -243,6 +243,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['adb', 'ok'],
     ['device', 'ok'],
     ['app', 'ok'],
+    ['animations', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
     ['uiautomation', 'ok'],
@@ -507,7 +508,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
   assert.equal(offline.verdict, 'ready')
   assert.deepEqual(
     offline.checks.map(({ name }) => name),
-    ['config', 'node', 'adb', 'device', 'app', 'mobilecli', 'server', 'uiautomation'],
+    ['config', 'node', 'adb', 'device', 'app', 'animations', 'mobilecli', 'server', 'uiautomation'],
   )
 })
 
@@ -731,4 +732,30 @@ test("turtle run checks the device's language before it starts anything: another
   const en = project(false, 'en')
   await run({ all: true }, { launch, json: false, cwd: en, adb: adbOf(), driver: driverOf() })
   assert.equal(launched.length, 3)
+})
+
+test('animations off with no session open is degraded, with the commands that turn them back on: a run or a session stopped before it put the settings back; with a session open, ok (iter-1)', async () => {
+  const cwd = project()
+  const off = (key: string) => `-s emulator-5554 shell settings get global ${key}`
+  const adb = adbOf()
+  const scales: Adb = async (args) =>
+    args.join(' ') === off('animator_duration_scale') ? Buffer.from('0\n') : adb(args)
+
+  const left = await examine(deps(cwd, { adb: scales }))
+  mkdirSync(join(cwd, '.turtle', 'sessions', 'abc123'), { recursive: true })
+  writeFileSync(
+    join(cwd, '.turtle', 'sessions', 'abc123', 'session.json'),
+    JSON.stringify({ id: 'abc123', startedAt: '2026-11-16T00:00:00.000Z', closedAt: null }),
+  )
+  const open = await examine(deps(cwd, { adb: scales }))
+
+  assert.equal(row(left, 'animations').status, 'degraded')
+  assert.match(row(left, 'animations').detail, /off, and no session is open/)
+  assert.equal(
+    row(left, 'animations').fix,
+    ['animator_duration_scale', 'transition_animation_scale', 'window_animation_scale']
+      .map((key) => `adb -s emulator-5554 shell settings put global ${key} 1`)
+      .join(' && '),
+  )
+  assert.equal(row(open, 'animations').status, 'ok')
 })

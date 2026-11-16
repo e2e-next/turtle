@@ -702,3 +702,20 @@ test("network: is relative to the directory of turtle.config.ts, and not to the 
     [['15 warning ui-copy'], ['6 error network-file', '15 warning ui-copy']],
   )
 })
+
+test("settings: a setting turtle does not know, or a value it does not take, is an error at the field, worded in the template's language; a right one is none (iter-1)", () => {
+  const with_ = (settings: string, source = ZH) =>
+    edit('tags: [demo, p0]', `tags: [demo, p0]\nsettings:\n  ${settings}`, source)
+
+  assert.deepEqual(lint(with_('animations: off')), [])
+  assert.deepEqual(
+    lint(with_('fontScale: 2')).map(({ line, rule, message }) => [line, rule, message]),
+    [[5, 'settings', '没有叫 fontScale 的设置：turtle 认得的有 animations']],
+  )
+  assert.deepEqual(messages(lint(with_('animations: none', EN))), [
+    'animations takes off or on, not none',
+  ])
+  assert.deepEqual(messages(lint(edit('tags: [demo, p0]', 'tags: [demo, p0]\nsettings: off'))), [
+    'settings 要写成"设置名: 值"的映射，比如 animations: off',
+  ])
+})

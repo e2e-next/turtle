@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { TurtleError } from '../errors.ts'
 import { loadConfig } from '../load-config.ts'
+import { type SettingsProblem, settingsMessage, settingsProblems } from '../settings.ts'
 import { networkFile, parseCase } from './load.ts'
 
 export type Rule =
@@ -18,6 +19,7 @@ export type Rule =
   | 'one-action'
   | 'vague-expect'
   | 'ui-copy'
+  | 'settings'
 
 export interface Problem {
   /** 1-based, in the md */
@@ -108,6 +110,7 @@ interface Messages {
   conjunction(word: string): string
   vague(expect: string): string
   copy(steps: readonly number[], projects: readonly string[]): string
+  settings(problem: SettingsProblem): string
 }
 
 const ZH: Messages = {
@@ -129,6 +132,12 @@ const ZH: Messages = {
   copy: (steps, projects) =>
     `第 ${steps.join('、')} 步的期望只靠引号里的文字，它只在一种界面语言下成立，` +
     `而 project ${projects.join('、')} 没写是哪一种：在 turtle.config.ts 里用 locale 写上`,
+  settings: (problem) =>
+    problem.kind === 'map'
+      ? 'settings 要写成"设置名: 值"的映射，比如 animations: off'
+      : problem.kind === 'name'
+        ? `没有叫 ${problem.name} 的设置：turtle 认得的有 ${problem.known.join('、')}`
+        : `${problem.name} 只能是 ${problem.values.join(' 或 ')}，不能是 ${problem.given}`,
 }
 
 /** Two or more, as a, b and c */
@@ -161,6 +170,7 @@ const EN: Messages = {
       ? `project ${projects[0]} names none`
       : `projects ${and(projects)} name none`) +
     ': name it with locale in turtle.config.ts',
+  settings: settingsMessage,
 }
 
 /** The problems of one md, in the order of their lines */
@@ -207,6 +217,11 @@ export function lintCase(
   }
   if (md.network !== null && !existsSync(networkFile(root, md.network))) {
     error('network-file', md.lines.network!, say.network(md.network))
+  }
+  if (md.settings !== null) {
+    for (const problem of settingsProblems(md.settings)) {
+      error('settings', md.lines.settings!, say.settings(problem))
+    }
   }
 
   for (const step of md.steps) {

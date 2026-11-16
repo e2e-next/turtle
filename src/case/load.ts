@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
 import { TurtleError } from '../errors.ts'
 
-const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status'] as const
+const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status', 'settings'] as const
 type Field = (typeof FIELDS)[number]
 type Section = 'preconditions' | 'steps' | 'networkExpectations'
 
@@ -33,6 +33,8 @@ export interface ParsedCase {
   devices: string[] | null
   network: string | null
   status: string | null
+  /** The device settings the case asks for, as written: a map, which lint checks (iter-1) */
+  settings: unknown
   language: TemplateLanguage | null
   /** The text under the heading, null when there is no heading */
   preconditions: string | null
@@ -86,7 +88,27 @@ const HEADING = /^##\s+(.+?)\s*$/
 const STEP = /^(\d+)[.)](?:\s+(.*))?$/
 const EXPECT = /^\s*(?:期望|Expect)\s*[:：]\s*(.*)$/
 
-const NO_FIELDS = { id: null, title: null, tags: null, devices: null, network: null, status: null }
+const NO_FIELDS = {
+  id: null,
+  title: null,
+  tags: null,
+  devices: null,
+  network: null,
+  status: null,
+  settings: null,
+}
+
+/** A map of the front matter as a plain object, its values as text; anything else as YAML has it */
+function map(value: unknown): unknown {
+  if (value === undefined || value === null) return null
+  if (!isMap(value)) return isScalar(value) ? value.value : value
+  return Object.fromEntries(
+    value.items.flatMap(({ key, value: field }) => {
+      const name = isScalar(key) ? text(key.value) : null
+      return name === null ? [] : [[name, isScalar(field) ? text(field.value) : field]]
+    }),
+  )
+}
 
 const isField = (key: unknown): key is Field => FIELDS.includes(key as Field)
 
@@ -152,6 +174,7 @@ function readFrontMatter(source: string[]): FrontMatter {
     devices: list(doc.get('devices')),
     network: text(doc.get('network')),
     status: text(doc.get('status')),
+    settings: map(doc.get('settings')),
     lines,
     end: close + 1,
     problem: null,
@@ -217,7 +240,13 @@ export function parseCase(markdown: string): ParsedCase {
     steps: steps.map((step) => ({ ...step, hash: shortHash(step.action, step.expect) })),
     networkExpectations,
     lines,
-    ctxHash: shortHash(fields.network, preconditions, networkExpectations),
+    // Settings only where the md has them: the lock of an md without is as it was (iter-1)
+    ctxHash: shortHash(
+      fields.network,
+      preconditions,
+      networkExpectations,
+      ...(fields.settings === null ? [] : [JSON.stringify(fields.settings)]),
+    ),
     problem,
   }
 }
