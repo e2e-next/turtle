@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.1.0
+version: 0.2.0
 ---
 
 # turtle
@@ -19,7 +19,10 @@ with no model involved, as often as anyone likes.
 Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`. Opened in
 another repository, the App's own say, find the cases repository first, the one with
 `turtle.config.ts`, `cases/` and `intents/`: ask the person when you do not know where it is,
-and run each command there, `cd <cases repository> && npx turtle …`.
+and run each command there, `cd <cases repository> && npx turtle …`. Read its `CLAUDE.md` or
+`AGENTS.md` first, which your agent does not load from another repository: what a project knows of
+itself, how its App is built, how its data is made, is there and nowhere in this guide. When you
+learn such a thing the hard way, propose to the person a line for that file.
 
 ```
 turtle.config.ts     the config, which is also the Playwright config: the project, its device and App,
@@ -616,18 +619,38 @@ source: PRD §3.2
 
 The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, mean the same.
 
-1. **Open the session on it**: `npx turtle session open --intent intents/<id>.md`, with
-   `--scenario scenarios/<file>` for the state the behaviors need and `--snapshot <name>` for a
-   login. `session close` puts the scenario's rules back.
+1. **Open the session on it**: `npx turtle session open --intent intents/<id>.md`. It starts from
+   what the intent's front matter says: `network:`, the scenario of the state the behaviors need;
+   `snapshot:`, a login; `settings:`, the device's, as `animations: off`. `--scenario` and
+   `--snapshot` say otherwise where the intent says nothing or the person asks. `session close`
+   puts the rules and the settings back.
+   - **Check the build first.** `session open` prints the App's version and when it was
+     installed, and the report keeps them. Make sure it is the build the person wants verified,
+     the way the project says (its build record, the branch it was built from). When it is not,
+     stop and say so: verifying another build verifies nothing.
+   - **A screen still loading** after a cold start or a snapshot: `npx turtle expect visible
+     --id <testID> --timeout 30000` waits for it, with no ref.
 2. **One behavior at a time, in order**:
    - Get to where it shows by the user's path, as the intent or the requirement it cites describes
      it: `observe`, `act`.
    - Check what it says: `expect` on the screen, `expect status|json|header|query|requests` on the
      requests, `expect --ai` only where no matcher can say it. A screenshot alone is no check.
+     Something gone, a card passed: `expect hidden --text "<its text>"`.
+   - The requests: `npx turtle requests` lists what the App sent in this behavior's window, seq,
+     request, status; `npx turtle requests <seq>` shows one with its response and saves it as
+     evidence, for a response the App did not show. A key that matched more than one request reads
+     the newest and says which it matched: check the one meant by its seq.
    - Then `npx turtle verdict <n> holds|fails|unchecked "<reason>"`. Everything since the last
      verdict or finding is that behavior's evidence, and the request matchers after it read from
      there: check a behavior's requests before its verdict, and record a finding only after the
      verdict of the behavior you were on.
+   - **One action, two behaviors**: a tap whose screen is behavior 1 and whose request is behavior
+     3. Check both right after the action, while the request is in the window; give behavior 3 its
+     verdict later with `--cite <n>`, the number of that check in the transcript (each call's line
+     in `transcript.jsonl`). Never do the action again to get the request again: that is a detour,
+     and it changes the data.
+   - **A check of yours that was wrong**, a count you guessed: say in the reason why it does not
+     count. The report points out a `holds` with a failed check in its evidence.
 3. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
    `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply.
 
@@ -645,6 +668,14 @@ The rules:
   after a check that did not hold or an action that found nothing to act on.
 - **`unchecked`** when the state the behavior needs could not be reached, no data or a flag that
   is off: say what was missing.
+- **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
+  dead was on the screen. That is the environment's or the App's, not what the behavior says: give
+  `unchecked` and say so, and name `logs.txt` of the session, which has the App's log. Close the
+  dialog with `act press BACK` and go on, or start over with `act launch`.
+- **The network as the behavior says it** ("before the request returns", "when the server fails"):
+  `npx turtle fault <METHOD:host/path> delay --ms 3000`, or `status --status 503`, then `fault
+  <key> clear`. Only where the behavior names such a condition; the report lists each fault under
+  its behavior.
 - **Exploring**, read no code. After the calls that show what you found, record it with
   `npx turtle finding "<title>"`. A finding, like a verdict, ends the evidence of what came before
   it: in an intent's session, give the behavior you were on its verdict first, then show what you
@@ -652,6 +683,50 @@ The rules:
   points out a finding with no calls of its own.
 - Write no ts and no md while you verify. What deserves a regression case goes in your reply, for
   the person to decide.
+
+## Writing intents
+
+When the person asks for the intents of a requirement, from its PRD, its design and what was said
+about it, write them as drafts for the person to confirm. An intent is a high-level case: what the
+user does and what must come of it, with no steps, data or elements of the screen; developers
+derive their own tests from it, and QA its regression cases.
+
+1. **Read only the requirement's documents** the person names: the PRD, the design through your own
+   Figma tool, the discussions. **Never the App's code**, and never the App's screens: an
+   expectation from either is no requirement.
+2. **List the requirement's items first**, in `intents/<requirement>/coverage.md`: each rule,
+   acceptance criterion, state and error case, one row each, with where it comes from.
+3. **Group them into intents by scenario**, `intents/<requirement>/<id>.md`, each with
+   `status: draft`. A behavior is what a user can see, or what goes over the wire, and says what
+   must hold, not how to get there.
+4. **What the documents leave open, or say two ways**, goes under `## 待确认` of the intent or of
+   the coverage, never into a behavior. A row the intents leave out on purpose says why.
+5. `npx turtle lint`, and hand the drafts over with the questions. The person answers them and takes
+   `status: draft` out. Write no md and no ts.
+
+```md
+---
+requirement: <requirement>
+sources:
+  - <the PRD's path or link>
+  - <the design's link>
+  - <the discussion>
+---
+## 需求条目
+| # | 条目 | 出处 | 意图 |
+| --- | --- | --- | --- |
+| 1 | 免费用户能直接跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#3 |
+| 2 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，走设计走查 |
+| 3 | 达到上限后的提示 | 讨论 11-02 | 待确认 Q1 |
+
+## 待确认
+1. Q1 达到上限以后提示什么？
+```
+
+The English headings, `## Requirements` and `## Open questions`, mean the same, as do `Not covered:
+<reason>` and `Open Q1`. Each behavior of each intent belongs to a row: `lint` points out one that
+none names, an expectation of no known source. What a session needs to start from, `network:`,
+`snapshot:` and `settings:`, is no requirement: whoever verifies the intent adds it.
 
 ## Never
 
@@ -730,7 +805,12 @@ network: scenarios/cart.scenario.json
 
 - Front matter: `id`, the file's name without `.md`; `title`; `tags`; `devices`, project names
   from `turtle.config.ts`; `status: draft` while it has no ts yet; `network`, a scenario file,
-  relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel.
+  relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel;
+  `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
+  `run` and `session open --case` set before the App starts and put back after.
+- **What the documents leave open** goes under `## 待确认` or `## Open questions`, a question a
+  line, in a draft: never guess it into a step or an expectation. Once the author answers, write the
+  answer into the md and take the question out; `lint` warns of questions left past the draft.
 - Steps are numbered from 1 without gaps, one action each. The expectation is optional.
 - An expectation names something one can see: a text, an element, a state. "Works", "正常",
   "成功", "correct" are not expectations.

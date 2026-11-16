@@ -23,6 +23,7 @@ const SECTIONS = [
   'Triage',
   'Reviewing a run',
   'Verifying an intent',
+  'Writing intents',
   'Never',
   'Writing a case md',
   'Interrupts',
