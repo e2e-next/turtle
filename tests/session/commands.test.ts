@@ -2008,6 +2008,34 @@ test('session open --intent on an md that is no intent, or is not there, is CONF
 
 // ---- Verdicts and findings (intent-acceptance, step 4)
 
+test('verdict --cite names earlier calls by their numbers in the transcript as its evidence too, kept with the verdict; a number that is no call before it is USAGE (iter-1)', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const id = data.sessionId as string
+  await json(cwd, on, 'observe')
+  await json(cwd, on, 'expect', 'visible', '--id', 'heading_text')
+  await json(cwd, on, 'verdict', '1', 'holds', 'shown')
+
+  const cited = await json(cwd, on, 'verdict', '2', 'holds', 'its request', '--cite', '#3,2,3')
+  const refused = await Promise.all(
+    ['0', '6', 'x', '1,'].map(
+      async (cite) =>
+        (await json(cwd, on, 'verdict', '2', 'holds', 'why', '--cite', cite)).error?.code,
+    ),
+  )
+
+  assert.equal(cited.code, 0)
+  assert.deepEqual(transcript(cwd, id)[4]?.verdict, {
+    n: 2,
+    result: 'holds',
+    reason: 'its request',
+    cite: [2, 3],
+  })
+  assert.deepEqual(refused, ['USAGE', 'USAGE', 'USAGE', 'USAGE'])
+})
+
 test('verdict gives a behavior of the intent its verdict and reason, in the transcript; a second one on the same behavior is kept too, the last one counting', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })

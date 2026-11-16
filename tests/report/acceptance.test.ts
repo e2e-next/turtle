@@ -230,3 +230,30 @@ test("a behavior whose evidence had the system's dialog for the App frozen or cr
   assert.doesNotMatch(report, /预期行为 2 的证据里，App/)
   assert.match(report, /- 会话里 App 崩溃过：#9 关闭会话时，App 的日志里有崩溃（logs\.txt）/)
 })
+
+test("a verdict's cited calls are listed under it, and count as its evidence: holds on a cited check that passed is no warning; holds with a check of its own that failed is pointed out (iter-1)", () => {
+  const lines = [
+    line('open'),
+    act("await screen.getByText('Button B').tap()"),
+    check("await expect(net.request('POST:/second_action')).toHaveJson({ source: 'list' })"),
+    check("await expect(screen.getByText('2 of 3')).toBeVisible()"),
+    verdict(1, 'holds', 'the next card came'),
+    check("await expect(screen.getByText('3 of 3')).toBeVisible()", 'ASSERTION_FAILED'),
+    check("await expect(screen.getByText('2 of 3')).toBeVisible()"),
+    verdict(2, 'holds', 'the count moved; #6 was a guess of mine'),
+    line('verdict', { verdict: { n: 3, result: 'holds', reason: 'its request', cite: [3] } }),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(
+    report,
+    /## 3\. 资料填完后进入首页：成立\n\n理由：its request\n\n- 没有调用\n- 引用：\n {2}- #3 `await expect\(net\.request\('POST:\/second_action'\)\)\.toHaveJson\(\{ source: 'list' \}\)`：通过\n/,
+  )
+  assert.doesNotMatch(report, /预期行为 3 判了成立，但证据里没有一条通过的检查/)
+  assert.match(
+    report,
+    /- 预期行为 2 判了成立，但证据里有失败的检查（#6）：理由里要说明它为什么不算/,
+  )
+  assert.doesNotMatch(report, /预期行为 1 判了成立，但证据里有失败的检查/)
+})

@@ -38,7 +38,13 @@ export interface Line {
   /** A screenshot's: where it went (intent-acceptance) */
   screenshot?: string
   /** A verdict's: the behavior of the intent, by its number, what it came to, and why */
-  verdict?: { n: number; result: 'holds' | 'fails' | 'unchecked'; reason: string }
+  verdict?: {
+    n: number
+    result: 'holds' | 'fails' | 'unchecked'
+    reason: string
+    /** Calls before its own that are its evidence too, by their numbers (iter-1) */
+    cite?: number[]
+  }
   /** A finding's: what was found */
   finding?: { title: string }
   /** A requests call's: the seqs it listed, or the one it showed and the file it saved (iter-1) */

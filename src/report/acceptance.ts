@@ -171,9 +171,27 @@ export function acceptanceReport(
           .map(({ end }) => `${RESULTS[end!.line.verdict!.result]}（#${end!.no}）`)
         out.push(`之前的结论：${before.join('，')}`, '')
       }
-      out.push(...body(span, cwd), '')
-      if (result === 'holds' && !span.calls.some(passedCheck)) {
+      out.push(...body(span, cwd))
+      // Earlier calls the verdict cites as its evidence too (iter-1)
+      const cited = (span.end!.line.verdict!.cite ?? []).flatMap((no) => {
+        const at = lines[no - 1]
+        return at === undefined ? [] : [{ no, line: at }]
+      })
+      if (cited.length > 0) {
+        out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
+      }
+      out.push('')
+      if (result === 'holds' && ![...span.calls, ...cited].some(passedCheck)) {
         warnings.push(`预期行为 ${n} 判了成立，但证据里没有一条通过的检查`)
+      }
+      const failedChecks = span.calls.filter(
+        (call) => call.line.op === 'expect' && failedOnApp(call),
+      )
+      if (result === 'holds' && failedChecks.length > 0) {
+        warnings.push(
+          `预期行为 ${n} 判了成立，但证据里有失败的检查（${failedChecks.map(({ no }) => `#${no}`).join('、')}）：` +
+            '理由里要说明它为什么不算',
+        )
       }
       const troubled = span.calls.filter(({ line }) => line.app !== undefined)
       if (troubled.length > 0) {

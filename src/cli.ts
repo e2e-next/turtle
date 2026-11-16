@@ -97,6 +97,7 @@ interface SessionOptions {
   ms?: string
   status?: string
   body?: string
+  cite?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -346,14 +347,15 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'verdict',
     summary:
-      "[-s S] <n> <holds|fails|unchecked> <reason>: behavior n of the session's intent, and why; " +
-      'the calls since the last verdict or finding are its evidence',
-    options: { ...SESSION },
+      "[-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]: behavior n of the session's " +
+      'intent, and why; the calls since the last verdict or finding are its evidence, and the ' +
+      'earlier ones --cite names by their numbers in the transcript',
+    options: { ...SESSION, cite: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args: [behavior, result, ...reason] }) => {
-      const { session: sessionId } = values as SessionOptions
+      const { session: sessionId, cite } = values as SessionOptions
       const why = reason.length === 0 ? undefined : reason.join(' ')
-      return (await sessionOps()).verdict({ sessionId, behavior, result, reason: why }, deps)
+      return (await sessionOps()).verdict({ sessionId, behavior, result, reason: why, cite }, deps)
     },
   },
   {

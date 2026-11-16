@@ -1300,6 +1300,26 @@ export interface VerdictParams {
   behavior?: string
   result?: string
   reason?: string
+  /** Calls before this behavior's own, by their numbers in the transcript, that are its evidence
+   *  too: a request an earlier behavior's action sent, say (iter-1). `12,14` or a list */
+  cite?: string | number[]
+}
+
+/** --cite as transcript numbers, each a line there is before this verdict's */
+function citeOf(given: string | number[] | undefined, lines: number): number[] | undefined {
+  if (given === undefined) return undefined
+  const words = Array.isArray(given) ? given.map(String) : given.split(',')
+  const numbers = words.map((word) => Number(word.trim().replace(/^#/, '')))
+  const wrong = words.find((_, i) => {
+    const no = numbers[i]!
+    return !Number.isInteger(no) || no < 1 || no > lines
+  })
+  if (wrong !== undefined || numbers.length === 0) {
+    throw usage(
+      `verdict --cite takes the numbers of calls before it in the transcript, 1 to ${lines}, not ${wrong ?? given}`,
+    )
+  }
+  return [...new Set(numbers)].sort((a, b) => a - b)
 }
 
 /** verdict: behavior n of the session's intent holds, fails, or could not be checked, and why. It
@@ -1332,7 +1352,8 @@ export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Prom
       }
       const reason = args.reason?.trim() ?? ''
       if (reason === '') throw usage('verdict takes a reason: what the evidence shows')
-      more.verdict = { n, result, reason }
+      const cite = citeOf(args.cite, readTranscript(deps.cwd, session.id).length)
+      more.verdict = { n, result, reason, ...(cite && { cite }) }
       await nextBehavior(session, deps)
       return {
         data: { behavior: n, result, reason },

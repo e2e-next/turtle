@@ -193,6 +193,12 @@ export const TOOLS: readonly Tool[] = [
         behavior: { type: 'string', description: "The behavior's number in the intent" },
         result: { type: 'string', enum: ['holds', 'fails', 'unchecked'] },
         reason: { type: 'string', description: 'What the evidence shows' },
+        cite: {
+          type: 'array',
+          items: { type: 'integer' },
+          description:
+            "Calls before this behavior's own, by their numbers in the transcript, that are its evidence too",
+        },
       },
       required: ['sessionId', 'behavior', 'result', 'reason'],
       additionalProperties: false,

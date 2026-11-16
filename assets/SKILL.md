@@ -422,7 +422,8 @@ npx turtle fault [-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--
     makes the endpoint go wrong, as net.fault() in a case: delay --ms 3000, status --status 503
 npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was; session close puts back every rule
 npx turtle screenshot [-s S] [--scope eN] [-o path]
-npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason>    behavior n of the session's intent
+npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]
+    behavior n of the session's intent; --cite: earlier calls, by their numbers in transcript.jsonl, that are its evidence too
 npx turtle finding [-s S] <title>                    what an exploration found
 
 npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
