@@ -134,6 +134,40 @@ const startOver = (id: string) =>
   `turtle session close -s ${id}, then turtle session open: a new session starts a new mobilecli ` +
   'server. Report it if it happens again'
 
+/** A JavaScript error is turtle's own bug, whatever state the device is in */
+const BUGS = [TypeError, ReferenceError, SyntaxError, RangeError]
+
+/** How long the check of a device that failed a call waits for adb */
+const GET_STATE_MS = 3_000
+
+/** What deviceNotReady does not know of the driver's failures, as DEVICE_NOT_READY when adb says
+ *  the device is not online now, a phone that came off its cable say (iter-1): a dump that failed
+ *  with the device online may be the App's, and stays as it is */
+async function offline(
+  error: unknown,
+  session: Session,
+  adb: Adb,
+): Promise<TurtleError | undefined> {
+  const { serial } = session.device
+  if (serial === null || !(error instanceof Error) || error instanceof TurtleError) return undefined
+  if (BUGS.some((bug) => error instanceof bug)) return undefined
+  let timer: NodeJS.Timeout | undefined
+  const state = await Promise.race([
+    adb(['-s', serial, 'get-state']).then(
+      (out) => String(out).trim(),
+      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+    ),
+    new Promise<string>((done) => {
+      timer = setTimeout(() => done(`no answer from adb in ${GET_STATE_MS / 1000} s`), GET_STATE_MS)
+    }),
+  ]).finally(() => clearTimeout(timer))
+  if (state === 'device') return undefined
+  return new TurtleError('DEVICE_NOT_READY', `device ${serial} is not online: ${state}`, {
+    hint: `check its cable or the emulator, then ${startOver(session.id)}`,
+    data: { error: error.message, state },
+  })
+}
+
 /** One call on an open session, recorded in its transcript whether it fails or not, with what
  *  `more` holds once it ends. It reaches the device, with the App's interrupts installed, once
  *  `body` asks: a call that fails before then, on a stale ref say, reaches none */
@@ -171,7 +205,10 @@ async function call(
     output = await body(session, device)
     return output
   } catch (error) {
-    failure = deviceNotReady(error, startOver(session.id)) ?? error
+    failure =
+      deviceNotReady(error, startOver(session.id)) ??
+      (await offline(error, session, deps.adb)) ??
+      error
     throw failure
   } finally {
     const tree = connection?.hook.lastTree

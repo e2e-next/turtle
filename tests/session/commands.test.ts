@@ -105,6 +105,8 @@ function phone(screen: ViewNode[] = VIEWS) {
     '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
     // The image's language: no person picked one, so persist.sys.locale is empty
     '-s emulator-5554 shell getprop ro.product.locale': 'en-US\n',
+    // Online, till a test says otherwise
+    '-s emulator-5554 get-state': 'device\n',
     // The App in front, as soon as launched
     '-s emulator-5554 shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:':
       topResumed(`${PKG}/.Login`),
@@ -897,6 +899,54 @@ test('a device that stops answering mid-call is DEVICE_NOT_READY, with what the 
       ['observe', false, 'DEVICE_NOT_READY'],
     ],
   )
+})
+
+test('a dump that fails as the device goes offline is DEVICE_NOT_READY, which adb tells: with the device online, the same failure is thrown as it is (iter-1)', async () => {
+  const { cwd, on, id } = await opened()
+  const said =
+    'failed to dump UI from device emulator-5554: failed to get view tree dump: uiautomator dump: exit status 255'
+  on.state.broken = (driver) => {
+    driver.getViewHierarchy = async () => {
+      throw new Error(said)
+    }
+  }
+  const gone = (answer: string | Error): Phone => ({
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) =>
+        args.join(' ') === '-s emulator-5554 get-state'
+          ? typeof answer === 'string'
+            ? Buffer.from(answer)
+            : Promise.reject(answer)
+          : on.deps.adb(args),
+    },
+  })
+
+  const offline = await json(cwd, gone('offline\n'), 'observe')
+  const missing = await json(
+    cwd,
+    gone(new Error("error: device 'emulator-5554' not found")),
+    'observe',
+  )
+  const text = await turtle(cwd, gone('offline\n'), 'observe')
+
+  assert.deepEqual(
+    [offline.code, offline.error.code, offline.error.data],
+    [4, 'DEVICE_NOT_READY', { error: said, state: 'offline' }],
+  )
+  assert.match(offline.error.message, /^device emulator-5554 is not online: offline$/)
+  assert.match(
+    offline.error.hint,
+    new RegExp(`turtle session close -s ${id}, then turtle session open`),
+  )
+  assert.equal(missing.error.code, 'DEVICE_NOT_READY')
+  assert.match(missing.error.message, /not found/)
+  assert.match(text.err, /^DEVICE_NOT_READY: /)
+  assert.doesNotMatch(text.err, /^\s+at /m)
+  assert.equal(transcript(cwd, id).at(-1)!.code, 'DEVICE_NOT_READY')
+
+  await assert.rejects(json(cwd, on, 'observe'), { message: said })
 })
 
 test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
