@@ -487,9 +487,18 @@ export class CaseNet implements Net {
   async log(filter: RequestFilter): Promise<Row[]> {
     const rows = await this.#rows({ ...filter, since: filter.since ?? this.#stepSince })
     const redact = await this.redaction()
-    return rows.map((row) => ({
-      ...row,
-      ...(row.path !== undefined && { path: redact.url(row.path) }),
+    // The fields a listing shows, and no others: tunnel's row has the whole url, the client and
+    // more, which redaction would have to know of field by field
+    return rows.map(({ seq, time, method, host, path, query, status, matched_by, mode }) => ({
+      seq,
+      time,
+      method,
+      host,
+      ...(path !== undefined && { path: redact.url(path) }),
+      query: redact.json(query) as Record<string, string>,
+      status,
+      matched_by,
+      mode,
     }))
   }
 

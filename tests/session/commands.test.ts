@@ -1995,6 +1995,11 @@ test("turtle requests lists the requests of the window the matchers read, or of 
   assert.equal((await json(cwd, on, 'requests', String(phoneSeq), '--all')).error.code, 'USAGE')
   const { data } = await json(cwd, on, 'session', 'report')
   assert.match(readFileSync(data.acceptance, 'utf8'), new RegExp(`requests/${phoneSeq}\\.json`))
+  // A token in a query stays out of the listing's JSON, as out of the matchers' (review 1)
+  await send('GET', '/items?tab=all&access_token=SECRET123')
+  const tokens = JSON.stringify((await json(cwd, on, 'requests', '--key', ITEMS)).data)
+  assert.doesNotMatch(tokens, /SECRET123/)
+  assert.match(tokens, /"tab":"all"/)
 })
 
 test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
