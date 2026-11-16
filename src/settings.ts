@@ -81,11 +81,18 @@ export async function applySettings(
   settings: Settings,
 ): Promise<Previous> {
   const previous: Previous = {}
-  for (const [at, value] of writes(settings)) {
-    const [namespace, key] = at.split('/') as [string, string]
-    const was = await shell(adb, serial, 'settings', 'get', namespace, key)
-    previous[at] = was === 'null' ? null : was
-    await shell(adb, serial, 'settings', 'put', namespace, key, value)
+  try {
+    for (const [at, value] of writes(settings)) {
+      const [namespace, key] = at.split('/') as [string, string]
+      const was = await shell(adb, serial, 'settings', 'get', namespace, key)
+      previous[at] = was === 'null' ? null : was
+      await shell(adb, serial, 'settings', 'put', namespace, key, value)
+    }
+  } catch (error) {
+    // The keys set so far go back before the failure is said (review 4): the device may not take
+    // that either, which leaves the failure as it was
+    await restoreSettings(adb, serial, previous).catch(() => {})
+    throw error
   }
   return previous
 }

@@ -138,7 +138,8 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
     rows.push({ line: index + 1, cells: cells(line) })
   }
   // The header and the line under it are no rows
-  const body = rows.filter(({ cells }) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell))).slice(1)
+  // GFM's delimiter row takes one hyphen a cell, colons either side (review 3)
+  const body = rows.filter(({ cells }) => !cells.every((cell) => /^:?-+:?$/.test(cell))).slice(1)
   if (table === undefined || body.length === 0) {
     error(table ?? 1, say.noTable)
     return problems

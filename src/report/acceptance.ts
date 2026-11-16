@@ -72,6 +72,14 @@ function detour(calls: readonly Numbered[]): boolean {
   return failed >= 0 && calls.slice(failed + 1).some(isEntry)
 }
 
+/** The earlier calls a verdict cites as its evidence, by their numbers in the transcript */
+function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
+  return (span.end?.line.verdict?.cite ?? []).flatMap((no) => {
+    const at = lines[no - 1]
+    return at === undefined ? [] : [{ no, line: at }]
+  })
+}
+
 /** One call as a line of evidence */
 function evidence({ no, line }: Numbered, cwd: string): string {
   const where = (path: string) => code(relative(cwd, path))
@@ -181,10 +189,7 @@ export function acceptanceReport(
       }
       out.push(...body(span, cwd))
       // Earlier calls the verdict cites as its evidence too (iter-1)
-      const cited = (span.end!.line.verdict!.cite ?? []).flatMap((no) => {
-        const at = lines[no - 1]
-        return at === undefined ? [] : [{ no, line: at }]
-      })
+      const cited = citedOf(span, lines)
       if (cited.length > 0) {
         out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
       }
@@ -192,7 +197,7 @@ export function acceptanceReport(
       if (result === 'holds' && ![...span.calls, ...cited].some(passedCheck)) {
         warnings.push(`预期行为 ${n} 判了成立，但证据里没有一条通过的检查`)
       }
-      const failedChecks = span.calls.filter(
+      const failedChecks = [...span.calls, ...cited].filter(
         (call) => call.line.op === 'expect' && failedOnApp(call),
       )
       if (result === 'holds' && failedChecks.length > 0) {
@@ -201,7 +206,9 @@ export function acceptanceReport(
             '理由里要说明它为什么不算',
         )
       }
-      const troubled = span.calls.filter(({ line }) => line.app !== undefined)
+      // The verdict's evidence, its own calls and those it cites (review 5)
+      const evidenceOf = [...span.calls, ...citedOf(span, lines)]
+      const troubled = evidenceOf.filter(({ line }) => line.app !== undefined)
       if (troubled.length > 0) {
         warnings.push(
           `预期行为 ${n} 的证据里，App 没有响应或崩溃了（${troubled.map(({ no }) => `#${no}`).join('、')}）：` +

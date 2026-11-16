@@ -62,3 +62,19 @@ test('a settings: that is no map, names a setting turtle does not know, or gives
     ],
   )
 })
+
+test('a setting that fails half way puts back the keys it set before the failure, which is thrown as it was (review 4)', async () => {
+  const failure = new Error('adb: device offline')
+  const { adb, calls } = fakeAdb({
+    [get('animator_duration_scale')]: '1.0\n',
+    [get('transition_animation_scale')]: '1.0\n',
+    '-s emulator-5554 shell settings put global transition_animation_scale 0': failure,
+  })
+
+  await assert.rejects(applySettings(adb, 'emulator-5554', { animations: 'off' }), failure)
+
+  assert.deepEqual(calls.slice(-2), [
+    '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
+    '-s emulator-5554 shell settings put global transition_animation_scale 1.0',
+  ])
+})

@@ -526,9 +526,10 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     appVersion =
       serial === null ? null : await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
   } catch (error) {
-    // No session to close: the rules and the settings go back now
-    await net?.restore()
-    if (setting) await restoreSettings(deps.adb, serial!, setting.previous)
+    // No session to close: the settings and the rules go back now, each whatever the other does,
+    // and the failure is the one that stopped the session, not one of putting things back (review 4)
+    if (setting) await restoreSettings(deps.adb, serial!, setting.previous).catch(() => {})
+    await net?.restore().catch(() => {})
     throw error
   }
   const session = createSession(deps.cwd, {
@@ -581,8 +582,20 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       sessionId: session.id,
       project: session.project,
       device: session.device,
+      // What the text says, for an agent on --json too (review 8)
+      appVersion,
       ...(net && {
-        network: { scenario, rules: Object.keys(net.touched) },
+        network: {
+          scenario,
+          rules: Object.keys(net.touched),
+          from: fromIntent.network ? 'intent' : params.scenario !== undefined ? 'scenario' : 'case',
+        },
+      }),
+      ...(snapshot !== undefined && {
+        snapshot: { name: snapshot, from: fromIntent.snapshot ? 'intent' : 'snapshot' },
+      }),
+      ...(setting && {
+        settings: { applied: setting.applied, from: fromIntent.settings ? 'intent' : 'case' },
       }),
     },
     text: `${lines.join('\n')}\n`,
@@ -1505,11 +1518,18 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
   // answer keeps them, which close says, and doctor
   const { serial } = session.device
   let settingsBack = ''
+  let settingsRestored: { settingsRestored: boolean; settingsError?: string } | object = {}
   if (session.settings && serial !== null) {
     settingsBack = await restoreSettings(deps.adb, serial, session.settings.previous).then(
-      () => ', put back the device settings',
-      (error: unknown) =>
-        `, but could not put back the device settings: ${error instanceof Error ? error.message : String(error)}`,
+      () => {
+        settingsRestored = { settingsRestored: true }
+        return ', put back the device settings'
+      },
+      (error: unknown) => {
+        const said = error instanceof Error ? error.message : String(error)
+        settingsRestored = { settingsRestored: false, settingsError: said }
+        return `, but could not put back the device settings: ${said}`
+      },
     )
   }
   // With the tunnel gone, the session stays open, to close once it is back
@@ -1539,6 +1559,7 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
         serverStopped: false,
         serverRunning: { pid, hint },
         ...restored,
+        ...settingsRestored,
       },
       text: `closed ${session.id}${putBack}${settingsBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
     }
@@ -1546,7 +1567,7 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
   const serverStopped = server === 'stopped'
   const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
   return {
-    data: { sessionId: session.id, serverStopped, ...restored },
+    data: { sessionId: session.id, serverStopped, ...restored, ...settingsRestored },
     text: `closed ${session.id}${putBack}${settingsBack}${stopped}\n`,
   }
 }

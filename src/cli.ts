@@ -290,6 +290,16 @@ const COMMANDS: readonly Command[] = [
       } = values as SessionOptions
       // With --id or --text, what follows the matcher is what it expects: there is no ref
       const located = id !== undefined || text !== undefined
+      // A ref with --id or --text would read as the value expected (review 7)
+      if (located && /^e\d+$/.test(args[1] ?? '')) {
+        throw new TurtleError(
+          'USAGE',
+          `expect takes a ref, --id or --text, not ${args[1]} and one of them`,
+          {
+            hint: USAGE_HINT,
+          },
+        )
+      }
       const [matcher, ref, expected, ...rest] = located
         ? [args[0], undefined, ...args.slice(1)]
         : args

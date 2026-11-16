@@ -257,3 +257,21 @@ test("a verdict's cited calls are listed under it, and count as its evidence: ho
   )
   assert.doesNotMatch(report, /预期行为 1 判了成立，但证据里有失败的检查/)
 })
+
+test("a cited call that failed, or saw the App frozen, is pointed out as one of the verdict's own would be (review 5)", () => {
+  const frozen = check("await expect(screen.getByText('Ken')).toBeHidden()", 'APP_NOT_RESPONDING')
+  frozen.app = 'anr'
+  const lines = [
+    line('open'),
+    check("await expect(net.request('POST:/second_action')).toHaveStatus(200)", 'ASSERTION_FAILED'),
+    frozen,
+    check("await expect(screen.getByText('2 of 3')).toBeVisible()"),
+    verdict(1, 'holds', 'moved'),
+    line('verdict', { verdict: { n: 2, result: 'holds', reason: 'its request', cite: [2, 3, 4] } }),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(report, /- 预期行为 2 判了成立，但证据里有失败的检查（#2）/)
+  assert.match(report, /- 预期行为 2 的证据里，App 没有响应或崩溃了（#3）/)
+})

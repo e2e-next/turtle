@@ -204,7 +204,7 @@ test("session open: the project's device, a mobilecli server, the App launched w
     type: 'emulator',
     serial: 'emulator-5554',
   }
-  assert.deepEqual(data, { sessionId: id, project: 'android-emu', device })
+  assert.deepEqual(data, { sessionId: id, project: 'android-emu', device, appVersion: null })
   assert.deepEqual(on.state.server.ensured, [join(cwd, '.turtle')])
   const connected = on.state.drivers.at(-1)
   assert.equal(connected?.connected?.deviceId, 'Pixel_8_API_35')
@@ -364,6 +364,15 @@ test('session open --intent starts from what the intent says: its scenario appli
   )
   const whileOpen = [...set]
   const closed = await turtle(cwd, settled, 'session', 'close')
+  const openedJson = await json(
+    cwd,
+    settled,
+    'session',
+    'open',
+    '--intent',
+    'intents/APP-Y-I01.md',
+  )
+  const closedJson = await json(cwd, settled, 'session', 'close')
 
   assert.equal(opened.code, 0, opened.err)
   assert.match(opened.out, /^network: scenarios\/list-two\.scenario\.json, the intent's$/m)
@@ -385,7 +394,18 @@ test('session open --intent starts from what the intent says: its scenario appli
     },
   })
   assert.match(closed.out, /put back the rules of its scenario, put back the device settings/)
-  assert.deepEqual(set.slice(3), [
+  // --json says it all as well (review 8)
+  assert.deepEqual(
+    [openedJson.data.snapshot, openedJson.data.settings, openedJson.data.network.from],
+    [
+      { name: 'logged-in', from: 'intent' },
+      { applied: { animations: 'off' }, from: 'intent' },
+      'intent',
+    ],
+  )
+  assert.equal(openedJson.data.appVersion, null)
+  assert.equal(closedJson.data.settingsRestored, true)
+  assert.deepEqual(set.slice(3, 6), [
     'put global animator_duration_scale 1.0',
     'put global transition_animation_scale ',
     'put global window_animation_scale ',
@@ -431,6 +451,50 @@ test("session open --case sets the device settings of the case's md, as turtle r
     [bad.error.code, bad.error.message],
     ['CONFIG_INVALID', 'settings: no setting fontScale: turtle knows animations'],
   )
+})
+
+test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {
+  const cwd = project()
+  write(cwd, {
+    'cases/DEMO-SET.md': md('DEMO-SET').replace(
+      '---\n## 步骤',
+      'settings:\n  animations: off\n---\n## 步骤',
+    ),
+  })
+  const on = phone()
+  const refused = 'launchApp: timed out waiting for "com.example.app" to be in foreground'
+  on.state.broken = (driver) => {
+    driver.launchApp = async () => {
+      throw new Error(refused)
+    }
+  }
+  const put: string[] = []
+  const failing: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' settings put global ')) put.push(line.split(' ').slice(-2).join(' '))
+        // Putting the first key back fails, as an adb that lost the device would
+        if (line.endsWith('settings put global animator_duration_scale '))
+          throw new Error('adb: gone')
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const { code, error } = await json(cwd, failing, 'session', 'open', '--case', 'DEMO-SET')
+
+  assert.equal(code, 4)
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.equal(error.data.error, refused)
+  assert.deepEqual(put.slice(0, 3), [
+    'animator_duration_scale 0',
+    'transition_animation_scale 0',
+    'window_animation_scale 0',
+  ])
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
 })
 
 test('session open says which App the session verifies, its version and when it was installed, which session.json and the acceptance report keep (iter-1)', async () => {
@@ -505,7 +569,11 @@ test("session open --case applies the scenario of the case's md before the App s
   assert.deepEqual(atLaunch.sort(), [LIKES, MINE])
   assert.deepEqual((await tunnel.listRules(LIKES))[0]?.json_response, { count: 7 })
   const id = data.sessionId
-  assert.deepEqual(data.network, { scenario: 'scenarios/list-two.scenario.json', rules: [LIKES] })
+  assert.deepEqual(data.network, {
+    scenario: 'scenarios/list-two.scenario.json',
+    rules: [LIKES],
+    from: 'case',
+  })
   const { since, opened, ...network } = sessionFile(cwd, id).network!
   assert.deepEqual(network, {
     adminUrl: tunnel.adminUrl,
@@ -1319,6 +1387,8 @@ test('expect --id and --text locate what no observe has seen, one yet to show an
     ['visible', '--id', 'heading_text', '--timeout', 'soon'],
     ['visible', '--id', 'heading_text', '--timeout', '0'],
     ['status', 'GET:api.example.test/items', '200', '--id', 'heading_text'],
+    // A ref with --id reads as the value expected otherwise (review 7)
+    ['text', 'e4', '--id', 'heading_text'],
   ]) {
     assert.equal(await echo(...argv), 'USAGE', argv.join(' '))
   }

@@ -118,3 +118,7 @@ test('the English headings and words mean the same, and its problems are in Engl
     '12 error: "Not covered" takes a reason',
   ])
 })
+
+test("GFM's shorter delimiter rows, a hyphen a cell and colons either side, are no data rows (review 3)", () => {
+  assert.deepEqual(lint(ZH.replace('| --- | --- | --- | --- |', '|:-:|:-|-|-:|')), [])
+})
