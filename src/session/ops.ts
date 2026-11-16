@@ -177,7 +177,10 @@ async function call(
   op: string,
   args: Record<string, unknown>,
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
-  more: Pick<Line, 'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding'> = {},
+  more: Pick<
+    Line,
+    'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding' | 'requests'
+  > = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
@@ -342,11 +345,23 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   // a tunnel that does not answer leaves the session none, which a network matcher says
   const tunnel = turtle.net
   const network: Session['network'] = net
-    ? { adminUrl: net.adminUrl, scenario, touched: net.touched, since: net.since }
+    ? {
+        adminUrl: net.adminUrl,
+        scenario,
+        touched: net.touched,
+        since: net.since,
+        opened: net.since,
+      }
     : tunnel === false
       ? null
       : await lastSeq(tunnel.adminUrl).then(
-          (since) => ({ adminUrl: tunnel.adminUrl, scenario: null, touched: {}, since }),
+          (since) => ({
+            adminUrl: tunnel.adminUrl,
+            scenario: null,
+            touched: {},
+            since,
+            opened: since,
+          }),
           () => null,
         )
   const app = {
@@ -803,6 +818,22 @@ async function expectAi(
   }
 }
 
+/** The session's tunnel, or CONFIG_INVALID: none in turtle.config.ts, or one that did not answer as
+ *  the session opened */
+function tunnelOf(session: Session): NonNullable<Session['network']> {
+  const { network } = session
+  if (network !== null) return network
+  throw new TurtleError(
+    'CONFIG_INVALID',
+    `session ${session.id} has no tunnel to read requests from: turtle.config.ts names none, or it did not answer as the session opened`,
+    {
+      hint:
+        "With no tunnel in turtle.config.ts, name one there: net: { adminUrl: 'http://127.0.0.1:8000' }. " +
+        `With one that did not answer: turtle session close -s ${session.id}, then open a session again once turtle doctor says the tunnel is ok`,
+    },
+  )
+}
+
 /** A network matcher on the requests tunnel logged since the session opened, or since its last
  *  verdict or finding: as a case's on net.request() or net.requests(), with the same message when
  *  it fails, and the line of code that makes it in a case. It reaches no device */
@@ -853,18 +884,7 @@ async function expectRequest(
     }
     return number
   })
-  const { network } = session
-  if (network === null) {
-    throw new TurtleError(
-      'CONFIG_INVALID',
-      `session ${session.id} has no tunnel to read requests from: turtle.config.ts names none, or it did not answer as the session opened`,
-      {
-        hint:
-          "With no tunnel in turtle.config.ts, name one there: net: { adminUrl: 'http://127.0.0.1:8000' }. " +
-          `With one that did not answer: turtle session close -s ${session.id}, then open a session again once turtle doctor says the tunnel is ok`,
-      },
-    )
-  }
+  const network = tunnelOf(session)
   const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
   // The seqs the matcher read last, passed or failed, rather than those of a read after it
   let seqs: number[] = []
@@ -1008,6 +1028,85 @@ export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps)
       // Once it is there: an acceptance report shows it as evidence
       more.screenshot = path
       return { data: { path }, text: `${path}\n` }
+    },
+    more,
+  )
+}
+
+export interface RequestsParams {
+  sessionId?: string
+  /** One request to show and save, by its seq */
+  seq?: string | number
+  /** Only the requests this key matches */
+  key?: string
+  /** From the session's start, not the last verdict or finding */
+  all?: boolean
+}
+
+/** At most this much of a body is printed: the saved file has all of it */
+const BODY_CHARS = 2_000
+
+/** A body as text, cut at BODY_CHARS */
+function shown(body: unknown): string {
+  const text = typeof body === 'string' ? body : JSON.stringify(body)
+  if (text === undefined) return '(none)'
+  return text.length > BODY_CHARS ? `${text.slice(0, BODY_CHARS)}… (${text.length} chars)` : text
+}
+
+/** requests (iter-1): the requests tunnel logged in the window the request matchers read, since the
+ *  last verdict or finding, or since the session opened with --all; or one of them by its seq, its
+ *  request and its response, redacted, which it saves in the session's requests/. It reaches no
+ *  device */
+export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'requests'> = {}
+  return call(
+    deps,
+    sessionId,
+    'requests',
+    args,
+    async (session) => {
+      const network = tunnelOf(session)
+      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      if (args.seq !== undefined) {
+        if (!SEQ.test(String(args.seq)) || args.key !== undefined || args.all) {
+          throw usage('requests takes a seq alone, or --key and --all without one')
+        }
+        const seq = Number(args.seq)
+        const exchange = await net.request(seq).read()
+        if (exchange === null) {
+          throw new TurtleError('USAGE', `tunnel's log has no request ${seq}`, {
+            hint: `turtle requests -s ${session.id} lists the seqs it has`,
+          })
+        }
+        const saved = join(sessionDir(deps.cwd, session.id), 'requests', `${seq}.json`)
+        mkdirSync(dirname(saved), { recursive: true })
+        writeFileSync(saved, `${JSON.stringify(exchange, null, 2)}\n`)
+        more.requests = { seqs: [seq], saved }
+        const { request, response } = exchange
+        const lines = [
+          `seq ${seq}  ${request.method} ${request.host}${request.path}  ${response?.status ?? 'no answer'}  ${exchange.matched_by ?? exchange.mode ?? ''}`.trimEnd(),
+          `request body: ${shown(request.body)}`,
+          `response body: ${response === null ? '(none)' : shown(response.body)}`,
+          `saved: ${saved}`,
+        ]
+        return { data: { exchange, saved }, text: `${lines.join('\n')}\n` }
+      }
+      const since = args.all ? (network.opened ?? 0) : (network.since ?? 0)
+      const rows = await net.log({ since, ...(args.key !== undefined && { key: args.key }) })
+      more.requests = { seqs: rows.map(({ seq }) => seq) }
+      const first = rows[0]?.time === undefined ? NaN : Date.parse(rows[0].time)
+      const lines = rows.map(({ seq, time, method, host, path, status, matched_by, mode }) => {
+        const after =
+          time === undefined ? '' : `+${((Date.parse(time) - first) / 1000).toFixed(1)}s`
+        return [seq, after, `${method} ${host}${path}`, status ?? '-', matched_by ?? mode ?? '']
+          .join('  ')
+          .trimEnd()
+      })
+      const from = args.all ? 'since the session opened' : 'since the last verdict or finding'
+      return {
+        data: { requests: rows },
+        text: `${rows.length === 0 ? `no requests ${from}` : lines.join('\n')}\n`,
+      }
     },
     more,
   )

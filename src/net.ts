@@ -368,9 +368,19 @@ function faultFields(kind: FaultKind, { ms, status, body = {} }: FaultOptions): 
 }
 
 /** A row of GET /requests?each=1, as far as turtle reads it */
-interface Row {
+export interface Row {
   seq: number
   query: Record<string, string>
+  /** As tunnel logged it, its local time without a zone */
+  time?: string
+  method?: string
+  host?: string
+  path?: string
+  /** null while no answer came */
+  status?: number | null
+  /** The key of the rule that answered, null when the global mode did */
+  matched_by?: string | null
+  mode?: string | null
 }
 
 /** The net of a case, or of a session opened on one */
@@ -470,6 +480,17 @@ export class CaseNet implements Net {
         return exchange !== null && matchesPartly(filter.body, json) ? [exchange.seq] : []
       })
     })
+  }
+
+  /** The rows of the log that match, oldest first, their paths redacted as request() redacts them:
+   *  what `turtle requests` lists (iter-1) */
+  async log(filter: RequestFilter): Promise<Row[]> {
+    const rows = await this.#rows({ ...filter, since: filter.since ?? this.#stepSince })
+    const redact = await this.redaction()
+    return rows.map((row) => ({
+      ...row,
+      ...(row.path !== undefined && { path: redact.url(row.path) }),
+    }))
   }
 
   /** The exchanges since the step started, oldest first, redacted as request() reads them: a

@@ -330,7 +330,7 @@ test("session open --case applies the scenario of the case's md before the App s
   assert.deepEqual((await tunnel.listRules(LIKES))[0]?.json_response, { count: 7 })
   const id = data.sessionId
   assert.deepEqual(data.network, { scenario: 'scenarios/list-two.scenario.json', rules: [LIKES] })
-  const { since, ...network } = sessionFile(cwd, id).network!
+  const { since, opened, ...network } = sessionFile(cwd, id).network!
   assert.deepEqual(network, {
     adminUrl: tunnel.adminUrl,
     scenario: 'scenarios/list-two.scenario.json',
@@ -338,6 +338,7 @@ test("session open --case applies the scenario of the case's md before the App s
   })
   // Where its network matchers start: tunnel's log as the session opened
   assert.equal(typeof since, 'number')
+  assert.equal(opened, since)
   assert.deepEqual(transcript(cwd, id)[0]?.args, { case: 'DEMO-NET' })
 
   const closed = await json(cwd, on, 'session', 'close')
@@ -379,9 +380,10 @@ test('session open --case of an md without network: opens as ever, and touches n
 
   assert.equal(code, 0)
   assert.equal(data.network, undefined)
-  const { since, ...network } = sessionFile(cwd, data.sessionId).network!
+  const { since, opened, ...network } = sessionFile(cwd, data.sessionId).network!
   assert.deepEqual(network, { adminUrl: tunnel.adminUrl, scenario: null, touched: {} })
   assert.equal(typeof since, 'number')
+  assert.equal(opened, since)
   assert.deepEqual(await tunnel.listRules(), [])
   assert.deepEqual((await json(cwd, on, 'session', 'close')).data, {
     sessionId: data.sessionId,
@@ -1674,6 +1676,54 @@ test('a key that matches more than one request reads the newest and says which i
   )
 })
 
+test("turtle requests lists the requests of the window the matchers read, or of the whole session with --all, by --key too; a seq shows one, its response with it, redacted, and saves it in the session's requests/ (iter-1)", async () => {
+  const { cwd, on, id } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550103', token: 'secret-token-value' })
+  await send('GET', '/items?tab=all')
+
+  const listed = await json(cwd, on, 'requests')
+  const seqs = listed.data.requests.map(({ seq }: { seq: number }) => seq)
+  const text = await turtle(cwd, on, 'requests')
+  const phoneOnly = await json(cwd, on, 'requests', '--key', PHONE)
+  const [phoneSeq] = phoneOnly.data.requests.map(({ seq }: { seq: number }) => seq)
+  const one = await turtle(cwd, on, 'requests', String(phoneSeq))
+  const saved = join(cwd, '.turtle', 'sessions', id, 'requests', `${phoneSeq}.json`)
+
+  assert.equal(seqs.length, 2)
+  assert.deepEqual(
+    text.out
+      .trim()
+      .split('\n')
+      .map((line) => line.split('  ').slice(2, 4)),
+    [
+      ['POST api.example.test/auth/phone', '200'],
+      ['GET api.example.test/items?tab=all', '200'],
+    ].map(([request, status]) => [request!.replace('?tab=all', ''), status]),
+  )
+  assert.match(text.out, /^\d+  \+0\.0s  POST /)
+  assert.equal(phoneOnly.data.requests.length, 1)
+  assert.match(one.out, new RegExp(`^seq ${phoneSeq}  POST api.example.test/auth/phone  200`))
+  assert.match(one.out, /^response body: \{"ok":true\}$/m)
+  assert.match(one.out, new RegExp(`^saved: ${saved}$`, 'm'))
+  const exchange = JSON.parse(readFileSync(saved, 'utf8'))
+  assert.deepEqual(exchange.response.body, { ok: true })
+  assert.notEqual(exchange.request.body.token, 'secret-token-value')
+  assert.deepEqual(transcript(cwd, id).at(-1)!.requests, { seqs: [phoneSeq], saved })
+
+  // After a finding, the window starts again; --all still has the whole session
+  await json(cwd, on, 'finding', 'two requests')
+  assert.equal(
+    (await turtle(cwd, on, 'requests')).out,
+    'no requests since the last verdict or finding\n',
+  )
+  assert.equal((await json(cwd, on, 'requests', '--all')).data.requests.length, 2)
+
+  assert.equal((await json(cwd, on, 'requests', '999999999')).error.code, 'USAGE')
+  assert.equal((await json(cwd, on, 'requests', String(phoneSeq), '--all')).error.code, 'USAGE')
+  const { data } = await json(cwd, on, 'session', 'report')
+  assert.match(readFileSync(data.acceptance, 'utf8'), new RegExp(`requests/${phoneSeq}\\.json`))
+})
+
 test('a session checks the requests sent since it opened with the network matchers of a case, and echoes the line of code that makes the same check', async () => {
   const { cwd, on, id } = await requestsSession()
   await send('POST', '/auth/phone', { phone: '+15550100' })
@@ -1870,6 +1920,9 @@ test('finding records what an exploration found, with no intent needed; an execu
   )
   assert.deepEqual([refusedFinding.code, refusedFinding.error.code], [2, 'USAGE'])
   assert.deepEqual([refusedVerdict.code, refusedVerdict.error.code], [2, 'USAGE'])
+  // Nor the requests of iter-1
+  const refusedRequests = await json(executor.cwd, executor.on, 'requests', '-s', executor.id)
+  assert.deepEqual([refusedRequests.code, refusedRequests.error.code], [2, 'USAGE'])
 })
 
 test("the requests sent before a verdict or a finding are the last behavior's: the network matchers after it read from there", async () => {

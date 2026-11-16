@@ -414,6 +414,10 @@ npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> 
     more than one request reads the newest, and says which seqs it matched: to check another, give
     its seq in place of the key (status 7676 200), which only this session knows
 npx turtle expect [-s S] --ai <question>             the judge's verdict on the screen now
+npx turtle requests [-s S] [--key K] [--all]         the requests the App sent since the last verdict or finding,
+                                                    or since the session opened: seq, time, request, status, rule
+npx turtle requests [-s S] <seq>                     one of them with its response, redacted, saved in the session's
+                                                    requests/, which the report links
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason>    behavior n of the session's intent
 npx turtle finding [-s S] <title>                    what an exploration found

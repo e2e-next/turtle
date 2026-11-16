@@ -41,6 +41,8 @@ export interface Line {
   verdict?: { n: number; result: 'holds' | 'fails' | 'unchecked'; reason: string }
   /** A finding's: what was found */
   finding?: { title: string }
+  /** A requests call's: the seqs it listed, or the one it showed and the file it saved (iter-1) */
+  requests?: { seqs: number[]; saved?: string }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -83,6 +85,7 @@ export function appendLine(cwd: string, line: Line): void {
     screenshot,
     verdict,
     finding,
+    requests,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -102,6 +105,7 @@ export function appendLine(cwd: string, line: Line): void {
     screenshot,
     verdict,
     finding,
+    requests,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

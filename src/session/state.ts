@@ -30,6 +30,9 @@ export interface Session {
     scenario: string | null
     touched: Touched
     since?: number
+    /** The last seq as the session opened, which `since` moves on from: `requests --all` reads
+     *  from here (iter-1). A session.json without it reads from 0 */
+    opened?: number
   } | null
   /** ISO 8601 */
   startedAt: string

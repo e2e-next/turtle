@@ -92,6 +92,8 @@ interface SessionOptions {
   id?: string
   text?: string
   timeout?: string
+  key?: string
+  all?: boolean
 }
 
 const COMMANDS: readonly Command[] = [
@@ -290,6 +292,22 @@ const COMMANDS: readonly Command[] = [
         { sessionId, matcher, ref, expected, attribute, header, ai, id, text, timeout },
         deps,
       )
+    },
+  },
+  {
+    name: 'requests',
+    summary:
+      '[-s S] [seq] [--key METHOD:host/path] [--all]: the requests the App sent since the last ' +
+      'verdict or finding, or since the session opened with --all; a seq shows that one, its ' +
+      "request and its response, and saves it in the session's requests/",
+    options: { ...SESSION, key: { type: 'string' }, all: { type: 'boolean' } },
+    takesArgs: true,
+    run: async (values, { deps, args: [seq, ...rest] }) => {
+      if (rest.length > 0) {
+        throw new TurtleError('USAGE', 'requests takes one seq at most', { hint: USAGE_HINT })
+      }
+      const { session: sessionId, key, all } = values as SessionOptions
+      return (await sessionOps()).requests({ sessionId, seq, key, all }, deps)
     },
   },
   {

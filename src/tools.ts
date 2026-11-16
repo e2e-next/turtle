@@ -129,6 +129,25 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'requests',
+    description:
+      "List the requests the App sent since the last verdict or finding, or show one by its seq, its request and its response, saved in the session's requests/.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        seq: { type: 'integer', description: 'The one request to show and save' },
+        key: {
+          type: 'string',
+          description: 'Only the requests this key matches, METHOD:host/path',
+        },
+        all: { type: 'boolean', description: 'Since the session opened' },
+      },
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'screenshot',
     description: 'Take a screenshot of the screen.',
     parameters: {
