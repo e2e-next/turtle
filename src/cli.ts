@@ -219,7 +219,8 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'observe',
     summary:
-      '[-s S] [--scope eN] [--screenshot path] [--full]: the screen, as an outline with refs',
+      '[-s S] [--scope eN] [--screenshot [path]] [--full]: the screen, as an outline with refs; ' +
+      'a screenshot with no path goes in the session',
     options: {
       ...SESSION,
       scope: { type: 'string' },
@@ -364,6 +365,17 @@ function help(): Output {
   return { data: { help: text }, text }
 }
 
+/** observe's --screenshot with no path after it, last or before another option, which parseArgs
+ *  cannot take: as an empty one, which observe saves in the session (iter-1) */
+function bareScreenshot(argv: readonly string[]): string[] {
+  return argv.flatMap((arg, i) => {
+    const next = argv[i + 1]
+    return arg === '--screenshot' && (next === undefined || next.startsWith('-'))
+      ? [arg, '']
+      : [arg]
+  })
+}
+
 function parse(argv: readonly string[]): { values: Values; positionals: string[] } {
   // Only the global flags can come before the command, so its name is the first word that is not a
   // flag: the options it takes are known before the parse
@@ -371,7 +383,7 @@ function parse(argv: readonly string[]): { values: Values; positionals: string[]
   const command = COMMANDS.find((row) => row.name === name)
   try {
     return parseArgs({
-      args: [...argv],
+      args: name === 'observe' ? bareScreenshot(argv) : [...argv],
       options: { ...GLOBAL_OPTIONS, ...command?.options },
       allowPositionals: true,
     }) as { values: Values; positionals: string[] }

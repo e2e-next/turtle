@@ -393,7 +393,7 @@ npx turtle session close [-s S]
 npx turtle session report [-s S]                    duration, calls, whether the first whole run passed; acceptance.md
                                                     for a session with an intent or findings
 
-npx turtle observe [-s S] [--scope eN] [--screenshot path] [--full]
+npx turtle observe [-s S] [--scope eN] [--screenshot [path]] [--full]   no path: into the session's screens/
 npx turtle act [-s S] tap <ref>
 npx turtle act [-s S] fill <ref> <text>
 npx turtle act [-s S] swipe [ref] <up|down|left|right>      without a ref, the whole screen

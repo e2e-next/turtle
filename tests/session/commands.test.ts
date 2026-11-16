@@ -15,7 +15,7 @@ import {
 import { request as httpRequest } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -696,6 +696,26 @@ test('observe --scope outlines what a ref holds; --screenshot saves the screen a
   )
   assert.equal(data.screenshot, shot)
   assert.deepEqual(readFileSync(shot), Buffer.from('png'))
+})
+
+test("observe --screenshot with no path saves it in the session's screens/; at a path outside the project, a copy goes there too, which the transcript keeps (iter-1)", async () => {
+  const { cwd, on, id } = await opened()
+  const screens = join(cwd, '.turtle', 'sessions', id, 'screens')
+
+  const bare = await json(cwd, on, 'observe', '--screenshot', '--full')
+  const last = await json(cwd, on, 'observe', '--full', '--screenshot')
+  const outside = join(mkdtempSync(join(tmpdir(), 'turtle-shot-')), 'screen.png')
+  const away = await json(cwd, on, 'observe', '--screenshot', outside)
+
+  for (const { data } of [bare, last]) {
+    assert.equal(dirname(data.screenshot), screens)
+    assert.deepEqual(readFileSync(data.screenshot), Buffer.from('png'))
+  }
+  assert.deepEqual(readFileSync(outside), Buffer.from('png'))
+  assert.equal(dirname(away.data.screenshot), screens)
+  assert.match(away.data.screenshot, /-screen\.png$/)
+  assert.deepEqual(readFileSync(away.data.screenshot), Buffer.from('png'))
+  assert.equal(transcript(cwd, id).at(-1)!.screenshot, away.data.screenshot)
 })
 
 test('an observe whose screenshot cannot be saved changes nothing: the refs and the hash stay the last observe’s, so the next one sends its outline', async () => {

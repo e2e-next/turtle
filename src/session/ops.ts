@@ -2,8 +2,8 @@
 // There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
 // does its one thing, records itself in the transcript and lets the device go. The device keeps
 // the screen from one call to the next, and refs.json the refs.
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
@@ -478,6 +478,18 @@ function seen(interrupted: readonly string[]): string[] {
   return interrupted.length === 0 ? [] : [`interrupted: ${interrupted.join(', ')}`]
 }
 
+/** Where observe --screenshot writes (iter-1): with no path, into the session's screens/; at a path
+ *  outside the project, there and a copy in screens/, which the transcript keeps, so that the
+ *  evidence of a report stays with the session */
+function shotPaths(cwd: string, id: string, given: string): { path: string; copy?: string } {
+  const screens = join(sessionDir(cwd, id), 'screens')
+  if (given === '') return { path: join(screens, `observe-${Date.now()}.png`) }
+  const path = resolve(cwd, given)
+  const inside = relative(cwd, path)
+  if (!inside.startsWith('..') && !isAbsolute(inside)) return { path }
+  return { path, copy: join(screens, `${Date.now()}-${basename(path)}`) }
+}
+
 export interface ObserveParams {
   sessionId?: string
   scope?: string
@@ -517,12 +529,19 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
       const positional = session.executor !== undefined
       const { outline: text, refs, hash } = outline(tree, node, { positional })
       const unchanged = hash === session.hash && !args.full
-      const screenshot = args.screenshot === undefined ? null : resolve(deps.cwd, args.screenshot)
+      const shot =
+        args.screenshot === undefined ? null : shotPaths(deps.cwd, session.id, args.screenshot)
+      const screenshot = shot && (shot.copy ?? shot.path)
       // Before the refs and the hash change: an observe that fails, which the agent saw nothing of,
       // leaves them the last one's
-      if (screenshot !== null) {
-        await screen.screenshot({ path: screenshot })
-        more.screenshot = screenshot
+      if (shot !== null) {
+        mkdirSync(dirname(shot.path), { recursive: true })
+        await screen.screenshot({ path: shot.path })
+        if (shot.copy !== undefined) {
+          mkdirSync(dirname(shot.copy), { recursive: true })
+          copyFileSync(shot.path, shot.copy)
+        }
+        more.screenshot = screenshot!
       }
       writeRefs(deps.cwd, session.id, refs)
       // As session.json is now: an executor's act may have counted itself in it meanwhile

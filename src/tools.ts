@@ -26,7 +26,11 @@ export const TOOLS: readonly Tool[] = [
       properties: {
         sessionId,
         scope: { type: 'string', description: 'A ref: read only that part of the screen' },
-        screenshot: { type: 'string', description: 'Also save a screenshot to this path' },
+        screenshot: {
+          type: 'string',
+          description:
+            "Also save a screenshot: to this path, or into the session's screens/ when empty",
+        },
         full: { type: 'boolean', description: 'Send the outline even when the tree is unchanged' },
       },
       required: ['sessionId'],
