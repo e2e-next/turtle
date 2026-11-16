@@ -331,6 +331,8 @@ export async function appLog(
   serial: string,
   pkg: string,
   since: number,
+  /** How many of the last lines: all with Infinity, as a session's close reads them (iter-1) */
+  lines = LOG_LINES,
 ): Promise<string> {
   const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
   // pm lists each package with the App's name in its own: com.example.app.test as well
@@ -346,6 +348,6 @@ export async function appLog(
   // The last of the split is what follows the final newline: nothing
   return log
     .split('\n')
-    .slice(-(LOG_LINES + 1))
+    .slice(-(lines + 1))
     .join('\n')
 }

@@ -75,7 +75,10 @@ function detour(calls: readonly Numbered[]): boolean {
 /** One call as a line of evidence */
 function evidence({ no, line }: Numbered, cwd: string): string {
   const where = (path: string) => code(relative(cwd, path))
-  const app = line.app === undefined ? '' : `；${APP_SAID[line.app]}`
+  const app =
+    line.app === undefined
+      ? ''
+      : `；${APP_SAID[line.app]}${line.log ? `，日志 ${where(line.log)}` : ''}`
   const mark = (line.ok ? '' : `：失败${line.code === null ? '' : `（${line.code}）`}`) + app
   if (line.op === 'act')
     return `- #${no} ${code(line.act?.code ?? `act ${JSON.stringify(line.args)}`)}${mark}`

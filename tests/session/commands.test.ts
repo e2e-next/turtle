@@ -1178,10 +1178,12 @@ function systemDialog(crashed = false): ViewNode[] {
 
 test("the system's dialog for the App frozen is said by observe, and fails a check as APP_NOT_RESPONDING with the check's own failure as its cause; the App's log goes in logs.txt, and close finds a crash in it (iter-1)", async () => {
   const { cwd, on, id } = await opened()
+  // The crash first, then more than the last 1000 lines a capture keeps (review 2)
   const log = [
     '11-16 10:00:01.000 10123 10123 E AndroidRuntime: FATAL EXCEPTION: main',
     '11-16 10:00:01.000 10123 10123 E AndroidRuntime: Process: com.example.app, PID: 10123',
     '11-16 10:00:01.000 10123 10123 E AndroidRuntime: java.lang.IllegalStateException: boom',
+    ...Array.from({ length: 1500 }, (_, i) => `11-16 10:00:02.000 10123 10123 I Demo: line ${i}`),
   ].join('\n')
   const logged: Phone = {
     ...on,
@@ -1227,7 +1229,18 @@ test("the system's dialog for the App frozen is said by observe, and fails a che
     ['APP_NOT_RESPONDING', 'ASSERTION_FAILED'],
   )
   assert.equal(crashed.data.app, 'APP_CRASHED')
-  assert.equal(readFileSync(join(cwd, '.turtle', 'sessions', id, 'logs.txt'), 'utf8'), log)
+  const dir = join(cwd, '.turtle', 'sessions', id)
+  assert.equal(readFileSync(join(dir, 'logs.txt'), 'utf8'), log)
+  // Each capture a file of its own, the last 1000 lines, which close does not touch
+  const captures = readdirSync(dir)
+    .filter((file) => /^logs-(anr|crash)-\d+\.txt$/.test(file))
+    .sort()
+  assert.equal(captures.length, 3)
+  // The capture has the last lines alone, the crash not among them: close read the whole log
+  const capture = readFileSync(join(dir, captures[0]!), 'utf8')
+  assert.ok(capture.split('\n').length <= 1001)
+  assert.doesNotMatch(capture, /FATAL EXCEPTION/)
+  assert.equal(transcript(cwd, id)[1]?.log, join(dir, captures[0]!))
   assert.match(closed.out, /the App crashed in the session: logs\.txt has FATAL EXCEPTION/)
   assert.deepEqual(
     transcript(cwd, id).map(({ op, app }) => [op, app]),

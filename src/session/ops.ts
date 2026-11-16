@@ -231,6 +231,7 @@ async function call(
   let output: Output | undefined
   let failure: unknown
   let app: Line['app']
+  let log: string | undefined
   try {
     try {
       if (executorOnly) {
@@ -251,7 +252,8 @@ async function call(
     const tree = connection?.hook.lastTree
     app = tree && session.executor === undefined ? systemErrorOn(tree) : undefined
     if (app !== undefined) {
-      await keepLog(session, deps)
+      // A file of its own: a later capture, or close's, keeps this one as it was (review 2)
+      log = (await keepLog(session, deps, `logs-${app}-${Date.now()}.txt`))?.path
       if (failure !== undefined) failure = appFailure(app, failure)
       else output = withApp(app, output!)
     }
@@ -275,6 +277,7 @@ async function call(
       interrupts: connection ? [...connection.hook.handled] : null,
       runDir,
       ...(app && { app }),
+      ...(log && { log }),
       ...more,
     })
     await connection?.disconnect()
@@ -312,18 +315,22 @@ function withApp(app: NonNullable<Line['app']>, output: Output): Output {
   return { data, text: `${output.text}app: ${code}: ${said}. ${APP_HINT}\n` }
 }
 
-/** The App's log since the session opened, in the session's logs.txt, as a run keeps a failed
- *  step's: Android's alone. A log that cannot be read leaves none, which is no failure of the call */
+/** The App's log since the session opened, in `file` of the session's directory, as a run keeps a
+ *  failed step's: its last lines, or as many as `lines` says. Android's alone. A log that cannot be
+ *  read leaves none, which is no failure of the call */
 async function keepLog(
   session: Session,
   deps: Pick<Deps, 'adb' | 'cwd'>,
-): Promise<string | undefined> {
+  file: string,
+  lines?: number,
+): Promise<{ path: string; log: string } | undefined> {
   const { serial } = session.device
   if (serial === null || session.logSince === undefined) return undefined
   try {
-    const log = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince)
-    writeFileSync(join(sessionDir(deps.cwd, session.id), 'logs.txt'), log)
-    return log
+    const log = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince, lines)
+    const path = join(sessionDir(deps.cwd, session.id), file)
+    writeFileSync(path, log)
+    return { path, log }
   } catch {
     return undefined
   }
@@ -1479,9 +1486,13 @@ export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promis
 function closing(more: Pick<Line, 'app'>, deps: Deps) {
   return async (session: Session): Promise<Output> => {
     const output = await closed(session, deps)
-    // The App's log of the whole session, once its rules are back (iter-1)
-    const log = session.executor === undefined ? await keepLog(session, deps) : undefined
-    const crash = crashIn(log)
+    // The App's log of the whole session, once its rules are back (iter-1): all of it, so that a
+    // crash early in a long session is still found (review 2)
+    const kept =
+      session.executor === undefined
+        ? await keepLog(session, deps, 'logs.txt', Number.POSITIVE_INFINITY)
+        : undefined
+    const crash = crashIn(kept?.log)
     if (crash === undefined) return output
     more.app = 'crash'
     const data = { ...(output.data as object), crash }

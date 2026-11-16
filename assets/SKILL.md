@@ -670,7 +670,7 @@ The rules:
   is off: say what was missing.
 - **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
   dead was on the screen. That is the environment's or the App's, not what the behavior says: give
-  `unchecked` and say so, and name `logs.txt` of the session, which has the App's log. Close the
+  `unchecked` and say so, and name `logs.txt` of the session and the logs-anr-*.txt or logs-crash-*.txt the call wrote, which have the App's log. Close the
   dialog with `act press BACK` and go on, or start over with `act launch`.
 - **The network as the behavior says it** ("before the request returns", "when the server fails"):
   `npx turtle fault <METHOD:host/path> delay --ms 3000`, or `status --status 503`, then `fault

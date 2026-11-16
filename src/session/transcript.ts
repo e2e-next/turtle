@@ -54,6 +54,8 @@ export interface Line {
   /** The system's dialog for the App not responding or crashed, on the screen the call read; a
    *  close's, a crash in the App's log (iter-1) */
   app?: 'anr' | 'crash'
+  /** Where the App's log went as the call saw the system's dialog (iter-1) */
+  log?: string
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -99,6 +101,7 @@ export function appendLine(cwd: string, line: Line): void {
     requests,
     fault,
     app,
+    log,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -121,6 +124,7 @@ export function appendLine(cwd: string, line: Line): void {
     requests,
     fault,
     app,
+    log,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }
