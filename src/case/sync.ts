@@ -488,10 +488,16 @@ export async function sync(
     warnings: problems.length - errors.length,
     ...(written && { locked }),
   }
-  // A compiler's lines, so that an editor or a terminal can take a person to each
-  const lines = problems.map(
-    ({ file, line, level, message, rule }) => `${file}:${line}: ${level} ${message} [${rule}]`,
-  )
+  // Each case that is not synced by its state, as --json has it (iter-1), then a compiler's lines,
+  // so that an editor or a terminal can take a person to each problem
+  const lines = [
+    ...found
+      .filter(({ state }) => state !== 'synced')
+      .map(({ id, ts, state }) => `${id ?? ts}: ${state}`),
+    ...problems.map(
+      ({ file, line, level, message, rule }) => `${file}:${line}: ${level} ${message} [${rule}]`,
+    ),
+  ]
   const summary = [
     count(found.length, 'case'),
     count(errors.length, 'error'),

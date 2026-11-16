@@ -316,6 +316,7 @@ test('a ts without a lock is SYNC_UNLOCKED at its first line, and turtle sync fa
     code: 5,
     out: '',
     err: [
+      `${ID}: unlocked`,
       `${TS_FILE}:1: error no lock on the first line: turtle sync --accept ${ID} writes it, once the case passes [unlocked]`,
       'SYNC_UNLOCKED: 1 case, 1 error, 0 warnings',
       '',
@@ -627,6 +628,24 @@ test('--accept <id> passes over a ts that does not parse and does not name the i
   )
 })
 
+test('turtle sync --check without --json names each case that is not synced by its state, and no synced one (iter-1)', async () => {
+  const dir = project({
+    [MD_FILE]: MD,
+    [TS_FILE]: LOCKED,
+    'cases/DEMO-002.md': as('DEMO-002', MD),
+    'tests/DEMO-002.test.ts': as('DEMO-002', TS),
+    'cases/DEMO-003.md': as('DEMO-003', edit(MD, 'tags: [demo]', 'tags: [demo]\nstatus: draft')),
+    'cases/DEMO-004.md': as('DEMO-004', edit(MD, '向上滑动列表', '向下滑动列表')),
+    'tests/DEMO-004.test.ts': `${lockOf(as('DEMO-004', MD), 'DEMO-004')}\n${as('DEMO-004', TS)}`,
+  })
+
+  const { code, err } = await turtle(dir, 'sync', '--check')
+
+  assert.equal(code, 5)
+  const states = err.split('\n').filter((line) => /^DEMO-\d+: /.test(line))
+  assert.deepEqual(states, ['DEMO-002: unlocked', 'DEMO-003: draft', 'DEMO-004: stale'])
+})
+
 test('a project with no case yet has nothing out of sync: --check and --accept exit 0, as lint does', async () => {
   const dir = project({})
 
@@ -651,6 +670,7 @@ test('turtle sync --check catches the three drifts, each at its step, and --acce
     code: 5,
     out: '',
     err: [
+      `${ID}: stale`,
       `${MD_FILE}:10: error step 3 is gone from the md since the lock [lock-drift]`,
       `${MD_FILE}:13: error step 2 changed since the lock: 向上滑动列表 [lock-drift]`,
       `${TS_FILE}:16: error step(3): the md has no step 3, its steps are 1 to 2 [step-calls]`,
@@ -667,6 +687,7 @@ test('turtle sync --check catches the three drifts, each at its step, and --acce
     code: 5,
     out: '',
     err: [
+      `${ID}: stale`,
       `${MD_FILE}:13: error step 2 changed since the lock: 点 "Alpha"; expect: 详情页显示 "Alpha" 和 "Beta" [lock-drift]`,
       'SYNC_DRIFT: 1 case, 1 error, 0 warnings',
       '',
@@ -685,6 +706,7 @@ test('turtle sync --check catches the three drifts, each at its step, and --acce
     code: 5,
     out: '',
     err: [
+      `${ID}: invalid`,
       `${TS_FILE}:7: error step(1) calls no expect of its own, and the md expects: 标题是 "Home" [direct-expect]`,
       'SYNC_DRIFT: 1 case, 1 error, 0 warnings',
       '',
@@ -774,6 +796,7 @@ test('--accept <id> locks that case alone; an id with neither md nor ts is CASE_
     code: 5,
     out: '',
     err: [
+      'DEMO-002: invalid',
       'tests/DEMO-002.test.ts:1: error no lock on the first line: turtle sync --accept DEMO-002 writes it, once the case passes [unlocked]',
       'tests/DEMO-002.test.ts:5: error no step(3) for step 3 of the md: 向上滑动列表 [step-calls]',
       'SYNC_DRIFT: 1 case, 2 errors, 0 warnings; no lock written',
@@ -796,6 +819,8 @@ test('--accept without an id locks every case or none: one structure that does n
   assert.equal(
     err,
     [
+      `${ID}: unlocked`,
+      'DEMO-002: invalid',
       `${TS_FILE}:1: error no lock on the first line: turtle sync --accept ${ID} writes it, once the case passes [unlocked]`,
       'tests/DEMO-002.test.ts:1: error no lock on the first line: turtle sync --accept DEMO-002 writes it, once the case passes [unlocked]',
       'tests/DEMO-002.test.ts:5: error no step(3) for step 3 of the md: 向上滑动列表 [step-calls]',

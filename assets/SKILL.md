@@ -455,7 +455,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   run's directory and its `trace.md`. A run starts the case over, launch and all: observe again
   after it. It also marks a case whose ts is behind its md.
 - **`sync --check`** says of each case whether its ts is `synced`, `stale` (the md changed since
-  the lock), `unlocked` (no lock yet), `invalid` or `draft`; `--accept <id>` writes the lock of
+  the lock), `unlocked` (no lock yet), `invalid` or `draft`: a line `<id>: <state>` for each that
+  is not synced, then each problem at its file and line; `--accept <id>` writes the lock of
   that one ts, and refuses while the ts breaks the structure (two cases in one ts, a `step(n)`
   whose n is not a number, a ts that does not parse). An action outside every step is a warning,
   which fails neither: move it into its step all the same, since `--to-step` does not stop it.
