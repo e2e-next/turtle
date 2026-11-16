@@ -9,7 +9,7 @@ import { TurtleError } from '../errors.ts'
 
 const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status', 'settings'] as const
 type Field = (typeof FIELDS)[number]
-type Section = 'preconditions' | 'steps' | 'networkExpectations'
+type Section = 'preconditions' | 'steps' | 'networkExpectations' | 'openQuestions'
 
 /** The template of the steps heading. Lint words its messages in it */
 export type TemplateLanguage = 'zh' | 'en'
@@ -40,6 +40,9 @@ export interface ParsedCase {
   preconditions: string | null
   steps: CaseStep[]
   networkExpectations: string | null
+  /** The questions a draft leaves for its author, under ## 待确认 or ## Open questions, each with
+   *  its line; no part of the lock (iter-1) */
+  openQuestions: { text: string; line: number }[]
   /** For each front matter field and section heading the md has */
   lines: Partial<Record<Field | Section, number>>
   /** `ctx` in the lock: `network`, the preconditions and the network expectations */
@@ -81,7 +84,12 @@ const SECTIONS = new Map<string, Section>([
   ['Steps', 'steps'],
   ['网络期望', 'networkExpectations'],
   ['Network expectations', 'networkExpectations'],
+  ['待确认', 'openQuestions'],
+  ['Open questions', 'openQuestions'],
 ])
+
+/** An item of a list, `- …` or `1. …`: a question under ## 待确认 */
+const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
 
 const HEADING = /^##\s+(.+?)\s*$/
 /** Only at the start of a line: an indented number is part of the step above, as wrapped text */
@@ -187,6 +195,7 @@ export function parseCase(markdown: string): ParsedCase {
   const lines: ParsedCase['lines'] = { ...fieldLines }
   const bodies: Partial<Record<Section, string[]>> = {}
   const steps: Omit<CaseStep, 'hash'>[] = []
+  const openQuestions: ParsedCase['openQuestions'] = []
   let section: Section | undefined
   let language: TemplateLanguage | null = null
   let step: Omit<CaseStep, 'hash'> | undefined
@@ -201,6 +210,11 @@ export function parseCase(markdown: string): ParsedCase {
       if (section === 'steps') language ??= heading === 'Steps' ? 'en' : 'zh'
       // A section written twice goes on where it left off, so that no text drops out of the hash
       if (section && section !== 'steps') bodies[section] ??= []
+      continue
+    }
+    if (section === 'openQuestions') {
+      const item = LIST_ITEM.exec(line)?.[1]
+      if (item !== undefined) openQuestions.push({ text: item, line: index + 1 })
       continue
     }
     if (section !== 'steps') {
@@ -239,6 +253,7 @@ export function parseCase(markdown: string): ParsedCase {
     preconditions,
     steps: steps.map((step) => ({ ...step, hash: shortHash(step.action, step.expect) })),
     networkExpectations,
+    openQuestions,
     lines,
     // Settings only where the md has them: the lock of an md without is as it was (iter-1)
     ctxHash: shortHash(

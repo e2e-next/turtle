@@ -117,7 +117,9 @@ const COMMANDS: readonly Command[] = [
   { name: 'agents', summary: 'print the guide for coding agents', run: agents },
   {
     name: 'lint',
-    summary: '[paths]: check the case md files, all of the cases directory without paths',
+    summary:
+      '[paths]: check the case md files and the intents, all of the cases and the intents ' +
+      'directories without paths',
     takesArgs: true,
     run: async (_values, { deps, args }) => (await lintModule()).lint(args, deps),
   },

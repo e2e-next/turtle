@@ -3,10 +3,11 @@
 // language alone, as warnings, which never do. A problem is worded in the language of the md's
 // template, for the person who writes it, and named by its rule, for the tools that read the JSON.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { TurtleError } from '../errors.ts'
 import { loadConfig } from '../load-config.ts'
 import { type SettingsProblem, settingsMessage, settingsProblems } from '../settings.ts'
+import { parseIntent } from './intent.ts'
 import { networkFile, parseCase } from './load.ts'
 
 export type Rule =
@@ -20,6 +21,8 @@ export type Rule =
   | 'vague-expect'
   | 'ui-copy'
   | 'settings'
+  | 'open-questions'
+  | 'intent'
 
 export interface Problem {
   /** 1-based, in the md */
@@ -111,6 +114,9 @@ interface Messages {
   vague(expect: string): string
   copy(steps: readonly number[], projects: readonly string[]): string
   settings(problem: SettingsProblem): string
+  openQuestions(count: number): string
+  intent(problem: string): string
+  status(status: string): string
 }
 
 const ZH: Messages = {
@@ -138,6 +144,10 @@ const ZH: Messages = {
       : problem.kind === 'name'
         ? `没有叫 ${problem.name} 的设置：turtle 认得的有 ${problem.known.join('、')}`
         : `${problem.name} 只能是 ${problem.values.join(' 或 ')}，不能是 ${problem.given}`,
+  openQuestions: (count) =>
+    `不是草稿，"## 待确认" 下还有 ${count} 个问题：答完写进正文后删掉，或者标上 status: draft`,
+  intent: (problem) => `意图读不出来：${problem}`,
+  status: (status) => `status 只能写 draft，或者不写，不能是 ${status}`,
 }
 
 /** Two or more, as a, b and c */
@@ -171,6 +181,11 @@ const EN: Messages = {
       : `projects ${and(projects)} name none`) +
     ': name it with locale in turtle.config.ts',
   settings: settingsMessage,
+  openQuestions: (count) =>
+    `not a draft, and ${count === 1 ? '1 question remains' : `${count} questions remain`} under ` +
+    '"## Open questions": answer them into the md and take them out, or mark it status: draft',
+  intent: (problem) => `the intent does not parse: ${problem}`,
+  status: (status) => `status takes draft, or nothing, not ${status}`,
 }
 
 /** The problems of one md, in the order of their lines */
@@ -223,6 +238,10 @@ export function lintCase(
       error('settings', md.lines.settings!, say.settings(problem))
     }
   }
+  // Questions a draft keeps for its author: a case past its draft has them answered (iter-1)
+  if (md.status !== 'draft' && md.openQuestions.length > 0) {
+    warning('open-questions', md.openQuestions[0]!.line, say.openQuestions(md.openQuestions.length))
+  }
 
   for (const step of md.steps) {
     // The action alone: an expect with two things to see in it is still one step
@@ -247,6 +266,47 @@ export function lintCase(
   return problems.sort((a, b) => a.line - b.line)
 }
 
+/** The problems of one intent md (iter-1): what session open --intent would refuse, its id not the
+ *  file's, a status other than draft, a scenario that is not there, settings turtle does not know,
+ *  as errors; questions left open past its draft, as a warning. In the language of its headings */
+export function lintIntent(
+  markdown: string,
+  { name, root }: Pick<LintContext, 'name' | 'root'>,
+): Problem[] {
+  const say = /^##\s+(?:预期行为|场景|目标|待确认)\s*$/m.test(markdown) ? ZH : EN
+  const { intent, problem } = parseIntent(markdown)
+  if (problem !== null) {
+    return [
+      { line: problem.line, level: 'error', rule: 'intent', message: say.intent(problem.message) },
+    ]
+  }
+  const problems: Problem[] = []
+  const error = (rule: Rule, line: number, message: string) =>
+    problems.push({ line, level: 'error', rule, message })
+  const at = (field: string) => intent.lines[field] ?? 1
+  if (intent.id !== name) error('id-matches-file', at('id'), say.id(intent.id, name))
+  if (intent.status !== null && intent.status !== 'draft') {
+    error('front-matter', at('status'), say.status(intent.status))
+  }
+  if (intent.network !== null && !existsSync(networkFile(root, intent.network))) {
+    error('network-file', at('network'), say.network(intent.network))
+  }
+  if (intent.settings !== null) {
+    for (const each of settingsProblems(intent.settings)) {
+      error('settings', at('settings'), say.settings(each))
+    }
+  }
+  if (intent.status !== 'draft' && intent.openQuestions.length > 0) {
+    problems.push({
+      line: intent.openQuestions[0]!.line,
+      level: 'warning',
+      rule: 'open-questions',
+      message: say.openQuestions(intent.openQuestions.length),
+    })
+  }
+  return problems.sort((a, b) => a.line - b.line)
+}
+
 /** What the command ends with, as cli.ts prints it */
 interface Output {
   data: unknown
@@ -254,9 +314,23 @@ interface Output {
 }
 
 /** The md files at `paths`: a file as it is, and the .md files of a directory. Not those of its
- *  subdirectories: test.case reads `<id>.md` in the cases directory itself */
+ *  subdirectories: test.case reads `<id>.md` in the cases directory itself. The intents directory
+ *  is read one level down as well, where a requirement keeps its intents and its coverage */
 function mdFiles(paths: readonly string[], cwd: string): string[] {
   return paths.flatMap((path) => {
+    if (isIntents(cwd, path) && statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      return readdirSync(path, { withFileTypes: true })
+        .flatMap((entry) =>
+          entry.isDirectory()
+            ? readdirSync(join(path, entry.name))
+                .filter((file) => file.endsWith('.md'))
+                .map((file) => join(path, entry.name, file))
+            : entry.name.endsWith('.md')
+              ? [join(path, entry.name)]
+              : [],
+        )
+        .sort()
+    }
     const stat = statSync(path, { throwIfNoEntry: false })
     if (stat === undefined) {
       throw new TurtleError('CASE_NOT_FOUND', `no such file or directory: ${relative(cwd, path)}`, {
@@ -275,6 +349,15 @@ function mdFiles(paths: readonly string[], cwd: string): string[] {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
+/** Where the intents are, beside the cases: a directory of the project's root (roadmap §5) */
+const INTENTS = 'intents'
+
+/** Whether a path is the intents directory or in it */
+function isIntents(cwd: string, path: string): boolean {
+  const inside = relative(join(cwd, INTENTS), path)
+  return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))
+}
+
 /** turtle lint [paths], in `cwd`, the directory of turtle.config.ts: each md at the paths, or in
  *  the cases directory without any. An error fails it with LINT_FAILED; warnings alone do not */
 export async function lint(paths: readonly string[], { cwd }: { cwd: string }): Promise<Output> {
@@ -283,17 +366,22 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
   const withoutLocale = projects.filter(
     (name) => config.metadata.turtle.projects[name]?.locale === undefined,
   )
+  // Without paths, the intents directory as well, where there is one (iter-1)
+  const intents = join(cwd, INTENTS)
   const targets =
-    paths.length > 0 ? paths.map((path) => resolve(cwd, path)) : [config.metadata.turtle.cases]
-  const files = mdFiles(targets, cwd).map((path) => ({
-    file: relative(cwd, path),
-    problems: lintCase(readFileSync(path, 'utf8'), {
-      name: basename(path, '.md'),
-      projects,
-      withoutLocale,
-      root: cwd,
-    }),
-  }))
+    paths.length > 0
+      ? paths.map((path) => resolve(cwd, path))
+      : [config.metadata.turtle.cases, ...(existsSync(intents) ? [intents] : [])]
+  const files = mdFiles(targets, cwd).map((path) => {
+    const markdown = readFileSync(path, 'utf8')
+    const name = basename(path, '.md')
+    return {
+      file: relative(cwd, path),
+      problems: !isIntents(cwd, path)
+        ? lintCase(markdown, { name, projects, withoutLocale, root: cwd })
+        : lintIntent(markdown, { name, root: cwd }),
+    }
+  })
   const problems = files.flatMap((file) => file.problems)
   const errors = problems.filter(({ level }) => level === 'error').length
   const data = { files, errors, warnings: problems.length - errors }

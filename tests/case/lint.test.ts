@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
-import { lintCase, type Problem } from '../../src/case/lint.ts'
+import { lintCase, lintIntent, type Problem } from '../../src/case/lint.ts'
 import { main } from '../../src/cli.ts'
 
 const fixture = (name: string) =>
@@ -718,4 +718,92 @@ test("settings: a setting turtle does not know, or a value it does not take, is 
   assert.deepEqual(messages(lint(edit('tags: [demo, p0]', 'tags: [demo, p0]\nsettings: off'))), [
     'settings 要写成"设置名: 值"的映射，比如 animations: off',
   ])
+})
+
+test("## 待确认 or ## Open questions holds a draft's questions: none is a problem in a draft, and one left past its draft is a warning at its first question (iter-1)", () => {
+  const asked = (status: string, source = ZH, heading = '## 待确认') =>
+    `${source.replace('status: draft', status)}\n${heading}\n- 列表为空时显示什么？\n- 要不要分页？\n`
+
+  assert.deepEqual(found(lint(asked('status: draft'))), [])
+  assert.deepEqual(
+    lint(asked('')).map(({ level, rule, message }) => [level, rule, message]),
+    [
+      [
+        'warning',
+        'open-questions',
+        '不是草稿，"## 待确认" 下还有 2 个问题：答完写进正文后删掉，或者标上 status: draft',
+      ],
+    ],
+  )
+  assert.deepEqual(messages(lint(asked('', EN, '## Open questions'))), [
+    'not a draft, and 2 questions remain under "## Open questions": answer them into the md and take them out, or mark it status: draft',
+  ])
+})
+
+const INTENT = [
+  '---',
+  'id: APP-REG-I01',
+  'source: PRD §3.2',
+  'network: scenarios/demo.scenario.json',
+  'settings:',
+  '  animations: off',
+  '---',
+  '## 预期行为',
+  '1. 号码格式不对时不能继续',
+  '',
+].join('\n')
+
+test("an intent is linted as session open --intent reads it, and for what it says it starts from: its id the file's, status draft or none, its scenario there, its settings known; questions past its draft are a warning (iter-1)", () => {
+  const intent = (md: string, name = 'APP-REG-I01') =>
+    lintIntent(md, { name, root: ROOT }).map(({ line, level, rule }) => `${line} ${level} ${rule}`)
+
+  assert.deepEqual(intent(INTENT), [])
+  assert.deepEqual(intent(INTENT, 'APP-REG-I02'), ['2 error id-matches-file'])
+  assert.deepEqual(intent(INTENT.replace('id: APP-REG-I01\n', '')), ['1 error intent'])
+  assert.deepEqual(intent(INTENT.replace('---\n## ', 'status: done\n---\n## ')), [
+    '7 error front-matter',
+  ])
+  assert.deepEqual(intent(INTENT.replace('demo.scenario.json', 'none.json')), [
+    '4 error network-file',
+  ])
+  assert.deepEqual(intent(INTENT.replace('animations: off', 'animations: none')), [
+    '5 error settings',
+  ])
+  assert.deepEqual(intent(`${INTENT}\n## 待确认\n- 号码要不要带区号？\n`), [
+    '12 warning open-questions',
+  ])
+  assert.deepEqual(
+    intent(
+      `${INTENT.replace('---\n## ', 'status: draft\n---\n## ')}\n## 待确认\n- 号码要不要带区号？\n`,
+    ),
+    [],
+  )
+  assert.deepEqual(
+    lintIntent(INTENT.replace('id: APP-REG-I01\n', ''), { name: 'X', root: ROOT }).map(
+      ({ message }) => message,
+    ),
+    ['意图读不出来：the front matter has no id'],
+  )
+})
+
+test("turtle lint without paths checks the intents directory as well, a requirement's directory in it too, and runs as ever without one (iter-1)", async () => {
+  const dir = project({
+    'cases/DEMO-001.md': ZH,
+    'intents/APP-REG-I01.md': INTENT,
+    'intents/registration/APP-REG-I02.md': INTENT.replace('I01', 'I02').replace(
+      'animations: off',
+      'fontScale: 2',
+    ),
+  })
+  const without = project({ 'cases/DEMO-001.md': ZH })
+
+  const { code, err } = await turtle(dir, 'lint')
+  const one = await turtle(dir, 'lint', 'intents/registration/APP-REG-I02.md')
+  const none = await turtle(without, 'lint')
+
+  assert.equal(code, 5)
+  assert.match(err, /^intents\/registration\/APP-REG-I02\.md:5: error 没有叫 fontScale 的设置/m)
+  assert.match(err, /3 files, 1 error, /)
+  assert.match(one.err, /1 file, 1 error, 0 warnings/)
+  assert.equal(none.code, 0)
 })
