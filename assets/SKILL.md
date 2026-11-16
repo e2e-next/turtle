@@ -418,6 +418,9 @@ npx turtle requests [-s S] [--key K] [--all]         the requests the App sent s
                                                     or since the session opened: seq, time, request, status, rule
 npx turtle requests [-s S] <seq>                     one of them with its response, redacted, saved in the session's
                                                     requests/, which the report links
+npx turtle fault [-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] [--body JSON]
+    makes the endpoint go wrong, as net.fault() in a case: delay --ms 3000, status --status 503
+npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was; session close puts back every rule
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason>    behavior n of the session's intent
 npx turtle finding [-s S] <title>                    what an exploration found

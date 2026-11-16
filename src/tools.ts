@@ -148,6 +148,27 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'fault',
+    description:
+      'Make an endpoint go wrong in the session, as net.fault() does in a case, or clear the fault; session close puts every rule back.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        key: { type: 'string', description: 'The rule key, METHOD:host/path' },
+        kind: { type: 'string', enum: ['hang', 'garbage', 'close', 'delay', 'status', 'clear'] },
+        ms: {
+          type: 'integer',
+          description: 'delay: how long the answer waits; hang: how long it holds',
+        },
+        status: { type: 'integer', description: 'status: the status to answer with' },
+        body: { type: 'object', description: 'status: the JSON body to answer with' },
+      },
+      required: ['sessionId', 'key', 'kind'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'screenshot',
     description: 'Take a screenshot of the screen.',
     parameters: {

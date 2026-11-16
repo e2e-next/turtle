@@ -30,7 +30,15 @@ import { acceptanceReport } from '../report/acceptance.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
-import { CaseNet, lastSeq, NetRequest, NetRequests, openNet, restoreRules } from '../net.ts'
+import {
+  CaseNet,
+  type FaultKind,
+  lastSeq,
+  NetRequest,
+  NetRequests,
+  openNet,
+  restoreRules,
+} from '../net.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -179,7 +187,7 @@ async function call(
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
   more: Pick<
     Line,
-    'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding' | 'requests'
+    'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding' | 'requests' | 'fault'
   > = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
@@ -1112,6 +1120,93 @@ export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Pr
   )
 }
 
+export interface FaultParams {
+  sessionId?: string
+  key?: string
+  /** One of net.fault's kinds, or clear */
+  kind?: string
+  ms?: number | string
+  status?: number | string
+  /** The JSON body of a status fault */
+  body?: string | object
+}
+
+/** A whole number option of fault, or none */
+function wholeOf(name: string, given: number | string | undefined): number | undefined {
+  if (given === undefined) return undefined
+  const value = Number(given)
+  if (!Number.isInteger(value) || value < 0) {
+    throw usage(`fault --${name} takes a whole number, not ${given}`)
+  }
+  return value
+}
+
+/** fault (iter-1): makes an endpoint go wrong in the session, as net.fault() does in a case, and
+ *  echoes that line of code; `clear` puts its rule back as it was before the session's fault.
+ *  session close puts back every rule the session changed. It reaches no device */
+export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'fault'> = {}
+  return call(
+    deps,
+    sessionId,
+    'fault',
+    args,
+    async (session) => {
+      check('fault', args)
+      const { key, kind } = args
+      if (key === undefined || !KEY.test(key)) {
+        throw usage(`fault takes a rule key, METHOD:host/path, not ${key ?? 'nothing'}`)
+      }
+      const network = tunnelOf(session)
+      // As session.json is now: another call may have changed it meanwhile
+      const now = findSession(deps.cwd, session.id, { closed: true })
+      const faults = { ...now.network?.faults }
+      if (kind === 'clear') {
+        if (!Object.hasOwn(faults, key)) {
+          throw usage(`no fault of session ${session.id} on ${key} to clear`)
+        }
+        await restoreRules(network.adminUrl, { [key]: faults[key]! })
+        delete faults[key]
+        saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, faults } })
+        more.fault = { key, kind }
+        return { data: { key, cleared: true }, text: `cleared the fault on ${key}\n` }
+      }
+      const opts = {
+        ms: wholeOf('ms', args.ms),
+        status: wholeOf('status', args.status),
+        body: typeof args.body === 'string' ? jsonBody(args.body) : args.body,
+      }
+      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      await net.fault(key, kind as FaultKind, opts)
+      const touched = { ...now.network?.touched }
+      for (const [changed, before] of Object.entries(net.touched)) {
+        if (!Object.hasOwn(touched, changed)) touched[changed] = before
+        if (!Object.hasOwn(faults, changed)) faults[changed] = before
+      }
+      saveSession(deps.cwd, {
+        ...now,
+        network: now.network && { ...now.network, touched, faults },
+      })
+      const given = literal(opts)
+      const code = `await net.fault(${[key, kind].map(literal).join(', ')}${given === '' ? '' : `, ${given}`})`
+      more.fault = { key, kind: kind!, code }
+      return { data: { code, key, kind }, text: `${code}\n` }
+    },
+    more,
+  )
+}
+
+/** fault --body: a JSON object */
+function jsonBody(text: string): object {
+  try {
+    const body: unknown = JSON.parse(text)
+    if (typeof body === 'object' && body !== null && !Array.isArray(body)) return body
+  } catch {
+    // Said below
+  }
+  throw usage(`fault --body takes a JSON object, not ${text}`)
+}
+
 /** What a behavior of an intent comes to: it holds, it does not, or it could not be checked */
 const RESULTS = ['holds', 'fails', 'unchecked'] as const
 export type Result = (typeof RESULTS)[number]
@@ -1216,11 +1311,16 @@ export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
 export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
   return call(deps, sessionId, 'close', {}, async (session) => {
     // First: with the tunnel gone, the session stays open, to close once it is back
-    // A session with no scenario changed no rule, and closes with its tunnel gone as well
-    const network = session.network?.scenario == null ? null : session.network
+    // A session that changed no rule, no scenario and no fault, closes with its tunnel gone as well
+    const changed = Object.keys(session.network?.touched ?? {}).length > 0
+    const network = changed ? session.network : null
     if (network) await restoreRules(network.adminUrl, network.touched)
     const restored = network ? { restored: Object.keys(network.touched) } : {}
-    const putBack = network ? ', put back the rules of its scenario' : ''
+    const putBack = !network
+      ? ''
+      : network.scenario !== null
+        ? ', put back the rules of its scenario'
+        : ', put back the rules its faults changed'
     saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
     const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
     // An executor's session is on the server of the run, which goes on using it

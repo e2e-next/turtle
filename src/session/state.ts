@@ -33,6 +33,9 @@ export interface Session {
     /** The last seq as the session opened, which `since` moves on from: `requests --all` reads
      *  from here (iter-1). A session.json without it reads from 0 */
     opened?: number
+    /** The rules as they were before the session's own faults, by key, which `fault <key> clear`
+     *  puts back (iter-1); touched keeps them as they were before the session, for close */
+    faults?: Touched
   } | null
   /** ISO 8601 */
   startedAt: string

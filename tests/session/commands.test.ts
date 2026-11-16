@@ -1724,6 +1724,66 @@ test("turtle requests lists the requests of the window the matchers read, or of 
   assert.match(readFileSync(data.acceptance, 'utf8'), new RegExp(`requests/${phoneSeq}\\.json`))
 })
 
+test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
+  const { cwd, on, id } = await requestsSession()
+  const phoneBefore = await tunnel.listRules(PHONE)
+  const itemsBefore = await tunnel.listRules(ITEMS)
+
+  const delayed = await turtle(cwd, on, 'fault', PHONE, 'delay', '--ms', '400')
+  let started = Date.now()
+  await send('POST', '/auth/phone', { phone: '+15550104' })
+  const slow = Date.now() - started
+  const cleared = await turtle(cwd, on, 'fault', PHONE, 'clear')
+  const phoneCleared = await tunnel.listRules(PHONE)
+  const down = await json(
+    cwd,
+    on,
+    'fault',
+    ITEMS,
+    'status',
+    '--status',
+    '503',
+    '--body',
+    '{"error":"down"}',
+  )
+  const status = await send('GET', '/items')
+  const refused = await Promise.all(
+    [
+      [PHONE, 'delay'],
+      [PHONE, 'boom'],
+      ['items', 'delay', '--ms', '10'],
+      [PHONE, 'clear'],
+      [ITEMS, 'status', '--status', '503', '--body', '[1]'],
+    ].map(async (argv) => (await json(cwd, on, 'fault', ...argv)).error?.code),
+  )
+  await json(cwd, on, 'finding', 'items down')
+  const closed = await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(report, /故障 `await net\.fault\('GET:api\.example\.test\/items', 'status'/)
+  assert.match(report, /撤掉 `POST:api\.example\.test\/auth\/phone` 的故障（clear）/)
+  assert.equal(delayed.out, `await net.fault('${PHONE}', 'delay', { ms: 400 })\n`)
+  assert.ok(slow >= 350, `${slow} ms`)
+  assert.equal(cleared.out, `cleared the fault on ${PHONE}\n`)
+  assert.deepEqual(phoneCleared, phoneBefore)
+  assert.equal(
+    down.data.code,
+    `await net.fault('${ITEMS}', 'status', { status: 503, body: { error: 'down' } })`,
+  )
+  assert.equal(status, 503)
+  assert.deepEqual(refused, ['USAGE', 'USAGE', 'USAGE', 'USAGE', 'USAGE'])
+  assert.match(closed.out, /put back the rules its faults changed/)
+  assert.deepEqual(await tunnel.listRules(ITEMS), itemsBefore)
+  assert.deepEqual(await tunnel.listRules(PHONE), phoneBefore)
+  assert.deepEqual(
+    transcript(cwd, id).flatMap(({ fault, ok }) => (fault && ok ? [fault.kind] : [])),
+    ['delay', 'clear', 'status'],
+  )
+})
+
 test('a session checks the requests sent since it opened with the network matchers of a case, and echoes the line of code that makes the same check', async () => {
   const { cwd, on, id } = await requestsSession()
   await send('POST', '/auth/phone', { phone: '+15550100' })

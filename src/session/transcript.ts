@@ -43,6 +43,8 @@ export interface Line {
   finding?: { title: string }
   /** A requests call's: the seqs it listed, or the one it showed and the file it saved (iter-1) */
   requests?: { seqs: number[]; saved?: string }
+  /** A fault's: the key, the kind or clear, and the line of code a case makes it with (iter-1) */
+  fault?: { key: string; kind: string; code?: string }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -86,6 +88,7 @@ export function appendLine(cwd: string, line: Line): void {
     verdict,
     finding,
     requests,
+    fault,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -106,6 +109,7 @@ export function appendLine(cwd: string, line: Line): void {
     verdict,
     finding,
     requests,
+    fault,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

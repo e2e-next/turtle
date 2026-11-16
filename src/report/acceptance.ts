@@ -87,6 +87,12 @@ function evidence({ no, line }: Numbered, cwd: string): string {
     if (saved !== undefined) return `- #${no} 请求 seq ${seqs.join('、')}：${where(saved)}${mark}`
     return `- #${no} 列出请求：${seqs.length === 0 ? '没有' : `seq ${seqs.join('、')}`}${mark}`
   }
+  if (line.op === 'fault' && line.fault) {
+    const { key, kind, code: made } = line.fault
+    return made
+      ? `- #${no} 故障 ${code(made)}${mark}`
+      : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
+  }
   if (line.op === 'run') return `- #${no} run${line.runDir ? ` ${where(line.runDir)}` : ''}${mark}`
   return `- #${no} ${line.op}${mark}`
 }

@@ -94,6 +94,9 @@ interface SessionOptions {
   timeout?: string
   key?: string
   all?: boolean
+  ms?: string
+  status?: string
+  body?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -308,6 +311,27 @@ const COMMANDS: readonly Command[] = [
       }
       const { session: sessionId, key, all } = values as SessionOptions
       return (await sessionOps()).requests({ sessionId, seq, key, all }, deps)
+    },
+  },
+  {
+    name: 'fault',
+    summary:
+      '[-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] ' +
+      '[--body JSON]: make an endpoint go wrong, as net.fault() does in a case; or <key> clear: ' +
+      'its rule back as it was. session close puts back every rule the session changed',
+    options: {
+      ...SESSION,
+      ms: { type: 'string' },
+      status: { type: 'string' },
+      body: { type: 'string' },
+    },
+    takesArgs: true,
+    run: async (values, { deps, args: [key, kind, ...rest] }) => {
+      if (rest.length > 0) {
+        throw new TurtleError('USAGE', 'fault takes a key and a kind', { hint: USAGE_HINT })
+      }
+      const { session: sessionId, ms, status, body } = values as SessionOptions
+      return (await sessionOps()).fault({ sessionId, key, kind, ms, status, body }, deps)
     },
   },
   {
