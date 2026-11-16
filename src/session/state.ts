@@ -39,6 +39,8 @@ export interface Session {
   } | null
   /** ISO 8601 */
   startedAt: string
+  /** Where the App's log of the session starts, ms since the epoch by the host's clock (iter-1) */
+  logSince?: number
   /** Of the outline the last observe sent: the next one sends none while the screen keeps it */
   hash: string | null
   /** ISO 8601, null while it is open */

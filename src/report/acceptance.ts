@@ -4,11 +4,18 @@
 // verdict or finding before its verdict; turtle points out a verdict the evidence does not carry: a
 // behavior with none, `holds` with no check that passed, and `holds` after a check or an action
 // failed and an entry was jumped to by a deeplink or a launch, which is how a detour looks.
-import { relative, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import type { Session } from '../session/state.ts'
 import type { Line } from '../session/transcript.ts'
 
 const RESULTS = { holds: '成立', fails: '不成立', unchecked: '没查到' } as const
+
+/** The system's dialog a call's screen had (iter-1) */
+const APP_SAID = {
+  anr: '屏幕上是系统报 App 无响应的弹窗',
+  crash: '屏幕上是系统报 App 屡次停止运行的弹窗',
+} as const
 
 /** Code in Markdown, with a backtick in it fenced by two */
 const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``)
@@ -68,7 +75,8 @@ function detour(calls: readonly Numbered[]): boolean {
 /** One call as a line of evidence */
 function evidence({ no, line }: Numbered, cwd: string): string {
   const where = (path: string) => code(relative(cwd, path))
-  const mark = line.ok ? '' : `：失败${line.code === null ? '' : `（${line.code}）`}`
+  const app = line.app === undefined ? '' : `；${APP_SAID[line.app]}`
+  const mark = (line.ok ? '' : `：失败${line.code === null ? '' : `（${line.code}）`}`) + app
   if (line.op === 'act')
     return `- #${no} ${code(line.act?.code ?? `act ${JSON.stringify(line.args)}`)}${mark}`
   if (line.op === 'expect') {
@@ -130,6 +138,9 @@ export function acceptanceReport(
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
     ...(intent ? [`- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}`] : []),
     `- 场景：${session.network?.scenario ? code(session.network.scenario) : '无'}`,
+    ...(existsSync(join(cwd, '.turtle', 'sessions', session.id, 'logs.txt'))
+      ? [`- App 的日志：${code(`.turtle/sessions/${session.id}/logs.txt`)}`]
+      : []),
     `- 证据的编号是 ${code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))} 的行号`,
     '',
   )
@@ -164,6 +175,13 @@ export function acceptanceReport(
       if (result === 'holds' && !span.calls.some(passedCheck)) {
         warnings.push(`预期行为 ${n} 判了成立，但证据里没有一条通过的检查`)
       }
+      const troubled = span.calls.filter(({ line }) => line.app !== undefined)
+      if (troubled.length > 0) {
+        warnings.push(
+          `预期行为 ${n} 的证据里，App 没有响应或崩溃了（${troubled.map(({ no }) => `#${no}`).join('、')}）：` +
+            '这条结论可能是环境造成的，不是 App 的行为',
+        )
+      }
       if (result === 'holds' && detour(span.calls)) {
         warnings.push(
           `预期行为 ${n} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
@@ -189,6 +207,13 @@ export function acceptanceReport(
       `#${index + 1} 的 key 匹配了 ${expect.matched.length} 条请求（seq ${expect.matched.join('、')}），` +
         `读的是最新的 seq ${expect.seqs?.join('、') ?? ''}：要验的是另一条，就用它的 seq 再查一次`,
     )
+  }
+
+  // A crash the App's log has, which close found (iter-1)
+  for (const [index, line] of lines.entries()) {
+    if (line.op === 'close' && line.app === 'crash') {
+      warnings.push(`会话里 App 崩溃过：#${index + 1} 关闭会话时，App 的日志里有崩溃（logs.txt）`)
+    }
   }
 
   const rest = all.find(({ end }) => end === null)

@@ -45,6 +45,9 @@ export interface Line {
   requests?: { seqs: number[]; saved?: string }
   /** A fault's: the key, the kind or clear, and the line of code a case makes it with (iter-1) */
   fault?: { key: string; kind: string; code?: string }
+  /** The system's dialog for the App not responding or crashed, on the screen the call read; a
+   *  close's, a crash in the App's log (iter-1) */
+  app?: 'anr' | 'crash'
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -89,6 +92,7 @@ export function appendLine(cwd: string, line: Line): void {
     finding,
     requests,
     fault,
+    app,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -110,6 +114,7 @@ export function appendLine(cwd: string, line: Line): void {
     finding,
     requests,
     fault,
+    app,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

@@ -203,3 +203,30 @@ test('review M2: a stale ref or a wrong command before a launch is no detour; a 
   assert.doesNotMatch(report, /可能绕路/)
   assert.match(report, /- 发现 F1 没有证据：记发现之前，先用 observe 或检查把它再现一次/)
 })
+
+test("a behavior whose evidence had the system's dialog for the App frozen or crashed is pointed out, its calls marked; a crash close found in the App's log too (iter-1)", () => {
+  const frozen = line('observe', { app: 'anr', screenshot: '/p/s.png' })
+  const lines = [
+    line('open'),
+    act("await screen.getByText('Button B').tap()"),
+    frozen,
+    check("await expect(screen.getByText('2 of 3')).toBeVisible()", 'APP_NOT_RESPONDING', {}),
+    verdict(1, 'fails', 'the count did not move'),
+    check("await expect(screen.getByText('Next')).toBeVisible()"),
+    verdict(2, 'holds', 'next shown'),
+    verdict(3, 'unchecked', 'not reached'),
+    line('close', { app: 'crash' }),
+  ]
+  lines[3]!.app = 'anr'
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(report, /- #3 observe，截图 `s\.png`；屏幕上是系统报 App 无响应的弹窗/)
+  assert.match(report, /#4 .*：失败（APP_NOT_RESPONDING）；屏幕上是系统报 App 无响应的弹窗/)
+  assert.match(
+    report,
+    /- 预期行为 1 的证据里，App 没有响应或崩溃了（#3、#4）：这条结论可能是环境造成的，不是 App 的行为/,
+  )
+  assert.doesNotMatch(report, /预期行为 2 的证据里，App/)
+  assert.match(report, /- 会话里 App 崩溃过：#9 关闭会话时，App 的日志里有崩溃（logs\.txt）/)
+})

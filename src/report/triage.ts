@@ -204,7 +204,7 @@ function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefin
 
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
  *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of */
-function crashIn(logs: string | undefined): string | undefined {
+export function crashIn(logs: string | undefined): string | undefined {
   const lines = logs?.split('\n') ?? []
   const at = lines.findIndex((line) => /FATAL EXCEPTION|Fatal signal /.test(line))
   if (at === -1) return undefined
@@ -319,6 +319,23 @@ function systemError({ node, texts }: Dialog): 'anr' | 'crash' | undefined {
     return 'anr'
   }
   if (ids.length > 0 || / keeps stopping$/.test(title)) return 'crash'
+  return undefined
+}
+
+/** The system's dialog for an App not responding or crashed, on a screen as the device gives it,
+ *  its ids in full: what a session checks each call's screen for (iter-1). Undefined for none */
+export function systemErrorOn(roots: readonly ViewNode[]): 'anr' | 'crash' | undefined {
+  const short = (node: ViewNode): ViewNode => ({
+    ...node,
+    ...(node.identifier !== undefined && {
+      identifier: node.identifier.replace(/^[^:]*:id\//, ''),
+    }),
+    children: node.children.map(short),
+  })
+  for (const dialog of dialogsIn({ roots: roots.map(short), said: new Map() })) {
+    const kind = systemError(dialog)
+    if (kind !== undefined) return kind
+  }
   return undefined
 }
 

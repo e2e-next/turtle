@@ -9,7 +9,7 @@ import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
-import { type Adb, checkLocale, deviceLocale, serialOf } from '../engine/android.ts'
+import { type Adb, appLog, checkLocale, deviceLocale, serialOf } from '../engine/android.ts'
 import {
   type AppTarget,
   type Connection,
@@ -24,9 +24,10 @@ import {
 } from '../engine/mobilewright.ts'
 import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
 import type { Direction, Screen, ViewNode } from '../engine/types.ts'
-import { TurtleError } from '../errors.ts'
+import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
 import { acceptanceReport } from '../report/acceptance.ts'
+import { crashIn, systemErrorOn } from '../report/triage.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -187,7 +188,15 @@ async function call(
   body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
   more: Pick<
     Line,
-    'started' | 'act' | 'expect' | 'screenshot' | 'verdict' | 'finding' | 'requests' | 'fault'
+    | 'started'
+    | 'act'
+    | 'expect'
+    | 'screenshot'
+    | 'verdict'
+    | 'finding'
+    | 'requests'
+    | 'fault'
+    | 'app'
   > = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
@@ -207,20 +216,33 @@ async function call(
   }
   let output: Output | undefined
   let failure: unknown
+  let app: Line['app']
   try {
-    if (executorOnly) {
-      throw usage(
-        `${op} is not for an executor's session, which takes ${EXECUTOR_OPS.join(', ')} alone`,
-      )
+    try {
+      if (executorOnly) {
+        throw usage(
+          `${op} is not for an executor's session, which takes ${EXECUTOR_OPS.join(', ')} alone`,
+        )
+      }
+      output = await body(session, device)
+    } catch (error) {
+      failure =
+        deviceNotReady(error, startOver(session.id)) ??
+        (await offline(error, session, deps.adb)) ??
+        error
     }
-    output = await body(session, device)
-    return output
-  } catch (error) {
-    failure =
-      deviceNotReady(error, startOver(session.id)) ??
-      (await offline(error, session, deps.adb)) ??
-      error
-    throw failure
+    // The system's dialog for an App not responding or crashed, on the screen the call read: said,
+    // whatever the call came to, and the App's log kept (iter-1). An executor's session is left as
+    // it was
+    const tree = connection?.hook.lastTree
+    app = tree && session.executor === undefined ? systemErrorOn(tree) : undefined
+    if (app !== undefined) {
+      await keepLog(session, deps)
+      if (failure !== undefined) failure = appFailure(app, failure)
+      else output = withApp(app, output!)
+    }
+    if (failure !== undefined) throw failure
+    return output!
   } finally {
     const tree = connection?.hook.lastTree
     // The run directory a run gives in its data, whether it passed or not
@@ -238,9 +260,58 @@ async function call(
       treeHash: tree ? outline(tree).hash : null,
       interrupts: connection ? [...connection.hook.handled] : null,
       runDir,
+      ...(app && { app }),
       ...more,
     })
     await connection?.disconnect()
+  }
+}
+
+/** What each kind of the system's dialog is */
+const APP: Record<NonNullable<Line['app']>, { code: ErrorCode; said: string }> = {
+  anr: { code: 'APP_NOT_RESPONDING', said: "the system's dialog says the App is not responding" },
+  crash: { code: 'APP_CRASHED', said: "the system's dialog says the App keeps stopping" },
+}
+
+/** What the session's environment did to a check or an action, the App frozen or dead, rather
+ *  than the App's screen being other than expected */
+const APP_HINT =
+  'The App, not the check: a verdict on what this call checked is unchecked, and why. ' +
+  "logs.txt in the session's directory has the App's log; close the dialog with act press BACK, " +
+  'or start the App again with act launch'
+
+function appFailure(app: NonNullable<Line['app']>, failure: unknown): unknown {
+  if (!(failure instanceof TurtleError) || failure.code === 'DEVICE_NOT_READY') return failure
+  const { code, said } = APP[app]
+  return new TurtleError(code, `${said}: ${failure.message}`, {
+    hint: APP_HINT,
+    data: { cause: { code: failure.code, message: failure.message } },
+  })
+}
+
+function withApp(app: NonNullable<Line['app']>, output: Output): Output {
+  const { code, said } = APP[app]
+  const data =
+    typeof output.data === 'object' && output.data !== null
+      ? { ...output.data, app: code }
+      : output.data
+  return { data, text: `${output.text}app: ${code}: ${said}. ${APP_HINT}\n` }
+}
+
+/** The App's log since the session opened, in the session's logs.txt, as a run keeps a failed
+ *  step's: Android's alone. A log that cannot be read leaves none, which is no failure of the call */
+async function keepLog(
+  session: Session,
+  deps: Pick<Deps, 'adb' | 'cwd'>,
+): Promise<string | undefined> {
+  const { serial } = session.device
+  if (serial === null || session.logSince === undefined) return undefined
+  try {
+    const log = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince)
+    writeFileSync(join(sessionDir(deps.cwd, session.id), 'logs.txt'), log)
+    return log
+  } catch {
+    return undefined
   }
 }
 
@@ -410,6 +481,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     interrupts: turtle.interrupts ?? null,
     network,
     startedAt: ts,
+    logSince: Date.parse(ts),
     ...(intent && { intent }),
   })
   appendLine(deps.cwd, {
@@ -1309,45 +1381,62 @@ export function list({ cwd }: Pick<Deps, 'cwd'>): Output {
  *  no other session open, so does the mobilecli server, if turtle started it. One that would not
  *  stop, it names, for a person to stop */
 export function close({ sessionId }: { sessionId?: string }, deps: Deps): Promise<Output> {
-  return call(deps, sessionId, 'close', {}, async (session) => {
-    // First: with the tunnel gone, the session stays open, to close once it is back
-    // A session that changed no rule, no scenario and no fault, closes with its tunnel gone as well
-    const changed = Object.keys(session.network?.touched ?? {}).length > 0
-    const network = changed ? session.network : null
-    if (network) await restoreRules(network.adminUrl, network.touched)
-    const restored = network ? { restored: Object.keys(network.touched) } : {}
-    const putBack = !network
-      ? ''
-      : network.scenario !== null
-        ? ', put back the rules of its scenario'
-        : ', put back the rules its faults changed'
-    saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
-    const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
-    // An executor's session is on the server of the run, which goes on using it
-    const server =
-      others || session.executor !== undefined
-        ? 'none'
-        : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
-    if (typeof server === 'object') {
-      const pid = server.running
-      const hint = `kill ${pid}, from outside any sandbox`
-      return {
-        data: {
-          sessionId: session.id,
-          serverStopped: false,
-          serverRunning: { pid, hint },
-          ...restored,
-        },
-        text: `closed ${session.id}${putBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
-      }
-    }
-    const serverStopped = server === 'stopped'
-    const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
+  const more: Pick<Line, 'app'> = {}
+  return call(deps, sessionId, 'close', {}, closing(more, deps), more)
+}
+
+/** What close does, after which its line says whether the App's log has a crash */
+function closing(more: Pick<Line, 'app'>, deps: Deps) {
+  return async (session: Session): Promise<Output> => {
+    const output = await closed(session, deps)
+    // The App's log of the whole session, once its rules are back (iter-1)
+    const log = session.executor === undefined ? await keepLog(session, deps) : undefined
+    const crash = crashIn(log)
+    if (crash === undefined) return output
+    more.app = 'crash'
+    const data = { ...(output.data as object), crash }
+    return { data, text: `${output.text}the App crashed in the session: logs.txt has ${crash}\n` }
+  }
+}
+
+async function closed(session: Session, deps: Deps): Promise<Output> {
+  // First: with the tunnel gone, the session stays open, to close once it is back
+  // A session that changed no rule, no scenario and no fault, closes with its tunnel gone as well
+  const changed = Object.keys(session.network?.touched ?? {}).length > 0
+  const network = changed ? session.network : null
+  if (network) await restoreRules(network.adminUrl, network.touched)
+  const restored = network ? { restored: Object.keys(network.touched) } : {}
+  const putBack = !network
+    ? ''
+    : network.scenario !== null
+      ? ', put back the rules of its scenario'
+      : ', put back the rules its faults changed'
+  saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
+  const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
+  // An executor's session is on the server of the run, which goes on using it
+  const server =
+    others || session.executor !== undefined
+      ? 'none'
+      : await (deps.server ?? SERVER).stop(turtleDir(deps.cwd))
+  if (typeof server === 'object') {
+    const pid = server.running
+    const hint = `kill ${pid}, from outside any sandbox`
     return {
-      data: { sessionId: session.id, serverStopped, ...restored },
-      text: `closed ${session.id}${putBack}${stopped}\n`,
+      data: {
+        sessionId: session.id,
+        serverStopped: false,
+        serverRunning: { pid, hint },
+        ...restored,
+      },
+      text: `closed ${session.id}${putBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
     }
-  })
+  }
+  const serverStopped = server === 'stopped'
+  const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
+  return {
+    data: { sessionId: session.id, serverStopped, ...restored },
+    text: `closed ${session.id}${putBack}${stopped}\n`,
+  }
 }
 
 function duration(ms: number): string {

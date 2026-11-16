@@ -213,7 +213,8 @@ test("session open: the project's device, a mobilecli server, the App launched w
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['disconnect'],
   ])
-  const { startedAt, ...session } = sessionFile(cwd, id)
+  const { startedAt, logSince, ...session } = sessionFile(cwd, id)
+  assert.equal(logSince, Date.parse(startedAt))
   assert.deepEqual(session, {
     id,
     project: 'android-emu',
@@ -969,6 +970,103 @@ test('a dump that fails as the device goes offline is DEVICE_NOT_READY, which ad
   assert.equal(transcript(cwd, id).at(-1)!.code, 'DEVICE_NOT_READY')
 
   await assert.rejects(json(cwd, on, 'observe'), { message: said })
+})
+
+/** The App behind the system's dialog for it, as Android 15 draws it, its ids in full: frozen, or
+ *  with `crashed`, keeping on stopping */
+function systemDialog(crashed = false): ViewNode[] {
+  const button = (text: string, id: string, y: number) =>
+    node({
+      type: 'android.widget.Button',
+      text,
+      identifier: `android:id/${id}`,
+      bounds: { x: 70, y, width: 940, height: 126 },
+    })
+  return [
+    ...screenOf(node({ text: 'Tab two', identifier: `${PKG}:id/heading_text` })),
+    node({
+      type: 'android.widget.FrameLayout',
+      identifier: 'android:id/content',
+      bounds: { x: 70, y: 1023, width: 940, height: 422 },
+      children: [
+        node({
+          text: crashed ? 'Demo keeps stopping' : "Demo isn't responding",
+          identifier: 'android:id/alertTitle',
+          bounds: { x: 133, y: 1070, width: 814, height: 63 },
+        }),
+        button('Close app', 'aerr_close', 1172),
+        crashed ? button('App info', 'aerr_app_info', 1298) : button('Wait', 'aerr_wait', 1298),
+      ],
+    }),
+  ]
+}
+
+test("the system's dialog for the App frozen is said by observe, and fails a check as APP_NOT_RESPONDING with the check's own failure as its cause; the App's log goes in logs.txt, and close finds a crash in it (iter-1)", async () => {
+  const { cwd, on, id } = await opened()
+  const log = [
+    '11-16 10:00:01.000 10123 10123 E AndroidRuntime: FATAL EXCEPTION: main',
+    '11-16 10:00:01.000 10123 10123 E AndroidRuntime: Process: com.example.app, PID: 10123',
+    '11-16 10:00:01.000 10123 10123 E AndroidRuntime: java.lang.IllegalStateException: boom',
+  ].join('\n')
+  const logged: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' logcat ')) return Buffer.from(log)
+        if (line.includes('pm list packages')) return Buffer.from(`package:${PKG} uid:10123\n`)
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${Date.now() / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+  on.state.screen = systemDialog()
+
+  const seen = await turtle(cwd, logged, 'observe')
+  const checked = await json(
+    cwd,
+    logged,
+    'expect',
+    'visible',
+    '--text',
+    'Nobody',
+    '--timeout',
+    '100',
+  )
+  on.state.screen = systemDialog(true)
+  const crashed = await json(cwd, logged, 'observe')
+  await json(cwd, logged, 'finding', 'frozen after pass')
+  const closed = await turtle(cwd, logged, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, logged, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(
+    seen.out,
+    /^app: APP_NOT_RESPONDING: the system's dialog says the App is not responding\./m,
+  )
+  assert.deepEqual(
+    [checked.error.code, checked.error.data.cause.code],
+    ['APP_NOT_RESPONDING', 'ASSERTION_FAILED'],
+  )
+  assert.equal(crashed.data.app, 'APP_CRASHED')
+  assert.equal(readFileSync(join(cwd, '.turtle', 'sessions', id, 'logs.txt'), 'utf8'), log)
+  assert.match(closed.out, /the App crashed in the session: logs\.txt has FATAL EXCEPTION/)
+  assert.deepEqual(
+    transcript(cwd, id).map(({ op, app }) => [op, app]),
+    [
+      ['open', undefined],
+      ['observe', 'anr'],
+      ['expect', 'anr'],
+      ['observe', 'crash'],
+      ['finding', undefined],
+      ['close', 'crash'],
+    ],
+  )
+  assert.match(report, /App 的日志：`\.turtle\/sessions\/[0-9a-f]+\/logs\.txt`/)
+  assert.match(report, /会话里 App 崩溃过/)
 })
 
 test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
