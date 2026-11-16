@@ -200,11 +200,28 @@ type Version = Pick<SnapshotMeta, 'versionName' | 'versionCode'>
 
 /** The version of the App installed on the device */
 export async function installed(adb: Adb, serial: string, pkg: string): Promise<Version> {
-  const dump = String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg]))
+  return versionOf(String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg])))
+}
+
+/** The version a package's dumpsys says */
+function versionOf(dump: string): Version {
   return {
     versionName: /versionName=(\S+)/.exec(dump)?.[1] ?? '',
     versionCode: Number(/versionCode=(\d+)/.exec(dump)?.[1]),
   }
+}
+
+/** Which App a session verifies (iter-1): its version, and when it was installed or updated last,
+ *  in the device's time as dumpsys writes it. null when the device has no version of it to say */
+export async function appIdentity(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+): Promise<(Version & { installedAt: string }) | null> {
+  const dump = String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg]))
+  const version = versionOf(dump)
+  if (version.versionName === '') return null
+  return { ...version, installedAt: /lastUpdateTime=(.+)/.exec(dump)?.[1]?.trim() ?? '' }
 }
 
 const dataDir = (pkg: string) => `/data/data/${pkg}`

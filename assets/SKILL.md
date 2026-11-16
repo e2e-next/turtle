@@ -88,6 +88,7 @@ A session at work:
 ```
 $ npx turtle session open --case SHOP-CART-001 --snapshot logged-in
 session 3fa9c1: android-emu on Pixel_8_API_35 (emulator-5554)
+app: com.example.shop 2.4.0 (240), installed 2026-11-16 09:12:03
 $ npx turtle observe
 e1 framelayout id=content (0,0,1080,2400)
   e2 textview "Home" id=title (42,97,272,79)
@@ -388,6 +389,7 @@ npx turtle lint [paths]                             check the case md files, all
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
 
 npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
+    says the App's version and when it was installed: the build the session checks
 npx turtle session list
 npx turtle session close [-s S]
 npx turtle session report [-s S]                    duration, calls, whether the first whole run passed; acceptance.md

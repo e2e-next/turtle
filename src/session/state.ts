@@ -41,6 +41,9 @@ export interface Session {
   startedAt: string
   /** Where the App's log of the session starts, ms since the epoch by the host's clock (iter-1) */
   logSince?: number
+  /** The App the session verifies, as the device said when it opened: null when it could not say,
+   *  and off Android (iter-1) */
+  appVersion?: { versionName: string; versionCode: number; installedAt: string } | null
   /** Of the outline the last observe sent: the next one sends none while the screen keeps it */
   hash: string | null
   /** ISO 8601, null while it is open */

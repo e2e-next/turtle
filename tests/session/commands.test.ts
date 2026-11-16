@@ -222,6 +222,8 @@ test("session open: the project's device, a mobilecli server, the App launched w
     app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
     interrupts: fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url)),
     network: null,
+    // The fake device says no version of the App
+    appVersion: null,
     hash: null,
     closedAt: null,
   })
@@ -239,7 +241,10 @@ test("session open: the project's device, a mobilecli server, the App launched w
   ])
 
   const text = await turtle(project(), phone(), 'session', 'open')
-  assert.match(text.out, /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\n$/)
+  assert.match(
+    text.out,
+    /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\napp: com\.example\.app version unknown\n$/,
+  )
 })
 
 test('session open --attach leaves the App be; --snapshot puts the snapshot back first; the two together are USAGE', async () => {
@@ -309,6 +314,57 @@ const LIKES_SCENARIO = {
   'scenarios/list-two.json': JSON.stringify({ count: 7 }),
 }
 
+test('session open says which App the session verifies, its version and when it was installed, which session.json and the acceptance report keep (iter-1)', async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const dumpsys = [
+    `Packages:`,
+    `  Package [${PKG}] (1a2b3c):`,
+    '    versionCode=1120 minSdk=25 targetSdk=36',
+    '    versionName=1.12.0',
+    '    lastUpdateTime=2026-11-16 16:32:54',
+  ].join('\n')
+  const versioned: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) =>
+        args.join(' ') === `-s emulator-5554 shell dumpsys package ${PKG}`
+          ? Buffer.from(dumpsys)
+          : on.deps.adb(args),
+    },
+  }
+
+  const opened = await turtle(
+    cwd,
+    versioned,
+    'session',
+    'open',
+    '--intent',
+    'intents/APP-REG-I01.md',
+  )
+  const id = /^session ([0-9a-f]+)/.exec(opened.out)![1]!
+  const report = readFileSync(
+    (await json(cwd, versioned, 'session', 'report')).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(
+    opened.out,
+    new RegExp(`^app: ${PKG} 1\\.12\\.0 \\(1120\\), installed 2026-11-16 16:32:54$`, 'm'),
+  )
+  assert.deepEqual(sessionFile(cwd, id).appVersion, {
+    versionName: '1.12.0',
+    versionCode: 1120,
+    installedAt: '2026-11-16 16:32:54',
+  })
+  assert.match(
+    report,
+    new RegExp(`^- App：${PKG} 1\\.12\\.0（1120），安装于 2026-11-16 16:32:54$`, 'm'),
+  )
+})
+
 test("session open --case applies the scenario of the case's md before the App starts, and session.json keeps what it changed; session close puts that back", async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
   write(cwd, LIKES_SCENARIO)
@@ -363,7 +419,7 @@ test('session open --case says what it applied; session close says it put it bac
 
   assert.match(
     opened.out,
-    /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\nnetwork: scenarios\/list-two\.scenario\.json\n$/,
+    /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\napp: com\.example\.app version unknown\nnetwork: scenarios\/list-two\.scenario\.json\n$/,
   )
   assert.match(
     closed.out,

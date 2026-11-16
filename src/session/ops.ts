@@ -9,7 +9,14 @@ import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
-import { type Adb, appLog, checkLocale, deviceLocale, serialOf } from '../engine/android.ts'
+import {
+  type Adb,
+  appIdentity,
+  appLog,
+  checkLocale,
+  deviceLocale,
+  serialOf,
+} from '../engine/android.ts'
 import {
   type AppTarget,
   type Connection,
@@ -450,6 +457,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   }
   let device: DeviceSpec
   let serial: string | null
+  let appVersion: Session['appVersion'] = null
   try {
     device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
@@ -469,6 +477,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     } finally {
       await connection.disconnect()
     }
+    // Which App this is: a session on another build than the one meant verifies nothing (iter-1)
+    appVersion =
+      serial === null ? null : await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
   } catch (error) {
     // No session to close: the rules go back now
     await net?.restore()
@@ -482,6 +493,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     network,
     startedAt: ts,
     logSince: Date.parse(ts),
+    appVersion,
     ...(intent && { intent }),
   })
   appendLine(deps.cwd, {
@@ -498,6 +510,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const on = serial === null ? device.id : `${device.id} (${serial})`
   const lines = [
     `session ${session.id}: ${session.project} on ${on}`,
+    `app: ${app.bundleId} ${
+      appVersion === null
+        ? 'version unknown'
+        : `${appVersion.versionName} (${appVersion.versionCode}), installed ${appVersion.installedAt}`
+    }`,
     ...(scenario !== null ? [`network: ${scenario}`] : []),
   ]
   return {

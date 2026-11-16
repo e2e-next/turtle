@@ -135,6 +135,11 @@ export function acceptanceReport(
     `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
     '',
     `- 会话：${session.id}，${session.project}，设备 ${session.device.id}`,
+    `- App：${session.app.bundleId ?? ''} ${
+      session.appVersion
+        ? `${session.appVersion.versionName}（${session.appVersion.versionCode}），安装于 ${session.appVersion.installedAt}`
+        : '不知道版本'
+    }`,
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
     ...(intent ? [`- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}`] : []),
     `- 场景：${session.network?.scenario ? code(session.network.scenario) : '无'}`,
