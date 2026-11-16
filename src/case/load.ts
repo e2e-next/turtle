@@ -99,7 +99,7 @@ const NO_FIELDS = {
 }
 
 /** A map of the front matter as a plain object, its values as text; anything else as YAML has it */
-function map(value: unknown): unknown {
+export function map(value: unknown): unknown {
   if (value === undefined || value === null) return null
   if (!isMap(value)) return isScalar(value) ? value.value : value
   return Object.fromEntries(

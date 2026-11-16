@@ -8,6 +8,7 @@ import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
 import type { Suggestion } from '../engine/tree.ts'
 import { TurtleError } from '../errors.ts'
 import type { Touched } from '../net.ts'
+import type { Previous, Settings } from '../settings.ts'
 
 export interface Session {
   id: string
@@ -44,6 +45,9 @@ export interface Session {
   /** The App the session verifies, as the device said when it opened: null when it could not say,
    *  and off Android (iter-1) */
   appVersion?: { versionName: string; versionCode: number; installedAt: string } | null
+  /** The device settings the intent or the case asked for, and what the keys held before, which
+   *  session close puts back (iter-1) */
+  settings?: { applied: Settings; previous: Previous }
   /** Of the outline the last observe sent: the next one sends none while the screen keeps it */
   hash: string | null
   /** ISO 8601, null while it is open */

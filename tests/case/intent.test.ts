@@ -34,6 +34,10 @@ test('an intent md gives its front matter, scenario, objective and each behavior
     id: 'APP-REG-I01',
     priority: 'P0',
     source: 'PRD §3.2 注册',
+    status: null,
+    network: null,
+    snapshot: null,
+    settings: null,
     scenario: '新用户用手机号注册。',
     objective: '新号码能完成注册并进入首页。',
     behaviors: [
@@ -41,6 +45,8 @@ test('an intent md gives its front matter, scenario, objective and each behavior
       { n: 2, text: '输入正确验证码后进入资料页', line: 14 },
       { n: 3, text: '资料填完后进入首页， 并且处于已登录状态', line: 15 },
     ],
+    openQuestions: [],
+    lines: { id: 2, priority: 3, source: 4 },
   })
 })
 
@@ -63,9 +69,15 @@ test('the English headings mean the same, and one intent may mix them; priority,
     id: 'APP-REG-I02',
     priority: null,
     source: null,
+    status: null,
+    network: null,
+    snapshot: null,
+    settings: null,
     scenario: 'A code sent by text',
     objective: null,
     behaviors: [{ n: 1, text: 'The code field takes six digits', line: 5 }],
+    openQuestions: [],
+    lines: { id: 2 },
   })
 })
 
@@ -105,4 +117,40 @@ test('readIntent reads the file relative to the project, and an intent that is n
       error.code === 'CONFIG_INVALID' &&
       /^bad\.md:1: there is no behavior expected/.test(error.message),
   )
+})
+
+test('an intent says what its session starts from, network, snapshot and settings, whether it is a draft, and the questions the requirements left open, under either heading (iter-1)', () => {
+  const md = [
+    '---',
+    'id: APP-REG-I03',
+    'status: draft',
+    'network: scenarios/reg.json',
+    'snapshot: logged-out',
+    'settings:',
+    '  animations: off',
+    '---',
+    '## 预期行为',
+    '1. 验证码错三次后要等一分钟',
+    '',
+    '## 待确认',
+    '- 一分钟从哪一次算起？',
+    '2. 等待时能不能换号码',
+    'a line that is no item',
+    '## Open questions',
+    '- Is the wait shown?',
+    '',
+  ].join('\n')
+
+  const { intent } = parseIntent(md)
+
+  assert.deepEqual(
+    [intent?.status, intent?.network, intent?.snapshot, intent?.settings],
+    ['draft', 'scenarios/reg.json', 'logged-out', { animations: 'off' }],
+  )
+  assert.deepEqual(intent?.openQuestions, [
+    { text: '一分钟从哪一次算起？', line: 13 },
+    { text: '等待时能不能换号码', line: 14 },
+    { text: 'Is the wait shown?', line: 17 },
+  ])
+  assert.equal(intent?.lines.settings, 6)
 })

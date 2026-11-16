@@ -314,6 +314,125 @@ const LIKES_SCENARIO = {
   'scenarios/list-two.json': JSON.stringify({ count: 7 }),
 }
 
+test('session open --intent starts from what the intent says: its scenario applied, its snapshot put back, its settings set before the App starts; the command line wins; close puts the rules and the settings back (iter-1)', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const intent = [
+    '---',
+    'id: APP-Y-I01',
+    'network: scenarios/list-two.scenario.json',
+    'snapshot: logged-in',
+    'settings:',
+    '  animations: off',
+    '---',
+    '## 预期行为',
+    '1. 首页显示 7 个条目',
+    '',
+  ].join('\n')
+  write(cwd, { ...LIKES_SCENARIO, 'intents/APP-Y-I01.md': intent })
+  const tar = join(cwd, '.turtle', 'snapshots', 'logged-in.tar')
+  mkdirSync(join(cwd, '.turtle', 'snapshots'), { recursive: true })
+  writeFileSync(tar, tarBytes())
+  const on = phone()
+  const scale = (key: string) => `-s emulator-5554 shell settings get global ${key}`
+  const set: string[] = []
+  const settled: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' settings put global ') || line.includes(' settings delete global ')) {
+          set.push(line.replace('-s emulator-5554 shell settings ', ''))
+        }
+        return line === scale('animator_duration_scale') ? Buffer.from('1.0\n') : on.deps.adb(args)
+      },
+    },
+  }
+
+  const opened = await turtle(
+    cwd,
+    settled,
+    'session',
+    'open',
+    '--intent',
+    'intents/APP-Y-I01.md',
+  )
+  const id = /^session ([0-9a-f]+)/.exec(opened.out)![1]!
+  const rules = (await tunnel.listRules(LIKES))[0]?.json_response
+  const pushed = on.adb.calls.includes(
+    `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`,
+  )
+  const whileOpen = [...set]
+  const closed = await turtle(cwd, settled, 'session', 'close')
+
+  assert.equal(opened.code, 0, opened.err)
+  assert.match(opened.out, /^network: scenarios\/list-two\.scenario\.json, the intent's$/m)
+  assert.match(opened.out, /^snapshot: logged-in, the intent's$/m)
+  assert.match(opened.out, /^settings: animations off, the intent's$/m)
+  assert.deepEqual(rules, { count: 7 })
+  assert.ok(pushed, 'the snapshot was put back')
+  assert.deepEqual(whileOpen, [
+    'put global animator_duration_scale 0',
+    'put global transition_animation_scale 0',
+    'put global window_animation_scale 0',
+  ])
+  assert.deepEqual(sessionFile(cwd, id).settings, {
+    applied: { animations: 'off' },
+    previous: {
+      'global/animator_duration_scale': '1.0',
+      'global/transition_animation_scale': '',
+      'global/window_animation_scale': '',
+    },
+  })
+  assert.match(closed.out, /put back the rules of its scenario, put back the device settings/)
+  assert.deepEqual(set.slice(3), [
+    'put global animator_duration_scale 1.0',
+    'put global transition_animation_scale ',
+    'put global window_animation_scale ',
+  ])
+  assert.deepEqual(await tunnel.listRules(), [])
+
+  // The command line wins: no scenario of the intent's, no snapshot, and --attach launches nothing
+  const other = await turtle(
+    cwd,
+    settled,
+    'session',
+    'open',
+    '--intent',
+    'intents/APP-Y-I01.md',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+    '--attach',
+  )
+  assert.match(other.out, /^network: scenarios\/list-two\.scenario\.json$/m)
+  assert.doesNotMatch(other.out, /^snapshot:/m)
+  await turtle(cwd, settled, 'session', 'close')
+})
+
+test("session open --case sets the device settings of the case's md, as turtle run does; settings turtle does not know open nothing (iter-1)", async () => {
+  const cwd = project()
+  const withSettings = (id: string, settings: string) =>
+    md(id).replace('---\n## 步骤', `settings:\n  ${settings}\n---\n## 步骤`)
+  write(cwd, {
+    'cases/DEMO-SET.md': withSettings('DEMO-SET', 'animations: off'),
+    'cases/DEMO-BAD.md': withSettings('DEMO-BAD', 'fontScale: 2'),
+  })
+  const on = phone()
+
+  const opened = await turtle(cwd, on, 'session', 'open', '--case', 'DEMO-SET')
+  await turtle(cwd, on, 'session', 'close')
+  const bad = await json(cwd, on, 'session', 'open', '--case', 'DEMO-BAD')
+
+  assert.match(opened.out, /^settings: animations off, the case's$/m)
+  assert.ok(
+    on.adb.calls.includes('-s emulator-5554 shell settings put global animator_duration_scale 0'),
+  )
+  assert.deepEqual(
+    [bad.error.code, bad.error.message],
+    ['CONFIG_INVALID', 'settings: no setting fontScale: turtle knows animations'],
+  )
+})
+
 test('session open says which App the session verifies, its version and when it was installed, which session.json and the acceptance report keep (iter-1)', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })

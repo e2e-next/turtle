@@ -7,10 +7,18 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isMap, isScalar, LineCounter, parseDocument } from 'yaml'
 import { TurtleError } from '../errors.ts'
+import { map } from './load.ts'
 
 /** One behavior expected, by its number, on one line however it was wrapped */
 export interface Behavior {
   n: number
+  text: string
+  /** 1-based */
+  line: number
+}
+
+/** A question the requirements left open, under ## 待确认 or ## Open questions (iter-1) */
+export interface OpenQuestion {
   text: string
   /** 1-based */
   line: number
@@ -21,12 +29,22 @@ export interface ParsedIntent {
   priority: string | null
   /** Where in the requirements it comes from */
   source: string | null
+  /** draft while the person has not confirmed it, as an agent writes it (iter-1) */
+  status: string | null
+  /** What the session on it starts from (iter-1): the scenario file, as a case's network: is; the
+   *  snapshot put back; the device settings, as written, which settingsProblems checks */
+  network: string | null
+  snapshot: string | null
+  settings: unknown
   scenario: string | null
   objective: string | null
   behaviors: Behavior[]
+  openQuestions: OpenQuestion[]
+  /** The line of each front matter field it has, by its name */
+  lines: Record<string, number>
 }
 
-type Section = 'scenario' | 'objective' | 'behaviors'
+type Section = 'scenario' | 'objective' | 'behaviors' | 'openQuestions'
 
 const SECTIONS = new Map<string, Section>([
   ['场景', 'scenario'],
@@ -36,7 +54,12 @@ const SECTIONS = new Map<string, Section>([
   ['预期行为', 'behaviors'],
   ['Expected behavior', 'behaviors'],
   ['Expected behaviors', 'behaviors'],
+  ['待确认', 'openQuestions'],
+  ['Open questions', 'openQuestions'],
 ])
+
+/** An item of a list, `- …` or `1. …` */
+const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
 
 const HEADING = /^##\s+(.+?)\s*$/
 const ITEM = /^(\d+)[.)]\s+(.*)$/
@@ -50,8 +73,15 @@ interface Problem {
   message: string
 }
 
+interface Head {
+  fields: Map<string, string>
+  settings: unknown
+  lines: Record<string, number>
+  end: number
+}
+
 /** The front matter's fields, or the problem with it, and the index of the line after it */
-function frontMatter(source: string[]): { fields: Map<string, string>; end: number } | Problem {
+function frontMatter(source: string[]): Head | Problem {
   const close =
     source[0]?.trim() === '---' ? source.findIndex((l, i) => i > 0 && l.trim() === '---') : -1
   if (close < 0) return { line: 1, message: 'the front matter has no id' }
@@ -60,12 +90,16 @@ function frontMatter(source: string[]): { fields: Map<string, string>; end: numb
   const [error] = doc.errors
   if (error) return { line: lineCounter.linePos(error.pos[0]).line, message: error.message }
   const fields = new Map<string, string>()
+  const lines: Record<string, number> = {}
   for (const { key, value } of isMap(doc.contents) ? doc.contents.items : []) {
     const name = isScalar(key) ? text(key.value) : null
     const field = isScalar(value) ? text(value.value) : null
+    if (name !== null && isScalar(key) && key.range) {
+      lines[name] = lineCounter.linePos(key.range[0]).line
+    }
     if (name !== null && field !== null) fields.set(name, field)
   }
-  return { fields, end: close + 1 }
+  return { fields, settings: map(doc.get('settings')), lines, end: close + 1 }
 }
 
 /** The intent an md holds, or the first problem that keeps it from being one */
@@ -79,8 +113,9 @@ export function parseIntent(
   if (id === undefined)
     return { intent: null, problem: { line: 1, message: 'the front matter has no id' } }
 
-  const bodies: Partial<Record<Exclude<Section, 'behaviors'>, string[]>> = {}
+  const bodies: Partial<Record<Exclude<Section, 'behaviors' | 'openQuestions'>, string[]>> = {}
   const behaviors: Behavior[] = []
+  const openQuestions: OpenQuestion[] = []
   let section: Section | undefined
   let behavior: Behavior | undefined
   for (const [index, line] of source.entries()) {
@@ -89,7 +124,12 @@ export function parseIntent(
     if (heading !== undefined) {
       section = SECTIONS.get(heading)
       behavior = undefined
-      if (section && section !== 'behaviors') bodies[section] ??= []
+      if (section === 'scenario' || section === 'objective') bodies[section] ??= []
+      continue
+    }
+    if (section === 'openQuestions') {
+      const item = LIST_ITEM.exec(line)?.[1]
+      if (item !== undefined) openQuestions.push({ text: item, line: index + 1 })
       continue
     }
     if (section !== 'behaviors') {
@@ -120,15 +160,21 @@ export function parseIntent(
       'there is no behavior expected: a numbered list under ## 预期行为 or ## Expected behavior'
     return { intent: null, problem: { line: 1, message } }
   }
-  const body = (name: Exclude<Section, 'behaviors'>) => bodies[name]?.join('\n').trim() || null
+  const body = (name: 'scenario' | 'objective') => bodies[name]?.join('\n').trim() || null
   return {
     intent: {
       id,
       priority: head.fields.get('priority') ?? null,
       source: head.fields.get('source') ?? null,
+      status: head.fields.get('status') ?? null,
+      network: head.fields.get('network') ?? null,
+      snapshot: head.fields.get('snapshot') ?? null,
+      settings: head.settings,
       scenario: body('scenario'),
       objective: body('objective'),
       behaviors,
+      openQuestions,
+      lines: head.lines,
     },
     problem: null,
   }

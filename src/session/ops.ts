@@ -35,6 +35,13 @@ import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
 import { acceptanceReport } from '../report/acceptance.ts'
 import { crashIn, systemErrorOn } from '../report/triage.ts'
+import {
+  applySettings,
+  restoreSettings,
+  type Settings,
+  settingsMessage,
+  settingsProblems,
+} from '../settings.ts'
 import { createExpect } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -362,6 +369,22 @@ export function deviceOf(listed: ListedDevice[], { name, use }: Project): Device
   return { id: found.id, platform: found.platform, type: found.type }
 }
 
+/** The settings an intent or a case asks for, or CONFIG_INVALID for ones turtle does not know */
+function settingsOf(given: unknown): Settings | null {
+  if (given === null) return null
+  const problems = settingsProblems(given)
+  if (problems.length > 0) {
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `settings: ${problems.map(settingsMessage).join('; ')}`,
+      {
+        hint: 'turtle lint says what the md has wrong',
+      },
+    )
+  }
+  return given as Settings
+}
+
 export interface OpenParams {
   project?: string
   /** The case to translate: the scenario of its md's network: is applied before the App starts */
@@ -409,19 +432,29 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     id: read.id,
     behaviors: read.behaviors.map(({ n, text }) => ({ n, text })),
   }
-  if (params.scenario !== undefined && turtle.net === false) {
+  // The intent's scenario as much as --scenario's
+  const given = params.scenario ?? read?.network ?? undefined
+  if (given !== undefined && turtle.net === false) {
     throw new TurtleError(
       'CONFIG_INVALID',
-      `session open --scenario ${params.scenario} takes a tunnel, and turtle.config.ts has none`,
+      `session open ${params.scenario !== undefined ? '--scenario' : "on the intent's network:"} ${given} takes a tunnel, and turtle.config.ts has none`,
       {
         hint: "Name a running tunnel in turtle.config.ts: net: { adminUrl: 'http://127.0.0.1:8000' }",
       },
     )
   }
   // Before the device: a case that is not there, or a scenario with no tunnel, needs none
-  const scenario =
-    params.scenario ??
-    (params.case === undefined ? null : readCase(turtle.cases, params.case).network)
+  const md = params.case === undefined ? undefined : readCase(turtle.cases, params.case)
+  // What the session starts from (iter-1): what the command line gives, else what the intent
+  // says, else the case's md; the intent's said as such
+  const scenario = params.scenario ?? read?.network ?? md?.network ?? null
+  const snapshot = params.attach ? undefined : (params.snapshot ?? read?.snapshot ?? undefined)
+  const settings = settingsOf(read?.settings ?? md?.settings ?? null)
+  const fromIntent = {
+    network: params.scenario === undefined && read?.network != null,
+    snapshot: params.snapshot === undefined && !params.attach && read?.snapshot != null,
+    settings: read?.settings != null,
+  }
   const net =
     scenario === null
       ? undefined
@@ -458,6 +491,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let device: DeviceSpec
   let serial: string | null
   let appVersion: Session['appVersion'] = null
+  let setting: Session['settings']
   try {
     device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
@@ -470,9 +504,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       if (language !== '') checkLocale(project.name, serial, locale, language)
     }
     await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+    // Before the App starts, as a run's fixture sets them: Android's alone so far
+    if (settings !== null && serial !== null) {
+      setting = { applied: settings, previous: await applySettings(deps.adb, serial, settings) }
+    }
     const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
     try {
-      if (params.snapshot !== undefined) await connection.app.launch({ snapshot: params.snapshot })
+      if (snapshot !== undefined) await connection.app.launch({ snapshot })
       else if (!params.attach) await connection.app.launch()
     } finally {
       await connection.disconnect()
@@ -481,8 +519,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     appVersion =
       serial === null ? null : await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
   } catch (error) {
-    // No session to close: the rules go back now
+    // No session to close: the rules and the settings go back now
     await net?.restore()
+    if (setting) await restoreSettings(deps.adb, serial!, setting.previous)
     throw error
   }
   const session = createSession(deps.cwd, {
@@ -494,6 +533,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     startedAt: ts,
     logSince: Date.parse(ts),
     appVersion,
+    ...(setting && { settings: setting }),
     ...(intent && { intent }),
   })
   appendLine(deps.cwd, {
@@ -515,7 +555,19 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         ? 'version unknown'
         : `${appVersion.versionName} (${appVersion.versionCode}), installed ${appVersion.installedAt}`
     }`,
-    ...(scenario !== null ? [`network: ${scenario}`] : []),
+    ...(scenario !== null
+      ? [`network: ${scenario}${fromIntent.network ? ", the intent's" : ''}`]
+      : []),
+    ...(snapshot !== undefined && fromIntent.snapshot
+      ? [`snapshot: ${snapshot}, the intent's`]
+      : []),
+    ...(setting
+      ? [
+          `settings: ${Object.entries(setting.applied)
+            .map(([name, value]) => `${name} ${value}`)
+            .join(', ')}, ${fromIntent.settings ? "the intent's" : "the case's"}`,
+        ]
+      : []),
   ]
   return {
     data: {
@@ -1438,7 +1490,18 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
 }
 
 async function closed(session: Session, deps: Deps): Promise<Output> {
-  // First: with the tunnel gone, the session stays open, to close once it is back
+  // The device settings first, as they were before the session (iter-1): a device that does not
+  // answer keeps them, which close says, and doctor
+  const { serial } = session.device
+  let settingsBack = ''
+  if (session.settings && serial !== null) {
+    settingsBack = await restoreSettings(deps.adb, serial, session.settings.previous).then(
+      () => ', put back the device settings',
+      (error: unknown) =>
+        `, but could not put back the device settings: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  // With the tunnel gone, the session stays open, to close once it is back
   // A session that changed no rule, no scenario and no fault, closes with its tunnel gone as well
   const changed = Object.keys(session.network?.touched ?? {}).length > 0
   const network = changed ? session.network : null
@@ -1466,14 +1529,14 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
         serverRunning: { pid, hint },
         ...restored,
       },
-      text: `closed ${session.id}${putBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
+      text: `closed ${session.id}${putBack}${settingsBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
     }
   }
   const serverStopped = server === 'stopped'
   const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
   return {
     data: { sessionId: session.id, serverStopped, ...restored },
-    text: `closed ${session.id}${putBack}${stopped}\n`,
+    text: `closed ${session.id}${putBack}${settingsBack}${stopped}\n`,
   }
 }
 
