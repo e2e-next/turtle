@@ -401,11 +401,14 @@ npx turtle act [-s S] press <BACK|HOME|ENTER|VOLUME_UP|VOLUME_DOWN>
 npx turtle act [-s S] back
 npx turtle act [-s S] launch [--snapshot name]
 npx turtle act [-s S] deeplink <url>
-npx turtle expect [-s S] <matcher> <ref> [expected] [--attribute name]
+npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] [--attribute name] [--timeout ms]
     matchers: visible hidden text containText value count enabled disabled checked selected
               focused attribute; text, containText, value and count take the expected value,
-              attribute takes it with --attribute <name>
-npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name]
+              attribute takes it with --attribute <name>. --id or --text in place of a ref: what
+              no observe has seen, a screen still loading (visible --id <id> --timeout 30000) or
+              an element gone (hidden --text "<text>"). --timeout: how long to keep reading, 5 s
+              by default
+npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name] [--timeout ms]
     the requests the App sent, as a case's net matchers check them: status takes the status, json
     and query JSON, header the value with --header <name>, requests how many
 npx turtle expect [-s S] --ai <question>             the judge's verdict on the screen now

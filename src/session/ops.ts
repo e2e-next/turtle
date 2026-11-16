@@ -702,6 +702,22 @@ export interface ExpectParams {
   /** The header toHaveHeader reads, by its name */
   header?: string
   ai?: string
+  /** In place of a ref, the element by its testID or its text, which no observe needs to have seen:
+   *  one yet to show, or one gone (iter-1) */
+  id?: string
+  text?: string
+  /** How long the matcher keeps reading, in ms, in place of 5 s (iter-1) */
+  timeout?: number | string
+}
+
+/** --timeout as a whole number of ms above 0, or none */
+function timeoutOf(given: number | string | undefined): number | undefined {
+  if (given === undefined) return undefined
+  const ms = Number(given)
+  if (!Number.isInteger(ms) || ms <= 0) {
+    throw usage(`expect --timeout takes a whole number of ms above 0, not ${given}`)
+  }
+  return ms
 }
 
 /** The network matchers, as a case calls them on net.request() or net.requests(): what each takes
@@ -856,6 +872,8 @@ async function expectRequest(
     args.matcher === 'requests'
       ? `net.requests(${literal({ key })})`
       : `net.request(${literal(key)})`
+  const timeout = timeoutOf(args.timeout)
+  values.push(...(timeout === undefined ? [] : [{ timeout }]))
   const code = `await expect(${on}).${name}(${values.map(literal).join(', ')})`
   more.expect = { code }
   const matchers = outsideRun(target as never) as unknown as Record<
@@ -884,13 +902,22 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (args.ai !== undefined) return expectAi(args.ai, session, device, deps, more)
       check('expect', args)
       if (Object.hasOwn(REQUEST_MATCHERS, args.matcher!)) {
+        if (args.id !== undefined || args.text !== undefined) {
+          throw usage(`expect ${args.matcher} takes a request key, and no --id or --text`)
+        }
         return expectRequest(args, session, deps, more)
       }
       const [name, ...takes] = MATCHERS[args.matcher!]!
-      if (args.ref === undefined || takes.some((key) => args[key] === undefined)) {
-        throw usage(`expect ${args.matcher} takes ${['a ref', ...takes].join(' and ')}`)
+      const located = [args.ref, args.id, args.text].filter((given) => given !== undefined)
+      // A value the matcher does not take: with --id or --text, a ref given as well
+      const stray = args.expected !== undefined && !takes.includes('expected')
+      if (located.length !== 1 || stray || takes.some((key) => args[key] === undefined)) {
+        throw usage(
+          `expect ${args.matcher} takes ${['one of a ref, --id and --text', ...takes].join(' and ')}`,
+        )
       }
-      const values = takes.map((key) =>
+      const timeout = timeoutOf(args.timeout)
+      const values: unknown[] = takes.map((key) =>
         key === 'attribute'
           ? args.attribute
           : args.matcher === 'count'
@@ -900,9 +927,15 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (args.matcher === 'count' && !Number.isInteger(values[0])) {
         throw usage(`expect count takes a whole number, not ${args.expected}`)
       }
-      const suggestion = readRef(deps.cwd, session.id, args.ref)
+      values.push(...(timeout === undefined ? [] : [{ timeout }]))
+      const suggestion =
+        args.ref === undefined ? undefined : readRef(deps.cwd, session.id, args.ref)
       const { screen, hook } = await device()
-      const locator = rebuild(screen, suggestion.locator)
+      const locator = suggestion
+        ? rebuild(screen, suggestion.locator)
+        : args.id !== undefined
+          ? screen.getByTestId(args.id)
+          : screen.getByText(args.text!)
       const matchers = outsideRun(locator) as unknown as Record<
         string,
         (...values: unknown[]) => Promise<void>

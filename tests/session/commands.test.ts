@@ -982,6 +982,60 @@ test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, a
   assert.deepEqual([op, ok, code], ['observe', false, null])
 })
 
+test('expect --id and --text locate what no observe has seen, one yet to show and one gone, and --timeout says how long to wait for it (iter-1)', async () => {
+  const { cwd, on, id } = await opened()
+  const later = screenOf(node({ text: 'Later', identifier: `${PKG}:id/later` }))
+  const echo = async (...argv: string[]) => {
+    const { code, data, error } = await json(cwd, on, 'expect', ...argv)
+    return code === 0 ? data.code : error.code
+  }
+
+  // No observe before any of it
+  assert.equal(
+    await echo('hidden', '--text', 'Nobody here'),
+    "await expect(screen.getByText('Nobody here')).toBeHidden()",
+  )
+  assert.equal(
+    await echo('hidden', '--text', 'Tab two', '--timeout', '100'),
+    'ASSERTION_FAILED',
+  )
+  assert.equal(
+    await echo('text', '--id', 'heading_text', 'Tab two'),
+    "await expect(screen.getByTestId('heading_text')).toHaveText('Tab two')",
+  )
+
+  on.state.broken = (driver) => {
+    setTimeout(() => driver.show(later), 300)
+  }
+  assert.equal(await echo('visible', '--id', 'later', '--timeout', '100'), 'ASSERTION_FAILED')
+  assert.equal(
+    await echo('visible', '--id', 'later', '--timeout', '3000'),
+    "await expect(screen.getByTestId('later')).toBeVisible({ timeout: 3000 })",
+  )
+  on.state.broken = undefined
+  assert.deepEqual(
+    transcript(cwd, id)
+      .slice(-2)
+      .map(({ ok, expect }) => [ok, expect?.code]),
+    [
+      [false, "await expect(screen.getByTestId('later')).toBeVisible({ timeout: 100 })"],
+      [true, "await expect(screen.getByTestId('later')).toBeVisible({ timeout: 3000 })"],
+    ],
+  )
+
+  await json(cwd, on, 'observe')
+  for (const argv of [
+    ['visible', 'e4', '--id', 'heading_text'],
+    ['visible', '--id', 'heading_text', '--text', 'Tab two'],
+    ['visible'],
+    ['visible', '--id', 'heading_text', '--timeout', 'soon'],
+    ['visible', '--id', 'heading_text', '--timeout', '0'],
+    ['status', 'GET:api.example.test/items', '200', '--id', 'heading_text'],
+  ]) {
+    assert.equal(await echo(...argv), 'USAGE', argv.join(' '))
+  }
+})
+
 test('expect: one check through the matchers, whose expect line is echoed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')

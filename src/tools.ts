@@ -110,6 +110,19 @@ export const TOOLS: readonly Tool[] = [
         attribute: { type: 'string', description: 'The name of the attribute to read' },
         header: { type: 'string', description: 'The name of the header the header matcher reads' },
         ai: { type: 'string', description: 'The question for expect.ai' },
+        id: {
+          type: 'string',
+          description:
+            'In place of a ref: the element by its testID, one the last observe need not have seen',
+        },
+        text: {
+          type: 'string',
+          description: 'In place of a ref: the element by its text, one shown or one gone',
+        },
+        timeout: {
+          type: 'integer',
+          description: 'How long the matcher keeps reading, in ms: 5000 by default',
+        },
       },
       required: ['sessionId', 'matcher'],
       additionalProperties: false,
