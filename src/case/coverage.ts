@@ -1,0 +1,194 @@
+// coverage.md (iter-1): which intents cover each item of a requirement, which items are left out
+// on purpose and why, and which wait on a question; a requirement's directory under intents/ holds
+// it beside its intents. The high-level cases are where a requirement that is missed gets missed by
+// developers and QA alike (future/ai-native-dev.md §4), so lint holds the two to each other: every
+// row has a source and says what covers it, every intent and behavior a row names is there, and a
+// behavior no row names is an expectation of no known source.
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
+import { parseIntent } from './intent.ts'
+import type { Problem } from './lint.ts'
+
+type Language = 'zh' | 'en'
+
+const SECTIONS = new Map<string, 'rows' | 'questions'>([
+  ['需求条目', 'rows'],
+  ['Requirements', 'rows'],
+  ['待确认', 'questions'],
+  ['Open questions', 'questions'],
+])
+
+const HEADING = /^##\s+(.+?)\s*$/
+const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
+/** `APP-X-I01#2` */
+const REF = /^([^\s#]+)#(\d+)$/
+const NOT_COVERED = /^(?:不覆盖\s*[:：]|Not covered\s*:)\s*(.*)$/i
+const OPEN = /^(?:待确认|Open)\s+(Q\d+)$/i
+/** A question's own name, at the start of its item: `Q1 …` */
+const QUESTION = /^(Q\d+)\b/
+
+const MESSAGES = {
+  zh: {
+    frontMatter: (field: string) =>
+      field === 'sources'
+        ? 'front matter 缺少 sources：列出需求资料，每项一行'
+        : `front matter 缺少 ${field}：写上需求的名字`,
+    noTable: '没有 "## 需求条目" 表：每个需求条目一行，| # | 条目 | 出处 | 意图 |',
+    columns: '这一行不到四列：| # | 条目 | 出处 | 意图 |',
+    source: '这一行没有出处：写明出自需求资料的哪里',
+    covers: (given: string) =>
+      `意图一列写成了 "${given}"：要么是 ID#n 的列表，要么是 "不覆盖：原因"，要么是 "待确认 Qn"`,
+    reason: '"不覆盖" 后面要写原因',
+    intent: (id: string) => `没有意图 ${id}：这个目录里没有这个 id 的意图`,
+    behavior: (id: string, n: number, count: number) =>
+      `${id} 没有第 ${n} 条预期行为：它有 ${count} 条`,
+    question: (q: string) => `"## 待确认" 里没有 ${q}`,
+    unmapped: (ref: string) => `${ref} 不对应任何需求条目：这条期望出处不明`,
+  },
+  en: {
+    frontMatter: (field: string) =>
+      field === 'sources'
+        ? 'the front matter has no sources: list the requirement documents, one a line'
+        : `the front matter has no ${field}: name the requirement`,
+    noTable: 'no "## Requirements" table: a row for each item, | # | Item | Source | Intents |',
+    columns: 'the row has fewer than four cells: | # | Item | Source | Intents |',
+    source: 'the row has no source: say where in the requirement documents it comes from',
+    covers: (given: string) =>
+      `the intents cell says "${given}": a list of ID#n, "Not covered: <reason>" or "Open Qn"`,
+    reason: '"Not covered" takes a reason',
+    intent: (id: string) => `no intent ${id}: this directory has no intent of that id`,
+    behavior: (id: string, n: number, count: number) =>
+      `${id} has no behavior ${n}: it has ${count}`,
+    question: (q: string) => `"## Open questions" has no ${q}`,
+    unmapped: (ref: string) =>
+      `${ref} is no item of the requirement: an expectation of no known source`,
+  },
+} as const
+
+/** A table row's cells, `\|` kept as text */
+function cells(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
+}
+
+/** The behaviors of each intent beside the coverage, by id, and how many each has */
+function intentsIn(dir: string): Map<string, number> {
+  const found = new Map<string, number>()
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith('.md') || file === 'coverage.md') continue
+    const { intent } = parseIntent(readFileSync(join(dir, file), 'utf8'))
+    if (intent !== null) found.set(intent.id, intent.behaviors.length)
+  }
+  return found
+}
+
+/** The problems of a coverage.md, whose intents are the md files of `dir`, beside it */
+export function lintCoverage(markdown: string, { dir }: { dir: string }): Problem[] {
+  const source = markdown.split(/\r?\n/)
+  const language: Language = /^##\s+(?:需求条目|待确认)\s*$/m.test(markdown) ? 'zh' : 'en'
+  const say = MESSAGES[language]
+  const problems: Problem[] = []
+  const error = (line: number, message: string) =>
+    problems.push({ line, level: 'error', rule: 'coverage', message })
+
+  // Front matter: the requirement's name, and the documents it comes from
+  let end = 0
+  if (source[0]?.trim() === '---') {
+    const close = source.findIndex((line, index) => index > 0 && line.trim() === '---')
+    if (close > 0) {
+      end = close + 1
+      const doc = parseDocument(source.slice(0, close).join('\n'), {
+        lineCounter: new LineCounter(),
+      })
+      const contents = isMap(doc.contents) ? doc.contents : null
+      const requirement = contents?.get('requirement', true)
+      const sources = contents?.get('sources', true)
+      if (!isScalar(requirement) || String(requirement.value ?? '').trim() === '') {
+        error(1, say.frontMatter('requirement'))
+      }
+      if (!isSeq(sources) || sources.items.length === 0) error(1, say.frontMatter('sources'))
+    }
+  }
+  if (end === 0) {
+    error(1, say.frontMatter('requirement'))
+    error(1, say.frontMatter('sources'))
+  }
+
+  // The rows and the questions
+  const rows: { line: number; cells: string[] }[] = []
+  const questions = new Set<string>()
+  let section: 'rows' | 'questions' | undefined
+  let table: number | undefined
+  for (const [index, line] of source.entries()) {
+    if (index < end) continue
+    const heading = HEADING.exec(line)?.[1]
+    if (heading !== undefined) {
+      section = SECTIONS.get(heading)
+      if (section === 'rows') table ??= index + 1
+      continue
+    }
+    if (section === 'questions') {
+      const item = LIST_ITEM.exec(line)?.[1]
+      const name = item === undefined ? undefined : QUESTION.exec(item)?.[1]
+      if (name !== undefined) questions.add(name.toUpperCase())
+      continue
+    }
+    if (section !== 'rows' || !line.trim().startsWith('|')) continue
+    rows.push({ line: index + 1, cells: cells(line) })
+  }
+  // The header and the line under it are no rows
+  const body = rows.filter(({ cells }) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell))).slice(1)
+  if (table === undefined || body.length === 0) {
+    error(table ?? 1, say.noTable)
+    return problems
+  }
+
+  const intents = intentsIn(dir)
+  const named = new Set<string>()
+  for (const { line, cells: row } of body) {
+    if (row.length < 4) {
+      error(line, say.columns)
+      continue
+    }
+    const [, , from, covers] = row as [string, string, string, string]
+    if (from === '') error(line, say.source)
+    const notCovered = NOT_COVERED.exec(covers)
+    if (notCovered) {
+      if (notCovered[1]!.trim() === '') error(line, say.reason)
+      continue
+    }
+    const open = OPEN.exec(covers)
+    if (open) {
+      if (!questions.has(open[1]!.toUpperCase())) error(line, say.question(open[1]!))
+      continue
+    }
+    const refs = covers.split(/[,，、]/).map((ref) => ref.trim())
+    if (covers === '' || refs.some((ref) => !REF.test(ref))) {
+      error(line, say.covers(covers))
+      continue
+    }
+    for (const ref of refs) {
+      const [, id, number] = REF.exec(ref)!
+      const n = Number(number)
+      const count = intents.get(id!)
+      if (count === undefined) error(line, say.intent(id!))
+      else if (n < 1 || n > count) error(line, say.behavior(id!, n, count))
+      else named.add(`${id}#${n}`)
+    }
+  }
+  // Each behavior of the intents beside it that no row names
+  for (const [id, count] of intents) {
+    for (let n = 1; n <= count; n += 1) {
+      if (!named.has(`${id}#${n}`)) {
+        problems.push({
+          line: table,
+          level: 'warning',
+          rule: 'coverage',
+          message: say.unmapped(`${id}#${n}`),
+        })
+      }
+    }
+  }
+  return problems.sort((a, b) => a.line - b.line)
+}

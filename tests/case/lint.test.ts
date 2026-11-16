@@ -807,3 +807,33 @@ test("turtle lint without paths checks the intents directory as well, a requirem
   assert.match(one.err, /1 file, 1 error, 0 warnings/)
   assert.equal(none.code, 0)
 })
+
+test('turtle lint takes a coverage.md in the intents directory for a coverage table, not an intent (iter-1)', async () => {
+  const coverage = [
+    '---',
+    'requirement: registration',
+    'sources:',
+    '  - PRD §3.2',
+    '---',
+    '## 需求条目',
+    '| # | 条目 | 出处 | 意图 |',
+    '| --- | --- | --- | --- |',
+    '| 1 | 号码格式校验 | PRD §3.2 | APP-REG-I01#1 |',
+    '',
+  ].join('\n')
+  const dir = project({
+    'intents/registration/APP-REG-I01.md': INTENT,
+    'intents/registration/coverage.md': coverage,
+  })
+
+  const fine = await turtle(dir, 'lint', 'intents')
+  writeFileSync(join(dir, 'intents/registration/coverage.md'), coverage.replace('#1 |', '#2 |'))
+  const broken = await turtle(dir, 'lint', 'intents')
+
+  assert.equal(fine.code, 0, fine.err)
+  assert.match(fine.out, /^2 files, 0 errors, 0 warnings$/m)
+  assert.match(
+    broken.err,
+    /^intents\/registration\/coverage\.md:9: error APP-REG-I01 没有第 2 条预期行为：它有 1 条 \[coverage\]$/m,
+  )
+})

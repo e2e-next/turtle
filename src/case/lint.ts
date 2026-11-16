@@ -3,10 +3,11 @@
 // language alone, as warnings, which never do. A problem is worded in the language of the md's
 // template, for the person who writes it, and named by its rule, for the tools that read the JSON.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { TurtleError } from '../errors.ts'
 import { loadConfig } from '../load-config.ts'
 import { type SettingsProblem, settingsMessage, settingsProblems } from '../settings.ts'
+import { lintCoverage } from './coverage.ts'
 import { parseIntent } from './intent.ts'
 import { networkFile, parseCase } from './load.ts'
 
@@ -23,6 +24,7 @@ export type Rule =
   | 'settings'
   | 'open-questions'
   | 'intent'
+  | 'coverage'
 
 export interface Problem {
   /** 1-based, in the md */
@@ -379,7 +381,9 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
       file: relative(cwd, path),
       problems: !isIntents(cwd, path)
         ? lintCase(markdown, { name, projects, withoutLocale, root: cwd })
-        : lintIntent(markdown, { name, root: cwd }),
+        : name === 'coverage'
+          ? lintCoverage(markdown, { dir: dirname(path) })
+          : lintIntent(markdown, { name, root: cwd }),
     }
   })
   const problems = files.flatMap((file) => file.problems)
