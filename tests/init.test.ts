@@ -11,9 +11,10 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import type { TurtleError } from '../src/errors.ts'
@@ -29,6 +30,11 @@ const POINTER =
 
 /** main() in process, in `cwd`: its exit code, and what it wrote as text */
 async function turtle(cwd: string, ...argv: string[]) {
+  return turtleAt(cwd, empty(), ...argv)
+}
+
+/** The same, with `home` for the user's skills */
+async function turtleAt(cwd: string, home: string, ...argv: string[]) {
   let out = ''
   let err = ''
   const collect = (keep: (text: string) => void): Writable =>
@@ -39,7 +45,7 @@ async function turtle(cwd: string, ...argv: string[]) {
       },
     })
   const io = { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) }
-  const code = await main(argv, io, { cwd })
+  const code = await main(argv, io, { cwd, home })
   return { code, out, err }
 }
 
@@ -87,6 +93,7 @@ test('--json: what init created, added to and skipped', async () => {
     created: ['turtle.config.ts', 'cases/EXAMPLE-001.md', 'tests/', 'scenarios/'],
     appended: ['.gitignore'],
     skipped: ['interrupts.ts'],
+    upgraded: [],
   })
 })
 
@@ -144,7 +151,8 @@ test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line
   assert.equal(skill, template('SKILL.md'))
   const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skill) ?? []
   assert.match(front ?? '', /^name: turtle$/m)
-  assert.match(front ?? '', /^description: .*cases\/\*\.md.*run and fix/m)
+  assert.match(front ?? '', /^description: .*cases\/<id>\.md.*verify an intent.*write the intents/m)
+  assert.match(front ?? '', /^version: \d+\.\d+\.\d+$/m)
   // A pointer, not a copy of the guide (spec, revision 7)
   assert.equal(body?.trim(), 'Run `npx turtle agents` first, and follow the guide it prints.')
   assert.match(out, /^created \.claude\/skills\/turtle\/SKILL\.md$/m)
@@ -271,4 +279,64 @@ test("the example case passes lint against the config's project, with no warning
     }),
     [],
   )
+})
+
+/** A turtle Skill of `version`, a pointer or the guide */
+const skillOf = (kind: 'pointer' | 'guide', version?: string) => {
+  const text = kind === 'pointer' ? template('SKILL.md') : guide
+  return text.replace(/^version: .*\n/m, version === undefined ? '' : `version: ${version}\n`)
+}
+const guide = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
+
+test("init --claude upgrades the project's turtle Skill of an older version, or of none, and keeps its kind; one of this version, a newer one, a link, or a skill of another name it leaves be (iter-1)", async () => {
+  const at = (cwd: string) => join(cwd, '.claude/skills/turtle/SKILL.md')
+  const put = (text: string) => {
+    const cwd = empty()
+    mkdirSync(dirname(at(cwd)), { recursive: true })
+    writeFileSync(at(cwd), text)
+    return cwd
+  }
+  const old = put(skillOf('pointer'))
+  const oldGuide = put(skillOf('guide', '0.0.1'))
+  const same = put(template('SKILL.md'))
+  const newer = put(skillOf('pointer', '99.0.0'))
+  const other = put('---\nname: mine\n---\nmine\n')
+  const linked = empty()
+  mkdirSync(dirname(at(linked)), { recursive: true })
+  symlinkSync(fileURLToPath(new URL('../assets/SKILL.md', import.meta.url)), at(linked))
+
+  const outs = await Promise.all(
+    [old, oldGuide, same, newer, other, linked].map(
+      async (cwd) => (await turtle(cwd, 'init', '--claude')).out,
+    ),
+  )
+
+  assert.equal(read(old, '.claude/skills/turtle/SKILL.md'), template('SKILL.md'))
+  assert.match(outs[0]!, /^upgraded \.claude\/skills\/turtle\/SKILL\.md: no version → \d/m)
+  assert.equal(read(oldGuide, '.claude/skills/turtle/SKILL.md'), guide)
+  assert.match(outs[1]!, /^upgraded \.claude\/skills\/turtle\/SKILL\.md: 0\.0\.1 → /m)
+  assert.match(outs[2]!, /^skipped \.claude\/skills\/turtle\/SKILL\.md: it is version .* already$/m)
+  assert.match(outs[3]!, /^skipped .*: it is version 99\.0\.0, newer than this turtle's /m)
+  assert.equal(read(newer, '.claude/skills/turtle/SKILL.md'), skillOf('pointer', '99.0.0'))
+  assert.match(outs[4]!, /^skipped .*: its name is not turtle$/m)
+  assert.match(outs[5]!, /^skipped .*: it links to .*assets\/SKILL\.md, which it follows$/m)
+})
+
+test("init --user --claude --codex puts the guide itself in the user's skills, for every repository, and upgrades an older one there, a pointer too; nothing of a project is written; --user alone is USAGE (iter-1)", async () => {
+  const cwd = empty()
+  const home = empty()
+  mkdirSync(join(home, '.agents/skills/turtle'), { recursive: true })
+  writeFileSync(join(home, '.agents/skills/turtle/SKILL.md'), skillOf('pointer'))
+
+  const { code, out } = await turtleAt(cwd, home, 'init', '--user', '--claude', '--codex')
+  const bare = await turtleAt(cwd, home, 'init', '--user')
+
+  assert.equal(code, 0)
+  assert.equal(readFileSync(join(home, '.claude/skills/turtle/SKILL.md'), 'utf8'), guide)
+  assert.equal(readFileSync(join(home, '.agents/skills/turtle/SKILL.md'), 'utf8'), guide)
+  assert.match(out, /^created ~\/\.claude\/skills\/turtle\/SKILL\.md$/m)
+  assert.match(out, /^upgraded ~\/\.agents\/skills\/turtle\/SKILL\.md: no version → /m)
+  assert.equal(existsSync(join(cwd, 'turtle.config.ts')), false)
+  assert.equal(bare.code, 2)
+  assert.match(bare.err, /^USAGE: init --user takes --claude, --codex or both/m)
 })

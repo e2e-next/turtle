@@ -3,9 +3,15 @@
 // entries; with --claude or --codex, a Skill that sends the agent to `turtle agents`, which prints
 // the guide of the version installed: a pointer, not a copy, which would freeze at the version it
 // was copied from (spec, revision 7). A file there already stays as it is: init says it skipped it.
+// Save a turtle Skill of an older version, which it upgrades (iter-1); and --user puts the guide
+// itself where the agent reads the user's skills, for every repository, which a pointer cannot be.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { TurtleError } from './errors.ts'
 import { commonjsHint } from './load-config.ts'
+import { compareVersions, readSkill, SKILL_PATHS } from './skill.ts'
+import { version } from './version.ts'
 
 /** What the command ends with, as cli.ts prints it */
 interface Output {
@@ -17,6 +23,8 @@ interface Output {
 export interface InitOptions {
   claude?: boolean
   codex?: boolean
+  /** The guide in the user's skills, rather than a project here (iter-1) */
+  user?: boolean
 }
 
 /** Where each file goes in the project, and the template in assets/templates it copies */
@@ -28,12 +36,12 @@ const PROJECT: Files = {
   'cases/EXAMPLE-001.md': 'EXAMPLE-001.md',
 }
 
-const CLAUDE: Files = { '.claude/skills/turtle/SKILL.md': 'SKILL.md' }
+const CLAUDE: Files = { [SKILL_PATHS.claude]: 'SKILL.md' }
 
 /** Codex 0.166.0 finds a project's skills in .agents/skills, and reads its .codex/config.toml once
  *  it trusts the project: the permission profile that lets mobilecli work in its sandbox */
 const CODEX: Files = {
-  '.agents/skills/turtle/SKILL.md': 'SKILL.md',
+  [SKILL_PATHS.codex]: 'SKILL.md',
   '.codex/config.toml': 'codex-config.toml',
 }
 
@@ -48,6 +56,9 @@ const POINTER =
   'follow the guide it prints.'
 
 const TEMPLATES = new URL('../assets/templates/', import.meta.url)
+
+/** The guide itself, which `turtle agents` prints */
+const GUIDE = new URL('../assets/SKILL.md', import.meta.url)
 
 /** Adds the lines a file lacks at its end, after a blank line, which keeps them out of a paragraph
  *  of a md before them; makes the file when there is none. Resolves with the lines it added */
@@ -73,9 +84,17 @@ function withAi(config: string, agent: 'claude' | 'codex'): string {
   return config.replace(COMMENTED_AI, `${ai}\n`)
 }
 
-/** turtle init [--claude] [--codex], in the directory `cwd` */
-export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): Output {
-  const data = { created: [] as string[], appended: [] as string[], skipped: [] as string[] }
+/** turtle init [--claude] [--codex] [--user], in the directory `cwd`; --user in `home` */
+export function init(
+  { claude, codex, user }: InitOptions,
+  { cwd, home = homedir() }: { cwd: string; home?: string },
+): Output {
+  const data = {
+    created: [] as string[],
+    appended: [] as string[],
+    skipped: [] as string[],
+    upgraded: [] as string[],
+  }
   const lines: string[] = []
   const created = (path: string) => {
     data.created.push(path)
@@ -94,11 +113,55 @@ export function init({ claude, codex }: InitOptions, { cwd }: { cwd: string }): 
     lines.push(`added to ${path}: ${added.join(', ')}`)
   }
 
+  /** A Skill where there is none, or over a turtle Skill of an older version, of the kind it is:
+   *  a pointer or the guide. A link follows its file, and a skill of another name is not turtle's */
+  const skill = (target: string, path: string, kind: 'pointer' | 'guide') => {
+    const found = readSkill(target)
+    const content = (of: 'pointer' | 'guide') =>
+      readFileSync(of === 'pointer' ? new URL('SKILL.md', TEMPLATES) : GUIDE, 'utf8')
+    if (found === null) {
+      mkdirSync(dirname(target), { recursive: true })
+      writeFileSync(target, content(kind))
+      return created(path)
+    }
+    if (found.link !== undefined)
+      return skipped(path, `it links to ${found.link}, which it follows`)
+    if (!found.turtle) return skipped(path, 'its name is not turtle')
+    // The user's has to be the guide: a pointer there runs npm's turtle outside a turtle project
+    const now = kind === 'guide' ? 'guide' : found.kind
+    const order = compareVersions(found.version, version)
+    if (order === 0 && found.kind === now) return skipped(path, `it is version ${version} already`)
+    if (order > 0) {
+      return skipped(path, `it is version ${found.version}, newer than this turtle's ${version}`)
+    }
+    writeFileSync(target, content(now))
+    data.upgraded.push(path)
+    lines.push(`upgraded ${path}: ${found.version ?? 'no version'} → ${version}`)
+  }
+
+  if (user) {
+    if (!claude && !codex) {
+      throw new TurtleError('USAGE', 'init --user takes --claude, --codex or both', {
+        hint: 'turtle init --user --claude puts the guide in ~/.claude/skills/turtle',
+      })
+    }
+    const agents = [...(claude ? ['claude' as const] : []), ...(codex ? ['codex' as const] : [])]
+    for (const agent of agents) {
+      skill(join(home, SKILL_PATHS[agent]), `~/${SKILL_PATHS[agent]}`, 'guide')
+    }
+    lines.push('Every repository has the Skill now: in a project, turtle doctor checks its version')
+    return { data, text: `${lines.join('\n')}\n` }
+  }
+
   const files = { ...PROJECT, ...(claude && CLAUDE), ...(codex && CODEX) }
   // The judge and the executor of the agent named, Claude Code's of the two
   const agent = claude ? 'claude' : codex ? 'codex' : undefined
   for (const [path, template] of Object.entries(files)) {
     const target = join(cwd, path)
+    if (path === SKILL_PATHS.claude || path === SKILL_PATHS.codex) {
+      skill(target, path, 'pointer')
+      continue
+    }
     if (existsSync(target)) {
       skipped(path, 'it exists, and init overwrites nothing')
       continue

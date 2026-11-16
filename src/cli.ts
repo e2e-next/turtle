@@ -31,6 +31,9 @@ export interface CliDeps {
    *  ones unless a test fakes them */
   driver?: SessionDeps['driver']
   server?: SessionDeps['server']
+  /** The user's home, where init --user and doctor find the user's skills: the real one unless a
+   *  test gives another (iter-1) */
+  home?: string
 }
 
 /** What a command ends with, the same content twice: data for --json, and text for a person,
@@ -105,8 +108,9 @@ const COMMANDS: readonly Command[] = [
     name: 'init',
     summary:
       '[--claude] [--codex]: start a project here: the config to fill in, an example case, and a ' +
-      'Skill for the agent named',
-    options: { claude: { type: 'boolean' }, codex: { type: 'boolean' } },
+      "Skill for the agent named, an older one upgraded; or --user --claude|--codex: the guide in the user's " +
+      'skills, for every repository',
+    options: { claude: { type: 'boolean' }, codex: { type: 'boolean' }, user: { type: 'boolean' } },
     run: (values, { deps }) => init(values as InitOptions, deps),
   },
   {

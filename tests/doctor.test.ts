@@ -179,6 +179,17 @@ const CLOSED = await closedPort()
 
 /** What doctor works with: the healthy phone, a Node turtle runs on, a mobilecli that runs and a
  *  state directory it can write, and no mobilecli server */
+/** A home with the user's turtle Skill, the guide of this version, as init --user writes it */
+function homeWithGuide(): string {
+  const home = mkdtempSync(join(tmpdir(), 'turtle-doctor-user-'))
+  mkdirSync(join(home, '.claude/skills/turtle'), { recursive: true })
+  writeFileSync(
+    join(home, '.claude/skills/turtle/SKILL.md'),
+    readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8'),
+  )
+  return home
+}
+
 function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
   return {
     cwd,
@@ -188,6 +199,7 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     mobilecli: () => MOBILECLI,
     mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
     serverPort: CLOSED,
+    home: homeWithGuide(),
     ...more,
   }
 }
@@ -240,6 +252,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
   assert.deepEqual(statuses(examined), [
     ['config', 'ok'],
     ['node', 'ok'],
+    ['skill', 'ok'],
     ['adb', 'ok'],
     ['device', 'ok'],
     ['app', 'ok'],
@@ -275,6 +288,7 @@ test('a turtle.config.ts that does not load is blocked, CONFIG_INVALID: the chec
   assert.deepEqual(statuses(examined), [
     ['config', 'blocked'],
     ['node', 'ok'],
+    ['skill', 'ok'],
     ['adb', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
@@ -316,6 +330,7 @@ test('without its device online, doctor still runs: the device is blocked, and t
   assert.deepEqual(statuses(examined), [
     ['config', 'ok'],
     ['node', 'ok'],
+    ['skill', 'ok'],
     ['adb', 'ok'],
     ['device', 'blocked'],
     ['mobilecli', 'ok'],
@@ -344,7 +359,7 @@ test("the project's locale: ok where the device's language is it, which the line
   const en = await examine(deps(project(undefined, 'en')))
 
   assert.equal(en.verdict, 'ready')
-  assert.deepEqual(statuses(en).slice(3, 6), [
+  assert.deepEqual(statuses(en).slice(4, 7), [
     ['device', 'ok'],
     ['app', 'ok'],
     ['locale', 'ok'],
@@ -508,7 +523,18 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
   assert.equal(offline.verdict, 'ready')
   assert.deepEqual(
     offline.checks.map(({ name }) => name),
-    ['config', 'node', 'adb', 'device', 'app', 'animations', 'mobilecli', 'server', 'uiautomation'],
+    [
+      'config',
+      'node',
+      'skill',
+      'adb',
+      'device',
+      'app',
+      'animations',
+      'mobilecli',
+      'server',
+      'uiautomation',
+    ],
   )
 })
 
@@ -758,4 +784,32 @@ test('animations off with no session open is degraded, with the commands that tu
       .join(' && '),
   )
   assert.equal(row(open, 'animations').status, 'ok')
+})
+
+test("the turtle Skill the agents find here: ok, each named, where all are this turtle's version; degraded with none, or with one of another version, and the fix for each (iter-1)", async () => {
+  const cwd = project()
+  const pointer = readFileSync(new URL('../assets/templates/SKILL.md', import.meta.url), 'utf8')
+  const write = (dir: string, text: string) => {
+    mkdirSync(join(dir, '.claude/skills/turtle'), { recursive: true })
+    writeFileSync(join(dir, '.claude/skills/turtle/SKILL.md'), text)
+  }
+  write(cwd, pointer)
+  const empty = mkdtempSync(join(tmpdir(), 'turtle-doctor-user-'))
+
+  const both = row(await examine(deps(cwd)), 'skill')
+  const none = row(await examine(deps(project(), { home: empty })), 'skill')
+  write(cwd, pointer.replace(/^version: .*$/m, 'version: 0.0.1'))
+  const old = row(await examine(deps(cwd, { home: empty })), 'skill')
+
+  assert.equal(both.status, 'ok')
+  assert.match(
+    both.detail,
+    /^project claude: pointer \d+\.\d+\.\d+, which the user's shadows; user claude: guide \d+\.\d+\.\d+$/,
+  )
+  assert.equal(none.status, 'degraded')
+  assert.match(none.detail, /^no turtle Skill for Claude Code or Codex/)
+  assert.match(none.fix ?? '', /turtle init --user --claude/)
+  assert.equal(old.status, 'degraded')
+  assert.match(old.detail, /project claude: pointer 0\.0\.1: turtle is \d/)
+  assert.equal(old.fix, 'turtle init --claude')
 })

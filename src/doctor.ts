@@ -26,6 +26,8 @@ import { serverState } from './session/mobilecli.ts'
 import { deviceOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
 import { animationsOff, SETTINGS } from './settings.ts'
+import { compareVersions, readSkill, skillPlaces } from './skill.ts'
+import { version } from './version.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -57,6 +59,8 @@ export interface DoctorDeps {
   mobilecliHome?: string
   /** The mobilecli server's port, 12000 */
   serverPort?: number
+  /** Where the user's skills are, the home directory unless a test gives another (iter-1) */
+  home?: string
 }
 
 /** The code doctor fails with, by the first check blocked: the environment's, which CI retries,
@@ -288,6 +292,43 @@ async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise
   )
 }
 
+/** The turtle Skill the agents find here, the project's and the user's, each of the version of this
+ *  turtle (iter-1): none, and the agent knows nothing of turtle; another version's, and it says
+ *  commands this one has not, or not the ones it has */
+function skill(cwd: string, home: string): Found {
+  const found = skillPlaces(cwd, home).flatMap(({ where, agent, path }) => {
+    const file = readSkill(path)
+    return file?.turtle ? [{ where, agent, file }] : []
+  })
+  if (found.length === 0) {
+    return degraded(
+      'no turtle Skill for Claude Code or Codex, here or for the user: an agent will not know turtle',
+      'turtle init --claude (or --codex) for this project, or turtle init --user --claude for every repository',
+    )
+  }
+  // Claude Code takes the user's skill over a project's of the same name, as tried on 2.1.325 (iter-1)
+  const userClaude = found.some(({ where, agent }) => where === 'user' && agent === 'claude')
+  const said = found.map(
+    ({ where, agent, file }) =>
+      `${where} ${agent}: ${file.kind} ${file.version ?? 'without a version'}` +
+      (file.link ? `, a link to ${file.link}` : '') +
+      (where === 'project' && agent === 'claude' && userClaude ? ", which the user's shadows" : ''),
+  )
+  const off = found.filter(({ file }) => compareVersions(file.version, version) !== 0)
+  if (off.length === 0) return ok(said.join('; '))
+  const fixes = off.map(({ where, agent, file }) =>
+    file.link !== undefined
+      ? `update what ${file.link} is a link to`
+      : where === 'user'
+        ? `turtle init --user --${agent}`
+        : `turtle init --${agent}`,
+  )
+  return degraded(
+    `${said.join('; ')}: turtle is ${version}, and ${off.length === 1 ? 'that one is' : 'those are'} not`,
+    [...new Set(fixes)].join(', then '),
+  )
+}
+
 /** The device's animations are on, unless an open session turned them off: off with none open,
  *  a run or a session stopped before it put back the settings its case or intent asked for (iter-1) */
 async function animations(adb: Adb, serial: string, cwd: string): Promise<Found> {
@@ -369,6 +410,7 @@ export async function doctor(
     }),
   )
   checks.push({ name: 'node', ...node(deps.node ?? process.version) })
+  checks.push({ name: 'skill', ...skill(cwd, deps.home ?? homedir()) })
   checks.push(
     await check('adb', async () => {
       let online: string[]

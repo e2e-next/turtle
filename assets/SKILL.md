@@ -1,6 +1,7 @@
 ---
 name: turtle
-description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it. Use for any work on turtle cases or on tests that import turtle-use.
+description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
+version: 0.1.0
 ---
 
 # turtle
@@ -383,8 +384,11 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 npx turtle agents                                   this guide
 npx turtle --help                                   every command and option
 
-npx turtle init [--claude] [--codex]               start a project here: config, registry, example md, and the Skill
-npx turtle doctor                                   whether turtle can work here, check by check: ready, degraded or blocked
+npx turtle init [--claude] [--codex]               start a project here: config, registry, example md, and the Skill;
+                                                    an older turtle Skill is upgraded
+npx turtle init --user --claude|--codex             this guide in the user's skills, for every repository
+npx turtle doctor                                   whether turtle can work here, check by check: ready, degraded or blocked;
+                                                    skill: the turtle Skills found and their versions
 npx turtle lint [paths]                             check the case md files and the intents, all of cases/ and intents/
                                                     without paths
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
