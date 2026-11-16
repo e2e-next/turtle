@@ -733,6 +733,9 @@ const REQUEST_MATCHERS: Record<string, [string, ...('header' | 'expected')[]]> =
 /** A rule key, METHOD:[host]/path, as tunnel and net.request() take it */
 const KEY = /^[A-Z]+:\S+$/
 
+/** A request by its seq in tunnel's log */
+const SEQ = /^\d+$/
+
 /** Each matcher as a case calls it, and what it takes besides the ref, in its order */
 const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
   visible: ['toBeVisible'],
@@ -810,12 +813,17 @@ async function expectRequest(
   more: Pick<Line, 'expect'>,
 ): Promise<Output> {
   const [name, ...takes] = REQUEST_MATCHERS[args.matcher!]!
-  const key = args.ref
-  if (key === undefined || !KEY.test(key)) {
+  const given = args.ref
+  // One request by its seq, as `turtle requests` lists them (iter-1): a count takes a key
+  const bySeq = given !== undefined && SEQ.test(given) && args.matcher !== 'requests'
+  if (given === undefined || !(KEY.test(given) || bySeq)) {
     throw usage(
-      `expect ${args.matcher} takes a request key, METHOD:host/path as a scenario writes it, not ${key ?? 'nothing'}`,
+      `expect ${args.matcher} takes a request key, METHOD:host/path as a scenario writes it` +
+        `${args.matcher === 'requests' ? '' : ', or the seq of one request'}, not ${given ?? 'nothing'}`,
     )
   }
+  const key = given
+  const target = bySeq ? Number(given) : given
   if (takes.some((take) => args[take] === undefined)) {
     throw usage(`expect ${args.matcher} takes ${['a request key', ...takes].join(' and ')}`)
   }
@@ -860,32 +868,52 @@ async function expectRequest(
   const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
   // The seqs the matcher read last, passed or failed, rather than those of a read after it
   let seqs: number[] = []
-  const target =
+  const matcherOf =
     args.matcher === 'requests'
       ? new NetRequests({ key }, async () => (seqs = await net.requests({ key }).read()))
-      : new NetRequest(key, async () => {
-          const exchange = await net.request(key).read()
+      : new NetRequest(target, async () => {
+          const exchange = await net.request(target).read()
           seqs = exchange === null ? [] : [exchange.seq]
           return exchange
         })
   const on =
     args.matcher === 'requests'
       ? `net.requests(${literal({ key })})`
-      : `net.request(${literal(key)})`
+      : `net.request(${literal(target)})`
   const timeout = timeoutOf(args.timeout)
   values.push(...(timeout === undefined ? [] : [{ timeout }]))
-  const code = `await expect(${on}).${name}(${values.map(literal).join(', ')})`
+  const code =
+    `await expect(${on}).${name}(${values.map(literal).join(', ')})` +
+    (bySeq ? ` // seq ${target}: this session's alone; a case names the request by its key` : '')
   more.expect = { code }
-  const matchers = outsideRun(target as never) as unknown as Record<
+  const matchers = outsideRun(matcherOf as never) as unknown as Record<
     string,
     (...values: unknown[]) => Promise<void>
   >
+  // A key that matches more than one request: request() read the newest, which may not be the one
+  // meant (iter-1). Said, never refused, as the same key in a case reads the same one
+  let matched: number[] | undefined
   try {
     await matchers[name]!(...values)
   } finally {
-    more.expect = { code, seqs }
+    if (typeof target === 'string' && args.matcher !== 'requests') {
+      const all = await net
+        .requests({ key: target })
+        .read()
+        .catch(() => [])
+      if (all.length > 1) matched = all
+    }
+    more.expect = { code, seqs, ...(matched && { matched }) }
   }
-  return { ...echo(code, undefined, []), data: { code, ambiguous: false, interrupted: [], seqs } }
+  const echoed = echo(code, undefined, [])
+  const note = matched && [
+    `matched ${matched.length} requests: seq ${matched.join(', ')}; read ${seqs.join(', ')}, ` +
+      'the newest; give a seq to read another',
+  ]
+  return {
+    text: note ? `${echoed.text}${note.join('\n')}\n` : echoed.text,
+    data: { code, ambiguous: false, interrupted: [], seqs, ...(matched && { matched }) },
+  }
 }
 
 /** expect: one assertion through turtle's expect, with the timeout it has outside a run, and the

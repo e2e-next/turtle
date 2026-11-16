@@ -410,7 +410,9 @@ npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] 
               by default
 npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name] [--timeout ms]
     the requests the App sent, as a case's net matchers check them: status takes the status, json
-    and query JSON, header the value with --header <name>, requests how many
+    and query JSON, header the value with --header <name>, requests how many. A key that matches
+    more than one request reads the newest, and says which seqs it matched: to check another, give
+    its seq in place of the key (status 7676 200), which only this session knows
 npx turtle expect [-s S] --ai <question>             the judge's verdict on the screen now
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason>    behavior n of the session's intent

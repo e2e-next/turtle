@@ -171,6 +171,15 @@ export function acceptanceReport(
     }
   }
 
+  // A key that matched several requests read the newest, which may not be the one meant (iter-1)
+  for (const [index, { expect }] of lines.entries()) {
+    if (!expect?.matched) continue
+    warnings.push(
+      `#${index + 1} 的 key 匹配了 ${expect.matched.length} 条请求（seq ${expect.matched.join('、')}），` +
+        `读的是最新的 seq ${expect.seqs?.join('、') ?? ''}：要验的是另一条，就用它的 seq 再查一次`,
+    )
+  }
+
   const rest = all.find(({ end }) => end === null)
   if (rest !== undefined) {
     warnings.push(`最后一条结论或发现之后还有 ${rest.calls.length} 个调用，没有归到任何一条`)

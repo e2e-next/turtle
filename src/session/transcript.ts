@@ -48,6 +48,8 @@ export interface ExpectLine {
   code: string
   taskDir?: string
   seqs?: number[]
+  /** A key that matched more than one request: their seqs, of which seqs has the one read */
+  matched?: number[]
 }
 
 /** What an act did, as the transcript keeps it */

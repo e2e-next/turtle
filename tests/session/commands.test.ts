@@ -1633,6 +1633,47 @@ async function requestsSession() {
   return { cwd, on, id: data.sessionId as string }
 }
 
+test('a key that matches more than one request reads the newest and says which it matched, as the report does; a seq reads the one it names, in code that says a case names it by its key (iter-1)', async () => {
+  const { cwd, on, id } = await requestsSession()
+  await send('POST', '/auth/phone', { phone: '+15550101' })
+  await send('POST', '/auth/phone', { phone: '+15550102' })
+  await send('GET', '/items?tab=all')
+
+  const both = await turtle(cwd, on, 'expect', 'json', PHONE, '{"phone":"+15550102"}')
+  const line = transcript(cwd, id).at(-1)!
+  const [older, newer] = line.expect!.matched!
+  const one = await json(cwd, on, 'expect', 'json', String(older), '{"phone":"+15550101"}')
+  const alone = await json(cwd, on, 'expect', 'status', ITEMS, '200')
+  const counted = await json(cwd, on, 'expect', 'requests', String(older), '1')
+
+  assert.equal(both.code, 0)
+  assert.deepEqual(line.expect!.matched, [older, newer])
+  assert.deepEqual(line.expect!.seqs, [newer])
+  assert.ok(newer! > older!)
+  assert.match(
+    both.out,
+    new RegExp(
+      `^matched 2 requests: seq ${older}, ${newer}; read ${newer}, the newest; give a seq to read another$`,
+      'm',
+    ),
+  )
+  assert.equal(
+    one.data.code,
+    `await expect(net.request(${older})).toHaveJson({ phone: '+15550101' }) // seq ${older}: this session's alone; a case names the request by its key`,
+  )
+  assert.deepEqual([one.data.seqs, one.data.matched], [[older], undefined])
+  assert.equal(alone.data.matched, undefined)
+  assert.equal(counted.error.code, 'USAGE')
+
+  await json(cwd, on, 'finding', 'two sends of one phone')
+  const { data } = await json(cwd, on, 'session', 'report')
+  const report = readFileSync(data.acceptance, 'utf8')
+  assert.match(
+    report,
+    new RegExp(`key 匹配了 2 条请求（seq ${older}、${newer}），读的是最新的 seq ${newer}`),
+  )
+})
+
 test('a session checks the requests sent since it opened with the network matchers of a case, and echoes the line of code that makes the same check', async () => {
   const { cwd, on, id } = await requestsSession()
   await send('POST', '/auth/phone', { phone: '+15550100' })
