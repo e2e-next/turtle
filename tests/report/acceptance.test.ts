@@ -259,6 +259,24 @@ test("each line of evidence has its call's time, by this machine's clock as the 
   )
 })
 
+test('a weak check is marked as such in the evidence, and holds on weak checks alone is pointed out (iter-2)', () => {
+  const lines = [
+    line('open'),
+    check("await expect(screen.getByText('Done')).toHaveText('Done')", undefined, { weak: 'self' }),
+    check("await expect(screen.getByText('Ada')).toBeHidden()", undefined, { weak: 'unseen' }),
+    verdict(1, 'holds', 'done and gone'),
+    check("await expect(screen.getByTestId('title')).toHaveText('Done')"),
+    verdict(2, 'holds', 'titled'),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(report, /toHaveText\('Done'\)`：通过；弱：按这段文字找到元素，又验同一段文字/)
+  assert.match(report, /toBeHidden\(\)`：通过；弱：会话里之前没有调用匹配到过这个定位器/)
+  assert.match(report, /- 预期行为 1 判了成立，但通过的检查都是弱的（#2、#3）/)
+  assert.doesNotMatch(report, /预期行为 2 判了成立，但通过的检查都是弱的/)
+})
+
 test('findings come under their own heading with their evidence; a session with neither an intent nor a finding has no report', () => {
   const plain: Session = { ...SESSION, intent: undefined }
   const lines = [

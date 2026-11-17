@@ -1713,8 +1713,9 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
     await echo('disabled', 'e15'),
     "await expect(screen.getByTestId('undo')).toBeDisabled()",
   )
+  // A count by --id: a ref's locator finds its one element (iter-2)
   assert.equal(
-    await echo('count', 'e14', '1'),
+    await echo('count', '--id', 'button_a', '1'),
     "await expect(screen.getByTestId('button_a')).toHaveCount(1)",
   )
   assert.equal(
@@ -1731,6 +1732,43 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
     ref: 'e7',
     expected: 'Ada',
   })
+})
+
+test('expect says when a check that passed says less than it seems to: weak, one that finds its element by the text it checks; unseen, hidden on a locator no call of the session found before; and refuses count on a ref, whose locator finds one element (iter-2)', async () => {
+  const { cwd, on, id } = await opened()
+  await json(cwd, on, 'observe')
+
+  const selfText = await turtle(
+    cwd,
+    on,
+    'expect',
+    'text',
+    '--text',
+    'Tab two',
+    'Tab two',
+  )
+  const byId = await turtle(cwd, on, 'expect', 'text', '--id', 'heading_text', 'Tab two')
+  const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Tab two', 'Tab')
+  const counted = await json(cwd, on, 'expect', 'count', 'e14', '1')
+  const unseen = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Sold out')
+  await json(cwd, on, 'expect', 'visible', '--text', 'Ada')
+  on.state.screen = VIEWS.filter((node) => node.text !== 'Ada')
+  const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Ada')
+
+  assert.match(selfText.out, /\nweak: it finds the element by the text it checks/)
+  assert.doesNotMatch(byId.out, /weak:/)
+  assert.equal(
+    partly.data.code,
+    "await expect(screen.getByText('Tab two')).toContainText('Tab')",
+  )
+  assert.equal(counted.error.code, 'USAGE')
+  assert.match(
+    unseen.out,
+    /\nunseen: no check or action of this session found getByText\('Sold out'\) before/,
+  )
+  assert.doesNotMatch(seenFirst.out, /unseen:/)
+  const weak = transcript(cwd, id).flatMap(({ expect }) => (expect?.weak ? [expect.weak] : []))
+  assert.deepEqual(weak, ['self', 'self', 'unseen'])
 })
 
 test('a failed expect carries its Tier0Failure', async () => {

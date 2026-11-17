@@ -505,7 +505,12 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
   "Tap me" is part of a longer one there: `toContainText('Tap me')`.
 - **`act` and `expect`** print the line of code, and `ambiguous: …` under it when its locator needs
-  `nth()`. `expect` waits up to 5 s, as in a case.
+  `nth()`. `expect` waits up to 5 s, as in a case. A check that passed but says less than it seems
+  to says so under it, and the report marks it: `weak: …`, a text found by the very text it
+  checks, which holds wherever that text is, so check it on a testID, the element's or its
+  container's (`containText --id <id>`); `unseen: …`, `hidden` on a locator no call of the session
+  found before, which holds for a typo as well, so check it `visible` before the action that
+  should take it away. `count` takes `--id` or `--text`: a ref's locator finds its one element.
 - **`run`** prints the report: one line for a case that passed, every step it calls included; for
   a failure, the step titled with the md's sentence, the error and the line of the ts, then the
   run's directory and its `trace.md`. A run starts the case over, launch and all: observe again

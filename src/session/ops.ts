@@ -878,13 +878,19 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
 
 /** What act and expect end with: the line of code, whether its locator needs nth() to pick its
  *  node, and the interrupts handled on the way */
-function echo(code: string, suggestion: Suggestion | undefined, handled: string[]): Output {
+function echo(
+  code: string,
+  suggestion: Suggestion | undefined,
+  handled: string[],
+  notes: string[] = [],
+): Output {
   const ambiguous = suggestion?.ambiguous === true
   const lines = [
     code,
     ...(ambiguous
       ? ['ambiguous: nth() picks it, since nothing matches it alone; a testID would']
       : []),
+    ...notes,
     ...seen(handled),
   ]
   return {
@@ -1289,6 +1295,12 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
         return expectRequest(args, session, deps, more)
       }
       const [name, ...takes] = MATCHERS[args.matcher!]!
+      // A ref's locator finds its one element: a count of it is 1 whatever the screen (iter-2)
+      if (args.matcher === 'count' && args.ref !== undefined) {
+        throw usage(
+          "expect count takes --id or --text: a ref's locator finds that one element, so it counts 1",
+        )
+      }
       const located = [args.ref, args.id, args.text].filter((given) => given !== undefined)
       // A value the matcher does not take: with --id or --text, a ref given as well
       const stray = args.expected !== undefined && !takes.includes('expected')
@@ -1324,10 +1336,69 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
       more.expect = { code }
       await matchers[name]!(...values)
-      return echo(code, suggestion, hook.handled)
+      // What the check that passed says less than it seems to (iter-2)
+      const weak = weakness(args, suggestion, locator.describe(), deps.cwd, session.id)
+      if (weak) more.expect = { code, weak: weak.kind }
+      return echo(code, suggestion, hook.handled, weak ? [weak.said] : [])
     },
     more,
   )
+}
+
+/** The text a locator finds its element by, when that is all it finds it by: --text, or a ref
+ *  whose locator is a text and nothing more */
+function textOf(args: Omit<ExpectParams, 'sessionId'>, suggestion: Suggestion | undefined) {
+  if (args.text !== undefined) return args.text
+  const [level, ...more] = suggestion?.locator ?? []
+  return level !== undefined && more.length === 0 && 'text' in level ? level.text : undefined
+}
+
+/** How a check that passed says less than it seems to (iter-2), with what to say of it. `self`: a
+ *  text or containText that finds its element by the text it checks holds wherever that text is.
+ *  `unseen`: hidden by --id or --text, where no check or action of the session found that locator
+ *  before, holds as well for a locator that never matched, a typo in it say */
+function weakness(
+  args: Omit<ExpectParams, 'sessionId'>,
+  suggestion: Suggestion | undefined,
+  locator: string,
+  cwd: string,
+  id: string,
+): { kind: 'self' | 'unseen'; said: string } | undefined {
+  const text = textOf(args, suggestion)
+  const expected = args.expected === undefined ? undefined : String(args.expected)
+  if (
+    (args.matcher === 'text' || args.matcher === 'containText') &&
+    text !== undefined &&
+    expected !== undefined &&
+    (text.includes(expected) || expected.includes(text))
+  ) {
+    return {
+      kind: 'self',
+      said:
+        'weak: it finds the element by the text it checks, so it holds wherever that text is on ' +
+        "the screen: check it on a testID, the element's or its container's (containText --id <id>)",
+    }
+  }
+  if (args.matcher !== 'hidden' || (args.id === undefined && args.text === undefined)) {
+    return undefined
+  }
+  // The locator as code writes it, without the options a ref's may have
+  const call =
+    args.id !== undefined ? `getByTestId(${literal(args.id)}` : `getByText(${literal(args.text)}`
+  const found = readTranscript(cwd, id).some(
+    (line) =>
+      line.ok &&
+      ((line.op === 'expect' && line.expect?.code.includes(call) && !line.expect.weak) ||
+        (line.op === 'act' && line.act?.code.includes(call))),
+  )
+  if (found) return undefined
+  return {
+    kind: 'unseen',
+    said:
+      `unseen: no check or action of this session found ${locator} before, and hidden holds as ` +
+      'well for a locator that never matched, a typo say: check it visible before the action ' +
+      'that should take it away',
+  }
 }
 
 export interface ScreenshotParams {

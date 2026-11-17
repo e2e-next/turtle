@@ -92,6 +92,9 @@ export interface ExpectLine {
   seqs?: number[]
   /** A key that matched more than one request: their seqs, of which seqs has the one read */
   matched?: number[]
+  /** A check that passed and says less than it seems to (iter-2): `self`, it found the element by
+   *  the text it checks; `unseen`, hidden on a locator no call of the session had matched */
+  weak?: 'self' | 'unseen'
 }
 
 /** What an act did, as the transcript keeps it */

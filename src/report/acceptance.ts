@@ -17,6 +17,12 @@ const APP_SAID = {
   crash: '屏幕上是系统报 App 屡次停止运行的弹窗',
 } as const
 
+/** What a weak check says less than it seems to (iter-2) */
+const WEAK = {
+  self: '弱：按这段文字找到元素，又验同一段文字，只说明屏幕上有这段文字',
+  unseen: '弱：会话里之前没有调用匹配到过这个定位器，从没匹配过的定位器 hidden 也会通过',
+} as const
+
 /** Code in Markdown, with a backtick in it fenced by two */
 const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``)
 
@@ -151,6 +157,7 @@ function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[])
     const parts = [
       `- #${no} ${line.expect ? code(line.expect.code) : code(`expect ${JSON.stringify(line.args)}`)}${line.ok ? '：通过' : mark}`,
     ]
+    if (line.expect?.weak) parts.push(WEAK[line.expect.weak])
     if (line.expect?.seqs?.length) parts.push(`请求 ${seqsSaid(line.expect.seqs)}`)
     if (line.expect?.taskDir) parts.push(`裁决 ${where(line.expect.taskDir)}`)
     return parts.join('；')
@@ -508,8 +515,20 @@ export function acceptanceReport(
         out.push(...windowOf(span.end!.line), '')
         warnings.push(...windowWarnings(which, span.end!.line))
         const evidenceOf = [...span.calls, ...cited]
-        if (result === 'holds' && !evidenceOf.some(passedCheck)) {
+        const passed = evidenceOf.filter(passedCheck)
+        if (result === 'holds' && passed.length === 0) {
           warnings.push(`${which} 判了成立，但证据里没有一条通过的检查`)
+        }
+        // A holds that rests on weak checks alone (iter-2)
+        if (
+          result === 'holds' &&
+          passed.length > 0 &&
+          passed.every(({ line }) => line.expect?.weak)
+        ) {
+          warnings.push(
+            `${which} 判了成立，但通过的检查都是弱的（${passed.map(({ no }) => `#${no}`).join('、')}）：` +
+              '它们证明不了这条行为，理由里要说明靠什么判的',
+          )
         }
         const failedChecks = evidenceOf.filter(
           (call) => call.line.op === 'expect' && failedOnApp(call),
