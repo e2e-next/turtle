@@ -54,6 +54,7 @@ import {
   openNet,
   restoreRules,
 } from '../net.ts'
+import { type Redaction, redaction } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -315,9 +316,18 @@ function withApp(app: NonNullable<Line['app']>, output: Output): Output {
   return { data, text: `${output.text}app: ${code}: ${said}. ${APP_HINT}\n` }
 }
 
-/** The App's log since the session opened, in `file` of the session's directory, as a run keeps a
- *  failed step's: its last lines, or as many as `lines` says. Android's alone. A log that cannot be
- *  read leaves none, which is no failure of the call */
+/** What redacts the App's log in a session, as a run's evidence redacts it (iter-2): turtle's
+ *  names, and the headers the session's tunnel redacts; turtle's alone with no tunnel, or one that
+ *  does not answer */
+function logRedaction(session: Session, cwd: string): Promise<Redaction> {
+  const { network } = session
+  if (network === null) return Promise.resolve(redaction())
+  return new CaseNet(network.adminUrl, cwd, 0).redaction().catch(() => redaction())
+}
+
+/** The App's log since the session opened, redacted, in `file` of the session's directory, as a
+ *  run keeps a failed step's: its last lines, or as many as `lines` says. Android's alone. A log
+ *  that cannot be read leaves none, which is no failure of the call */
 async function keepLog(
   session: Session,
   deps: Pick<Deps, 'adb' | 'cwd'>,
@@ -327,7 +337,9 @@ async function keepLog(
   const { serial } = session.device
   if (serial === null || session.logSince === undefined) return undefined
   try {
-    const log = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince, lines)
+    const raw = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince, lines)
+    // No token of the App's own requests gets out through the session's evidence (iter-2)
+    const log = (await logRedaction(session, deps.cwd)).text(raw)
     const path = join(sessionDir(deps.cwd, session.id), file)
     writeFileSync(path, log)
     return { path, log }

@@ -1325,6 +1325,44 @@ test("the system's dialog for the App frozen is said by observe, and fails a che
   assert.match(report, /会话里 App 崩溃过/)
 })
 
+test("the App's log a session keeps is redacted, as a run's: no Bearer token, no JWT, in logs.txt or a capture of it (iter-2)", async () => {
+  const { cwd, on, id } = await opened()
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXN0dWZm'
+  const log = [
+    '11-16 10:00:01.000 10123 10200 D OkHttp: Authorization: Bearer s3cr3t-t0ken-value',
+    `11-16 10:00:01.000 10123 10200 D OkHttp: {"session":"${jwt}","name":"Ada"}`,
+    '11-16 10:00:02.000 10123 10123 I Demo: nothing to hide',
+  ].join('\n')
+  const logged: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' logcat ')) return Buffer.from(log)
+        if (line.includes('pm list packages')) return Buffer.from(`package:${PKG} uid:10123\n`)
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${Date.now() / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+  on.state.screen = systemDialog()
+
+  await turtle(cwd, logged, 'observe')
+  await turtle(cwd, logged, 'session', 'close')
+
+  const dir = join(cwd, '.turtle', 'sessions', id)
+  const kept = readdirSync(dir).filter((file) => /^logs.*\.txt$/.test(file))
+  assert.equal(kept.length, 2)
+  for (const file of kept) {
+    const text = readFileSync(join(dir, file), 'utf8')
+    assert.doesNotMatch(text, /s3cr3t-t0ken-value/, file)
+    assert.ok(!text.includes(jwt), file)
+    assert.match(text, /Authorization: \[REDACTED\]/, file)
+    assert.match(text, /nothing to hide/, file)
+  }
+})
+
 test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
   const { cwd, on, id } = await opened()
   on.state.broken = (driver) => {
