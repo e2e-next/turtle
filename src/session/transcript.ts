@@ -56,7 +56,7 @@ export interface Line {
    *  too, by their numbers (iter-2) */
   finding?: { title: string; reason?: string; cite?: number[] }
   /** A requests call's: the seqs it listed, or the one it showed and the file it saved (iter-1) */
-  requests?: { seqs: number[]; saved?: string }
+  requests?: { seqs: number[]; saved?: string; path?: string }
   /** A fault's: the key, the kind or clear, and the line of code a case makes it with (iter-1) */
   fault?: { key: string; kind: string; code?: string }
   /** The system's dialog for the App not responding or crashed, on the screen the call read; a

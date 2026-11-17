@@ -1340,6 +1340,31 @@ export interface RequestsParams {
   key?: string
   /** From the session's start, not the last verdict or finding */
   all?: boolean
+  /** With a seq: the one field of its response's body to print, whole (iter-2) */
+  path?: string
+}
+
+/** A field of a JSON body by its path, a.b[0].c or a.b.0.c, as `requests <seq> --path` reads it,
+ *  or USAGE that says how far it went and what it found there (iter-2) */
+function fieldOf(body: unknown, path: string, seq: number): unknown {
+  const parts = path
+    .replace(/\[(\d+)\]/g, '.$1')
+    .split('.')
+    .filter((part) => part !== '')
+  if (parts.length === 0) throw usage(`requests --path takes the path of a field, not ${path}`)
+  let value = body
+  for (const [index, part] of parts.entries()) {
+    const at = parts.slice(0, index).join('.') || 'the body'
+    if (typeof value !== 'object' || value === null) {
+      throw usage(`seq ${seq}: ${at} is no object or list, so it has no ${part}`)
+    }
+    if (!Object.hasOwn(value, part)) {
+      const keys = Array.isArray(value) ? `0 to ${value.length - 1}` : Object.keys(value).join(', ')
+      throw usage(`seq ${seq}: ${at} has no ${part}; it has ${keys || 'nothing'}`)
+    }
+    value = (value as Record<string, unknown>)[part]
+  }
+  return value
 }
 
 /** At most this much of a body is printed: the saved file has all of it */
@@ -1366,6 +1391,9 @@ export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Pr
     async (session) => {
       const network = tunnelOf(session)
       const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      if (args.path !== undefined && args.seq === undefined) {
+        throw usage('requests --path takes a seq: the request whose response it reads')
+      }
       if (args.seq !== undefined) {
         if (!SEQ.test(String(args.seq)) || args.key !== undefined || args.all) {
           throw usage('requests takes a seq alone, or --key and --all without one')
@@ -1380,10 +1408,25 @@ export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Pr
         const saved = join(sessionDir(deps.cwd, session.id), 'requests', `${seq}.json`)
         mkdirSync(dirname(saved), { recursive: true })
         writeFileSync(saved, `${JSON.stringify(exchange, null, 2)}\n`)
-        more.requests = { seqs: [seq], saved }
         const { request, response } = exchange
+        const head =
+          `seq ${seq}  ${request.method} ${request.host}${request.path}  ${response?.status ?? 'no answer'}  ${exchange.matched_by ?? exchange.mode ?? ''}`.trimEnd()
+        if (args.path !== undefined) {
+          // One field of the response, whole, where the body printed is cut short (iter-2)
+          if (response === null || response.body_encoding !== 'json') {
+            throw usage(`seq ${seq}: its response has no JSON body for --path to read`)
+          }
+          const value = fieldOf(response.body, args.path, seq)
+          more.requests = { seqs: [seq], saved, path: args.path }
+          const field = JSON.stringify(value, null, 2) ?? 'undefined'
+          return {
+            data: { exchange, saved, path: args.path, value },
+            text: `${head}\n${args.path}: ${field}\nsaved: ${saved}\n`,
+          }
+        }
+        more.requests = { seqs: [seq], saved }
         const lines = [
-          `seq ${seq}  ${request.method} ${request.host}${request.path}  ${response?.status ?? 'no answer'}  ${exchange.matched_by ?? exchange.mode ?? ''}`.trimEnd(),
+          head,
           `request body: ${shown(request.body)}`,
           `response body: ${response === null ? '(none)' : shown(response.body)}`,
           `saved: ${saved}`,

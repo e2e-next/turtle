@@ -127,7 +127,10 @@ function evidence({ no, line }: Numbered, cwd: string): string {
     return `- #${no} ${line.op === 'observe' ? 'observe，' : ''}截图 ${line.screenshot ? where(line.screenshot) : '（没有）'}${mark}`
   }
   if (line.op === 'requests' && line.requests) {
-    const { seqs, saved } = line.requests
+    const { seqs, saved, path } = line.requests
+    if (saved !== undefined && path !== undefined) {
+      return `- #${no} 请求 seq ${seqs.join('、')} 的 ${code(path)}：${where(saved)}${mark}`
+    }
     if (saved !== undefined) return `- #${no} 请求 seq ${seqs.join('、')}：${where(saved)}${mark}`
     return `- #${no} 列出请求：${seqs.length === 0 ? '没有' : `seq ${seqs.join('、')}`}${mark}`
   }

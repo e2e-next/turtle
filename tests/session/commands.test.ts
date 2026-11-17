@@ -2521,6 +2521,44 @@ test("turtle requests lists the requests of the window the matchers read, or of 
   assert.match(tokens, /"tab":"all"/)
 })
 
+test("requests <seq> --path prints that field of the response's body whole, redacted as the rest is: what lies past the first 2000 characters too; a path that goes nowhere says how far it went, and --path without a seq is USAGE (iter-2)", async () => {
+  const { cwd, on, id } = await requestsSession()
+  const people = Array.from({ length: 40 }, (_, i) => ({ id: i, bio: 'x'.repeat(100) }))
+  await tunnel.setRule({
+    key: ITEMS,
+    mode: 'json',
+    json_response: {
+      people,
+      tabs: [{ id: 'all', picked: { total: 5, ids: [7, 8], token: 'abc' } }],
+    },
+  })
+  await send('GET', '/items')
+  const [seq] = (await json(cwd, on, 'requests', '--key', ITEMS)).data.requests.map(
+    ({ seq }: { seq: number }) => seq,
+  )
+
+  const field = await turtle(cwd, on, 'requests', String(seq), '--path', 'tabs[0].picked')
+  const dotted = await json(cwd, on, 'requests', String(seq), '--path', 'tabs.0.picked.total')
+  const nowhere = await json(cwd, on, 'requests', String(seq), '--path', 'tabs[0].hidden')
+  const noSeq = await json(cwd, on, 'requests', '--path', 'tabs')
+  await json(cwd, on, 'finding', 'the server gave five')
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(
+    field.out,
+    /\ntabs\[0\]\.picked: \{\n {2}"total": 5,\n {2}"ids": \[\n {4}7,\n {4}8\n {2}\],\n {2}"token": "\[REDACTED\]"\n\}\nsaved: /,
+  )
+  assert.equal(dotted.data.value, 5)
+  assert.equal(nowhere.error.code, 'USAGE')
+  assert.match(nowhere.error.message, /tabs\.0 has no hidden; it has id, picked/)
+  assert.equal(noSeq.error.code, 'USAGE')
+  assert.match(report, new RegExp(`- #\\d+ 请求 seq ${seq} 的 \`tabs\\[0\\]\\.picked\`：`))
+})
+
 test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
   const { cwd, on, id } = await requestsSession()
   const phoneBefore = await tunnel.listRules(PHONE)

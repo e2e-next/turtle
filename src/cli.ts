@@ -110,6 +110,7 @@ interface SessionOptions {
   grep?: string
   wait?: string
   reason?: string
+  path?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -341,15 +342,21 @@ const COMMANDS: readonly Command[] = [
     summary:
       '[-s S] [seq] [--key METHOD:host/path] [--all]: the requests the App sent since the last ' +
       'verdict or finding, or since the session opened with --all; a seq shows that one, its ' +
-      "request and its response, and saves it in the session's requests/",
-    options: { ...SESSION, key: { type: 'string' }, all: { type: 'boolean' } },
+      "request and its response, and saves it in the session's requests/; --path a.b[0].c " +
+      'prints that field of its response whole',
+    options: {
+      ...SESSION,
+      key: { type: 'string' },
+      all: { type: 'boolean' },
+      path: { type: 'string' },
+    },
     takesArgs: true,
     run: async (values, { deps, args: [seq, ...rest] }) => {
       if (rest.length > 0) {
         throw new TurtleError('USAGE', 'requests takes one seq at most', { hint: USAGE_HINT })
       }
-      const { session: sessionId, key, all } = values as SessionOptions
-      return (await sessionOps()).requests({ sessionId, seq, key, all }, deps)
+      const { session: sessionId, key, all, path } = values as SessionOptions
+      return (await sessionOps()).requests({ sessionId, seq, key, all, path }, deps)
     },
   },
   {

@@ -148,6 +148,10 @@ export const TOOLS: readonly Tool[] = [
           description: 'Only the requests this key matches, METHOD:host/path',
         },
         all: { type: 'boolean', description: 'Since the session opened' },
+        path: {
+          type: 'string',
+          description: "With seq: the one field of its response's body to print whole, a.b[0].c",
+        },
       },
       required: ['sessionId'],
       additionalProperties: false,
