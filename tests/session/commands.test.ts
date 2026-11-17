@@ -110,6 +110,8 @@ function phone(screen: ViewNode[] = VIEWS) {
     // The App in front, as soon as launched
     '-s emulator-5554 shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:':
       topResumed(`${PKG}/.Login`),
+    // A Pixel 8's density, 2.625 px a dp (iter-3)
+    '-s emulator-5554 shell wm density': 'Physical density: 420\n',
   })
   const deps = {
     adb: adb.adb,
@@ -1433,6 +1435,69 @@ test('act launch --resume brings the App back to the front as it was, echoed as 
     'act launch takes --snapshot or --resume: a snapshot is put back with the App stopped',
   )
   assert.equal(tapped.error.message, 'act tap takes no --resume: launch does')
+})
+
+test('expect above|below|leftOf|rightOf|inside <A> <B> checks where A is against B, B a ref, id=testID or text=text, echoed as toBeAbove(screen.…); expect size <A> --min-width dp --min-height dp checks its size in dp; a B of no such form, or a size with neither, is USAGE (iter-3)', async () => {
+  const { cwd, on } = await opened()
+  await json(cwd, on, 'observe')
+  const expect = (...argv: string[]) => json(cwd, on, 'expect', ...argv)
+
+  const above = await expect('above', TITLE, 'id=tab_three')
+  const below = await expect('below', '--id', 'tab_three', TITLE)
+  const wide = await expect('size', '--id', 'button_a', '--min-width', '44')
+  // 157 px high is 59.8 dp
+  const high = await expect('size', '--id', 'button_a', '--min-height', '80', '--timeout', '50')
+  const bare = await expect('above', TITLE, 'tab_three')
+  const none = await expect('size', '--id', 'button_a')
+  const stray = await expect('text', TITLE, 'Tab two', '--min-width', '44')
+
+  assert.equal(
+    above.data.code,
+    "await expect(screen.getByTestId('heading_text')).toBeAbove(screen.getByTestId('tab_three'))",
+  )
+  assert.equal(
+    below.data.code,
+    "await expect(screen.getByTestId('tab_three')).toBeBelow(screen.getByTestId('heading_text'))",
+  )
+  assert.equal(
+    wide.data.code,
+    "await expect(screen.getByTestId('button_a')).toHaveSize({ minWidth: 44 })",
+  )
+  assert.equal(high.error.code, 'ASSERTION_FAILED')
+  assert.equal(high.error.data.actual, '114.3 by 59.8 dp, 300 by 157 px')
+  assert.deepEqual(
+    [bare.error.code, none.error.code, stray.error.code],
+    ['USAGE', 'USAGE', 'USAGE'],
+  )
+  assert.equal(
+    bare.error.message,
+    'expect above takes the other element as a ref, id=testID or text=text, not tab_three',
+  )
+})
+
+test("expect attribute of an attribute the element does not have fails with the ones it has, in its hint and its data, and what Android's names are (iter-3)", async () => {
+  const { cwd, on } = await opened()
+
+  const { error } = await json(
+    cwd,
+    on,
+    'expect',
+    'attribute',
+    '--id',
+    'button_a',
+    'x',
+    '--attribute',
+    'nope',
+    '--timeout',
+    '50',
+  )
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.deepEqual(error.data.attributes, ['clickable'])
+  assert.match(
+    error.hint,
+    /^It has no nope: it has clickable\. On Android, label is its content-desc/,
+  )
 })
 
 test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {

@@ -53,7 +53,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from '../settings.ts'
-import { createExpect } from '../expect.ts'
+import { createExpect, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
@@ -68,7 +68,7 @@ import {
 } from '../net.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
-import { TOOLS } from '../tools.ts'
+import { LAYOUT, TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
 import {
   createSession,
@@ -1206,6 +1206,9 @@ export interface ExpectParams {
   /** With --ai, the ref of the part of the screen the question is about, as expect.ai()'s scope
    *  (iter-2) */
   scope?: string
+  /** size: the least width and height, in dp (iter-3) */
+  minWidth?: number | string
+  minHeight?: number | string
 }
 
 /** --timeout as a whole number of ms above 0, or none */
@@ -1248,6 +1251,55 @@ const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
   selected: ['toBeSelected'],
   focused: ['toBeFocused'],
   attribute: ['toHaveAttribute', 'attribute', 'expected'],
+  // The other element, the value expected: a ref, id= or text= (iter-3)
+  above: ['toBeAbove', 'expected'],
+  below: ['toBeBelow', 'expected'],
+  leftOf: ['toBeLeftOf', 'expected'],
+  rightOf: ['toBeRightOf', 'expected'],
+  inside: ['toBeInside', 'expected'],
+  size: ['toHaveSize'],
+}
+
+/** The other element of a layout matcher, as the session names it: a ref, id=testID or
+ *  text=text (iter-3) */
+function otherOf(
+  given: string,
+  matcher: string,
+  screen: Screen,
+  cwd: string,
+  sessionId: string,
+): Locator {
+  if (/^e\d+$/.test(given)) return rebuild(screen, readRef(cwd, sessionId, given).locator)
+  if (given.startsWith('id=') && given.length > 3) return screen.getByTestId(given.slice(3))
+  if (given.startsWith('text=') && given.length > 5) return screen.getByText(given.slice(5))
+  throw usage(
+    `expect ${matcher} takes the other element as a ref, id=testID or text=text, not ${given}`,
+  )
+}
+
+/** size's --min-width and --min-height, dp above 0, one at least (iter-3) */
+function sizeOf({ minWidth, minHeight }: Omit<ExpectParams, 'sessionId'>) {
+  const dp = (flag: string, given: number | string | undefined) => {
+    if (given === undefined) return undefined
+    const value = Number(given)
+    if (!(Number.isFinite(value) && value > 0)) {
+      throw usage(`expect size ${flag} takes dp above 0, not ${given}`)
+    }
+    return value
+  }
+  const size = { minWidth: dp('--min-width', minWidth), minHeight: dp('--min-height', minHeight) }
+  if (size.minWidth === undefined && size.minHeight === undefined) {
+    throw usage('expect size takes --min-width or --min-height, in dp, or both')
+  }
+  return Object.fromEntries(Object.entries(size).filter(([, value]) => value !== undefined))
+}
+
+/** The attributes an element has, which an attribute it does not have fails without naming
+ *  (iter-3): its raw ones, as the platform reported them, which toHaveAttribute reads */
+function attributesOf(node: ViewNode): string[] {
+  return Object.keys(node.raw ?? {})
+    .filter((name) => name !== 'children')
+    .sort()
 }
 
 /** turtle's expect outside a run: Playwright's default timeout, as a case has it when the config
@@ -1462,7 +1514,12 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
           `expect ${args.matcher} takes ${['one of a ref, --id and --text', ...takes].join(' and ')}`,
         )
       }
+      const sizing = args.minWidth !== undefined || args.minHeight !== undefined
+      if (sizing && args.matcher !== 'size') {
+        throw usage(`expect ${args.matcher} takes no --min-width or --min-height: size does`)
+      }
       const timeout = timeoutOf(args.timeout)
+      const layout = (LAYOUT as readonly string[]).includes(args.matcher!)
       const values: unknown[] = takes.map((key) =>
         key === 'attribute'
           ? args.attribute
@@ -1473,6 +1530,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (args.matcher === 'count' && !Number.isInteger(values[0])) {
         throw usage(`expect count takes a whole number, not ${args.expected}`)
       }
+      if (args.matcher === 'size') values.push(sizeOf(args))
       values.push(...(timeout === undefined ? [] : [{ timeout }]))
       const suggestion =
         args.ref === undefined ? undefined : readRef(deps.cwd, session.id, args.ref)
@@ -1482,15 +1540,42 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
         : args.id !== undefined
           ? screen.getByTestId(args.id)
           : screen.getByText(args.text!)
+      // The other element, in place of the value expected (iter-3)
+      if (layout)
+        values[0] = otherOf(String(args.expected), args.matcher!, screen, deps.cwd, session.id)
       const matchers = outsideRun(locator) as unknown as Record<
         string,
         (...values: unknown[]) => Promise<void>
       >
-      const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
+      // The other element as the case writes it, on the screen (iter-3)
+      const written = values.map((value, i) =>
+        layout && i === 0 ? `screen.${(value as Locator).describe()}` : literal(value),
+      )
+      const code = `await expect(screen.${locator.describe()}).${name}(${written.join(', ')})`
       more.expect = { code }
       try {
         await matchers[name]!(...values)
       } catch (error) {
+        // An attribute the element does not have: the ones it has (iter-3)
+        const failure = error instanceof TurtleError ? (error.data as Tier0Failure) : undefined
+        if (
+          args.matcher === 'attribute' &&
+          failure?.kind === 'mismatch' &&
+          failure.actual === null
+        ) {
+          const tree = hook.lastTree ?? []
+          const matched = hook.matchIn(locator, tree)
+          const node = matched.find(({ isVisible }) => isVisible) ?? matched[0]
+          if (node !== undefined) {
+            const attributes = attributesOf(node)
+            Object.assign(error as TurtleError, {
+              hint:
+                `It has no ${args.attribute}: it has ${attributes.join(', ')}. On Android, label ` +
+                'is its content-desc, identifier its resource-id, type its class, placeholder its hint',
+              data: { ...failure, attributes },
+            })
+          }
+        }
         // Nothing found, under a popup that keeps the screen behind it out of the tree (iter-3)
         const popup =
           error instanceof TurtleError &&

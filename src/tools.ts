@@ -13,6 +13,9 @@ export interface Tool {
 }
 
 const sessionId = { type: 'string', description: 'The id `turtle session open` returned' }
+
+/** The layout matchers, which compare an element with another (iter-3) */
+export const LAYOUT = ['above', 'below', 'leftOf', 'rightOf', 'inside'] as const
 const ref = { type: 'string', description: 'An eN ref from the last observe' }
 
 export const TOOLS: readonly Tool[] = [
@@ -107,6 +110,8 @@ export const TOOLS: readonly Tool[] = [
             'selected',
             'focused',
             'attribute',
+            ...LAYOUT,
+            'size',
             'status',
             'json',
             'header',
@@ -122,8 +127,10 @@ export const TOOLS: readonly Tool[] = [
         expected: {
           type: ['string', 'integer'],
           description:
-            'What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests',
+            'What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests; for above, below, leftOf, rightOf and inside, the other element: an eN ref, id=testID or text=text',
         },
+        minWidth: { type: 'number', description: 'size: the least width, in dp' },
+        minHeight: { type: 'number', description: 'size: the least height, in dp' },
         attribute: { type: 'string', description: 'The name of the attribute to read' },
         header: { type: 'string', description: 'The name of the header the header matcher reads' },
         ai: { type: 'string', description: 'The question for expect.ai' },

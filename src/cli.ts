@@ -14,6 +14,7 @@ import { userModules } from './load-config.ts'
 import { type Launch, launchPlaywright, type RunOptions, run } from './run.ts'
 import type { ActParams, Deps as SessionDeps } from './session/ops.ts'
 import { type SnapshotOptions, snapshot } from './snapshot.ts'
+import { LAYOUT } from './tools.ts'
 import { version } from './version.ts'
 
 export interface CliIo {
@@ -110,6 +111,8 @@ interface SessionOptions {
   times?: string
   interval?: string
   resume?: boolean
+  'min-width'?: string
+  'min-height'?: string
   file?: string
   behavior?: string
   finding?: string
@@ -322,7 +325,9 @@ const COMMANDS: readonly Command[] = [
     summary:
       '[-s S] <matcher> <ref | --id testID | --text text> [expected] [--attribute name] ' +
       '[--timeout ms]: visible, hidden, text, containText, value, count, enabled, disabled, ' +
-      'checked, selected, focused, attribute; or [-s S] <status|json|header|query|requests> ' +
+      'checked, selected, focused, attribute; above, below, leftOf, rightOf, inside, the ' +
+      'expected the other element: a ref, id=testID or text=text; size --min-width dp ' +
+      '--min-height dp; or [-s S] <status|json|header|query|requests> ' +
       '<METHOD:host/path> <expected> [--header name] [--timeout ms]: the requests sent since the ' +
       'session opened, or since its last verdict or finding; or [-s S] --ai "question" [--scope eN]: the ' +
       "judge's verdict on the screen now, or with --scope eN on that part of it",
@@ -335,6 +340,8 @@ const COMMANDS: readonly Command[] = [
       text: { type: 'string' },
       timeout: { type: 'string' },
       scope: { type: 'string' },
+      'min-width': { type: 'string' },
+      'min-height': { type: 'string' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
@@ -347,11 +354,15 @@ const COMMANDS: readonly Command[] = [
         text,
         timeout,
         scope,
+        'min-width': minWidth,
+        'min-height': minHeight,
       } = values as SessionOptions
       // With --id or --text, what follows the matcher is what it expects: there is no ref
       const located = id !== undefined || text !== undefined
-      // A ref with --id or --text would read as the value expected (review 7)
-      if (located && /^e\d+$/.test(args[1] ?? '')) {
+      // A ref with --id or --text would read as the value expected (review 7); a layout matcher's
+      // value is the other element, which may be a ref (iter-3)
+      const layout = (LAYOUT as readonly string[]).includes(args[0] ?? '')
+      if (located && !layout && /^e\d+$/.test(args[1] ?? '')) {
         throw new TurtleError(
           'USAGE',
           `expect takes a ref, --id or --text, not ${args[1]} and one of them`,
@@ -369,7 +380,21 @@ const COMMANDS: readonly Command[] = [
         })
       }
       return (await sessionOps()).expect(
-        { sessionId, matcher, ref, expected, attribute, header, ai, id, text, timeout, scope },
+        {
+          sessionId,
+          matcher,
+          ref,
+          expected,
+          attribute,
+          header,
+          ai,
+          id,
+          text,
+          timeout,
+          scope,
+          minWidth,
+          minHeight,
+        },
         deps,
       )
     },
