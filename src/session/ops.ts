@@ -205,7 +205,7 @@ async function call(
   sessionId: string | undefined,
   op: string,
   args: Record<string, unknown>,
-  body: (session: Session, device: () => Promise<Connection>) => Promise<Output>,
+  body: (session: Session, device: () => Promise<Connection>, no: number) => Promise<Output>,
   more: Pick<
     Line,
     | 'started'
@@ -257,7 +257,7 @@ async function call(
           `${op} is not for an executor's session, which takes ${EXECUTOR_OPS.join(', ')} alone`,
         )
       }
-      output = await body(session, device)
+      output = await body(session, device, no)
     } catch (error) {
       failure =
         deviceNotReady(error, startOver(session.id)) ??
@@ -2038,12 +2038,13 @@ export interface NoteParams {
   finding?: string | number
 }
 
-/** Whether a file is text, as a person reads it: UTF-8 with no NUL in what is read of it */
+/** Whether a file is text, as a person reads it: UTF-8 with no NUL in what is read of it. A
+ *  character the end of what is read cuts in two is no sign of binary, so streamed (review 4) */
 function isText(bytes: Buffer): boolean {
   const head = bytes.subarray(0, 8192)
   if (head.includes(0)) return false
   try {
-    new TextDecoder('utf-8', { fatal: true }).decode(head)
+    new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true })
     return true
   } catch {
     return false
@@ -2066,7 +2067,7 @@ export function note({ sessionId, ...given }: NoteParams, deps: Deps): Promise<O
     sessionId,
     'note',
     args,
-    async (session) => {
+    async (session, _device, no) => {
       const said = args.text?.trim() ?? ''
       if (said === '') throw usage('note takes what it says')
       if (args.behavior !== undefined && args.finding !== undefined) {
@@ -2101,7 +2102,7 @@ export function note({ sessionId, ...given }: NoteParams, deps: Deps): Promise<O
         } catch (error) {
           throw usage(`note --file ${args.file}: ${(error as Error).message}`)
         }
-        file = join(sessionDir(deps.cwd, session.id), 'notes', `${Date.now()}-${basename(from)}`)
+        file = join(sessionDir(deps.cwd, session.id), 'notes', `${no}-${basename(from)}`)
         mkdirSync(dirname(file), { recursive: true })
         writeFileSync(file, isText(bytes) ? redact.text(bytes.toString('utf8')) : bytes)
       }
@@ -2134,7 +2135,7 @@ export interface LogsParams {
   grep?: string
   /** From the session's start, not the last verdict or finding */
   all?: boolean
-  /** With grep: how long to wait for a line it finds, in ms, logged after the call starts */
+  /** With grep: how long to wait for a line it finds, in ms, logged since the call before ended */
   wait?: number | string
 }
 
@@ -2157,7 +2158,7 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
     sessionId,
     'logs',
     args,
-    async (session) => {
+    async (session, _device, no) => {
       const { serial } = session.device
       if (serial === null || session.logSince === undefined) {
         throw usage(`logs reads an Android device's log, and session ${session.id} has none`)
@@ -2192,8 +2193,12 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
         found = await read(args.all ? session.logSince : (now.logFrom ?? session.logSince))
       } else {
         const started = Date.now()
+        // From the end of the call before, the action whose effect it waits for: a line the App
+        // logged as that ended, before this call started, counts (review 5)
+        const before = readTranscript(deps.cwd, session.id).at(-1)
+        const from = before === undefined ? started : Date.parse(before.ts) + before.ms
         for (;;) {
-          found = await read(started)
+          found = await read(from)
           if (found.length > 0) break
           const left = started + wait - Date.now()
           if (left <= 0) {
@@ -2209,7 +2214,7 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
           await sleep(Math.min(LOG_POLL_MS, left))
         }
       }
-      const saved = join(sessionDir(deps.cwd, session.id), 'logs', `${Date.now()}.txt`)
+      const saved = join(sessionDir(deps.cwd, session.id), 'logs', `${no}.txt`)
       mkdirSync(dirname(saved), { recursive: true })
       writeFileSync(saved, found.length === 0 ? '' : `${found.join('\n')}\n`)
       more.logs = {

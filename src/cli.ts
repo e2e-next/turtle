@@ -409,7 +409,7 @@ const COMMANDS: readonly Command[] = [
     summary:
       "[-s S] [--grep re] [--all] [--wait ms]: the App's log since the last verdict or finding, or " +
       'since the session opened with --all, redacted, and saved in the session; --grep the lines ' +
-      'that match, --wait for one logged after the call starts',
+      'that match, --wait for one logged since the call before it ended',
     options: {
       ...SESSION,
       grep: { type: 'string' },

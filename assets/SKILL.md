@@ -457,10 +457,13 @@ npx turtle finding [-s S] <title> [--reason text] [--cite 12,14]   what an explo
 npx turtle logs [-s S] [--grep re] [--all] [--wait ms]  the App's log since the last verdict or finding, or since the
                                                     session opened with --all, redacted and saved in the session:
                                                     what the App said that no screen shows; --grep the lines that
-                                                    match, --wait for one logged after the call starts
+                                                    match, --wait for one logged since the call before it
+                                                    ended, the action whose effect it waits for
 npx turtle note [-s S] <text> [--file path]           what came from outside the session, a curl's answer or a build
-                                                    record compared, as evidence of the behavior under way; the
-                                                    file is copied into the session, redacted
+                                                    record compared, as evidence of the behavior under way. The
+                                                    text loses its Bearer tokens and JWTs alone, as a sentence:
+                                                    put what a tool printed in a file, which is copied into the
+                                                    session and redacted as a log is
 npx turtle note [-s S] <text> --behavior n | --finding k   a remark on behavior n's last verdict or on finding k,
                                                     a closed session's too
 npx turtle interrupts [-s S] [off <name> | on <name>]  the registry's entries, and which are off in the session;

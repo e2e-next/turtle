@@ -1619,7 +1619,11 @@ test("turtle logs prints the App's log since the last verdict or finding, or sin
   await json(cwd, logged, 'finding', 'the store fails')
   const window = await turtle(cwd, logged, 'logs', '--grep', 'Store|Feed')
   answers.push('', '')
+  const reads = sinces.length
   const waited = await turtle(cwd, logged, 'logs', '--grep', 'reconnected', '--wait', '5000')
+  // From the end of the call before it, the one whose effect it waits for (review 5)
+  const before = transcript(cwd, id).at(-2)!
+  assert.ok(Math.abs(sinces[reads]! - (Date.parse(before.ts) + before.ms) / 1000) < 0.5)
   answers.push('', '', '', '')
   const none = await json(cwd, logged, 'logs', '--grep', 'never', '--wait', '1500')
   const wrong = await json(cwd, logged, 'logs', '--grep', '(')
@@ -1639,8 +1643,12 @@ test("turtle logs prints the App's log since the last verdict or finding, or sin
   assert.equal(none.error.code, 'ASSERTION_FAILED')
   assert.deepEqual(none.error.data, { kind: 'not-found', grep: 'never', ms: 1500 })
   assert.deepEqual([wrong.error.code, lonely.error.code], ['USAGE', 'USAGE'])
-  const saved = transcript(cwd, id).find(({ logs }) => logs?.grep === 'Store|Feed')?.logs
+  const lines = transcript(cwd, id)
+  const at = lines.findIndex(({ logs }) => logs?.grep === 'Store|Feed')
+  const saved = lines[at]?.logs
   assert.equal(saved?.lines, 2)
+  // Named by the call's number
+  assert.ok(saved?.saved.endsWith(`/logs/${at + 1}.txt`))
   assert.equal(readFileSync(saved!.saved, 'utf8').split('\n').filter(Boolean).length, 2)
 })
 
@@ -3046,6 +3054,23 @@ test('finding takes --reason, what was found at length under its title, and --ci
     /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 \d\d:\d\d:\d\d .*tab_three.*tap\(\)/,
   )
   assert.doesNotMatch(report, /发现 F2 没有证据/)
+})
+
+test('note --file takes a text whose 8 KB read ends inside a character for the text it is, and redacts it: no token is copied raw (review 4)', async () => {
+  const { cwd, on, id } = await opened()
+  const head = 'Authorization: Bearer s3cr3t-t0ken-value-x\n'
+  // So many 3-byte characters that the 8192nd byte falls inside one
+  const body = '中'.repeat(Math.ceil((8192 - head.length) / 3) + 100)
+  assert.notEqual((8192 - Buffer.byteLength(head)) % 3, 0)
+  write(cwd, { 'dump.txt': `${head}${body}\n` })
+
+  await turtle(cwd, on, 'note', 'what the dump said', '--file', 'dump.txt')
+
+  const copy = transcript(cwd, id).at(-1)!.note!.file!
+  assert.ok(copy.endsWith(`/notes/${transcript(cwd, id).length}-dump.txt`))
+  const text = readFileSync(copy, 'utf8')
+  assert.doesNotMatch(text, /s3cr3t/)
+  assert.match(text, /^Authorization: \[REDACTED\]\n中中/)
 })
 
 test("a note's text loses its tokens and nothing else, in the report and in the transcript's args alike: a word and a colon in a sentence is no header (iter-2)", async () => {
