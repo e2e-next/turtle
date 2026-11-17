@@ -8,8 +8,6 @@ import { isMap, isScalar } from 'yaml'
 import { TurtleError } from '../errors.ts'
 import { list, map, readFront, text } from './front.ts'
 
-export { map } from './front.ts'
-
 const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status', 'settings'] as const
 type Field = (typeof FIELDS)[number]
 type Section = 'preconditions' | 'steps' | 'networkExpectations' | 'openQuestions'

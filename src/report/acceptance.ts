@@ -111,7 +111,6 @@ function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
   })
 }
 
-/** One call as a line of evidence */
 /** A call's time, HH:MM:SS by this machine's clock, in its time zone (iter-2) */
 function timeOf(ts: string): string {
   const at = new Date(ts)
@@ -144,6 +143,7 @@ function evidence(call: Numbered, cwd: string, lines: readonly Line[]): string {
   return `- #${no} ${time === '' ? '' : `${time} `}${said.slice(`- #${no} `.length)}${closed}`
 }
 
+/** One call as a line of evidence, what it did */
 function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[]): string {
   const where = (path: string) => code(relative(cwd, path))
   const app =

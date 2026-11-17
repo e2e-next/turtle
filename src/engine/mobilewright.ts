@@ -441,8 +441,11 @@ const SWIPE_MARGIN = 0.05
  *  room for, short of the edge. A swipe that ends on the screen goes as it would have */
 function keepSwipesOnScreen(driver: MobilewrightDriver): void {
   const swipe = driver.swipe.bind(driver)
+  // Read once a connection: the screen keeps its size while a call goes on
+  let screen: Promise<{ width: number; height: number }> | undefined
   driver.swipe = async (direction, opts) => {
-    const { width, height } = await driver.getScreenSize()
+    screen ??= driver.getScreenSize()
+    const { width, height } = await screen
     const across = direction === 'left' || direction === 'right'
     const size = across ? width : height
     const start = (across ? opts?.startX : opts?.startY) ?? size / 2

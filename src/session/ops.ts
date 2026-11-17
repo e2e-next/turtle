@@ -836,8 +836,8 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
         more.screenshot = screenshot!
       }
       // The outline, evidence of what the screen showed, once a screen: an observe of the same one
-      // names the same file (iter-2)
-      if (text !== '') {
+      // names the same file (iter-2). An executor's session has no report to show it in
+      if (text !== '' && session.executor === undefined) {
         const file = join(sessionDir(deps.cwd, session.id), 'screens', `outline-${hash}.txt`)
         if (!existsSync(file)) {
           mkdirSync(dirname(file), { recursive: true })
