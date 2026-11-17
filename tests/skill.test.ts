@@ -260,3 +260,27 @@ test("Reviewing a run has the six checks, review.md's template and its six kinds
   assert.match(translating, /Never to cover the md and the screen disagreeing/)
   assert.doesNotMatch(GUIDE, /no AI judge|not in this version/)
 })
+
+test("Verifying an intent says how iter-2's session records what the trial needed: another scenario mid-session, tries and corrections and a part unchecked, notes and the App's log, a registry entry off; act launch, not BACK, past the system's dialog; fails for a feature the build lacks (iter-2)", () => {
+  const verifying = section('Verifying an intent').text.join('\n')
+
+  for (const said of [
+    'npx turtle scenario <file>',
+    '--again',
+    '--amend',
+    '--unchecked-part',
+    'npx turtle note',
+    'npx turtle logs',
+    'npx turtle interrupts off <name>',
+    'requests\n     <seq>` shows one with its response and saves it as evidence, `--path a.b[0].c`',
+    'finding "<title>" --reason',
+  ]) {
+    assert.ok(verifying.includes(said), said)
+  }
+  assert.match(verifying, /`fails` when the build does not have it/)
+  assert.match(
+    verifying,
+    /Start over with `act launch`, which got past the dialog where\n {2}`act press BACK` did not/,
+  )
+  assert.doesNotMatch(verifying, /Close the\s+dialog with `act press BACK` and go on/)
+})

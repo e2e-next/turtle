@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.2.0
+version: 0.3.0
 ---
 
 # turtle
@@ -535,7 +535,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 |---|---|---|---|
 | `AMBIGUOUS_LOCATOR` | 1 | A locator matched more than one visible element, for an action or a one-element matcher. `data` has the locator and the count | Narrow it (Locators). Never add `first()` just to get past it |
 | `STALE_REF` | 2 | The ref is not one of the last observe's, or with `--scope` it matches nothing now | Observe again and use the new refs |
-| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait` ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
+| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
@@ -664,6 +664,10 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      installed, and the report keeps them. Make sure it is the build the person wants verified,
      the way the project says (its build record, the branch it was built from). When it is not,
      stop and say so: verifying another build verifies nothing.
+   - **A draft** (`status: draft`): `session open` lists the questions it leaves open, its own and
+     its requirement's in the `coverage.md` beside it. Read them before the first behavior: a
+     behavior, or a part of one, that an open question decides is not checked yet (the rules say
+     how to record it).
    - **A screen still loading** after a cold start or a snapshot: `npx turtle expect visible
      --id <testID> --timeout 30000` waits for it, with no ref, and `npx turtle act tap --id
      <testID>` taps it, with none either.
@@ -671,24 +675,45 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
    - Get to where it shows by the user's path, as the intent or the requirement it cites describes
      it: `observe`, `act`.
    - Check what it says: `expect` on the screen, `expect status|json|header|query|requests` on the
-     requests, `expect --ai` only where no matcher can say it. A screenshot alone is no check.
-     Something gone, a card passed: `expect hidden --text "<its text>"`.
+     requests, `expect --ai` only where no matcher can say it (`--scope eN` for a part of the
+     screen). A screenshot alone is no check. Something gone, a card passed: check it `visible`
+     before the action, then `expect hidden --text "<its text>"` after it.
    - The requests: `npx turtle requests` lists what the App sent in this behavior's window, seq,
-     request, status; `npx turtle requests <seq>` shows one with its response and saves it as
-     evidence, for a response the App did not show. A key that matched more than one request reads
-     the newest and says which it matched: check the one meant by its seq.
+     time, request, status, and `unmatched` for one tunnel could not answer; `npx turtle requests
+     <seq>` shows one with its response and saves it as evidence, `--path a.b[0].c` one field of
+     it whole. A key that matched more than one request reads the newest and says which it
+     matched: check the one meant by its seq.
+   - What the App said that no screen shows, an error as an action failed say: `npx turtle logs
+     --grep <re>`, in the session rather than adb outside it, so that it is evidence. What came
+     from outside the session, a curl's answer or a build record compared: `npx turtle note
+     "<what it shows>" [--file <path>]`.
    - Then `npx turtle verdict <n> holds|fails|unchecked "<reason>"`. Everything since the last
      verdict or finding is that behavior's evidence, and the request matchers after it read from
      there: check a behavior's requests before its verdict, and record a finding only after the
-     verdict of the behavior you were on.
+     verdict of the behavior you were on. Every call prints its number last, `#n`: cite by it.
    - **One action, two behaviors**: a tap whose screen is behavior 1 and whose request is behavior
      3. Check both right after the action, while the request is in the window; give behavior 3 its
      verdict later with `--cite <n>`, the number that check printed last, `#n`. Never do the
      action again to get the request again: that is a detour, and it changes the data.
    - **A check of yours that was wrong**, a count you guessed: say in the reason why it does not
      count. The report points out a `holds` with a failed check in its evidence.
-3. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
-   `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply.
+   - **A verdict of yours that was wrong**, a reason that cited the wrong calls: `verdict <n> …
+     --amend`, which corrects the last one and keeps its evidence. Never give the same behavior a
+     second plain verdict: turtle refuses it.
+3. **The state is not enough, or is used up**: one intent is one session and one report. When a
+   behavior needs another state than the one the session opened on, or its data was used up by an
+   earlier behavior, `npx turtle scenario <file>` puts the session on that scenario, or on the same
+   one from the start, and `npx turtle act launch [--snapshot <name>]` starts the App again on it:
+   the App may keep what the last scenario gave until it starts again. Do not open another
+   session for it.
+   - **A scenario of your own**, where the cases repository has none for the state: write it in
+     the repository's `scenarios/`, its name starting with the intent's id, in tunnel's format
+     (tunnel's `AGENTS.md`, or the `guide` of its MCP server: rule keys, `json_file` and
+     `script_file` beside it). Say in your reply that you wrote it, and why.
+4. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
+   `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply. A
+   correction or a remark that comes after it closed, from another session say: `npx turtle note -s
+   <id> "<text>" --behavior <n>` or `--finding <k>`, then `session report` again.
 
 The rules:
 
@@ -697,26 +722,50 @@ The rules:
   up. What the App does that the intent does not say is a finding, or a question for the person,
   not a verdict.
 - **`holds` takes a check that passed** and shows the behavior. turtle points out a `holds` with
-  none.
+  none, and one whose checks that passed are all weak (`weak:`, `unseen:`).
 - **No detours.** Take the user's path. When it does not work, the verdict is `fails`, even when
   another way reaches the screen. `act deeplink` and `act launch` are for the intent's own entry, a
   push or a link, or to start over; the report lists each under its behavior, and points out one
   after a check that did not hold or an action that found nothing to act on.
-- **`unchecked`** when the state the behavior needs could not be reached, no data or a flag that
-  is off: say what was missing.
+- **`fails` when the build does not have it**: a feature the intent describes that this build
+  lacks altogether fails. **`unchecked`** when the state the behavior needs could not be reached,
+  no data, a flag that is off, a store the device cannot reach: say what was missing.
+- **A part of a behavior** that could not be checked, where the rest holds or fails: `verdict <n>
+  holds "<reason>" --unchecked-part "<that part>"`. The report says it in the table and the
+  reminders. Never fold it into a plain `holds`.
+- **What the scenario gave** is no check of the server: a text the server writes, or what a
+  scenario's script does on a request (takes a person out once passed, say), comes from the
+  scenario in a session. A check of it shows the App shows what it was given: give that `holds`
+  with `--unchecked-part "server: <what the scenario stood in for>"`.
+- **An open question decides it**, of a draft: the part the question decides is `--unchecked-part
+  "Qn: …"`; a behavior the question decides as a whole is `unchecked`, naming the question.
+- **A failure that comes and goes**: try the behavior again, from the same state, with `verdict <n>
+  … --again` each time, as many times as it takes to say how often. The report gives each try and
+  what they come to, "fails (comes and goes: k of n)".
 - **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
   dead was on the screen. That is the environment's or the App's, not what the behavior says: give
-  `unchecked` and say so, and name `logs.txt` of the session and the logs-anr-*.txt or logs-crash-*.txt the call wrote, which have the App's log. Start
-  over with `act launch`: `act press BACK` may leave the dialog where it is.
+  this try `unchecked` and say so, naming `logs.txt` of the session and the logs-anr-*.txt or
+  logs-crash-*.txt the call wrote. Start over with `act launch`, which got past the dialog where
+  `act press BACK` did not, and check the behavior again with `--again`. Your reply names every
+  freeze and crash the report points out.
+- **A dialog the registry closes** (`interrupted: <name>`): every call that reads the screen
+  handles them, `observe`, `act`, `expect` and `screenshot --scope`. When the screen to check is
+  one an entry closes, `npx turtle interrupts off <name>` before the call that brings it up, and
+  `interrupts on <name>` after.
 - **The network as the behavior says it** ("before the request returns", "when the server fails"):
   `npx turtle fault <METHOD:host/path> delay --ms 3000`, or `status --status 503`, then `fault
   <key> clear`. Only where the behavior names such a condition; the report lists each fault under
   its behavior.
+- **Waiting**: for what the App does, `expect … --timeout <ms>`, or `logs --grep <re> --wait <ms>`
+  for what shows on no screen. Where the behavior itself names a time, "after 20 s on the
+  profile", wait it out with `sleep` between two calls, and say so in the reason. Never a check that
+  takes long, `expect --ai` say, to pass the time.
 - **Exploring**, read no code. After the calls that show what you found, record it with
-  `npx turtle finding "<title>"`. A finding, like a verdict, ends the evidence of what came before
-  it: in an intent's session, give the behavior you were on its verdict first, then show what you
-  found again, an `observe --screenshot` or a check, and only then record the finding. The report
-  points out a finding with no calls of its own.
+  `npx turtle finding "<title>" --reason "<what you found, at length>"`. A finding, like a verdict,
+  ends the evidence of what came before it: in an intent's session, give the behavior you were on
+  its verdict first, then record the finding, with `--cite <n>` for the calls that showed it, an
+  action you could not do again without changing the data say, or show it again first. The
+  report points out a finding with no calls of its own and none cited.
 - Write no ts and no md while you verify. What deserves a regression case goes in your reply, for
   the person to decide.
 
@@ -781,7 +830,8 @@ none names, an expectation of no known source. What a session needs to start fro
 - Change the device or its environment: clear the App's data, uninstall or reinstall it, log out,
   change system settings, the proxy or certificates.
 - Commit `.turtle/`, which holds logins, or `runs/`.
-- Wait with `sleep`, `setTimeout` or a loop, in a case or around one.
+- Wait with `sleep`, `setTimeout` or a loop, in a case or around one; in a session, only where the
+  behavior itself names how long.
 - Write `expect.ai()` or `agent.act()` where a locator and a matcher would do, or to get past the md
   and the screen disagreeing.
 
