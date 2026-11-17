@@ -138,7 +138,18 @@ test('a command past its time is killed, and whatever it started with it', async
   assert.equal(result.exitCode, null)
   assert.ok(Date.now() - started < 8_000)
   const pid = Number(readFileSync(join(at.taskDir, 'child.pid'), 'utf8'))
-  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  // Killed, and gone once the system reaps it, which on a machine under load takes a moment
+  const gone = async () => {
+    for (const deadline = Date.now() + 3_000; Date.now() < deadline; await sleep(50)) {
+      try {
+        process.kill(pid, 0)
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ESRCH'
+      }
+    }
+    return false
+  }
+  assert.ok(await gone(), `process ${pid} is still there`)
 })
 
 test("each call goes to the run's ai-calls.jsonl, which run.json sums up: the verdicts, the act calls by how each ran, the time", () => {
