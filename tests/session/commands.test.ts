@@ -1652,6 +1652,65 @@ test("turtle logs prints the App's log since the last verdict or finding, or sin
   assert.equal(readFileSync(saved!.saved, 'utf8').split('\n').filter(Boolean).length, 2)
 })
 
+test("the App's log a session keeps loses the headers tunnel redacts by its own names too, as a run's evidence does (review)", async (t) => {
+  const { redact_headers } = await tunnel.getConfig()
+  await tunnel.setConfig({ redact_headers: [...redact_headers, 'x-app-sign'] })
+  t.after(() => tunnel.setConfig({ redact_headers }))
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open')
+  const logged: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' logcat ')) {
+          return Buffer.from('11-17 10:00:01.000 10123 10200 D OkHttp: x-app-sign: 5f3c9e1d2b7a\n')
+        }
+        if (line.includes('pm list packages')) return Buffer.from(`package:${PKG} uid:10123\n`)
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${Date.now() / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const read = await turtle(cwd, logged, 'logs')
+  await turtle(cwd, logged, 'session', 'close')
+
+  const kept = readFileSync(join(cwd, '.turtle', 'sessions', data.sessionId, 'logs.txt'), 'utf8')
+  assert.match(read.out, /x-app-sign: \[REDACTED\]/)
+  assert.match(kept, /x-app-sign: \[REDACTED\]/)
+  assert.doesNotMatch(`${read.out}${kept}`, /5f3c9e1d2b7a/)
+})
+
+test("an executor's session takes none of iter-2's session commands: scenario, note, logs and interrupts are USAGE, and reach nothing (review)", async () => {
+  const { cwd, on } = await opened()
+  const executor = openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+
+  for (const argv of [
+    ['scenario', 'scenarios/x.scenario.json'],
+    ['note', 'x'],
+    ['logs'],
+    ['interrupts'],
+  ]) {
+    const refused = await json(cwd, on, ...argv, '-s', executor.id)
+    assert.equal(refused.error.code, 'USAGE', argv[0])
+    assert.match(refused.error.message, new RegExp(`^${argv[0]} is not for an executor's session`))
+  }
+})
+
 test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
   const { cwd, on, id } = await opened()
   on.state.broken = (driver) => {

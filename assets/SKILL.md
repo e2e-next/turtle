@@ -746,6 +746,9 @@ The rules:
 - **A failure that comes and goes**: try the behavior again, from the same state, with `verdict <n>
   … --again` each time, as many times as it takes to say how often. The report gives each try and
   what they come to, "fails (comes and goes: k of n)".
+- **A behavior that names several paths**: take each path as a try of its own, from a fresh state (`turtle scenario` and
+  `act launch`), its verdict `--again` from the second on, and name the path first in each reason.
+  The report then gives each path's result, and a path that fails fails the behavior.
 - **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
   dead was on the screen. That is the environment's or the App's, not what the behavior says: give
   this try `unchecked` and say so, naming `logs.txt` of the session and the logs-anr-*.txt or
