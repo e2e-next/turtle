@@ -222,7 +222,7 @@ test('a verdict --amend corrects the last, taking on its evidence and saying wha
   )
   assert.match(
     report,
-    /## 1\. 号码格式不对时不能继续：成立，部分没查到\n\n理由：the time is right for 12-hour\n\n没查到的部分：the 24-hour format\n\n改过：原来是 不成立（#3，理由：the time is wrong）\n\n- #2 \d\d:\d\d:\d\d .*：通过\n/,
+    /## 1\. 号码格式不对时不能继续：成立，部分没查到\n\n理由：the time is right for 12-hour\n\n没查到的部分：the 24-hour format\n\n改过：原来是 不成立（#3）\n\n- #2 \d\d:\d\d:\d\d .*：通过\n/,
   )
   assert.match(report, /- 预期行为 1 有没查到的部分（#4）：the 24-hour format/)
   assert.doesNotMatch(report, /没有一条通过的检查/)
@@ -275,6 +275,66 @@ test('a weak check is marked as such in the evidence, and holds on weak checks a
   assert.match(report, /toBeHidden\(\)`：通过；弱：会话里之前没有调用匹配到过这个定位器/)
   assert.match(report, /- 预期行为 1 判了成立，但通过的检查都是弱的（#2、#3）/)
   assert.doesNotMatch(report, /预期行为 2 判了成立，但通过的检查都是弱的/)
+})
+
+test("review: a corrected try keeps the window of the verdict it corrected, its scenarios are its own calls' alone, two corrections read the latest first, a call two verdicts cite is listed once, and the table gives the first sentence of a long reason (iter-2)", () => {
+  const s: Session = {
+    ...SESSION,
+    network: { ...SESSION.network!, initial: 'a.json', scenario: 'b.json' },
+  }
+  const lines = [
+    line('open'),
+    check("await expect(screen.getByTestId('save')).toBeVisible()"),
+    line('verdict', {
+      verdict: { n: 1, result: 'holds', reason: 'saved', cite: [2] },
+      window: {
+        errors: [{ tag: 'SaveRepo', count: 4, new: true, example: 'insert failed' }],
+        errorTotal: 4,
+        unmatched: { 'POST:api.x/save': 2 },
+      },
+    }),
+    line('scenario', { scenario: { file: 'b.json', rules: ['GET:api.x/b'] } }),
+    check("await expect(screen.getByTestId('b')).toBeVisible()"),
+    verdict(2, 'holds', 'on b'),
+    verdictOf(1, 'fails', 'not saved after all', { amend: true }),
+    line('verdict', {
+      verdict: {
+        n: 1,
+        result: 'fails',
+        reason:
+          'Not saved: the request went out and the App showed the card gone. Then it came back on a cold start, which the requirement does not allow.',
+        cite: [2],
+        amend: true,
+      },
+    }),
+  ]
+
+  const report = acceptanceReport(s, lines, CWD)!
+
+  assert.match(report, /- App 的报错：4 次；会话里新出现的：`SaveRepo` ×4（例：insert failed）/)
+  assert.match(report, /- 预期行为 1 的窗口里，App 第一次打出这些报错（SaveRepo ×4）/)
+  assert.match(report, /- 预期行为 1 的窗口里有 tunnel 第一次答不了的请求（POST:api\.x\/save ×2）/)
+  // Behavior 1 ran on a alone: the change at #4 is behavior 2's
+  assert.match(report, /理由：Not saved[^\n]*\n\n场景：`a\.json`\n/)
+  assert.match(report, /改过：原来是 不成立（#7），再之前是 成立（#3）/)
+  assert.equal(report.match(/- 引用：\n {2}- #2 /g)?.length, 1)
+  assert.doesNotMatch(report, /- 引用：\n {2}- #2 [^\n]*\n {2}- #2 /)
+  assert.match(
+    report,
+    /\| 1\. 号码格式不对时不能继续 \| 不成立 \| Not saved: the request went out and the App showed the card gone\. \|/,
+  )
+})
+
+test("review: a session opened with --scenario naming the intent's own file is on the intent's scenario, and says so (iter-2)", () => {
+  const own: Session = { ...SESSION, intent: { ...SESSION.intent!, network: 'scenarios/reg.json' } }
+  const lines = [
+    line('open', { args: { intent: 'intents/APP-REG-I01.md', scenario: 'scenarios/reg.json' } }),
+    verdict(1, 'unchecked', 'not reached'),
+  ]
+
+  const report = acceptanceReport(own, lines, CWD)!
+
+  assert.match(report, /- 场景：`scenarios\/reg\.json`（意图的）\n/)
 })
 
 test('findings come under their own heading with their evidence; a session with neither an intent nor a finding has no report', () => {

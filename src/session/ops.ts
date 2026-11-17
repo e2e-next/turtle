@@ -1393,7 +1393,10 @@ function weakness(
   const found = readTranscript(cwd, id).some(
     (line) =>
       line.ok &&
-      ((line.op === 'expect' && line.expect?.code.includes(call) && !line.expect.weak) ||
+      // A hidden check that passed found nothing; one weak by its text found it all the same
+      ((line.op === 'expect' &&
+        line.expect?.code.includes(call) &&
+        !line.expect.code.includes('.toBeHidden(')) ||
         (line.op === 'act' && line.act?.code.includes(call))),
   )
   if (found) return undefined

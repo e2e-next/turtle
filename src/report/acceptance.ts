@@ -230,6 +230,15 @@ function body(span: Span, cwd: string, lines: readonly Line[]): string[] {
   ]
 }
 
+/** A reason as the table gives it: its first sentence, cut short, the whole of it under its
+ *  behavior (review: a report printed each reason two or three times) */
+function gist(reason: string): string {
+  // A line break is a space in a cell, as it was before (review M1)
+  const flat = reason.replace(/\s*\n\s*/g, ' ').trim()
+  const first = (/^.*?[。！？]|^.*?[.!?](?=\s)/.exec(flat)?.[0] ?? flat).trim()
+  return first.length > 80 ? `${first.slice(0, 79)}…` : first
+}
+
 /** A scenario the session's network was on from a call, by its number, or from the open: null */
 interface OnScenario {
   file: string | null
@@ -273,7 +282,7 @@ function openedOn(session: Session, lines: readonly Line[]): string {
   const { intent } = session
   if (intent === undefined) return ''
   const given = lines.find(({ op }) => op === 'open')?.args['scenario']
-  if (typeof given === 'string') {
+  if (typeof given === 'string' && given !== intent.network) {
     return intent.network === undefined
       ? '（命令行给的）'
       : `（命令行给的；意图写的是 ${code(intent.network)}）`
@@ -284,13 +293,19 @@ function openedOn(session: Session, lines: readonly Line[]): string {
 /** The scenarios of a span: the one on as it started, then the calls in it that changed it */
 function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
   const from = span.calls[0]?.no ?? span.end?.no ?? Number.POSITIVE_INFINITY
-  const to = span.end?.no ?? Number.POSITIVE_INFINITY
+  // The changes among its own calls: a corrected try's span joins two windows, with other
+  // behaviors' calls between them (review 7)
+  const changed = timeline.filter(({ at }) => at !== null && span.calls.some(({ no }) => no === at))
   const on = timeline.filter(({ at }) => at === null || at < from).at(-1)!
-  const changed = timeline.filter(({ at }) => at !== null && at >= from && at < to)
-  return [
-    scenarioName(on.file),
-    ...changed.map(({ file, at }) => `#${at} 起 ${scenarioName(file)}`),
-  ].join('，')
+  // A span that starts with a change ran nothing on the scenario before it
+  const first = changed[0]?.at === from ? [] : [on]
+  return [...first, ...changed]
+    .map(({ file, at }, index) =>
+      index === 0 && first.length > 0
+        ? `${scenarioName(file)}${at === null ? '' : `（#${at} 起的那次）`}`
+        : `#${at} 起 ${scenarioName(file)}`,
+    )
+    .join('，')
 }
 
 /** One try of a behavior (iter-2): the span of the verdict that counts for it, with the calls of
@@ -490,7 +505,7 @@ export function acceptanceReport(
       const given = triesOf(n)
       const last = given.at(-1)?.span.end?.line.verdict
       out.push(
-        `| ${n}. ${cell(text)} | ${last ? overall(given) : '**没有结论**'} | ${cell(last?.reason ?? '')} |`,
+        `| ${n}. ${cell(text)} | ${last ? overall(given) : '**没有结论**'} | ${cell(gist(last?.reason ?? ''))} |`,
       )
     }
     out.push('')
@@ -534,22 +549,25 @@ export function acceptanceReport(
           out.push(`之前的结论：${before.join('，')}`, '')
         }
         if (attempt.amended.length > 0) {
-          const before = attempt.amended.map(
-            ({ no, line }) =>
-              `${RESULTS[line.verdict!.result]}（#${no}，理由：${line.verdict!.reason}）`,
-          )
-          out.push(`改过：原来是 ${before.join('；再之前是 ')}`, '')
+          // The latest first; their reasons are in the transcript (review 8)
+          const before = [...attempt.amended]
+            .reverse()
+            .map(({ no, line }) => `${RESULTS[line.verdict!.result]}（#${no}）`)
+          out.push(`改过：原来是 ${before.join('，再之前是 ')}`, '')
         }
         out.push(...body(span, cwd, lines))
         // Earlier calls the verdicts cite as their evidence too (iter-1), a corrected one's as well
-        const cited = [...attempt.amended, span.end!].flatMap((end) =>
-          citedOf({ calls: [], end }, lines),
-        )
+        const verdicts = [...attempt.amended, span.end!]
+        const cited = verdicts
+          .flatMap((end) => citedOf({ calls: [], end }, lines))
+          // A call two of them cite is one piece of evidence (review 12)
+          .filter((call, index, all) => all.findIndex(({ no }) => no === call.no) === index)
         if (cited.length > 0) {
           out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`))
         }
-        out.push(...windowOf(span.end!.line), '')
-        warnings.push(...windowWarnings(which, span.end!.line, lines))
+        // The window of each verdict of the try, a corrected one's too (review 2)
+        out.push(...verdicts.flatMap(({ line }) => windowOf(line)), '')
+        warnings.push(...verdicts.flatMap(({ line }) => windowWarnings(which, line, lines)))
         const evidenceOf = [...span.calls, ...cited]
         const passed = evidenceOf.filter(passedCheck)
         if (result === 'holds' && passed.length === 0) {

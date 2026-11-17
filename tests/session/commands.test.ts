@@ -1777,8 +1777,10 @@ test('expect says when a check that passed says less than it seems to: weak, one
   const counted = await json(cwd, on, 'expect', 'count', 'e14', '1')
   const unseen = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Sold out')
   await json(cwd, on, 'expect', 'visible', '--text', 'Ada')
-  on.state.screen = VIEWS.filter((node) => node.text !== 'Ada')
+  // A screen Ada has gone from
+  on.state.screen = screenOf(node({ text: 'Something else' }))
   const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Ada')
+  assert.equal(seenFirst.code, 0)
 
   assert.match(selfText.out, /\nweak: it finds the element by the text it checks/)
   assert.doesNotMatch(byId.out, /weak:/)
@@ -2454,7 +2456,8 @@ test("turtle scenario puts the session on another scenario mid-session: the rule
   assert.match(report, /理由：on a\n\n场景：`scenarios\/a\.scenario\.json`\n/)
   assert.match(
     report,
-    /理由：on b\n\n场景：`scenarios\/a\.scenario\.json`，#4 起 `scenarios\/b\.scenario\.json`，#5 起 `scenarios\/b\.scenario\.json`\n/,
+    // A window that starts with a change ran nothing on the scenario before it (review)
+    /理由：on b\n\n场景：#4 起 `scenarios\/b\.scenario\.json`，#5 起 `scenarios\/b\.scenario\.json`\n/,
   )
   assert.match(
     report,
@@ -3106,6 +3109,21 @@ test("a note's text loses its tokens and nothing else, in the report and in the 
     'Build check, outside the session: build.json says ref feat/x at 550b5552, Bearer [REDACTED]'
   assert.equal(line.note?.text, kept)
   assert.equal(line.args['text'], kept)
+})
+
+test('review: hidden after a check that passed but was weak by its text is not unseen, the text was found; hidden after hidden that passed is, as nothing was found (iter-2)', async () => {
+  const { cwd, on } = await opened()
+
+  await json(cwd, on, 'expect', 'text', '--text', 'Tab two', 'Tab two')
+  // A screen the title has gone from
+  on.state.screen = screenOf(node({ text: 'Something else' }))
+  const afterWeak = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Tab two')
+  await json(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
+  const afterHidden = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
+
+  assert.deepEqual([afterWeak.code, afterHidden.code], [0, 0])
+  assert.doesNotMatch(afterWeak.out, /unseen:/)
+  assert.match(afterHidden.out, /unseen:/)
 })
 
 test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {
