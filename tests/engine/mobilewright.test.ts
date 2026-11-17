@@ -452,6 +452,27 @@ function logOf(hook: Hook) {
   return { entries, lines }
 }
 
+test('tap({ position }) taps that place on the element, shares of its width and height, after the wait a tap has; a share outside 0 to 1 is USAGE (iter-3)', async () => {
+  const { device, driver } = await fakeDevice(screenOf(LIKE, SAVE))
+  const { screen } = wrap({ device })
+
+  await screen.getByText('Button A').tap({ position: { x: 0.1, y: 0.5 } })
+
+  // LIKE is at (100,2000), 200 by 80
+  assert.deepEqual(driver.calls, [['tap', 120, 2040]])
+  await assert.rejects(screen.getByText('Button A').tap({ position: { x: 1.5, y: 0 } }), {
+    code: 'USAGE',
+  })
+  // A disabled one is not tapped, at a place or at its center
+  await assert.rejects(
+    screen.getByText('Save').tap({ position: { x: 0.5, y: 0.5 }, timeout: 50 }),
+    {
+      code: 'ASSERTION_FAILED',
+    },
+  )
+  assert.equal(driver.calls.length, 1)
+})
+
 test('each action logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {
   const { device } = await fakeDevice(SETTINGS)
   const { screen, hook } = wrap({ device })

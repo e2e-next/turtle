@@ -41,12 +41,13 @@ export interface Outline {
 }
 
 /** The id getByTestId takes: an Android resource id without its `package:id/` */
-const shortId = (node: ViewNode): string | undefined =>
+export const shortId = (node: ViewNode): string | undefined =>
   node.identifier?.replace(/^[^:]*:id\//, '') || undefined
 
 /** mobilecli reports clickable as a boolean, Appium-style drivers as a string, as Mobilewright's
  *  isClickable reads it */
-const clickable = (node: ViewNode) => node.raw?.clickable === true || node.raw?.clickable === 'true'
+export const clickable = (node: ViewNode) =>
+  node.raw?.clickable === true || node.raw?.clickable === 'true'
 
 /** The states a line names: only where a node is not a plain one */
 const FLAGS: [string, (node: ViewNode) => boolean | undefined][] = [
@@ -458,4 +459,24 @@ export function popupAlone(
   const right = Math.max(...windows.map(({ bounds }) => bounds.x + bounds.width))
   const bottom = Math.max(...windows.map(({ bounds }) => bounds.y + bounds.height))
   return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/** The deepest clickable node within `node` that `point` is on, but `node` itself: what takes a tap
+ *  there, a child's button in a card say (iter-3). None when no clickable child is under it */
+export function coveringAt(node: ViewNode, point: { x: number; y: number }): ViewNode | undefined {
+  const on = ({ bounds }: ViewNode) =>
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  let found: ViewNode | undefined
+  const visit = (parent: ViewNode) => {
+    for (const child of parent.children) {
+      if (!child.isVisible || !on(child)) continue
+      if (clickable(child)) found = child
+      visit(child)
+    }
+  }
+  visit(node)
+  return found
 }

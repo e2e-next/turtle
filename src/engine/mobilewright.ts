@@ -24,10 +24,12 @@ import type {
   DeviceInfo,
   Direction,
   Locator,
+  Position,
   Role,
   Screen,
   ScrollOptions,
   SwipeOptions,
+  TapOptions,
   ViewNode,
 } from './types.ts'
 
@@ -35,8 +37,13 @@ import type {
  *  reads reach the hook, and the strategy queryAll matches. Plain fields, so readable at run time,
  *  which spares turtle a patch to upstream (spec, revision 4) */
 interface Internals {
-  driver: { getViewHierarchy(): Promise<ViewNode[]> }
+  driver: {
+    getViewHierarchy(): Promise<ViewNode[]>
+    tap(x: number, y: number): Promise<void>
+  }
   strategy: LocatorStrategy
+  /** The wait tap() does: visible, enabled and still (iter-3) */
+  resolveActionable(timeout?: number): Promise<ViewNode>
 }
 
 const internals = (locator: MwLocator) => locator as unknown as Internals
@@ -201,8 +208,17 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     return this.locator(this.source.or(TurtleLocator.raw(other)), 'or', other)
   }
 
-  tap(opts?: ActionOptions): Promise<void> {
-    return this.#act('tap', [opts], (raw) => raw.tap(opts))
+  async tap(opts?: TapOptions): Promise<void> {
+    if (opts?.position === undefined) return this.#act('tap', [opts], (raw) => raw.tap(opts))
+    // At a place of its own on the element, by its bounds once it can take the tap (iter-3)
+    const { x, y } = positionOf(opts.position)
+    return this.#act('tap', [opts], async (raw) => {
+      const { bounds } = await internals(raw).resolveActionable(opts.timeout)
+      await internals(raw).driver.tap(
+        Math.round(bounds.x + bounds.width * x),
+        Math.round(bounds.y + bounds.height * y),
+      )
+    })
   }
 
   longPress(opts?: ActionOptions): Promise<void> {
@@ -429,6 +445,18 @@ export function wrap({ device }: { device: MwDevice }): Wrapped {
   }
   wrapped.set(device.driver, facade)
   return facade
+}
+
+/** A position on an element, each share from 0 to 1, or USAGE (iter-3) */
+function positionOf(position: Position): Position {
+  const share = (value: unknown) => typeof value === 'number' && value >= 0 && value <= 1
+  if (!share(position.x) || !share(position.y)) {
+    throw new TurtleError(
+      'USAGE',
+      `tap({ position }) takes x and y from 0 to 1, shares of the element's width and height, not ${literal(position)}`,
+    )
+  }
+  return position
 }
 
 /** How far from the edge a swipe that would have ended off the screen ends instead, as a share of

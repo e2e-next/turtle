@@ -29,6 +29,19 @@ export interface ActionOptions {
   timeout?: number
 }
 
+/** A place on an element, as shares of its width and height from its top left corner: { x: 0.5,
+ *  y: 0.5 } is its center (iter-3) */
+export interface Position {
+  x: number
+  y: number
+}
+
+export interface TapOptions extends ActionOptions {
+  /** Where on the element to tap, its center by default: what a child covers there takes a tap of
+   *  its center, a card's blank space being elsewhere (iter-3) */
+  position?: Position
+}
+
 export interface SwipeOptions {
   /** Points, half the screen by default */
   distance?: number
@@ -93,7 +106,7 @@ export interface Locator {
 
   // The actions wait for one visible, enabled, still element. More than one visible match on the
   // first read fails at once with AMBIGUOUS_LOCATOR, rather than acting on the first
-  tap(opts?: ActionOptions): Promise<void>
+  tap(opts?: TapOptions): Promise<void>
   longPress(opts?: ActionOptions): Promise<void>
   fill(text: string, opts?: ActionOptions): Promise<void>
   clear(opts?: ActionOptions): Promise<void>

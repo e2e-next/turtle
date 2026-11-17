@@ -112,6 +112,8 @@ export interface ActLine {
   /** The element by its testID or its text, in place of a ref's locator (iter-2) */
   id?: string
   byText?: string
+  /** Where on the element a tap went, shares of its width and height (iter-3) */
+  position?: { x: number; y: number }
   text?: string
   direction?: string
   button?: string

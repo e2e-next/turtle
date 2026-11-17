@@ -51,6 +51,10 @@ export const TOOLS: readonly Tool[] = [
         ref,
         id: { type: 'string', description: 'In place of a ref: the element by its testID' },
         byText: { type: 'string', description: 'In place of a ref: the element by its text' },
+        at: {
+          type: 'string',
+          description: 'tap: where on the element, "x,y" as shares of its width and height',
+        },
         text: { type: 'string', description: 'What fill types' },
         direction: {
           type: 'string',

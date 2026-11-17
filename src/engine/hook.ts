@@ -79,6 +79,11 @@ export class Hook {
     driver.getViewHierarchy = () => this.#read()
   }
 
+  /** What a locator matches in a tree, one read already, as the façade counts (iter-3) */
+  matchIn(locator: Locator, tree: ViewNode[]): ViewNode[] {
+    return this.#match(locator, tree)
+  }
+
   /** The screen's size in pixels, read once (iter-3): 0 by 0 where the driver cannot say */
   screenSize(): Promise<{ width: number; height: number }> {
     this.#sized ??= this.#size?.() ?? Promise.resolve({ width: 0, height: 0 })

@@ -33,8 +33,15 @@ import {
   literal,
   mobilecliBinary,
 } from '../engine/mobilewright.ts'
-import { outline, popupAlone, rebuild, type Suggestion } from '../engine/tree.ts'
-import type { Direction, Screen, ViewNode } from '../engine/types.ts'
+import {
+  coveringAt,
+  outline,
+  popupAlone,
+  rebuild,
+  shortId,
+  type Suggestion,
+} from '../engine/tree.ts'
+import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
 import { acceptanceReport } from '../report/acceptance.ts'
@@ -938,6 +945,48 @@ export interface ActParams {
   button?: Button
   url?: string
   snapshot?: string
+  /** tap: where on the element, "x,y" as shares of its width and height (iter-3) */
+  at?: string
+}
+
+/** --at as a position on the element, "0.1,0.5", or USAGE (iter-3) */
+function atOf(given: string): { x: number; y: number } {
+  const parts = given.split(',').map((part) => part.trim())
+  const [x, y] = parts.map(Number)
+  const share = (value: number | undefined) =>
+    value !== undefined && Number.isFinite(value) && value >= 0 && value <= 1
+  if (parts.length !== 2 || parts.some((part) => part === '') || !share(x) || !share(y)) {
+    throw usage(`act tap --at takes x,y, each a share of the element from 0 to 1, not ${given}`)
+  }
+  return { x: x!, y: y! }
+}
+
+/** What a tap of an element's center hits, when a clickable child covers it there: said, as the
+ *  tap went to that child (iter-3) */
+function coveredSaid(
+  tree: ViewNode[] | null,
+  hook: Connection['hook'],
+  locator: Locator,
+): string[] {
+  if (tree === null) return []
+  const node = hook.matchIn(locator, tree).find(({ isVisible }) => isVisible)
+  if (node === undefined) return []
+  const { x, y, width, height } = node.bounds
+  const child = coveringAt(node, { x: x + width / 2, y: y + height / 2 })
+  if (child === undefined) return []
+  const id = shortId(child)
+  const what = child.text
+    ? `"${child.text}"`
+    : child.label
+      ? `label="${child.label}"`
+      : id
+        ? `id=${id}`
+        : child.type
+  const at = `(${child.bounds.x},${child.bounds.y},${child.bounds.width},${child.bounds.height})`
+  return [
+    `covered: the center of ${locator.describe()} is on ${what} ${at}, a clickable child, which ` +
+      'took the tap: --at x,y taps another part of the element',
+  ]
 }
 
 /** What each action takes, besides the session and the element: tap and fill act on one, swipe on
@@ -985,7 +1034,9 @@ async function acting(
   more: Pick<Line, 'act'>,
 ): Promise<Output> {
   check('act', args)
-  const { action, ref, id, byText, text, direction, button, url, snapshot } = args
+  const { action, ref, id, byText, text, direction, button, url, snapshot, at } = args
+  if (at !== undefined && action !== 'tap') throw usage(`act ${action} takes no --at: tap does`)
+  const position = at === undefined ? undefined : atOf(at)
   const element = ON_ELEMENT[action!]
   const located = [ref, id, byText].filter((given) => given !== undefined).length
   if ((element === 'one' && located !== 1) || located > (element === undefined ? 0 : 1)) {
@@ -1002,10 +1053,11 @@ async function acting(
     if (action === 'launch') {
       throw usage("an executor's session does not launch the App: the case does that")
     }
-    // agent.act's replay cache rebuilds an action from its ref's locator alone (iter-2)
-    if (id !== undefined || byText !== undefined) {
+    // agent.act's replay cache rebuilds an action from its ref's locator alone (iter-2), and
+    // keeps no place on it (iter-3)
+    if (id !== undefined || byText !== undefined || at !== undefined) {
       throw usage(
-        "an executor's session acts on refs, which its replay cache keeps: no --id or --text",
+        "an executor's session acts on refs, which its replay cache keeps: no --id, --text or --at",
       )
     }
     const what = [action, suggestion?.code ?? null, text, direction, button, url]
@@ -1022,11 +1074,16 @@ async function acting(
         : undefined
   const on = locator ? `screen.${locator.describe()}` : 'screen'
   let code: string
+  const notes: string[] = []
   switch (action) {
-    case 'tap':
-      await locator!.tap()
-      code = `${on}.tap()`
+    case 'tap': {
+      const opts = position === undefined ? undefined : { position }
+      await locator!.tap(opts)
+      code = `${on}.tap(${literal(opts)})`
+      // The tree the tap was aimed by: a child that covers the center took it (iter-3)
+      if (position === undefined) notes.push(...coveredSaid(hook.lastTree, hook, locator!))
       break
+    }
     case 'fill':
       await locator!.fill(text!)
       code = `${on}.fill(${literal(text)})`
@@ -1055,13 +1112,13 @@ async function acting(
     action: action!,
     ...(suggestion !== undefined && { locator: suggestion.locator }),
     ...Object.fromEntries(
-      Object.entries({ id, byText, text, direction, button, url }).filter(
+      Object.entries({ id, byText, text, direction, button, url, position }).filter(
         ([, v]) => v !== undefined,
       ),
     ),
     code: `await ${code}`,
   }
-  return echo(`await ${code}`, suggestion, hook.handled)
+  return echo(`await ${code}`, suggestion, hook.handled, notes)
 }
 
 export interface ExpectParams {

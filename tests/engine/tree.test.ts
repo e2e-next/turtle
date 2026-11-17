@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import {
+  coveringAt,
   type Outline,
   outline,
   popupAlone,
@@ -13,7 +14,7 @@ import {
   toText,
 } from '../../src/engine/tree.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
-import { fakeDevice } from '../support/fake-driver.ts'
+import { fakeDevice, node } from '../support/fake-driver.ts'
 
 const fixture = (name: string): ViewNode[] =>
   JSON.parse(readFileSync(new URL(`../fixtures/trees/${name}.json`, import.meta.url), 'utf8'))
@@ -527,4 +528,26 @@ test("popupAlone: a window that is not the screen's own, alone in the tree but f
   assert.equal(popupAlone([BAR, NAV], SCREEN), null)
   // A screen whose size the driver cannot say
   assert.equal(popupAlone([win(569, 268, 500, 294)], { width: 0, height: 0 }), null)
+})
+
+test('coveringAt: the deepest clickable child under a point of an element, the element itself left out; none where the point is on what does not take taps (iter-3)', () => {
+  const button = node({
+    text: 'More',
+    bounds: { x: 900, y: 1040, width: 120, height: 80 },
+    raw: { clickable: true },
+  })
+  const label = node({ text: 'Ada', bounds: { x: 40, y: 1040, width: 300, height: 80 } })
+  const card = node({
+    identifier: 'com.example:id/card',
+    bounds: { x: 0, y: 1000, width: 1080, height: 160 },
+    raw: { clickable: true },
+    children: [
+      label,
+      node({ bounds: { x: 860, y: 1000, width: 220, height: 160 }, children: [button] }),
+    ],
+  })
+
+  assert.equal(coveringAt(card, { x: 950, y: 1080 }), button)
+  assert.equal(coveringAt(card, { x: 100, y: 1080 }), undefined)
+  assert.equal(coveringAt(card, { x: 540, y: 1080 }), undefined)
 })

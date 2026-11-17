@@ -1278,6 +1278,67 @@ test("each call ends with its number, its line in the transcript, which --cite t
   assert.equal(raw.no, undefined)
 })
 
+test('act tap --at x,y taps that place on the element, echoed as tap({ position }); a tap of a center a clickable child covers says so, covered:, and --at goes with tap alone, never with an executor (iter-3)', async () => {
+  const more = node({
+    identifier: `${PKG}:id/more`,
+    text: 'More',
+    bounds: { x: 480, y: 1060, width: 120, height: 80 },
+    raw: { clickable: true },
+  })
+  const card = node({
+    identifier: `${PKG}:id/card`,
+    bounds: { x: 0, y: 1000, width: 1080, height: 200 },
+    raw: { clickable: true },
+    children: [more],
+  })
+  const { cwd, on, id } = await opened(screenOf(card))
+  const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
+
+  const centered = await turtle(cwd, on, 'act', 'tap', '--id', 'card')
+  const aside = await act('tap', '--id', 'card', '--at', '0.1,0.5')
+  const taps = on.state.drivers.flatMap(({ calls }) => calls.filter(([method]) => method === 'tap'))
+  const bad = await act('tap', '--id', 'card', '--at', '1.5,0')
+  const filled = await act('fill', '--id', 'card', 'x', '--at', '0.1,0.5')
+
+  assert.match(
+    centered.out,
+    /^covered: the center of getByTestId\('card'\) is on "More" \(480,1060,120,80\), a clickable child, which took the tap: --at x,y taps another part of the element$/m,
+  )
+  assert.equal(
+    aside.data.code,
+    "await screen.getByTestId('card').tap({ position: { x: 0.1, y: 0.5 } })",
+  )
+  assert.equal(aside.data.covered, undefined)
+  // The card's center, (540,1100), then a tenth of its width in, half its height down
+  assert.deepEqual(taps, [
+    ['tap', 540, 1100],
+    ['tap', 108, 1100],
+  ])
+  assert.deepEqual(transcript(cwd, id)[2]?.act?.position, { x: 0.1, y: 0.5 })
+  assert.deepEqual([bad.error.code, filled.error.code], ['USAGE', 'USAGE'])
+  assert.equal(filled.error.message, 'act fill takes no --at: tap does')
+
+  const executor = openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+  // On a ref the executor's own observe gave
+  const seen = await turtle(cwd, on, 'observe', '-s', executor.id)
+  const ref = /^\s*(e\d+) .*id=card/m.exec(seen.out)?.[1]
+  assert.ok(ref, seen.out)
+  const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', ref!, '--at', '0.1,0.5')
+  assert.equal(refused.error.code, 'USAGE')
+  assert.match(refused.error.message, /no --id, --text or --at/)
+})
+
 test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {
   const { cwd, on, id } = await opened()
   const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
