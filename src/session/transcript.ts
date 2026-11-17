@@ -114,6 +114,9 @@ export interface ActLine {
   byText?: string
   /** Where on the element a tap went, shares of its width and height (iter-3) */
   position?: { x: number; y: number }
+  /** A swipe's distance, a share of the element, and its duration in ms (iter-3) */
+  distance?: number
+  duration?: number
   text?: string
   direction?: string
   button?: string

@@ -1336,7 +1336,54 @@ test('act tap --at x,y taps that place on the element, echoed as tap({ position 
   assert.ok(ref, seen.out)
   const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', ref!, '--at', '0.1,0.5')
   assert.equal(refused.error.code, 'USAGE')
-  assert.match(refused.error.message, /no --id, --text or --at/)
+  assert.match(refused.error.message, /none of a gesture's options/)
+})
+
+test('act swipe <target> <direction> --distance share --duration ms swipes that share of the element, centered on it, that fast, echoed as swipe(direction, { distance, duration }); both need an element, and go with swipe alone (iter-3)', async () => {
+  const carousel = node({
+    identifier: `${PKG}:id/carousel`,
+    bounds: { x: 84, y: 800, width: 912, height: 600 },
+  })
+  const { cwd, on, id } = await opened(screenOf(carousel))
+  const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
+
+  const swiped = await act(
+    'swipe',
+    '--id',
+    'carousel',
+    'left',
+    '--distance',
+    '0.8',
+    '--duration',
+    '150',
+  )
+  const swipes = on.state.drivers.flatMap(({ calls }) =>
+    calls.filter(([method]) => method === 'swipe'),
+  )
+  const screenWide = await act('swipe', 'left', '--distance', '0.8')
+  const tapped = await act('tap', '--id', 'carousel', '--duration', '150')
+  const word = await act('swipe', '--id', 'carousel', 'left', '--distance', 'most')
+
+  assert.equal(
+    swiped.data.code,
+    "await screen.getByTestId('carousel').swipe('left', { distance: 0.8, duration: 150 })",
+  )
+  // 0.8 of 912 is 730, from 365 right of the center, (540,1100), to 365 left of it
+  assert.deepEqual(swipes, [
+    ['swipe', 'left', { startX: 905, startY: 1100, distance: 730, duration: 150 }],
+  ])
+  assert.deepEqual(
+    [transcript(cwd, id)[1]?.act?.distance, transcript(cwd, id)[1]?.act?.duration],
+    [0.8, 150],
+  )
+  assert.deepEqual(
+    [screenWide.error.code, tapped.error.code, word.error.code],
+    ['USAGE', 'USAGE', 'USAGE'],
+  )
+  assert.equal(
+    screenWide.error.message,
+    "act swipe --distance is for an element's swipe: give its ref, --id or --text",
+  )
 })
 
 test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {

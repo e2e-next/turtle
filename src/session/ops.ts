@@ -947,6 +947,18 @@ export interface ActParams {
   snapshot?: string
   /** tap: where on the element, "x,y" as shares of its width and height (iter-3) */
   at?: string
+  /** swipe: how far, as a share of the element, and how long, in ms (iter-3) */
+  distance?: string
+  duration?: string
+}
+
+/** A number the command line gave, or USAGE naming its flag (iter-3) */
+function numberOf(flag: string, given: string): number {
+  const value = Number(given)
+  if (given.trim() === '' || !Number.isFinite(value)) {
+    throw usage(`act ${flag} takes a number, not ${given}`)
+  }
+  return value
 }
 
 /** --at as a position on the element, "0.1,0.5", or USAGE (iter-3) */
@@ -1037,6 +1049,19 @@ async function acting(
   const { action, ref, id, byText, text, direction, button, url, snapshot, at } = args
   if (at !== undefined && action !== 'tap') throw usage(`act ${action} takes no --at: tap does`)
   const position = at === undefined ? undefined : atOf(at)
+  const swiping = { distance: args.distance, duration: args.duration }
+  for (const [name, given] of Object.entries(swiping)) {
+    if (given === undefined) continue
+    if (action !== 'swipe') throw usage(`act ${action} takes no --${name}: swipe does`)
+    // A share of the element, which a swipe of the screen has none of
+    if (ref === undefined && id === undefined && byText === undefined) {
+      throw usage(`act swipe --${name} is for an element's swipe: give its ref, --id or --text`)
+    }
+  }
+  const distance =
+    swiping.distance === undefined ? undefined : numberOf('--distance', swiping.distance)
+  const duration =
+    swiping.duration === undefined ? undefined : numberOf('--duration', swiping.duration)
   const element = ON_ELEMENT[action!]
   const located = [ref, id, byText].filter((given) => given !== undefined).length
   if ((element === 'one' && located !== 1) || located > (element === undefined ? 0 : 1)) {
@@ -1054,10 +1079,11 @@ async function acting(
       throw usage("an executor's session does not launch the App: the case does that")
     }
     // agent.act's replay cache rebuilds an action from its ref's locator alone (iter-2), and
-    // keeps no place on it (iter-3)
-    if (id !== undefined || byText !== undefined || at !== undefined) {
+    // keeps none of a gesture's options (iter-3)
+    const options = [at, distance, duration].some((given) => given !== undefined)
+    if (id !== undefined || byText !== undefined || options) {
       throw usage(
-        "an executor's session acts on refs, which its replay cache keeps: no --id, --text or --at",
+        "an executor's session acts on refs, which its replay cache keeps: no --id or --text, and none of a gesture's options",
       )
     }
     const what = [action, suggestion?.code ?? null, text, direction, button, url]
@@ -1088,10 +1114,16 @@ async function acting(
       await locator!.fill(text!)
       code = `${on}.fill(${literal(text)})`
       break
-    case 'swipe':
-      await (locator ?? screen).swipe(direction!)
-      code = `${on}.swipe(${literal(direction)})`
+    case 'swipe': {
+      const given = Object.fromEntries(
+        Object.entries({ distance, duration }).filter(([, value]) => value !== undefined),
+      )
+      const opts = Object.keys(given).length === 0 ? undefined : given
+      if (locator) await locator.swipe(direction!, opts)
+      else await screen.swipe(direction!)
+      code = `${on}.swipe(${literal(direction)}${opts === undefined ? '' : `, ${literal(opts)}`})`
       break
+    }
     case 'press':
       await screen.pressButton(button!)
       code = `screen.pressButton(${literal(button)})`
@@ -1112,9 +1144,17 @@ async function acting(
     action: action!,
     ...(suggestion !== undefined && { locator: suggestion.locator }),
     ...Object.fromEntries(
-      Object.entries({ id, byText, text, direction, button, url, position }).filter(
-        ([, v]) => v !== undefined,
-      ),
+      Object.entries({
+        id,
+        byText,
+        text,
+        direction,
+        button,
+        url,
+        position,
+        distance,
+        duration,
+      }).filter(([, v]) => v !== undefined),
     ),
     code: `await ${code}`,
   }

@@ -473,6 +473,46 @@ test('tap({ position }) taps that place on the element, shares of its width and 
   assert.equal(driver.calls.length, 1)
 })
 
+test('swipe(direction, { distance, duration }) swipes that share of the element, centered on it, that fast; one that would still end off the screen ends inside it; with neither, as Mobilewright does; a distance outside above 0 to 1 is USAGE (iter-3)', async () => {
+  const CAROUSEL = node({
+    identifier: 'com.example:id/carousel',
+    bounds: { x: 84, y: 800, width: 912, height: 600 },
+  })
+  // Half off the screen to its left, 1080 wide
+  const SLID = node({
+    identifier: 'com.example:id/slid',
+    bounds: { x: -540, y: 1500, width: 1080, height: 300 },
+  })
+  const { device, driver } = await fakeDevice(screenOf(CAROUSEL, SLID))
+  const { screen } = wrap({ device })
+
+  await screen.getByTestId('carousel').swipe('left', { distance: 0.8, duration: 150 })
+  await screen.getByTestId('carousel').swipe('down', { distance: 0.5 })
+  await screen.getByTestId('slid').swipe('left', { distance: 1 })
+
+  assert.deepEqual(driver.calls, [
+    ['swipe', 'left', { startX: 905, startY: 1100, distance: 730, duration: 150 }],
+    // 0.5 of 600 is 300, from 150 above the center to 150 below it
+    ['swipe', 'down', { startX: 540, startY: 950, distance: 300 }],
+    // From 540 right of its center, x 0, to 540 left of it: the screen leaves room for 540 less a
+    // margin of 54
+    ['swipe', 'left', { startX: 540, startY: 1650, distance: 486 }],
+  ])
+  await assert.rejects(screen.getByTestId('carousel').swipe('left', { distance: 1.5 }), {
+    code: 'USAGE',
+  })
+  await assert.rejects(screen.getByTestId('carousel').swipe('left', { duration: 0 }), {
+    code: 'USAGE',
+  })
+
+  // With neither, the same driver calls as Mobilewright's own swipe
+  const bare = await fakeDevice(screenOf(CAROUSEL))
+  const wrapped = await fakeDevice(screenOf(CAROUSEL))
+  await bare.device.screen.getByTestId('carousel').swipe({ direction: 'left' })
+  await wrap({ device: wrapped.device }).screen.getByTestId('carousel').swipe('left')
+  assert.deepEqual(wrapped.driver.calls, bare.driver.calls)
+})
+
 test('each action logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {
   const { device } = await fakeDevice(SETTINGS)
   const { screen, hook } = wrap({ device })

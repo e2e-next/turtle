@@ -23,6 +23,7 @@ import type {
   Device,
   DeviceInfo,
   Direction,
+  ElementSwipeOptions,
   Locator,
   Position,
   Role,
@@ -40,6 +41,7 @@ interface Internals {
   driver: {
     getViewHierarchy(): Promise<ViewNode[]>
     tap(x: number, y: number): Promise<void>
+    swipe(direction: Direction, opts?: SwipeOptions): Promise<void>
   }
   strategy: LocatorStrategy
   /** The wait tap() does: visible, enabled and still (iter-3) */
@@ -233,8 +235,26 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     return this.#act('clear', [opts], (raw) => raw.clear(opts))
   }
 
-  swipe(direction: Direction, opts?: ActionOptions): Promise<void> {
-    return this.#act('swipe', [direction, opts], (raw) => raw.swipe({ direction, ...opts }))
+  async swipe(direction: Direction, opts?: ElementSwipeOptions): Promise<void> {
+    if (opts?.distance === undefined && opts?.duration === undefined) {
+      return this.#act('swipe', [direction, opts], (raw) => raw.swipe({ direction, ...opts }))
+    }
+    // How far and how fast, by the element's bounds once it can take the swipe (iter-3)
+    const { distance, duration } = swipeOf(opts)
+    return this.#act('swipe', [direction, opts], async (raw) => {
+      const { bounds } = await internals(raw).resolveActionable(opts.timeout)
+      const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+      const across = direction === 'left' || direction === 'right'
+      // A share of the element, centered on it: from its center with none
+      const length = distance === undefined ? 0 : (across ? bounds.width : bounds.height) * distance
+      const back = direction === 'up' || direction === 'left' ? 1 : -1
+      await internals(raw).driver.swipe(direction, {
+        startX: Math.round(center.x + (across ? (back * length) / 2 : 0)),
+        startY: Math.round(center.y + (across ? 0 : (back * length) / 2)),
+        ...(distance === undefined ? {} : { distance: Math.round(length) }),
+        ...(duration === undefined ? {} : { duration }),
+      })
+    })
   }
 
   scrollIntoView(opts?: ScrollOptions): Promise<void> {
@@ -457,6 +477,21 @@ function positionOf(position: Position): Position {
     )
   }
   return position
+}
+
+/** An element's swipe's distance, above 0 to 1, and its duration, ms above 0, or USAGE (iter-3) */
+function swipeOf({ distance, duration }: ElementSwipeOptions): ElementSwipeOptions {
+  const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+  if (distance !== undefined && (!number(distance) || distance <= 0 || distance > 1)) {
+    throw new TurtleError(
+      'USAGE',
+      `swipe({ distance }) takes a share of the element above 0 to 1, not ${literal(distance)}`,
+    )
+  }
+  if (duration !== undefined && (!number(duration) || duration <= 0)) {
+    throw new TurtleError('USAGE', `swipe({ duration }) takes ms above 0, not ${literal(duration)}`)
+  }
+  return { distance, duration }
 }
 
 /** How far from the edge a swipe that would have ended off the screen ends instead, as a share of

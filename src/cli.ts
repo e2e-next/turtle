@@ -105,6 +105,8 @@ interface SessionOptions {
   amend?: boolean
   'unchecked-part'?: string
   at?: string
+  distance?: string
+  duration?: string
   file?: string
   behavior?: string
   finding?: string
@@ -262,7 +264,8 @@ const COMMANDS: readonly Command[] = [
     name: 'act',
     summary:
       '[-s S] tap <ref | --id testID | --text text> [--at x,y] | fill <ref | --id testID | --text text> ' +
-      '<text> | swipe [ref | --id testID | --text text] <direction> | press <button> | back ' +
+      '<text> | swipe [ref | --id testID | --text text] <direction> [--distance share] ' +
+      '[--duration ms] | press <button> | back ' +
       '| launch [--snapshot name] | deeplink <url>',
     options: {
       ...SESSION,
@@ -270,14 +273,33 @@ const COMMANDS: readonly Command[] = [
       id: { type: 'string' },
       text: { type: 'string' },
       at: { type: 'string' },
+      distance: { type: 'string' },
+      duration: { type: 'string' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
-      const { session: sessionId, snapshot, id, text, at } = values as SessionOptions
+      const {
+        session: sessionId,
+        snapshot,
+        id,
+        text,
+        at,
+        distance,
+        duration,
+      } = values as SessionOptions
       // With --id or --text, the words after the action are its own: there is no ref (iter-2)
       const located = id !== undefined || text !== undefined
       return (await sessionOps()).act(
-        { sessionId, snapshot, id, byText: text, at, ...actWords(args, located) },
+        {
+          sessionId,
+          snapshot,
+          id,
+          byText: text,
+          at,
+          distance,
+          duration,
+          ...actWords(args, located),
+        },
         deps,
       )
     },

@@ -36,6 +36,15 @@ export interface Position {
   y: number
 }
 
+/** An element's swipe (iter-3) */
+export interface ElementSwipeOptions extends ActionOptions {
+  /** How far, as a share of the element's size the way it goes, from above 0 to 1: the stroke is
+   *  centered on the element, so it stays within it. Half the screen from its center by default */
+  distance?: number
+  /** In ms: the shorter, the more of a fling */
+  duration?: number
+}
+
 export interface TapOptions extends ActionOptions {
   /** Where on the element to tap, its center by default: what a child covers there takes a tap of
    *  its center, a card's blank space being elsewhere (iter-3) */
@@ -110,7 +119,7 @@ export interface Locator {
   longPress(opts?: ActionOptions): Promise<void>
   fill(text: string, opts?: ActionOptions): Promise<void>
   clear(opts?: ActionOptions): Promise<void>
-  swipe(direction: Direction, opts?: ActionOptions): Promise<void>
+  swipe(direction: Direction, opts?: ElementSwipeOptions): Promise<void>
   scrollIntoView(opts?: ScrollOptions): Promise<void>
   /** Of the element alone. Waits for it to be visible, as an action does */
   screenshot(): Promise<Buffer>

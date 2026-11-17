@@ -55,6 +55,11 @@ export const TOOLS: readonly Tool[] = [
           type: 'string',
           description: 'tap: where on the element, "x,y" as shares of its width and height',
         },
+        distance: {
+          type: 'number',
+          description: "swipe of an element: how far, a share of the element's size, above 0 to 1",
+        },
+        duration: { type: 'number', description: 'swipe of an element: how long, in ms' },
         text: { type: 'string', description: 'What fill types' },
         direction: {
           type: 'string',
