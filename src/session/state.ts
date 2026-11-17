@@ -48,6 +48,9 @@ export interface Session {
   startedAt: string
   /** Where the App's log of the session starts, ms since the epoch by the host's clock (iter-1) */
   logSince?: number
+  /** Where the App's log of the behavior under way starts, by the same clock: logSince till the
+   *  first verdict or finding, then as each was given (iter-2) */
+  logFrom?: number
   /** The App the session verifies, as the device said when it opened: null when it could not say,
    *  and off Android (iter-1) */
   appVersion?: { versionName: string; versionCode: number; installedAt: string } | null

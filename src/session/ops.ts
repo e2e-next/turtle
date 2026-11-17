@@ -5,6 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { questionsOf } from '../case/coverage.ts'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
@@ -217,6 +218,7 @@ async function call(
     | 'registry'
     | 'scenario'
     | 'note'
+    | 'logs'
   > = {},
   /** A closed session takes the call too: a note on one of its verdicts or findings (iter-2) */
   { closed = false }: { closed?: boolean } = {},
@@ -1556,11 +1558,17 @@ export type Result = (typeof RESULTS)[number]
  *  tunnel that does not answer leaves them where they were */
 async function nextBehavior(session: Session, deps: Deps): Promise<void> {
   const { network } = session
-  if (network === null) return
-  const since = await lastSeq(network.adminUrl).catch(() => network.since)
+  // The App's log of the next one starts now too (iter-2)
+  const logFrom = Date.now()
+  const since =
+    network === null ? undefined : await lastSeq(network.adminUrl).catch(() => network.since)
   // As session.json is now, as each call is a process of its own
   const now = findSession(deps.cwd, session.id, { closed: true })
-  saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, since } })
+  saveSession(deps.cwd, {
+    ...now,
+    logFrom,
+    network: now.network && { ...now.network, since: since ?? now.network.since },
+  })
 }
 
 export interface VerdictParams {
@@ -1848,6 +1856,116 @@ export function note({ sessionId, ...args }: NoteParams, deps: Deps): Promise<Ou
     },
     more,
     { closed: remark },
+  )
+}
+
+export interface LogsParams {
+  sessionId?: string
+  /** Only the lines this regular expression finds something in */
+  grep?: string
+  /** From the session's start, not the last verdict or finding */
+  all?: boolean
+  /** With grep: how long to wait for a line it finds, in ms, logged after the call starts */
+  wait?: number | string
+}
+
+/** At most this many lines of the App's log are printed: the saved file has them all */
+const LOG_SHOWN = 200
+
+/** How often logs --wait reads the App's log again */
+const LOG_POLL_MS = 1_000
+
+/** logs (iter-2): the App's log, by its uid as logs.txt has it, redacted, since the last verdict or
+ *  finding, or since the session opened with --all: what the App said while the behavior under way
+ *  was checked, a failure that showed on no screen say, as evidence in the session rather than an
+ *  adb call outside it. --grep keeps the lines that match; --wait waits for one logged after the
+ *  call starts, which is how to wait for something the App does that no screen shows. The lines go
+ *  in the session's logs/ as well. It reads the device by adb alone */
+export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'logs'> = {}
+  return call(
+    deps,
+    sessionId,
+    'logs',
+    args,
+    async (session) => {
+      const { serial } = session.device
+      if (serial === null || session.logSince === undefined) {
+        throw usage(`logs reads an Android device's log, and session ${session.id} has none`)
+      }
+      let pattern: RegExp | undefined
+      if (args.grep !== undefined) {
+        try {
+          pattern = new RegExp(args.grep)
+        } catch (error) {
+          throw usage(`logs --grep takes a regular expression: ${(error as Error).message}`)
+        }
+      }
+      const wait = args.wait === undefined ? undefined : Number(args.wait)
+      if (wait !== undefined && (!Number.isInteger(wait) || wait <= 0)) {
+        throw usage(`logs --wait takes a whole number of ms above 0, not ${args.wait}`)
+      }
+      if (wait !== undefined && pattern === undefined) {
+        throw usage('logs --wait takes --grep: the line to wait for')
+      }
+      const redact = await logRedaction(session, deps.cwd)
+      const read = async (since: number) =>
+        redact
+          .text(
+            await appLog(deps.adb, serial, session.app.bundleId!, since, Number.POSITIVE_INFINITY),
+          )
+          .split('\n')
+          .filter((line) => line.trim() !== '' && (pattern === undefined || pattern.test(line)))
+      let found: string[]
+      if (wait === undefined) {
+        // As session.json is now: the last verdict or finding moved where the window starts
+        const now = findSession(deps.cwd, session.id, { closed: true })
+        found = await read(args.all ? session.logSince : (now.logFrom ?? session.logSince))
+      } else {
+        const started = Date.now()
+        for (;;) {
+          found = await read(started)
+          if (found.length > 0) break
+          const left = started + wait - Date.now()
+          if (left <= 0) {
+            throw new TurtleError(
+              'ASSERTION_FAILED',
+              `no line of the App's log matched ${args.grep} in ${wait} ms`,
+              {
+                hint: 'Is it the App that logs it, in these words? turtle logs reads what it did log',
+                data: { kind: 'not-found', grep: args.grep, ms: wait },
+              },
+            )
+          }
+          await sleep(Math.min(LOG_POLL_MS, left))
+        }
+      }
+      const saved = join(sessionDir(deps.cwd, session.id), 'logs', `${Date.now()}.txt`)
+      mkdirSync(dirname(saved), { recursive: true })
+      writeFileSync(saved, found.length === 0 ? '' : `${found.join('\n')}\n`)
+      more.logs = {
+        saved,
+        lines: found.length,
+        ...(args.grep !== undefined && { grep: args.grep }),
+        ...(wait !== undefined && { waited: wait }),
+      }
+      const shown = found.slice(-LOG_SHOWN)
+      const from = args.all ? 'since the session opened' : 'since the last verdict or finding'
+      const lines = [
+        ...(found.length === 0
+          ? [`no line of the App's log ${from}${pattern ? ` matches ${args.grep}` : ''}`]
+          : shown),
+        ...(found.length > shown.length
+          ? [`… and ${found.length - shown.length} lines before these, in the file`]
+          : []),
+        `saved: ${relative(deps.cwd, saved)}`,
+      ]
+      return {
+        data: { saved, lines: found.length, shown },
+        text: `${lines.join('\n')}\n`,
+      }
+    },
+    more,
   )
 }
 

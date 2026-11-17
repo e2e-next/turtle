@@ -107,6 +107,8 @@ interface SessionOptions {
   file?: string
   behavior?: string
   finding?: string
+  grep?: string
+  wait?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -392,6 +394,23 @@ const COMMANDS: readonly Command[] = [
       }
       const { session: sessionId } = values as SessionOptions
       return (await sessionOps()).scenario({ sessionId, file }, deps)
+    },
+  },
+  {
+    name: 'logs',
+    summary:
+      "[-s S] [--grep re] [--all] [--wait ms]: the App's log since the last verdict or finding, or " +
+      'since the session opened with --all, redacted, and saved in the session; --grep the lines ' +
+      'that match, --wait for one logged after the call starts',
+    options: {
+      ...SESSION,
+      grep: { type: 'string' },
+      all: { type: 'boolean' },
+      wait: { type: 'string' },
+    },
+    run: async (values, { deps }) => {
+      const { session: sessionId, grep, all, wait } = values as SessionOptions
+      return (await sessionOps()).logs({ sessionId, grep, all, wait }, deps)
     },
   },
   {

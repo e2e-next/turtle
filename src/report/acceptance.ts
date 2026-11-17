@@ -135,6 +135,12 @@ function evidence({ no, line }: Numbered, cwd: string): string {
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
   }
+  if (line.op === 'logs' && line.logs) {
+    const { saved, lines, grep, waited } = line.logs
+    const what =
+      grep === undefined ? '' : `（--grep ${code(grep)}${waited ? `，等了最多 ${waited} ms` : ''}）`
+    return `- #${no} App 的日志${what}：${lines} 行 ${where(saved)}${mark}`
+  }
   if (line.op === 'note' && line.note) {
     const { text, file } = line.note
     return `- #${no} 备注：${text}${file === undefined ? '' : `（文件 ${where(file)}）`}${mark}`

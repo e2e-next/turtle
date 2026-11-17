@@ -242,6 +242,25 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'logs',
+    description:
+      "Read the App's log since the last verdict or finding, or since the session opened: redacted, saved in the session as evidence; or wait for a line that matches.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        grep: { type: 'string', description: 'Only the lines this regular expression matches' },
+        all: { type: 'boolean', description: 'From the session start' },
+        wait: {
+          type: 'integer',
+          description: 'With grep: how long to wait for a line it matches, in ms',
+        },
+      },
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'note',
     description:
       "Record what came from outside the session as evidence of the behavior under way, a file of it copied in; or, with behavior or finding, a remark on that behavior's last verdict or that finding, a closed session's too.",

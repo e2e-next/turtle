@@ -70,6 +70,9 @@ export interface Line {
   /** A note's (iter-2): what it says, redacted, and the copy of the file it brought in. One with a
    *  behavior or a finding is a remark on it, in no behavior's evidence */
   note?: { text: string; file?: string; behavior?: number; finding?: number }
+  /** A logs call's (iter-2): where the lines it printed went, how many, and what it grepped for and
+   *  how long it waited for one, if it did */
+  logs?: { saved: string; lines: number; grep?: string; waited?: number }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -122,6 +125,7 @@ export function appendLine(cwd: string, line: Line): void {
     registry,
     scenario,
     note,
+    logs,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -148,6 +152,7 @@ export function appendLine(cwd: string, line: Line): void {
     registry,
     scenario,
     note,
+    logs,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

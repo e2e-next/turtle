@@ -447,6 +447,10 @@ npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14] [-
     evidence, or --amend, a correction of the last, whose evidence it takes on. --unchecked-part: the part
     of a behavior that holds or fails that could not be checked
 npx turtle finding [-s S] <title>                    what an exploration found
+npx turtle logs [-s S] [--grep re] [--all] [--wait ms]  the App's log since the last verdict or finding, or since the
+                                                    session opened with --all, redacted and saved in the session:
+                                                    what the App said that no screen shows; --grep the lines that
+                                                    match, --wait for one logged after the call starts
 npx turtle note [-s S] <text> [--file path]           what came from outside the session, a curl's answer or a build
                                                     record compared, as evidence of the behavior under way; the
                                                     file is copied into the session, redacted

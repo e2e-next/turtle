@@ -1503,6 +1503,62 @@ test("the App's log a session keeps is redacted, as a run's: no Bearer token, no
   }
 })
 
+test("turtle logs prints the App's log since the last verdict or finding, or since the session opened with --all, redacted and saved in the session; --grep keeps what matches, --wait waits for a line logged after the call starts and fails as a check does when none comes (iter-2)", async () => {
+  const { cwd, on, id } = await opened()
+  const LOG = [
+    '11-17 10:00:01.000 10123 10200 D OkHttp: Authorization: Bearer s3cr3t-t0ken-value',
+    '11-17 10:00:02.000 10123 10123 I Feed: reconnected',
+    '11-17 10:00:03.000 10123 10123 E Store: insert failed',
+  ].join('\n')
+  /** What the next logcat reads answer, in turn, then LOG; and the -t each was given */
+  const answers: string[] = []
+  const sinces: number[] = []
+  const logged: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' logcat ')) {
+          sinces.push(Number(args[args.indexOf('-t') + 1]))
+          return Buffer.from(answers.shift() ?? LOG)
+        }
+        if (line.includes('pm list packages')) return Buffer.from(`package:${PKG} uid:10123\n`)
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${Date.now() / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const all = await turtle(cwd, logged, 'logs', '--all')
+  await json(cwd, logged, 'finding', 'the store fails')
+  const window = await turtle(cwd, logged, 'logs', '--grep', 'Store|Feed')
+  answers.push('', '')
+  const waited = await turtle(cwd, logged, 'logs', '--grep', 'reconnected', '--wait', '5000')
+  answers.push('', '', '', '')
+  const none = await json(cwd, logged, 'logs', '--grep', 'never', '--wait', '1500')
+  const wrong = await json(cwd, logged, 'logs', '--grep', '(')
+  const lonely = await json(cwd, logged, 'logs', '--wait', '100')
+
+  assert.match(
+    all.out,
+    /Authorization: \[REDACTED\]\n.*reconnected\n.*insert failed\nsaved: \.turtle\/sessions\/[0-9a-f]+\/logs\/\d+\.txt\n$/,
+  )
+  assert.doesNotMatch(all.out, /s3cr3t/)
+  assert.equal(window.out.split('\n').filter((line) => / [IE] /.test(line)).length, 2)
+  // Since the finding, by the device's clock, which the fake keeps the host's: later than --all's
+  const { logSince, logFrom } = sessionFile(cwd, id)
+  assert.ok(Math.abs(sinces[0]! - logSince! / 1000) < 1)
+  assert.ok(Math.abs(sinces[1]! - logFrom! / 1000) < 1 && logFrom! > logSince!)
+  assert.match(waited.out, /I Feed: reconnected\n/)
+  assert.equal(none.error.code, 'ASSERTION_FAILED')
+  assert.deepEqual(none.error.data, { kind: 'not-found', grep: 'never', ms: 1500 })
+  assert.deepEqual([wrong.error.code, lonely.error.code], ['USAGE', 'USAGE'])
+  const saved = transcript(cwd, id).find(({ logs }) => logs?.grep === 'Store|Feed')?.logs
+  assert.equal(saved?.lines, 2)
+  assert.equal(readFileSync(saved!.saved, 'utf8').split('\n').filter(Boolean).length, 2)
+})
+
 test("a failure of turtle's own is no DEVICE_NOT_READY: it is thrown as it is, and the transcript has no code for it", async () => {
   const { cwd, on, id } = await opened()
   on.state.broken = (driver) => {
