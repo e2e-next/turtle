@@ -248,9 +248,10 @@ interface OnScenario {
 /** The scenarios the session's network was on, in order: the one it opened on, none being null,
  *  then each scenario call's (iter-2) */
 function scenariosOf(session: Session, lines: readonly Line[]): OnScenario[] {
+  // One tunnel refused after the rules went back left the session on none (review 10)
   const calls = lines.flatMap((line, index) =>
-    line.op === 'scenario' && line.ok && line.scenario
-      ? [{ file: line.scenario.file, at: index + 1 }]
+    line.op === 'scenario' && line.scenario && (line.ok || line.scenario.off)
+      ? [{ file: line.scenario.off ? null : line.scenario.file, at: index + 1 }]
       : [],
   )
   // A session.json from before iter-2 has no initial: it never changed its scenario

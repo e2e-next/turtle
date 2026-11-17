@@ -2579,6 +2579,38 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
   assert.doesNotMatch(report, /预期行为 2 的窗口里/)
 })
 
+test("a scenario tunnel refuses after the session's rules went back says so, and leaves the session on none, which the report shows (review)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, TWO_SCENARIOS)
+  write(cwd, {
+    'scenarios/bad.scenario.json': JSON.stringify({
+      mocks: [{ key: ITEMS, mode: 'no-such-mode' }],
+    }),
+    'intents/APP-X-I01.md': ['---', 'id: APP-X-I01', '---', '## 预期行为', '1. 一', ''].join('\n'),
+  })
+  const on = phone()
+  const { data } = await json(
+    cwd,
+    on,
+    ...['session', 'open', '--intent', 'intents/APP-X-I01.md'],
+    ...['--scenario', 'scenarios/a.scenario.json'],
+  )
+  const id = data.sessionId as string
+
+  const refused = await json(cwd, on, 'scenario', 'scenarios/bad.scenario.json')
+  await json(cwd, on, 'verdict', '1', 'unchecked', 'no scenario')
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.equal(refused.ok, false)
+  assert.match(refused.error.message, /it is on no scenario now$/)
+  assert.equal(sessionFile(cwd, id).network?.scenario, null)
+  assert.match(report, /- 场景：`scenarios\/a\.scenario\.json`（命令行给的）；#2 起 无\n/)
+})
+
 /** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */
 async function requestsSession() {
   const cwd = project({ adminUrl: tunnel.adminUrl })

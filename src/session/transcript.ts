@@ -68,8 +68,10 @@ export interface Line {
   log?: string
   /** An interrupts call's: the entry of the registry it turned off, or on again (iter-2) */
   registry?: { action: 'off' | 'on'; name: string }
-  /** A scenario call's: the file the session's network is on from it, and the rules it set (iter-2) */
-  scenario?: { file: string; rules: string[] }
+  /** A scenario call's: the file the session's network is on from it, and the rules it set; `off`
+   *  when tunnel refused the file after the session's rules went back, which left it on none
+   *  (iter-2) */
+  scenario?: { file: string; rules: string[]; off?: true }
   /** A note's (iter-2): what it says, redacted, and the copy of the file it brought in. One with a
    *  behavior or a finding is a remark on it, in no behavior's evidence */
   note?: { text: string; file?: string; behavior?: number; finding?: number }

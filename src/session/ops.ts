@@ -1687,7 +1687,23 @@ export function scenario({ sessionId, file }: ScenarioParams, deps: Deps): Promi
       const between = now.network && { ...now.network, scenario: null, faults: {} }
       saveSession(deps.cwd, { ...now, network: between })
       const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
-      const rules = await net.apply(file)
+      let rules: string[]
+      try {
+        rules = await net.apply(file)
+      } catch (error) {
+        // The rules went back already: the session is on no scenario now, which the report shows
+        // and the failure says (review 10)
+        more.scenario = { file, rules: [], off: true }
+        if (!(error instanceof TurtleError)) throw error
+        throw new TurtleError(
+          error.code,
+          `${error.message}; the rules the session changed are back as they were before it, and it is on no scenario now`,
+          {
+            hint: `turtle scenario <file> -s ${session.id} puts it on one again`,
+            data: error.data,
+          },
+        )
+      }
       // What a rule was before the session stays the one close puts back
       for (const [key, before] of Object.entries(net.touched)) {
         if (!Object.hasOwn(touched, key)) touched[key] = before
