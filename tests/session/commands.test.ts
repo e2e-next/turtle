@@ -1218,6 +1218,23 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
     code: "await screen.getByTestId('tab_three').tap()",
   })
   assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Tab two')
+
+  // An executor's act is cached by its ref's locator, which --id and --text have none of
+  const executor = openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+  const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', '--id', 'tab_three')
+  assert.equal(refused.error.code, 'USAGE')
+  assert.match(refused.error.message, /acts on refs/)
 })
 
 test('act echoes each action as the case writes it', async () => {

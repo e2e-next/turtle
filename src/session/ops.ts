@@ -978,8 +978,13 @@ async function acting(
     if (action === 'launch') {
       throw usage("an executor's session does not launch the App: the case does that")
     }
-    const target = suggestion?.code ?? (id === undefined ? (byText ?? null) : `#${id}`)
-    const what = [action, target, text, direction, button, url]
+    // agent.act's replay cache rebuilds an action from its ref's locator alone (iter-2)
+    if (id !== undefined || byText !== undefined) {
+      throw usage(
+        "an executor's session acts on refs, which its replay cache keeps: no --id or --text",
+      )
+    }
+    const what = [action, suggestion?.code ?? null, text, direction, button, url]
     guard(deps.cwd, session, JSON.stringify(what))
   }
   const { screen, app, hook } = await device()
