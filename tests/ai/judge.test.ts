@@ -181,15 +181,23 @@ test('the judge gets the prompt with the question, the step and where to write; 
 test('with a scope, the judge is shown that part of the screen alone; a scope that matches nothing fails the assertion', async () => {
   const { device } = await fakeDevice(PHOTO, PHOTO, PHOTO)
   const { screen } = wrap({ device })
+  const clips: unknown[] = []
   const input = task(
     answering({ verdict: 'fails', confidence: 0.8, reason: '是猫', evidence: [] }),
     {
       scope: screen.getByTestId('photo'),
+      screenshot: async (clip) => {
+        clips.push(clip)
+        return Buffer.from('png of the photo')
+      },
     },
   )
   const judged = await judge(input)
   const scene = JSON.parse(readFileSync(join(input.taskDir, 'scene.json'), 'utf8')) as Scene
   assert.equal(scene.tree, toText([PHOTO[0]!.children[1]!]))
+  // Its screenshot is of that part alone too (iter-2)
+  assert.deepEqual(clips, [PHOTO[0]!.children[1]!.bounds])
+  assert.equal(readFileSync(join(input.taskDir, 'screenshot.png'), 'utf8'), 'png of the photo')
 
   const error = aiFailure(judged)
   assert.equal(error.code, 'AI_ASSERTION_FAILED')

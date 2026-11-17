@@ -12,7 +12,7 @@ import type { JudgeConfig } from '../config.ts'
 import type { Exchange, Scene, Verdict } from '../contracts.ts'
 import { literal } from '../engine/mobilewright.ts'
 import { outline, toText } from '../engine/tree.ts'
-import type { Locator, ViewNode } from '../engine/types.ts'
+import type { Bounds, Locator, ViewNode } from '../engine/types.ts'
 import { TurtleError } from '../errors.ts'
 import { type Redaction, redaction } from '../redact.ts'
 import { runCommand } from './command.ts'
@@ -48,7 +48,8 @@ export interface JudgeInput {
   exchanges?: () => Promise<Exchange[]>
   logs?: () => Promise<string>
   redactor?: () => Promise<Redaction>
-  screenshot: () => Promise<Buffer>
+  /** The screen, or the part of it `clip` bounds: a scope's (iter-2) */
+  screenshot: (clip?: Bounds) => Promise<Buffer>
   /** For tests: how long the screen has to stay as it is, and how long to wait for that */
   settle?: { quietMs: number; maxMs: number }
 }
@@ -160,6 +161,8 @@ export async function judge(input: JudgeInput): Promise<Judged> {
   const { config, taskDir, question, where } = input
   const tree = await settled(input.read, input.settle)
   let shown = tree
+  // The screenshot of a scope is of its part alone, as its tree is (iter-2)
+  let clip: Bounds | undefined
   if (input.scope !== undefined) {
     const nodes = await input.scope.nodes()
     const node = nodes.find(({ isVisible }) => isVisible) ?? nodes[0]
@@ -171,12 +174,13 @@ export async function judge(input: JudgeInput): Promise<Judged> {
       )
     }
     shown = [node]
+    if (node.bounds.width > 0 && node.bounds.height > 0) clip = node.bounds
   }
   const [exchanges, logs, redact, shot] = await Promise.all([
     input.exchanges?.().catch(() => undefined),
     input.logs?.().catch(() => undefined),
     input.redactor?.().catch(() => undefined),
-    input.screenshot(),
+    input.screenshot(clip),
   ])
   const scene: Scene = {
     case: { id: where?.case ?? '', title: where?.title ?? '' },

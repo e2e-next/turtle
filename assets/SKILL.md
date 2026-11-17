@@ -431,7 +431,8 @@ npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> 
     more than one request reads the newest, and says which seqs it matched: to check another, give
     its seq in place of the key (status 7676 200), which only this session knows
 npx turtle expect [-s S] --ai <question> [--scope eN]  the judge's verdict on the screen now, or on the part of it
-                                                    the ref holds, as expect.ai(q, { scope }) in a case
+                                                    the ref holds, its tree and its screenshot, as expect.ai(q,
+                                                    { scope }) in a case
 npx turtle requests [-s S] [--key K] [--all]         the requests the App sent since the last verdict or finding,
                                                     or since the session opened: seq, the time tunnel logged it at,
                                                     request, status, rule, and unmatched for one tunnel had no rule

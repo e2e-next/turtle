@@ -1144,7 +1144,7 @@ async function expectAi(
     taskDir,
     question,
     read: () => screen.viewTree(),
-    screenshot: () => screen.screenshot(),
+    screenshot: (clip) => screen.screenshot(clip && { clip }),
     ...(scoped && { scope: scoped }),
   })
   if (judged.verdict !== 'holds') throw aiFailure(judged)

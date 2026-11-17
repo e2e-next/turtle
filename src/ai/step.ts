@@ -132,7 +132,7 @@ export async function expectAi(question?: string, opts: { scope?: Locator } = {}
       exchanges: step.sources.net,
       logs: () => step.sources.logs(step.startedAt),
       redactor: step.sources.redactor,
-      screenshot: () => step.screen.screenshot(),
+      screenshot: (clip) => step.screen.screenshot(clip && { clip }),
     })
     const ms = performance.now() - at
     recordCall(step.runDir, {
