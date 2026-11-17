@@ -276,6 +276,49 @@ function overall(given: readonly Try[]): string {
   ].join('，')
 }
 
+/** The errors of the App's log and the requests tunnel could not answer in a verdict's or a
+ *  finding's window, which it read as it was given (iter-2) */
+function windowOf(line: Line): string[] {
+  const { errors, unmatched } = line.window ?? {}
+  return [
+    ...(errors?.length
+      ? [
+          `- App 的报错：${errors
+            .map(({ tag, count, example }) => `${code(tag)} ×${count}（例：${cell(example)}）`)
+            .join('；')}`,
+        ]
+      : []),
+    ...(unmatched
+      ? [
+          `- tunnel 没有规则也没有录制、答了 404 的请求：${Object.entries(unmatched)
+            .map(([key, count]) => `${code(key)} ×${count}`)
+            .join('、')}`,
+        ]
+      : []),
+  ]
+}
+
+/** The reminders of a verdict's window: what the App said and tunnel could not answer while the
+ *  behavior was checked, which a check of it may not have seen */
+function windowWarnings(which: string, line: Line): string[] {
+  const { errors, unmatched } = line.window ?? {}
+  return [
+    ...(errors?.length
+      ? [
+          `${which} 的窗口里 App 打了 ${errors.reduce((sum, { count }) => sum + count, 0)} 条报错` +
+            `（${errors.map(({ tag, count }) => `${tag} ×${count}`).join('、')}）：看看和这条行为有没有关系`,
+        ]
+      : []),
+    ...(unmatched
+      ? [
+          `${which} 的窗口里有 tunnel 答不了的请求（${Object.entries(unmatched)
+            .map(([key, count]) => `${key} ×${count}`)
+            .join('、')}）：App 的表现可能受它们左右`,
+        ]
+      : []),
+  ]
+}
+
 /** acceptance.md of a session with an intent, or with findings: null for one with neither */
 export function acceptanceReport(
   session: Session,
@@ -395,7 +438,8 @@ export function acceptanceReport(
         if (cited.length > 0) {
           out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
         }
-        out.push('')
+        out.push(...windowOf(span.end!.line), '')
+        warnings.push(...windowWarnings(which, span.end!.line))
         const evidenceOf = [...span.calls, ...cited]
         if (result === 'holds' && !evidenceOf.some(passedCheck)) {
           warnings.push(`${which} 判了成立，但证据里没有一条通过的检查`)
@@ -434,6 +478,7 @@ export function acceptanceReport(
         `### F${index + 1}. ${span.end!.line.finding!.title}`,
         '',
         ...body(span, cwd),
+        ...windowOf(span.end!.line),
         '',
         ...remarksOn(lines, { finding: index + 1 }, cwd),
       )

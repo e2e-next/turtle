@@ -219,6 +219,7 @@ async function call(
     | 'scenario'
     | 'note'
     | 'logs'
+    | 'window'
   > = {},
   /** A closed session takes the call too: a note on one of its verdicts or findings (iter-2) */
   { closed = false }: { closed?: boolean } = {},
@@ -1556,8 +1557,13 @@ export type Result = (typeof RESULTS)[number]
 /** A behavior is verified at a time, and its evidence is what the session did since the verdict
  *  or finding before: the requests of the next one count from here, tunnel's log as it is now. A
  *  tunnel that does not answer leaves them where they were */
-async function nextBehavior(session: Session, deps: Deps): Promise<void> {
+async function nextBehavior(session: Session, deps: Deps): Promise<Line['window']> {
   const { network } = session
+  // What the window had that no check looked at, before the next one starts (iter-2)
+  const [errors, unmatched] = await Promise.all([
+    windowErrors(session, deps),
+    windowUnmatched(session, deps),
+  ])
   // The App's log of the next one starts now too (iter-2)
   const logFrom = Date.now()
   const since =
@@ -1569,6 +1575,69 @@ async function nextBehavior(session: Session, deps: Deps): Promise<void> {
     logFrom,
     network: now.network && { ...now.network, since: since ?? now.network.since },
   })
+  return errors || unmatched
+    ? { ...(errors && { errors }), ...(unmatched && { unmatched }) }
+    : undefined
+}
+
+/** A line of logcat's threadtime format at level E or F: its tag and what it says */
+const ERROR_LINE = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+\s+[EF]\s+(.*?)\s*: (.*)$/
+
+/** The most tags of errors a verdict keeps, and the most of an example's characters */
+const ERROR_TAGS = 5
+const EXAMPLE_CHARS = 160
+
+/** The App's errors in its log since the window started, by tag, the most first, each with how many
+ *  and the first, redacted: none with none, and none when the log cannot be read, which is no
+ *  failure of the verdict (iter-2) */
+async function windowErrors(
+  session: Session,
+  deps: Deps,
+): Promise<NonNullable<Line['window']>['errors']> {
+  const { serial } = session.device
+  if (serial === null || session.logSince === undefined) return undefined
+  try {
+    const now = findSession(deps.cwd, session.id, { closed: true })
+    const since = now.logFrom ?? session.logSince
+    const [log, redact] = await Promise.all([
+      appLog(deps.adb, serial, session.app.bundleId!, since, Number.POSITIVE_INFINITY),
+      logRedaction(session, deps.cwd),
+    ])
+    const tags = new Map<string, { tag: string; count: number; example: string }>()
+    for (const line of log.split('\n')) {
+      const [, tag, said] = ERROR_LINE.exec(line.trim()) ?? []
+      if (tag === undefined) continue
+      const known = tags.get(tag)
+      if (known) known.count += 1
+      else tags.set(tag, { tag, count: 1, example: redact.text(said!).slice(0, EXAMPLE_CHARS) })
+    }
+    const errors = [...tags.values()].sort((a, b) => b.count - a.count).slice(0, ERROR_TAGS)
+    return errors.length === 0 ? undefined : errors
+  } catch {
+    return undefined
+  }
+}
+
+/** The requests of the window tunnel had no rule and no recording for, by their key, which a run's
+ *  matcher would call UNMATCHED_REQUEST: none with none, or no tunnel (iter-2) */
+async function windowUnmatched(
+  session: Session,
+  deps: Deps,
+): Promise<NonNullable<Line['window']>['unmatched']> {
+  const { network } = session
+  if (network === null) return undefined
+  try {
+    const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+    const rows = await net.log({ since: network.since ?? 0, unmatched: true })
+    const keys: Record<string, number> = {}
+    for (const { method, host, path } of rows) {
+      const key = `${method}:${host}${(path ?? '').split('?')[0]}`
+      keys[key] = (keys[key] ?? 0) + 1
+    }
+    return rows.length === 0 ? undefined : keys
+  } catch {
+    return undefined
+  }
 }
 
 export interface VerdictParams {
@@ -1607,7 +1676,7 @@ function citeOf(given: string | number[] | undefined, lines: number): number[] |
  *  reaches no device: `session report` shows it with the calls since the verdict or finding before,
  *  its evidence (intent-acceptance) */
 export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Promise<Output> {
-  const more: Pick<Line, 'verdict'> = {}
+  const more: Pick<Line, 'verdict' | 'window'> = {}
   return call(
     deps,
     sessionId,
@@ -1666,7 +1735,7 @@ export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Prom
         ...(amend && { amend: true as const }),
         ...(part !== undefined && { uncheckedPart: part }),
       }
-      await nextBehavior(session, deps)
+      more.window = await nextBehavior(session, deps)
       const tries = lines.filter((line) => line.ok && line.verdict?.n === n && !line.verdict.amend)
       const which = again
         ? ` (try ${tries.length + 1})`
@@ -1688,7 +1757,7 @@ export function finding(
   { sessionId, title }: { sessionId?: string; title?: string },
   deps: Deps,
 ): Promise<Output> {
-  const more: Pick<Line, 'finding'> = {}
+  const more: Pick<Line, 'finding' | 'window'> = {}
   return call(
     deps,
     sessionId,
@@ -1698,7 +1767,7 @@ export function finding(
       const text = title?.trim() ?? ''
       if (text === '') throw usage('finding takes a title: what was found')
       more.finding = { title: text }
-      await nextBehavior(session, deps)
+      more.window = await nextBehavior(session, deps)
       return { data: { title: text }, text: `finding: ${text}\n` }
     },
     more,

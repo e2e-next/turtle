@@ -2331,6 +2331,86 @@ test("turtle scenario puts the session on another scenario mid-session: the rule
   )
 })
 
+test("a verdict, or a finding, keeps what its window had that no check looked at: the App's errors by tag, the most first, an example of each redacted, and the requests tunnel had no rule and no recording for, by key; the report lists them under the behavior and in its reminders; a log that cannot be read leaves the verdict as it is (iter-2)", async (t) => {
+  // Under replay, as an App's tunnel runs: a request with no rule and no recording is unmatched
+  const { default_mode } = await tunnel.getConfig()
+  await tunnel.setConfig({ default_mode: 'replay' })
+  t.after(() => tunnel.setConfig({ default_mode }))
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, {
+    'intents/APP-X-I01.md': [
+      '---',
+      'id: APP-X-I01',
+      '---',
+      '## 预期行为',
+      '1. 一',
+      '2. 二',
+      '',
+    ].join('\n'),
+  })
+  const on = phone()
+  const LOG = [
+    '11-17 10:00:01.000 10123 10200 E Store   : insert failed: Bearer s3cr3t-t0ken-value',
+    '11-17 10:00:02.000 10123 10200 W Feed    : slow',
+    '11-17 10:00:03.000 10123 10200 E Store   : insert failed again',
+    '11-17 10:00:04.000 10123 10200 F Net     : socket closed',
+  ].join('\n')
+  let broken = false
+  const logged: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes(' logcat ')) {
+          if (broken) throw new Error('adb: device offline')
+          return Buffer.from(LOG)
+        }
+        if (line.includes('pm list packages')) return Buffer.from(`package:${PKG} uid:10123\n`)
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${Date.now() / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+  const { data } = await json(cwd, logged, 'session', 'open', '--intent', 'intents/APP-X-I01.md')
+  const id = data.sessionId as string
+  await send('GET', '/nothing')
+  await send('GET', '/nothing?page=2')
+  await send('GET', '/else')
+
+  await json(cwd, logged, 'verdict', '1', 'holds', 'it shows')
+  broken = true
+  const second = await json(cwd, logged, 'verdict', '2', 'holds', 'it shows too')
+  await turtle(cwd, logged, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, logged, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  const { window } = transcript(cwd, id).find(({ verdict }) => verdict?.n === 1)!
+  assert.deepEqual(window, {
+    errors: [
+      { tag: 'Store', count: 2, example: 'insert failed: Bearer [REDACTED]' },
+      { tag: 'Net', count: 1, example: 'socket closed' },
+    ],
+    unmatched: { 'GET:api.example.test/nothing': 2, 'GET:api.example.test/else': 1 },
+  })
+  assert.equal(second.code, 0)
+  assert.equal(transcript(cwd, id).find(({ verdict }) => verdict?.n === 2)?.window, undefined)
+  assert.match(
+    report,
+    /- App 的报错：`Store` ×2（例：insert failed: Bearer \[REDACTED\]）；`Net` ×1（例：socket closed）\n- tunnel 没有规则也没有录制、答了 404 的请求：`GET:api\.example\.test\/nothing` ×2、`GET:api\.example\.test\/else` ×1\n/,
+  )
+  assert.match(
+    report,
+    /- 预期行为 1 的窗口里 App 打了 3 条报错（Store ×2、Net ×1）：看看和这条行为有没有关系/,
+  )
+  assert.match(
+    report,
+    /- 预期行为 1 的窗口里有 tunnel 答不了的请求（GET:api\.example\.test\/nothing ×2、GET:api\.example\.test\/else ×1）/,
+  )
+})
+
 /** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */
 async function requestsSession() {
   const cwd = project({ adminUrl: tunnel.adminUrl })

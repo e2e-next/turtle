@@ -73,6 +73,13 @@ export interface Line {
   /** A logs call's (iter-2): where the lines it printed went, how many, and what it grepped for and
    *  how long it waited for one, if it did */
   logs?: { saved: string; lines: number; grep?: string; waited?: number }
+  /** A verdict's or a finding's (iter-2): what its window had that no check looked at, read as it
+   *  was given: the App's errors in its log, E and F lines by their tag, with how many and the
+   *  first, redacted; and the requests tunnel had no rule and no recording for, by their key */
+  window?: {
+    errors?: { tag: string; count: number; example: string }[]
+    unmatched?: Record<string, number>
+  }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -126,6 +133,7 @@ export function appendLine(cwd: string, line: Line): void {
     scenario,
     note,
     logs,
+    window,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -153,6 +161,7 @@ export function appendLine(cwd: string, line: Line): void {
     scenario,
     note,
     logs,
+    window,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }
