@@ -14,7 +14,7 @@ import {
   type Adb,
   adb as realAdb,
   checkLocale,
-  deviceLocale,
+  languageOf,
   onlineSerials,
   serialOf,
 } from './engine/android.ts'
@@ -225,8 +225,15 @@ async function app(adb: Adb, serial: string, { name, use }: Project): Promise<Fo
 
 /** The device's language is the one the project's cases are written in. One turtle cannot read
  *  stops nothing: a person can see it */
-async function language(adb: Adb, serial: string, name: string, locale: string): Promise<Found> {
-  const device = await deviceLocale(adb, serial)
+async function language(
+  adb: Adb,
+  serial: string,
+  name: string,
+  locale: string,
+  pkg: string | undefined,
+): Promise<Found> {
+  // The App's own language, where it has one, which it shows rather than the device's (iter-3)
+  const { tag: device, of } = await languageOf(adb, serial, pkg)
   if (device === '') {
     return degraded(
       `${name}: turtle could not read ${serial}'s language: persist.sys.locale and ` +
@@ -235,8 +242,12 @@ async function language(adb: Adb, serial: string, name: string, locale: string):
         'checking it',
     )
   }
-  checkLocale(name, serial, locale, device)
-  return ok(`${name}: its cases are written for ${locale}, and ${serial}'s language is ${device}`)
+  checkLocale(name, serial, locale, device, of === 'app' ? pkg : undefined)
+  return ok(
+    of === 'app'
+      ? `${name}: its cases are written for ${locale}, and ${pkg} on ${serial} has ${device}, a language of its own`
+      : `${name}: its cases are written for ${locale}, and ${serial}'s language is ${device}`,
+  )
 }
 
 const STOP = "stop it, then check again: turtle stops no other tool's process"
@@ -447,7 +458,11 @@ export async function doctor(
     if (online !== undefined) checks.push(await check('app', () => app(adb, online, project)))
     const locale = config?.metadata.turtle.projects[project.name]?.locale
     if (online !== undefined && locale !== undefined) {
-      checks.push(await check('locale', () => language(adb, online, project.name, locale)))
+      checks.push(
+        await check('locale', () =>
+          language(adb, online, project.name, locale, project.use.bundleId),
+        ),
+      )
     }
     if (online !== undefined) {
       checks.push(await check('animations', () => animations(adb, online, cwd)))
@@ -574,8 +589,13 @@ export async function assertDevicesReady(
     if (locale === undefined) continue
     // Here as well: adb that fails leaves the run to say so. A language turtle cannot read, which
     // doctor says, stops nothing either
-    const device = await deviceLocale(adb, serial).catch(() => '')
-    if (device !== '') checkLocale(each.name, serial, locale, device)
+    const { bundleId } = each.use
+    const { tag: device, of } = await languageOf(adb, serial, bundleId).catch(() => ({
+      tag: '',
+      of: 'system' as const,
+    }))
+    if (device !== '')
+      checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
   }
   return serials
 }

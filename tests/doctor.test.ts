@@ -341,6 +341,32 @@ test('without its device online, doctor still runs: the device is blocked, and t
   assert.match(row(examined, 'device').detail, /no device of project android-emu is online/)
 })
 
+test("the project's locale is checked against the App's own language where it has one, and the line says so (iter-3)", async () => {
+  const appLanguage = (tags: string) =>
+    adbOf({
+      [`-s ${SERIAL} shell getprop persist.sys.locale`]: 'zh-Hans-CN\n',
+      [`-s ${SERIAL} shell cmd locale get-app-locales com.example.app`]: `Locales for com.example.app for user 0 are [${tags}]\n`,
+    })
+
+  const en = await examine(deps(project(undefined, 'en'), { adb: appLanguage('en-US') }))
+  const fr = await examine(deps(project(undefined, 'en'), { adb: appLanguage('fr-FR') }))
+
+  assert.equal(row(en, 'locale').status, 'ok')
+  assert.equal(
+    row(en, 'locale').detail,
+    `android-emu: its cases are written for en, and com.example.app on ${SERIAL} has en-US, a language of its own`,
+  )
+  assert.equal(row(fr, 'locale').status, 'blocked')
+  assert.match(
+    row(fr, 'locale').detail,
+    /com\.example\.app on emulator-5554 has a language of its own, fr-FR$/,
+  )
+  assert.match(
+    row(fr, 'locale').fix ?? '',
+    /^turtle does not change a language: set the App's language/,
+  )
+})
+
 test("the project's App not on its device is blocked, DEVICE_NOT_READY: a bundleId to change, or an App to install", async () => {
   const listing = `-s ${SERIAL} shell pm list packages com.example.app`
   // pm lists each package with the App's id in its own: the App's tests as well

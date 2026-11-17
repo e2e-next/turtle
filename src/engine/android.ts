@@ -140,6 +140,37 @@ export async function deviceLocale(adb: Adb, serial: string): Promise<string> {
   return (await prop('persist.sys.locale')) || prop('ro.product.locale')
 }
 
+/** The language the App has of its own, which Android 13 and on let it have apart from the
+ *  device's (iter-3): `cmd locale get-app-locales` lists it. '' when it has none, or the device
+ *  cannot say, below Android 13 say */
+export async function appLocale(adb: Adb, serial: string, pkg: string): Promise<string> {
+  try {
+    const said = String(
+      await adb(['-s', serial, 'shell', 'cmd', 'locale', 'get-app-locales', pkg]),
+    ).trim()
+    const listed = /are \[([^\]]*)\]/.exec(said)?.[1] ?? ''
+    return (
+      listed
+        .split(',')
+        .map((tag) => tag.trim())
+        .find((tag) => tag !== '') ?? ''
+    )
+  } catch {
+    return ''
+  }
+}
+
+/** The language the App shows, and whose it is: its own, else the device's (iter-3) */
+export async function languageOf(
+  adb: Adb,
+  serial: string,
+  pkg: string | undefined,
+): Promise<{ tag: string; of: 'app' | 'system' }> {
+  const own = pkg === undefined ? '' : await appLocale(adb, serial, pkg)
+  if (own !== '') return { tag: own, of: 'app' }
+  return { tag: await deviceLocale(adb, serial), of: 'system' }
+}
+
 /** A tag as its language, its script, the four letters after the language where it names one, and
  *  the rest, case aside, a _ taken for a -, as Java's Locale writes en_US */
 function parseTag(tag: string): { language: string; script?: string; rest: string[] } {
@@ -153,7 +184,14 @@ function parseTag(tag: string): { language: string; script?: string; rest: strin
  *  en-GB; and the same script where both name one: a device set to Chinese may say zh-Hans-CN where
  *  the project says zh-CN, and zh-Hant is not zh-Hans. A device in another is DEVICE_NOT_READY,
  *  which says both: the text the cases assert would match nothing on it */
-export function checkLocale(project: string, serial: string, locale: string, device: string): void {
+export function checkLocale(
+  project: string,
+  serial: string,
+  locale: string,
+  device: string,
+  /** The App's package, when the language is the App's own rather than the device's (iter-3) */
+  app?: string,
+): void {
   const want = parseTag(locale)
   const have = parseTag(device)
   const scripts =
@@ -164,6 +202,20 @@ export function checkLocale(project: string, serial: string, locale: string, dev
     want.rest.every((subtag, i) => subtag === have.rest[i])
   ) {
     return
+  }
+  if (app !== undefined) {
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `the cases of ${project} are written for ${locale}, and ${app} on ${serial} has a language of its own, ${device}`,
+      {
+        hint:
+          `turtle does not change a language: set the App's language on ${serial} to ${locale}, ` +
+          "in the system's settings of the App, or run the cases written for " +
+          `${device}; if the cases of ${project} are written for ${device}, set its locale in ` +
+          `turtle.config.ts to ${device}`,
+        data: { project, serial, locale, deviceLocale: device, of: 'app' },
+      },
+    )
   }
   throw new TurtleError(
     'DEVICE_NOT_READY',

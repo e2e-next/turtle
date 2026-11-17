@@ -11,8 +11,10 @@ import {
   type Adb,
   appLog,
   checkLocale,
+  appLocale,
   deviceLocale,
   deviceTime,
+  languageOf,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -510,4 +512,45 @@ test("deviceTime reads the device's time zone, its 12 or 24 hours and how far it
   // Ahead of this machine: behind by a negative number
   assert.ok(Math.abs(time!.behindMs! + 2_000) < 300)
   assert.equal(await deviceTime(silent.adb, 'emulator-5554'), null)
+})
+
+test("appLocale and languageOf: the App's own language, the first it lists, over the device's; none, or a device that cannot say, is the device's (iter-3)", async () => {
+  const listing = (said: string | Error) =>
+    fakeAdb({
+      '-s emulator-5554 shell cmd locale get-app-locales com.example.app': said,
+      '-s emulator-5554 shell getprop persist.sys.locale': 'zh-Hans-CN\n',
+    }).adb
+
+  assert.equal(
+    await appLocale(
+      listing('Locales for com.example.app for user 0 are [en-US,fr-FR]\n'),
+      'emulator-5554',
+      'com.example.app',
+    ),
+    'en-US',
+  )
+  assert.equal(
+    await appLocale(
+      listing('Locales for com.example.app for user 0 are []\n'),
+      'emulator-5554',
+      'com.example.app',
+    ),
+    '',
+  )
+  assert.deepEqual(
+    await languageOf(
+      listing('Locales for com.example.app for user 0 are [en-US]\n'),
+      'emulator-5554',
+      'com.example.app',
+    ),
+    { tag: 'en-US', of: 'app' },
+  )
+  assert.deepEqual(
+    await languageOf(
+      listing(new Error('Unknown command: get-app-locales')),
+      'emulator-5554',
+      'com.example.app',
+    ),
+    { tag: 'zh-Hans-CN', of: 'system' },
+  )
 })

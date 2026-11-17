@@ -16,7 +16,7 @@ import {
   appIdentity,
   appLog,
   checkLocale,
-  deviceLocale,
+  languageOf,
   type DeviceTime,
   deviceTime,
   serialOf,
@@ -567,9 +567,18 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // and the screen disagree at its first step
     const { locale } = turtle.projects[project.name] ?? {}
     if (serial !== null && locale !== undefined) {
-      const language = await deviceLocale(deps.adb, serial)
+      // The App's own language, where it has one (iter-3)
+      const { tag: language, of } = await languageOf(deps.adb, serial, project.use.bundleId)
       // One turtle cannot read stops nothing: doctor says so
-      if (language !== '') checkLocale(project.name, serial, locale, language)
+      if (language !== '') {
+        checkLocale(
+          project.name,
+          serial,
+          locale,
+          language,
+          of === 'app' ? project.use.bundleId : undefined,
+        )
+      }
     }
     await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
     // Before the App starts, as a run's fixture sets them: Android's alone so far

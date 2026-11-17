@@ -853,6 +853,46 @@ test("session open on a device in another language than the project's cases is D
   assert.equal(en.code, 0)
 })
 
+test("session open takes the App's own language, where it has one, over the device's: a device in zh-Hans-CN whose App shows en-US opens a project written for en, and an App of its own fr-FR stops it, said as the App's (iter-3)", async () => {
+  const withApp = (tags: string) => {
+    const on = phone()
+    const adb = on.deps.adb
+    return {
+      ...on,
+      deps: {
+        ...on.deps,
+        adb: async (args: readonly string[]) => {
+          const line = args.join(' ')
+          if (line.endsWith('getprop persist.sys.locale')) return Buffer.from('zh-Hans-CN\n')
+          if (line.endsWith(`cmd locale get-app-locales ${PKG}`)) {
+            return Buffer.from(`Locales for ${PKG} for user 0 are [${tags}]\n`)
+          }
+          return adb(args)
+        },
+      },
+    }
+  }
+
+  const english = await json(project(false, REGISTRY, 'en'), withApp('en-US'), 'session', 'open')
+  const french = await json(
+    project(false, REGISTRY, 'en'),
+    withApp('fr-FR,en-US'),
+    'session',
+    'open',
+  )
+  const none = await json(project(false, REGISTRY, 'en'), withApp(''), 'session', 'open')
+
+  assert.equal(english.code, 0)
+  assert.equal(french.error.code, 'DEVICE_NOT_READY')
+  assert.equal(
+    french.error.message,
+    `the cases of android-emu are written for en, and ${PKG} on emulator-5554 has a language of its own, fr-FR`,
+  )
+  assert.equal(french.error.data.of, 'app')
+  // No language of its own: the device's, zh-Hans-CN, as ever
+  assert.match(none.error.message, /emulator-5554's language is zh-Hans-CN$/)
+})
+
 test('session open on a device whose language turtle cannot read, neither property set, opens the session: doctor says so', async () => {
   const cwd = project(false, REGISTRY, 'zh')
   const on = phone()
