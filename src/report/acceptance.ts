@@ -106,7 +106,39 @@ function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
 }
 
 /** One call as a line of evidence */
-function evidence({ no, line }: Numbered, cwd: string, lines: readonly Line[]): string {
+/** A call's time, HH:MM:SS by this machine's clock, in its time zone (iter-2) */
+function timeOf(ts: string): string {
+  const at = new Date(ts)
+  return Number.isNaN(at.getTime()) ? '' : at.toTimeString().slice(0, 8)
+}
+
+/** This machine's time zone as the report's times are in, UTC+08:00 say */
+function zoneOf(ts: string): string {
+  const minutes = -new Date(ts).getTimezoneOffset()
+  const sign = minutes < 0 ? '-' : '+'
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
+  return `UTC${sign}${pad(Math.abs(minutes) / 60)}:${pad(Math.abs(minutes) % 60)}`
+}
+
+/** The seqs of requests a call listed or read: a long list as how many and their range (iter-2) */
+function seqsSaid(seqs: readonly number[]): string {
+  if (seqs.length <= 10) return `seq ${seqs.join('、')}`
+  return `${seqs.length} 条，seq ${Math.min(...seqs)}–${Math.max(...seqs)}`
+}
+
+/** One call as a line of evidence: its number, its time, what it did, and the dialogs the registry
+ *  closed during it (iter-2) */
+function evidence(call: Numbered, cwd: string, lines: readonly Line[]): string {
+  const { no, line } = call
+  const closed = line.interrupts?.length
+    ? `；登记表关掉了 ${line.interrupts.map((name) => code(name)).join('、')}`
+    : ''
+  const said = evidenceOf(call, cwd, lines)
+  const time = timeOf(line.ts)
+  return `- #${no} ${time === '' ? '' : `${time} `}${said.slice(`- #${no} `.length)}${closed}`
+}
+
+function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[]): string {
   const where = (path: string) => code(relative(cwd, path))
   const app =
     line.app === undefined
@@ -119,7 +151,7 @@ function evidence({ no, line }: Numbered, cwd: string, lines: readonly Line[]): 
     const parts = [
       `- #${no} ${line.expect ? code(line.expect.code) : code(`expect ${JSON.stringify(line.args)}`)}${line.ok ? '：通过' : mark}`,
     ]
-    if (line.expect?.seqs?.length) parts.push(`请求 seq ${line.expect.seqs.join('、')}`)
+    if (line.expect?.seqs?.length) parts.push(`请求 ${seqsSaid(line.expect.seqs)}`)
     if (line.expect?.taskDir) parts.push(`裁决 ${where(line.expect.taskDir)}`)
     return parts.join('；')
   }
@@ -147,7 +179,7 @@ function evidence({ no, line }: Numbered, cwd: string, lines: readonly Line[]): 
       return `- #${no} 请求 seq ${seqs.join('、')} 的 ${code(path)}：${where(saved)}${mark}`
     }
     if (saved !== undefined) return `- #${no} 请求 seq ${seqs.join('、')}：${where(saved)}${mark}`
-    return `- #${no} 列出请求：${seqs.length === 0 ? '没有' : `seq ${seqs.join('、')}`}${mark}`
+    return `- #${no} 列出请求：${seqs.length === 0 ? '没有' : seqsSaid(seqs)}${mark}`
   }
   if (line.op === 'fault' && line.fault) {
     const { key, kind, code: made } = line.fault
@@ -403,7 +435,7 @@ export function acceptanceReport(
     ...(existsSync(join(cwd, '.turtle', 'sessions', session.id, 'logs.txt'))
       ? [`- App 的日志：${code(`.turtle/sessions/${session.id}/logs.txt`)}`]
       : []),
-    `- 证据的编号是 ${code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))} 的行号`,
+    `- 证据的编号是 ${code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))} 的行号，时刻是本机时间（${zoneOf(session.startedAt)}）`,
     '',
   )
 
@@ -538,6 +570,21 @@ export function acceptanceReport(
     warnings.push(
       `#${index + 1} 的 key 匹配了 ${expect.matched.length} 条请求（seq ${expect.matched.join('、')}），` +
         `读的是最新的 seq ${expect.seqs?.join('、') ?? ''}：要验的是另一条，就用它的 seq 再查一次`,
+    )
+  }
+
+  // The dialogs the registry closed on the way, which no screenshot shows (iter-2)
+  const closedBy = new Map<string, number[]>()
+  for (const [index, line] of lines.entries()) {
+    for (const name of line.interrupts ?? []) {
+      closedBy.set(name, [...(closedBy.get(name) ?? []), index + 1])
+    }
+  }
+  if (closedBy.size > 0) {
+    warnings.push(
+      `登记表在会话里关掉了弹窗：${[...closedBy]
+        .map(([name, nos]) => `${code(name)}（${nos.map((no) => `#${no}`).join('、')}）`)
+        .join('、')}：它们出现在用户的路径上，被关掉的那一屏没有截图`,
     )
   }
 

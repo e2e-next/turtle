@@ -38,7 +38,8 @@ let ts = 0
 function line(op: string, more: Partial<Line> = {}, failed?: Line['code']): Line {
   ts += 1
   return {
-    ts: `2026-11-13T00:00:${String(ts).padStart(2, '0')}.000Z`,
+    // A second a line, as many as the tests write
+    ts: new Date(Date.UTC(2026, 10, 13, 0, 0, ts)).toISOString(),
     session: 'abc123',
     op,
     args: {},
@@ -89,14 +90,17 @@ test('each behavior has its verdict, its reason and its evidence, the calls sinc
   assert.match(report, /\| 3\. 资料填完后进入首页 \| \*\*没有结论\*\* \| {2}\|/)
   assert.match(
     report,
-    /## 1\. 号码格式不对时不能继续：成立\n\n理由：Next stays disabled\n\n- #2 observe：屏幕 `aaaaaaaaaaaa`；大纲 `\.turtle\/sessions\/abc123\/screens\/outline-aaaaaaaaaaaa\.txt`\n- #3 `await screen\.getByTestId\('phone'\)\.fill\('12'\)`\n- #4 `await expect\(screen\.getByTestId\('next'\)\)\.toBeDisabled\(\)`：通过\n- #5 截图 `\.turtle\/sessions\/abc123\/screenshot-1\.png`\n\n/,
+    /## 1\. 号码格式不对时不能继续：成立\n\n理由：Next stays disabled\n\n- #2 \d\d:\d\d:\d\d observe：屏幕 `aaaaaaaaaaaa`；大纲 `\.turtle\/sessions\/abc123\/screens\/outline-aaaaaaaaaaaa\.txt`\n- #3 \d\d:\d\d:\d\d `await screen\.getByTestId\('phone'\)\.fill\('12'\)`\n- #4 \d\d:\d\d:\d\d `await expect\(screen\.getByTestId\('next'\)\)\.toBeDisabled\(\)`：通过\n- #5 \d\d:\d\d:\d\d 截图 `\.turtle\/sessions\/abc123\/screenshot-1\.png`\n\n/,
   )
-  assert.match(report, /- #9 .*toHaveJson.*：通过；请求 seq 41/)
-  assert.match(report, /- #10 .*expect\.ai.*：通过；裁决 `\.turtle\/sessions\/abc123\/ai-1`/)
+  assert.match(report, /- #9 \d\d:\d\d:\d\d .*toHaveJson.*：通过；请求 seq 41/)
+  assert.match(
+    report,
+    /- #10 \d\d:\d\d:\d\d .*expect\.ai.*：通过；裁决 `\.turtle\/sessions\/abc123\/ai-1`/,
+  )
   // Every observe, by the screen it read: one an observe read before says which (iter-2)
   assert.match(
     report,
-    /- #7 observe：屏幕 `bbbbbbbbbbbb`；大纲 `[^`]+`\n- #8 observe：屏幕 `aaaaaaaaaaaa`（和 #2 相同）；大纲 `[^`]+outline-aaaaaaaaaaaa\.txt`\n/,
+    /- #7 \d\d:\d\d:\d\d observe：屏幕 `bbbbbbbbbbbb`；大纲 `[^`]+`\n- #8 \d\d:\d\d:\d\d observe：屏幕 `aaaaaaaaaaaa`（和 #2 相同）；大纲 `[^`]+outline-aaaaaaaaaaaa\.txt`\n/,
   )
   assert.doesNotMatch(report, /读屏/)
   assert.match(report, /## 提醒\n\n- 预期行为 3 没有结论\n$/)
@@ -125,7 +129,7 @@ test('turtle points out holds with no check that passed, and holds after a check
   )
   assert.doesNotMatch(report, /预期行为 3 判了/)
   assert.match(report, /- 入口：#5 `await app\.deeplink\('app:\/\/profile'\)`/)
-  assert.match(report, /- #4 .*toBeVisible\(\)`：失败（ASSERTION_FAILED）/)
+  assert.match(report, /- #4 \d\d:\d\d:\d\d .*toBeVisible\(\)`：失败（ASSERTION_FAILED）/)
 })
 
 test('a verdict given twice counts the last one, and says what came before it; calls after the last verdict are pointed out', () => {
@@ -190,7 +194,7 @@ test('a behavior tried again says each try, and comes to what they come to: a fa
   assert.match(report, /\| 3\. 资料填完后进入首页 \| 成立 \| home \|/)
   assert.match(
     report,
-    /## 1\. 号码格式不对时不能继续：不成立（偶发：3 次里 1 次）\n\n### 第 1 次：不成立\n\n理由：Ada stayed\n\n- #2 .*\n- #3 .*失败（ASSERTION_FAILED）\n\n### 第 2 次：成立\n\n理由：gone\n\n- #5 .*\n- #6 .*：通过\n/,
+    /## 1\. 号码格式不对时不能继续：不成立（偶发：3 次里 1 次）\n\n### 第 1 次：不成立\n\n理由：Ada stayed\n\n- #2 \d\d:\d\d:\d\d .*\n- #3 \d\d:\d\d:\d\d .*失败（ASSERTION_FAILED）\n\n### 第 2 次：成立\n\n理由：gone\n\n- #5 \d\d:\d\d:\d\d .*\n- #6 \d\d:\d\d:\d\d .*：通过\n/,
   )
   assert.match(report, /- 预期行为 1 偶发：3 次里 1 次不成立（#4）/)
   // The freeze is the first try's, and the second holds on its own
@@ -218,10 +222,41 @@ test('a verdict --amend corrects the last, taking on its evidence and saying wha
   )
   assert.match(
     report,
-    /## 1\. 号码格式不对时不能继续：成立，部分没查到\n\n理由：the time is right for 12-hour\n\n没查到的部分：the 24-hour format\n\n改过：原来是 不成立（#3，理由：the time is wrong）\n\n- #2 .*：通过\n/,
+    /## 1\. 号码格式不对时不能继续：成立，部分没查到\n\n理由：the time is right for 12-hour\n\n没查到的部分：the 24-hour format\n\n改过：原来是 不成立（#3，理由：the time is wrong）\n\n- #2 \d\d:\d\d:\d\d .*：通过\n/,
   )
   assert.match(report, /- 预期行为 1 有没查到的部分（#4）：the 24-hour format/)
   assert.doesNotMatch(report, /没有一条通过的检查/)
+})
+
+test("each line of evidence has its call's time, by this machine's clock as the head says; a long list of seqs is how many and their range; a dialog the registry closed is said after the call, and gathered in the reminders (iter-2)", () => {
+  const seqs = Array.from({ length: 30 }, (_, i) => 1000 + i)
+  const tap = act("await screen.getByText('Button B').tap()")
+  tap.interrupts = ['popup-a']
+  const lines = [
+    line('open'),
+    line('observe', { treeHash: 'cccccccccccc', interrupts: ['popup-a', 'rate-us'] }),
+    tap,
+    line('requests', { requests: { seqs } }),
+    line('requests', { requests: { seqs: [7, 8, 9] } }),
+    check("await expect(net.request('GET:/list_two')).toHaveStatus(200)", undefined, { seqs: [1029] }),
+    verdict(1, 'holds', 'gone'),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  const at = (index: number) => new Date(lines[index]!.ts).toTimeString().slice(0, 8)
+  assert.match(report, /的行号，时刻是本机时间（UTC[+-]\d\d:\d\d）\n/)
+  assert.ok(
+    report.includes(
+      `- #3 ${at(2)} \`await screen.getByText('Button B').tap()\`；登记表关掉了 \`popup-a\``,
+    ),
+  )
+  assert.ok(report.includes(`- #4 ${at(3)} 列出请求：30 条，seq 1000–1029\n`))
+  assert.ok(report.includes(`- #5 ${at(4)} 列出请求：seq 7、8、9\n`))
+  assert.match(
+    report,
+    /- 登记表在会话里关掉了弹窗：`popup-a`（#2、#3）、`rate-us`（#2）：它们出现在用户的路径上，被关掉的那一屏没有截图/,
+  )
 })
 
 test('findings come under their own heading with their evidence; a session with neither an intent nor a finding has no report', () => {
@@ -237,7 +272,7 @@ test('findings come under their own heading with their evidence; a session with 
   assert.match(report, /^# 验收：会话 abc123\n/)
   assert.match(
     report,
-    /## 发现\n\n### F1\. the badge stays after the chat is read\n\n- #2 `await screen\.getByText\('Tab Three'\)\.tap\(\)`\n/,
+    /## 发现\n\n### F1\. the badge stays after the chat is read\n\n- #2 \d\d:\d\d:\d\d `await screen\.getByText\('Tab Three'\)\.tap\(\)`\n/,
   )
   assert.equal(acceptanceReport(plain, [line('open'), act('await x')], CWD), null)
 })
@@ -304,7 +339,10 @@ test("a behavior whose evidence had the system's dialog for the App frozen or cr
 
   const report = acceptanceReport(SESSION, lines, CWD)!
 
-  assert.match(report, /- #3 observe；截图 `s\.png`；屏幕上是系统报 App 无响应的弹窗/)
+  assert.match(
+    report,
+    /- #3 \d\d:\d\d:\d\d observe；截图 `s\.png`；屏幕上是系统报 App 无响应的弹窗/,
+  )
   assert.match(report, /#4 .*：失败（APP_NOT_RESPONDING）；屏幕上是系统报 App 无响应的弹窗/)
   assert.match(
     report,
@@ -331,7 +369,7 @@ test("a verdict's cited calls are listed under it, and count as its evidence: ho
 
   assert.match(
     report,
-    /## 3\. 资料填完后进入首页：成立\n\n理由：its request\n\n- 没有调用\n- 引用：\n {2}- #3 `await expect\(net\.request\('POST:\/second_action'\)\)\.toHaveJson\(\{ source: 'list' \}\)`：通过\n/,
+    /## 3\. 资料填完后进入首页：成立\n\n理由：its request\n\n- 没有调用\n- 引用：\n {2}- #3 \d\d:\d\d:\d\d `await expect\(net\.request\('POST:\/second_action'\)\)\.toHaveJson\(\{ source: 'list' \}\)`：通过\n/,
   )
   assert.doesNotMatch(report, /预期行为 3 判了成立，但证据里没有一条通过的检查/)
   assert.match(

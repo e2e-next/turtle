@@ -1468,16 +1468,29 @@ export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Pr
         return { data: { exchange, saved }, text: `${lines.join('\n')}\n` }
       }
       const since = args.all ? (network.opened ?? 0) : (network.since ?? 0)
-      const rows = await net.log({ since, ...(args.key !== undefined && { key: args.key }) })
+      const filter = { since, ...(args.key !== undefined && { key: args.key }) }
+      const [rows, unmatched] = await Promise.all([
+        net.log(filter),
+        // What tunnel had no rule and no recording for, which a run would fail on (iter-2)
+        net.log({ ...filter, unmatched: true }).then(
+          (found) => new Set(found.map(({ seq }) => seq)),
+          () => new Set<number>(),
+        ),
+      ])
       more.requests = { seqs: rows.map(({ seq }) => seq) }
-      const first = rows[0]?.time === undefined ? NaN : Date.parse(rows[0].time)
-      const lines = rows.map(({ seq, time, method, host, path, status, matched_by, mode }) => {
-        const after =
-          time === undefined ? '' : `+${((Date.parse(time) - first) / 1000).toFixed(1)}s`
-        return [seq, after, `${method} ${host}${path}`, status ?? '-', matched_by ?? mode ?? '']
+      // The time tunnel logged each at, one clock for every listing of the session (iter-2)
+      const lines = rows.map(({ seq, time, method, host, path, status, matched_by, mode }) =>
+        [
+          seq,
+          time === undefined ? '-' : (/[T ](\d\d:\d\d:\d\d(?:\.\d+)?)/.exec(time)?.[1] ?? time),
+          `${method} ${host}${path}`,
+          status ?? '-',
+          matched_by ?? mode ?? '',
+          unmatched.has(seq) ? 'unmatched' : '',
+        ]
           .join('  ')
-          .trimEnd()
-      })
+          .trimEnd(),
+      )
       const from = args.all ? 'since the session opened' : 'since the last verdict or finding'
       return {
         data: { requests: rows },

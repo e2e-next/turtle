@@ -433,7 +433,9 @@ npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> 
 npx turtle expect [-s S] --ai <question> [--scope eN]  the judge's verdict on the screen now, or on the part of it
                                                     the ref holds, as expect.ai(q, { scope }) in a case
 npx turtle requests [-s S] [--key K] [--all]         the requests the App sent since the last verdict or finding,
-                                                    or since the session opened: seq, time, request, status, rule
+                                                    or since the session opened: seq, the time tunnel logged it at,
+                                                    request, status, rule, and unmatched for one tunnel had no rule
+                                                    and no recording for, which a run would fail on
 npx turtle requests [-s S] <seq> [--path a.b[0].c]   one of them with its response, redacted, saved in the session's
                                                     requests/, which the report links; --path prints that field of
                                                     the response's body, whole, where the body printed is cut short

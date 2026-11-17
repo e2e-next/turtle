@@ -1024,7 +1024,7 @@ test("turtle interrupts lists the registry's entries; off turns one off for the 
       { action: 'on', name: 'rate-us' },
     ],
   )
-  assert.match(report, /- #3 登记表的 `rate-us`：关掉，之后的调用不再处理它/)
+  assert.match(report, /- #3 \d\d:\d\d:\d\d 登记表的 `rate-us`：关掉，之后的调用不再处理它/)
 
   const executor = openExecutor(cwd, {
     project: 'android-emu',
@@ -2395,7 +2395,7 @@ test("turtle scenario puts the session on another scenario mid-session: the rule
   )
   assert.match(
     report,
-    /- #4 换场景 `scenarios\/b\.scenario\.json`：1 条规则，tunnel 的状态从头开始/,
+    /- #4 \d\d:\d\d:\d\d 换场景 `scenarios\/b\.scenario\.json`：1 条规则，tunnel 的状态从头开始/,
   )
 })
 
@@ -2560,7 +2560,8 @@ test("turtle requests lists the requests of the window the matchers read, or of 
       ['GET api.example.test/items?tab=all', '200'],
     ].map(([request, status]) => [request!.replace('?tab=all', ''), status]),
   )
-  assert.match(text.out, /^\d+  \+0\.0s  POST /)
+  // The time tunnel logged it at, the same clock for every listing (iter-2)
+  assert.match(text.out, /^\d+  \d\d:\d\d:\d\d(?:\.\d+)?  POST /)
   assert.equal(phoneOnly.data.requests.length, 1)
   assert.match(one.out, new RegExp(`^seq ${phoneSeq}  POST api.example.test/auth/phone  200`))
   assert.match(one.out, /^response body: \{"ok":true\}$/m)
@@ -2587,6 +2588,30 @@ test("turtle requests lists the requests of the window the matchers read, or of 
   const tokens = JSON.stringify((await json(cwd, on, 'requests', '--key', ITEMS)).data)
   assert.doesNotMatch(tokens, /SECRET123/)
   assert.match(tokens, /"tab":"all"/)
+})
+
+test('turtle requests marks the requests tunnel had no rule and no recording for, unmatched, as a run would fail on them (iter-2)', async (t) => {
+  const { default_mode } = await tunnel.getConfig()
+  await tunnel.setConfig({ default_mode: 'replay' })
+  t.after(() => tunnel.setConfig({ default_mode }))
+  const { cwd, on } = await requestsSession()
+  await send('GET', '/items')
+  await send('GET', '/nobody')
+
+  const listed = await turtle(cwd, on, 'requests')
+
+  const rows = listed.out
+    .trim()
+    .split('\n')
+    .slice(0, -0 || undefined)
+  assert.match(
+    rows.find((row) => row.includes('/items'))!,
+    /  200  GET:api\.example\.test\/items$/,
+  )
+  assert.match(
+    rows.find((row) => row.includes('/nobody'))!,
+    /  404  replay  unmatched$/,
+  )
 })
 
 test("requests <seq> --path prints that field of the response's body whole, redacted as the rest is: what lies past the first 2000 characters too; a path that goes nowhere says how far it went, and --path without a seq is USAGE (iter-2)", async () => {
@@ -2624,7 +2649,10 @@ test("requests <seq> --path prints that field of the response's body whole, reda
   assert.equal(nowhere.error.code, 'USAGE')
   assert.match(nowhere.error.message, /tabs\.0 has no hidden; it has id, picked/)
   assert.equal(noSeq.error.code, 'USAGE')
-  assert.match(report, new RegExp(`- #\\d+ 请求 seq ${seq} 的 \`tabs\\[0\\]\\.picked\`：`))
+  assert.match(
+    report,
+    new RegExp(`- #\\d+ \\d\\d:\\d\\d:\\d\\d 请求 seq ${seq} 的 \`tabs\\[0\\]\\.picked\`：`),
+  )
 })
 
 test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
@@ -2831,7 +2859,7 @@ test('turtle note records what came from outside the session in the window, a fi
   // In behavior 1's evidence, and the remarks under it and under F1
   assert.match(
     report,
-    /- #2 备注：the photo host answers 404 to curl（文件 `\.turtle\/sessions\/[0-9a-f]+\/notes\/\d+-curl\.txt`）/,
+    /- #2 \d\d:\d\d:\d\d 备注：the photo host answers 404 to curl（文件 `\.turtle\/sessions\/[0-9a-f]+\/notes\/\d+-curl\.txt`）/,
   )
   assert.match(report, /备注：\n- #\d+ a later session showed it on 1 of 5\n/)
   assert.match(
@@ -2947,7 +2975,7 @@ test('finding takes --reason, what was found at length under its title, and --ci
   })
   assert.match(
     report,
-    /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 .*tab_three.*tap\(\)/,
+    /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 \d\d:\d\d:\d\d .*tab_three.*tap\(\)/,
   )
   assert.doesNotMatch(report, /发现 F2 没有证据/)
 })
@@ -3169,9 +3197,12 @@ test('session report of a session that verified an intent writes acceptance.md f
   assert.match(report, /\| 1\. 号码格式不对时不能继续 \| 成立 \| the title is shown \|/)
   assert.match(
     report,
-    /- #3 `await expect\(screen\.getByTestId\('heading_text'\)\)\.toBeVisible\(\)`：通过/,
+    /- #3 \d\d:\d\d:\d\d `await expect\(screen\.getByTestId\('heading_text'\)\)\.toBeVisible\(\)`：通过/,
   )
-  assert.match(report, /- #4 截图 `\.turtle\/sessions\/[0-9a-f]{6}\/screenshot-\d+\.png`/)
+  assert.match(
+    report,
+    /- #4 \d\d:\d\d:\d\d 截图 `\.turtle\/sessions\/[0-9a-f]{6}\/screenshot-\d+\.png`/,
+  )
   assert.match(report, /- 预期行为 2 没有结论/)
   assert.equal(none.data.acceptance, undefined)
   assert.equal(existsSync(join(plain.cwd, '.turtle', 'sessions', plain.id, 'acceptance.md')), false)
