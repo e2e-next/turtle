@@ -131,6 +131,17 @@ export function literal(value: unknown): string {
   return fields.length === 0 ? '' : `{ ${fields.join(', ')} }`
 }
 
+/** What a locator and another match in one read of the screen, as nodes() reads each: a layout
+ *  matcher compares where two elements are at the one moment (iter-3) */
+export function nodesWith(locator: Locator, other: Locator): Promise<[ViewNode[], ViewNode[]]> {
+  return TurtleLocator.both(locator, other)
+}
+
+/** The density of the device a locator reads, pixels a dp: once a connection, by adb (iter-3) */
+export function densityOf(locator: Locator): Promise<number> {
+  return TurtleLocator.density(locator)
+}
+
 /** A call as code, `fill('Ada')`: its arguments as literals, without the ones left out */
 const callCode = (method: string, args: unknown[]): string =>
   `${method}(${args
@@ -188,6 +199,24 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   /** The Mobilewright locator under a façade one, which or() and filter({ has }) hand on */
   static raw(locator: Locator): MwLocator {
     return (locator as TurtleLocator).source
+  }
+
+  /** What two locators match in one read of the screen (iter-3) */
+  static async both(locator: Locator, other: Locator): Promise<[ViewNode[], ViewNode[]]> {
+    if (!(other instanceof TurtleLocator)) {
+      throw new TurtleError(
+        'USAGE',
+        'a layout matcher compares with another locator of the screen: screen.getByTestId() say',
+      )
+    }
+    const one = locator as TurtleLocator
+    const tree = await one.#read()
+    return [one.#matching(tree).nodes, other.#matching(tree).nodes]
+  }
+
+  /** The density of a locator's device (iter-3) */
+  static density(locator: Locator): Promise<number> {
+    return (locator as TurtleLocator).hook.density()
   }
 
   first(): Locator {
@@ -458,13 +487,29 @@ const wrapped = new WeakMap<object, Wrapped>()
 
 /** The façade over a device Mobilewright connected. Once per driver: a second hook would wrap the
  *  first, and count the trees the first one reuses as reads */
-export function wrap({ device }: { device: MwDevice }): Wrapped {
+export function wrap({
+  device,
+  adb = android.adb,
+}: {
+  device: MwDevice
+  /** What reads the density, which a size in dp needs (iter-3) */
+  adb?: android.Adb
+}): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
     (locator, tree) => matching(tree, internals(TurtleLocator.raw(locator)).strategy).nodes,
+    async () => {
+      if (info(device).platform !== 'android') {
+        throw new TurtleError(
+          'USAGE',
+          'toHaveSize() works on Android only: turtle reads the density with adb',
+        )
+      }
+      return android.density(adb, await android.serialOf(adb, device.id))
+    },
   )
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
   const screen = new TurtleScreen(device.screen, '', hook)
@@ -693,7 +738,7 @@ export async function connect(
     driver,
   })
   return {
-    ...wrap({ device: connected }),
+    ...wrap({ device: connected, adb }),
     app: wrapApp(connected, app, adb),
     disconnect: () => connected.disconnect(),
   }

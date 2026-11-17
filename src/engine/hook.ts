@@ -61,6 +61,9 @@ export class Hook {
   #sized: Promise<{ width: number; height: number }> | undefined
   readonly #screen: () => Screen
   readonly #match: (locator: Locator, tree: ViewNode[]) => ViewNode[]
+  /** What reads the device's density, and what it read (iter-3) */
+  readonly #readDensity: () => Promise<number>
+  #density: number | undefined
 
   /** `screen` is the façade the interrupts are written against, and `match` how one of its
    *  locators matches a tree, which only the façade knows */
@@ -71,7 +74,9 @@ export class Hook {
     },
     screen: () => Screen,
     match: (locator: Locator, tree: ViewNode[]) => ViewNode[],
+    density: () => Promise<number>,
   ) {
+    this.#readDensity = density
     this.#size = driver.getScreenSize?.bind(driver)
     this.#original = driver.getViewHierarchy.bind(driver)
     this.#screen = screen
@@ -88,6 +93,12 @@ export class Hook {
   screenSize(): Promise<{ width: number; height: number }> {
     this.#sized ??= this.#size?.() ?? Promise.resolve({ width: 0, height: 0 })
     return this.#sized
+  }
+
+  /** The device's density, pixels a dp, read once a connection, which a size in dp needs (iter-3) */
+  async density(): Promise<number> {
+    this.#density ??= await this.#readDensity()
+    return this.#density
   }
 
   /** The App's registry, checked in its order */

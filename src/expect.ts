@@ -10,7 +10,7 @@ import type { Done } from './engine/hook.ts'
 // Not through engine/index.ts, which loads Playwright: a session asserts without it, and a case
 // hands in Playwright's runner, with its expect
 import type { expect as playwrightExpect } from './engine/index.ts'
-import { escapeInvisible, literal } from './engine/mobilewright.ts'
+import { densityOf, escapeInvisible, literal, nodesWith } from './engine/mobilewright.ts'
 import { isTextField } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
 import { fromCaller, TurtleError } from './errors.ts'
@@ -92,6 +92,21 @@ export interface LocatorAssertions {
   toBeFocused(opts?: MatcherOptions): Promise<void>
   /** One of the attributes the platform reported, as getAttribute() reads it */
   toHaveAttribute(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
+  /** Where it is against another element, by their bounds, read at the one moment, 1 px either
+   *  way allowed: its bottom no lower than the other's top (iter-3). What the eye sees, faces
+   *  that overlap say, is expect.ai's */
+  toBeAbove(other: Locator, opts?: MatcherOptions): Promise<void>
+  /** Its top no higher than the other's bottom */
+  toBeBelow(other: Locator, opts?: MatcherOptions): Promise<void>
+  /** Its right edge no further right than the other's left edge */
+  toBeLeftOf(other: Locator, opts?: MatcherOptions): Promise<void>
+  /** Its left edge no further left than the other's right edge */
+  toBeRightOf(other: Locator, opts?: MatcherOptions): Promise<void>
+  /** Its bounds all within the other's */
+  toBeInside(other: Locator, opts?: MatcherOptions): Promise<void>
+  /** At least this wide or high, or both, in dp, the device's density read by adb: a touch target
+   *  of 48 dp say, 1 px short allowed for rounding (iter-3). Android only */
+  toHaveSize(size: { minWidth?: number; minHeight?: number }, opts?: MatcherOptions): Promise<void>
 }
 
 /** On net.request(): the request, and the answer tunnel gave it */
@@ -176,9 +191,35 @@ interface Spec {
   state?: boolean
   /** Whether it answers for one element, which more than one visible match makes ambiguous */
   one: boolean
+  /** The other element a layout matcher compares with, read in the same tree (iter-3) */
+  other?: Locator
+  /** What a matcher reads once before its reads: the density, for a size in dp (iter-3) */
+  prepare?(): Promise<void>
   /** `node` is the element a one-element matcher reads: the visible match, or with none visible
-   *  the first match, as the façade's queries read it */
-  read(nodes: ViewNode[], node: ViewNode | undefined): Reading
+   *  the first match, as the façade's queries read it; `other`, the other element so read */
+  read(nodes: ViewNode[], node: ViewNode | undefined, other?: ViewNode): Reading
+}
+
+/** How far, in px, a layout matcher lets bounds be off: rounding, to the pixel, of sizes in dp */
+const SLACK = 1
+
+/** Bounds as the outline shows them: (x,y,width,height) */
+const box = ({ bounds: { x, y, width, height } }: ViewNode): string =>
+  `(${x},${y},${width},${height})`
+
+/** Whether a node's bounds are, against the other's, as a layout matcher has them */
+type Placed = (node: ViewNode['bounds'], other: ViewNode['bounds']) => boolean
+
+const PLACED: Record<'above' | 'below' | 'leftOf' | 'rightOf' | 'inside', Placed> = {
+  above: (a, b) => a.y + a.height <= b.y + SLACK,
+  below: (a, b) => a.y >= b.y + b.height - SLACK,
+  leftOf: (a, b) => a.x + a.width <= b.x + SLACK,
+  rightOf: (a, b) => a.x >= b.x + b.width - SLACK,
+  inside: (a, b) =>
+    a.x >= b.x - SLACK &&
+    a.y >= b.y - SLACK &&
+    a.x + a.width <= b.x + b.width + SLACK &&
+    a.y + a.height <= b.y + b.height + SLACK,
 }
 
 const AMBIGUOUS_HINT =
@@ -380,6 +421,94 @@ class Assertions implements LocatorAssertions {
     })
   }
 
+  toBeAbove(other: Locator, opts?: MatcherOptions): Promise<void> {
+    return this.#placed(opts, 'toBeAbove', 'above', other)
+  }
+
+  toBeBelow(other: Locator, opts?: MatcherOptions): Promise<void> {
+    return this.#placed(opts, 'toBeBelow', 'below', other)
+  }
+
+  toBeLeftOf(other: Locator, opts?: MatcherOptions): Promise<void> {
+    return this.#placed(opts, 'toBeLeftOf', 'leftOf', other)
+  }
+
+  toBeRightOf(other: Locator, opts?: MatcherOptions): Promise<void> {
+    return this.#placed(opts, 'toBeRightOf', 'rightOf', other)
+  }
+
+  toBeInside(other: Locator, opts?: MatcherOptions): Promise<void> {
+    return this.#placed(opts, 'toBeInside', 'inside', other)
+  }
+
+  toHaveSize(
+    size: { minWidth?: number; minHeight?: number },
+    opts?: MatcherOptions,
+  ): Promise<void> {
+    const { minWidth, minHeight } = size ?? {}
+    const given = [minWidth, minHeight].filter((value) => value !== undefined)
+    if (given.length === 0 || given.some((value) => !(typeof value === 'number' && value > 0))) {
+      return Promise.reject(
+        new TurtleError(
+          'USAGE',
+          `toHaveSize() takes { minWidth, minHeight }, one at least, each dp above 0, not ${literal(size)}`,
+        ),
+      )
+    }
+    const expected = [
+      ...(minWidth === undefined ? [] : [`${minWidth} dp wide`]),
+      ...(minHeight === undefined ? [] : [`${minHeight} dp high`]),
+    ].join(' and ')
+    let density = 1
+    const dp = (px: number) => Math.round((px / density) * 10) / 10
+    return this.#expect(opts, {
+      name: 'toHaveSize',
+      args: [size],
+      expected: `at least ${expected}`,
+      state: true,
+      one: true,
+      prepare: async () => {
+        density = await densityOf(this.#locator)
+      },
+      read: (_, node) => {
+        if (node === undefined) return { actual: null }
+        const { width, height } = node.bounds
+        const wide = minWidth === undefined || width + SLACK >= minWidth * density
+        const high = minHeight === undefined || height + SLACK >= minHeight * density
+        return {
+          pass: wide && high,
+          actual: `${dp(width)} by ${dp(height)} dp, ${width} by ${height} px`,
+        }
+      },
+    })
+  }
+
+  /** A layout matcher: the element's bounds against the other's, both read in one tree. With
+   *  either missing there is nothing to compare */
+  #placed(
+    opts: MatcherOptions | undefined,
+    name: string,
+    where: keyof typeof PLACED,
+    other: Locator,
+  ): Promise<void> {
+    const named = isLocator(other) ? other.describe() : String(other)
+    return this.#expect(opts, {
+      name,
+      args: [other],
+      expected: `${where} ${named}`,
+      state: true,
+      one: true,
+      other,
+      read: (_, node, them) =>
+        node === undefined || them === undefined
+          ? { actual: null }
+          : {
+              pass: PLACED[where](node.bounds, them.bounds),
+              actual: `${box(node)}, and ${named} ${box(them)}`,
+            },
+    })
+  }
+
   /** A one-element matcher on what it reads off the element. With nothing matching there is
    *  nothing to compare */
   #element(
@@ -414,7 +543,11 @@ class Assertions implements LocatorAssertions {
   /** The matcher, as the case calls it, on what it reads */
   #expect(opts: MatcherOptions | undefined, spec: Spec): Promise<void> {
     const matcher = `${this.#negated ? 'not.' : ''}${spec.name}`
-    const code = `expect(screen.${this.#locator.describe()}).${matcher}(${spec.args.map(literal).join(', ')})`
+    // Another locator as the case writes it, on the screen (iter-3)
+    const args = spec.args.map((arg) =>
+      isLocator(arg) ? `screen.${arg.describe()}` : literal(arg),
+    )
+    const code = `expect(screen.${this.#locator.describe()}).${matcher}(${args.join(', ')})`
     const how = { soft: this.#soft, runner: this.#runner }
     return judged(code, how, () => this.#reads(opts, spec, code, matcher))
   }
@@ -439,9 +572,13 @@ class Assertions implements LocatorAssertions {
     })
     const failure = (kind: Tier0Failure['kind'], actual: Actual, elapsed: number, what: string) =>
       this.#failure(spec, code, matcher, { kind, actual, elapsed }, what)
+    await spec.prepare?.()
     for (;;) {
       const readAt = performance.now()
-      const nodes = await this.#locator.nodes()
+      const [nodes, others] =
+        spec.other === undefined
+          ? [await this.#locator.nodes(), []]
+          : await nodesWith(this.#locator, spec.other)
       const elapsed = performance.now() - started
       const visible = nodes.filter((node) => node.isVisible)
       if (spec.one && visible.length > 1) {
@@ -452,16 +589,32 @@ class Assertions implements LocatorAssertions {
           assertion: assertion(actual),
         }
       }
+      // The other element of a layout matcher, one as the element is (iter-3)
+      const theirs = others.filter((node) => node.isVisible)
+      if (spec.other !== undefined && theirs.length > 1) {
+        const what = `${theirs.length} visible elements match ${spec.other.describe()}`
+        return {
+          failure: failure('ambiguous', theirs.length, elapsed, what),
+          assertion: assertion(theirs.length),
+        }
+      }
       const node = spec.one ? (visible[0] ?? nodes[0]) : undefined
-      const { pass, actual } = spec.read(nodes, visible[0] ?? nodes[0])
+      const { pass, actual } = spec.read(nodes, visible[0] ?? nodes[0], theirs[0] ?? others[0])
       if (pass !== undefined && pass !== this.#negated)
         return { assertion: assertion(actual, node) }
       if (elapsed >= timeout) {
         const found = nodes.length > 0
+        const theirsFound = spec.other === undefined || others.length > 0
         const got = spec.state ? String(actual) : escapeInvisible(JSON.stringify(actual))
-        const what = `${found ? `got ${got}` : 'nothing matched'} after ${timeout} ms`
+        const what = `${
+          !found
+            ? 'nothing matched'
+            : !theirsFound
+              ? `${spec.other!.describe()} matched nothing`
+              : `got ${got}`
+        } after ${timeout} ms`
         return {
-          failure: failure(found ? 'mismatch' : 'not-found', actual, elapsed, what),
+          failure: failure(found && theirsFound ? 'mismatch' : 'not-found', actual, elapsed, what),
           assertion: assertion(actual, node),
         }
       }

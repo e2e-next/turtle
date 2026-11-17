@@ -12,6 +12,7 @@ import {
   appLog,
   checkLocale,
   appLocale,
+  density,
   deviceLocale,
   deviceTime,
   languageOf,
@@ -574,4 +575,13 @@ test('networkProxy: the proxy of the network the device takes by default, as dum
     '10.0.2.2:8891',
   )
   assert.equal(await of('nothing of the kind'), undefined)
+})
+
+test("density: pixels a dp, wm density's override where one is set, else its physical density, over 160; a device that says neither is DEVICE_NOT_READY (iter-3)", async () => {
+  const of = (said: string) =>
+    density(fakeAdb({ '-s emulator-5554 shell wm density': said }).adb, 'emulator-5554')
+
+  assert.equal(await of('Physical density: 420\n'), 2.625)
+  assert.equal(await of('Physical density: 420\nOverride density: 480\n'), 3)
+  await assert.rejects(of(''), { code: 'DEVICE_NOT_READY' })
 })

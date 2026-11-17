@@ -140,6 +140,22 @@ export async function deviceLocale(adb: Adb, serial: string): Promise<string> {
   return (await prop('persist.sys.locale')) || prop('ro.product.locale')
 }
 
+/** The device's density, pixels a dp, from `wm density` (iter-3): its override where one is set,
+ *  as a display size other than the default sets one, else its physical density; dpi over 160 */
+export async function density(adb: Adb, serial: string): Promise<number> {
+  const said = String(await adb(['-s', serial, 'shell', 'wm', 'density']))
+  const dpi = Number(
+    /Override density: (\d+)/.exec(said)?.[1] ?? /Physical density: (\d+)/.exec(said)?.[1],
+  )
+  if (!(dpi > 0)) {
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `turtle could not read ${serial}'s density: wm density said ${JSON.stringify(said.trim())}`,
+    )
+  }
+  return dpi / 160
+}
+
 /** The proxy of the network the device's traffic takes by default, `host:port`, as `dumpsys
  *  connectivity` says it (iter-3): a phone's is set on its Wi-Fi network, which the global
  *  http_proxy does not show. '' for none; undefined where it cannot be read */

@@ -18,6 +18,7 @@ import {
   type Tier0Failure,
 } from '../src/expect.ts'
 import { expect as turtleExpect } from '../src/index.ts'
+import { devices, fakeAdb } from './support/fake-adb.ts'
 import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
 
 /** The runner's timeout here, in ms: a matcher that never holds reads at 0 and at 20 ms */
@@ -817,4 +818,120 @@ test("the case's expect.ai() is a step's: outside every step it is USAGE; an exp
     () => expect.ai(),
     (error: unknown) => error instanceof TurtleError && error.code === 'JUDGE_UNAVAILABLE',
   )
+})
+
+// The layout matchers (iter-3): a header over a photo that overlaps it by 1 px, a button right
+// of the photo, a badge inside it
+const HEADER = node({
+  identifier: 'com.example:id/header',
+  bounds: { x: 0, y: 100, width: 1080, height: 200 },
+})
+const PHOTO = node({
+  identifier: 'com.example:id/photo',
+  bounds: { x: 0, y: 299, width: 540, height: 800 },
+})
+const LIKE = node({
+  identifier: 'com.example:id/button_a',
+  bounds: { x: 541, y: 299, width: 539, height: 800 },
+})
+const BADGE = node({
+  identifier: 'com.example:id/badge',
+  bounds: { x: 20, y: 320, width: 100, height: 40 },
+})
+
+test('toBeAbove, toBeBelow, toBeLeftOf, toBeRightOf and toBeInside hold on the two bounds as they say, 1 px either way allowed, from one read of both (iter-3)', async () => {
+  const { driver, expect, screen, logged } = await setup(screenOf(HEADER, PHOTO, LIKE, BADGE))
+  const [header, photo, like, badge] = ['header', 'photo', 'like', 'badge'].map((id) =>
+    screen.getByTestId(id),
+  )
+
+  await expect(header!).toBeAbove(photo!)
+  assert.equal(driver.reads, 1)
+  await expect(photo!).toBeBelow(header!)
+  await expect(photo!).toBeLeftOf(like!)
+  await expect(like!).toBeRightOf(photo!)
+  await expect(badge!).toBeInside(photo!)
+  await expect(photo!).not.toBeAbove(header!)
+
+  assert.equal(
+    logged[0]?.code,
+    "expect(screen.getByTestId('header')).toBeAbove(screen.getByTestId('photo'))",
+  )
+  assert.equal(driver.reads, 6)
+})
+
+test('a layout matcher that does not hold fails with both bounds, 2 px off being too far; with the other element matching nothing, as not-found that names it (iter-3)', async () => {
+  const lower = node({
+    identifier: 'com.example:id/photo',
+    bounds: { x: 0, y: 298, width: 540, height: 800 },
+  })
+  const { expect, screen } = await setup(screenOf(HEADER, lower))
+  const [header, photo] = ['header', 'photo'].map((id) => screen.getByTestId(id))
+
+  await assert.rejects(
+    expect(header!).toBeAbove(photo!),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toBeAbove',
+      expected: "above getByTestId('photo')",
+      actual: "(0,100,1080,200), and getByTestId('photo') (0,298,540,800)",
+      locator: "getByTestId('header')",
+    }),
+  )
+  await assert.rejects(expect(photo!).toBeInside(header!), (error: TurtleError) => {
+    assert.match(
+      error.message,
+      /: got \(0,298,540,800\), and getByTestId\('header'\) \(0,100,1080,200\) after 20 ms$/,
+    )
+    return true
+  })
+  await assert.rejects(
+    expect(header!).toBeAbove(screen.getByTestId('nothing')),
+    (error: TurtleError) => {
+      assert.equal((error.data as Tier0Failure).kind, 'not-found')
+      assert.match(error.message, /: getByTestId\('nothing'\) matched nothing after 20 ms$/)
+      return true
+    },
+  )
+})
+
+/** expect on a device with the density given, as wm density says it, showing one element `width`
+ *  px wide */
+async function sized(width: number, said = 'Physical density: 420\n') {
+  const { device } = await fakeDevice(
+    screenOf(item({ bounds: { x: 0, y: 0, width, height: 126 } })),
+  )
+  const { adb, calls } = fakeAdb({
+    devices: devices('emulator-5554 device'),
+    '-s emulator-5554 shell wm density': said,
+  })
+  const { screen } = wrap({ device, adb })
+  const expect = createExpect({
+    timeout: () => TIMEOUT,
+    failSoftly: () => {},
+    expect: playwrightExpect,
+  })
+  return { calls, expect, it: screen.getByTestId('it') }
+}
+
+test('toHaveSize compares in dp, the density read once by adb: at 2.625, 115 px wide is 44 dp, 1 px short allowed, and 110 px is not; no size, or one not above 0, is USAGE (iter-3)', async () => {
+  const wide = await sized(115)
+  await wide.expect(wide.it).toHaveSize({ minWidth: 44 })
+  await wide.expect(wide.it).toHaveSize({ minWidth: 44, minHeight: 48 })
+  assert.equal(wide.calls.filter((line) => line.endsWith('wm density')).length, 1)
+
+  const narrow = await sized(110)
+  await assert.rejects(
+    narrow.expect(narrow.it).toHaveSize({ minWidth: 44 }),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveSize',
+      expected: 'at least 44 dp wide',
+      actual: '41.9 by 48 dp, 110 by 126 px',
+      locator: LOCATOR,
+    }),
+  )
+  for (const size of [{}, { minWidth: 0 }, { minHeight: -1 }]) {
+    await assert.rejects(narrow.expect(narrow.it).toHaveSize(size), { code: 'USAGE' })
+  }
 })
