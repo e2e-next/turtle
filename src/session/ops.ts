@@ -17,6 +17,8 @@ import {
   appLog,
   checkLocale,
   deviceLocale,
+  type DeviceTime,
+  deviceTime,
   serialOf,
 } from '../engine/android.ts'
 import {
@@ -554,6 +556,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let device: DeviceSpec
   let serial: string | null
   let appVersion: Session['appVersion'] = null
+  let time: DeviceTime | null = null
   let setting: Session['settings']
   try {
     device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
@@ -581,6 +584,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // Which App this is: a session on another build than the one meant verifies nothing (iter-1)
     appVersion =
       serial === null ? null : await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
+    // What a time on the screen is read against, and the device's log by this machine's (iter-2)
+    time = serial === null ? null : await deviceTime(deps.adb, serial).catch(() => null)
   } catch (error) {
     // No session to close: the settings and the rules go back now, each whatever the other does,
     // and the failure is the one that stopped the session, not one of putting things back (review 4)
@@ -597,6 +602,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     startedAt: ts,
     logSince: Date.parse(ts),
     appVersion,
+    deviceTime: time,
     ...(setting && { settings: setting }),
     ...(intent && { intent }),
   })
@@ -619,6 +625,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         ? 'version unknown'
         : `${appVersion.versionName} (${appVersion.versionCode}), installed ${appVersion.installedAt}`
     }`,
+    ...(time === null ? [] : [`device time: ${timeSaid(time)}`]),
     ...(scenario !== null
       ? [`network: ${scenario}${fromIntent.network ? ", the intent's" : ''}`]
       : []),
@@ -650,6 +657,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       device: session.device,
       // What the text says, for an agent on --json too (review 8)
       appVersion,
+      deviceTime: time,
       ...(net && {
         network: {
           scenario,
@@ -666,6 +674,21 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     },
     text: `${lines.join('\n')}\n`,
   }
+}
+
+/** The device's time as session open says it (iter-2) */
+function timeSaid({ timeZone, hours, behindMs }: DeviceTime): string {
+  const clock =
+    behindMs === null
+      ? 'its clock unknown'
+      : Math.abs(behindMs) < 500
+        ? "its clock with this machine's"
+        : `its clock ${(Math.abs(behindMs) / 1000).toFixed(1)} s ${behindMs > 0 ? 'behind' : 'ahead of'} this machine's`
+  return [
+    timeZone ?? 'time zone unknown',
+    hours === null ? "the language's 12 or 24 hours" : `${hours}-hour`,
+    clock,
+  ].join(', ')
 }
 
 /** The questions a draft intent leaves open: under its own ## 待确认, and under the one of the

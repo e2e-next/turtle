@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { DeviceTime } from '../engine/android.ts'
 import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
 import type { Suggestion } from '../engine/tree.ts'
 import { TurtleError } from '../errors.ts'
@@ -54,6 +55,9 @@ export interface Session {
   /** The App the session verifies, as the device said when it opened: null when it could not say,
    *  and off Android (iter-1) */
   appVersion?: { versionName: string; versionCode: number; installedAt: string } | null
+  /** The device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's,
+   *  as it opened: null when it could not say, and off Android (iter-2) */
+  deviceTime?: DeviceTime | null
   /** The device settings the intent or the case asked for, and what the keys held before, which
    *  session close puts back (iter-1) */
   settings?: { applied: Settings; previous: Previous }

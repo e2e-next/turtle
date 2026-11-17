@@ -319,6 +319,40 @@ export async function grantPermissions(
   for (const perm of perms) await adb(['-s', serial, 'shell', 'pm', 'grant', pkg, perm])
 }
 
+/** How many ms the device's clock is behind this machine's, a negative number when it is ahead:
+ *  the emulator's runs some seconds behind. null when the device does not say its time */
+export async function clockBehind(adb: Adb, serial: string): Promise<number | null> {
+  const asked = Date.now()
+  const said = Number(String(await adb(['-s', serial, 'shell', 'date', '+%s.%N'])).trim())
+  if (!Number.isFinite(said) || said <= 0) return null
+  return Math.round((asked + Date.now()) / 2 - said * 1000)
+}
+
+/** The device's time as a person sees it there (iter-2): its time zone, whether it shows 12 or 24
+ *  hours, null for the language's way, and how far its clock is behind this machine's. A field the
+ *  device does not say is null; null for all of them when it says none */
+export interface DeviceTime {
+  timeZone: string | null
+  hours: '12' | '24' | null
+  behindMs: number | null
+}
+
+export async function deviceTime(adb: Adb, serial: string): Promise<DeviceTime | null> {
+  const shell = async (...command: string[]) =>
+    String(await adb(['-s', serial, 'shell', ...command])).trim()
+  const [zone, hours, behindMs] = await Promise.all([
+    shell('getprop', 'persist.sys.timezone').catch(() => ''),
+    shell('settings', 'get', 'system', 'time_12_24').catch(() => ''),
+    clockBehind(adb, serial).catch(() => null),
+  ])
+  const time: DeviceTime = {
+    timeZone: zone === '' ? null : zone,
+    hours: hours === '12' || hours === '24' ? hours : null,
+    behindMs,
+  }
+  return time.timeZone === null && time.hours === null && time.behindMs === null ? null : time
+}
+
 /** The most lines of the App's log that a failure keeps: the last ones, nearest the failure */
 const LOG_LINES = 1000
 
@@ -340,9 +374,7 @@ export async function appLog(
   const uid = listed
     .map((line) => /^package:(\S+) uid:(\d+)/.exec(line.trim()))
     .find((match) => match?.[1] === pkg)?.[2]
-  const asked = Date.now()
-  const deviceNow = Number(String(await shell('date', '+%s.%N'))) * 1000
-  const behind = (asked + Date.now()) / 2 - deviceNow
+  const behind = (await clockBehind(adb, serial)) ?? 0
   const from = ((since - behind) / 1000).toFixed(3)
   const log = String(await adb(['-s', serial, 'logcat', '-d', '-t', from, `--uid=${uid}`]))
   // The last of the split is what follows the final newline: nothing

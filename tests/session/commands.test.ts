@@ -217,7 +217,13 @@ test("session open: the project's device, a mobilecli server, the App launched w
     type: 'emulator',
     serial: 'emulator-5554',
   }
-  assert.deepEqual(data, { sessionId: id, project: 'android-emu', device, appVersion: null })
+  assert.deepEqual(data, {
+    sessionId: id,
+    project: 'android-emu',
+    device,
+    appVersion: null,
+    deviceTime: null,
+  })
   assert.deepEqual(on.state.server.ensured, [join(cwd, '.turtle')])
   const connected = on.state.drivers.at(-1)
   assert.equal(connected?.connected?.deviceId, 'Pixel_8_API_35')
@@ -235,8 +241,9 @@ test("session open: the project's device, a mobilecli server, the App launched w
     app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
     interrupts: fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.url)),
     network: null,
-    // The fake device says no version of the App
+    // The fake device says no version of the App, and nothing of its time
     appVersion: null,
+    deviceTime: null,
     hash: null,
     closedAt: null,
   })
@@ -508,6 +515,47 @@ test('session open that fails after it set the device settings puts them back an
     'window_animation_scale 0',
   ])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+})
+
+test("session open says the device's time zone, its 12 or 24 hours and how far its clock is behind this machine's, which session.json and the acceptance report keep; a device that says none of it opens all the same (iter-2)", async () => {
+  const cwd = project()
+  write(cwd, { 'intents/APP-REG-I01.md': INTENT })
+  const on = phone()
+  const timed: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.endsWith('getprop persist.sys.timezone')) return Buffer.from('Asia/Shanghai\n')
+        if (line.endsWith('settings get system time_12_24')) return Buffer.from('null\n')
+        if (line.endsWith('date +%s.%N')) return Buffer.from(`${(Date.now() - 10_200) / 1000}\n`)
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const opened = await turtle(cwd, timed, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const id = /^session ([0-9a-f]+)/.exec(opened.out)![1]!
+  await json(cwd, timed, 'verdict', '1', 'holds', 'x')
+  await turtle(cwd, timed, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, timed, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(
+    opened.out,
+    /\ndevice time: Asia\/Shanghai, the language's 12 or 24 hours, its clock 10\.\d s behind this machine's\n/,
+  )
+  const { deviceTime } = sessionFile(cwd, id)
+  assert.equal(deviceTime?.timeZone, 'Asia/Shanghai')
+  assert.equal(deviceTime?.hours, null)
+  assert.ok(Math.abs(deviceTime!.behindMs! - 10_200) < 300)
+  assert.match(
+    report,
+    /- 设备的时间：时区 Asia\/Shanghai，12 还是 24 小时制跟语言走，钟比本机慢 10\.\d s\n/,
+  )
 })
 
 test('session open says which App the session verifies, its version and when it was installed, which session.json and the acceptance report keep (iter-1)', async () => {

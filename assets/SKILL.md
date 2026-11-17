@@ -397,7 +397,9 @@ npx turtle lint [paths]                             check the case md files and 
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
 
 npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
-    says the App's version and when it was installed: the build the session checks. With --intent,
+    says the App's version and when it was installed: the build the session checks; and the
+    device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's, what a
+    time on the screen is read against. With --intent,
     the intent's network:, snapshot: and settings: unless the command line says otherwise, and of a
     draft, status: draft and the questions it leaves open, its own and its coverage.md's; with
     --case, the md's network: and settings:. session close puts the rules and the settings back

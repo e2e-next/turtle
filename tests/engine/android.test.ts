@@ -12,6 +12,7 @@ import {
   appLog,
   checkLocale,
   deviceLocale,
+  deviceTime,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -492,4 +493,21 @@ test('checkLocale: a device in another language is DEVICE_NOT_READY, which says 
       return true
     },
   )
+})
+
+test("deviceTime reads the device's time zone, its 12 or 24 hours and how far its clock is behind; what it does not say is null, and all of it null is none (iter-2)", async () => {
+  const said = fakeAdb({
+    '-s emulator-5554 shell getprop persist.sys.timezone': 'Europe/London\n',
+    '-s emulator-5554 shell settings get system time_12_24': '24\n',
+    '-s emulator-5554 shell date +%s.%N': `${(Date.now() + 2_000) / 1000}\n`,
+  })
+  const silent = fakeAdb({})
+
+  const time = await deviceTime(said.adb, 'emulator-5554')
+
+  assert.equal(time?.timeZone, 'Europe/London')
+  assert.equal(time?.hours, '24')
+  // Ahead of this machine: behind by a negative number
+  assert.ok(Math.abs(time!.behindMs! + 2_000) < 300)
+  assert.equal(await deviceTime(silent.adb, 'emulator-5554'), null)
 })

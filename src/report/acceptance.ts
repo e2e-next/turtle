@@ -198,6 +198,21 @@ function scenariosOf(session: Session, lines: readonly Line[]): OnScenario[] {
 
 const scenarioName = (file: string | null) => (file === null ? '无' : code(file))
 
+/** The device's time as the session opened (iter-2): what a time on its screen is read against */
+function deviceTimeSaid({ timeZone, hours, behindMs }: NonNullable<Session['deviceTime']>): string {
+  const clock =
+    behindMs === null
+      ? '钟和本机差多少不知道'
+      : Math.abs(behindMs) < 500
+        ? '钟和本机一致'
+        : `钟比本机${behindMs > 0 ? '慢' : '快'} ${(Math.abs(behindMs) / 1000).toFixed(1)} s`
+  return [
+    `时区 ${timeZone ?? '不知道'}`,
+    hours === null ? '12 还是 24 小时制跟语言走' : `${hours} 小时制`,
+    clock,
+  ].join('，')
+}
+
 /** Where the scenario an intent's session opened on came from (iter-2): the intent, or the command
  *  line, in place of what the intent names, if it names one */
 function openedOn(session: Session, lines: readonly Line[]): string {
@@ -348,6 +363,7 @@ export function acceptanceReport(
         ? `${session.appVersion.versionName}（${session.appVersion.versionCode}），安装于 ${session.appVersion.installedAt}`
         : '不知道版本'
     }`,
+    ...(session.deviceTime ? [`- 设备的时间：${deviceTimeSaid(session.deviceTime)}`] : []),
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
     ...(intent
       ? [
