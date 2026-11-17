@@ -142,8 +142,9 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **Gestures**, where the md's action is more than a tap of the element's centre:
   - `tap({ position: { x: 0.1, y: 0.5 } })` taps a place of the element's own, shares of its width
     and height, the same place on any screen: a card whose centre a button covers.
-  - `tap({ times: 2, interval: 100 })` taps it that many times at the one place, the element found
-    once, `interval` ms between two: a double tap.
+  - `tap({ times: 2 })` taps it that many times at the one place, the element found once: a double
+    tap. Each tap takes some 0.2 s on the device, so two come no closer than that; `interval` ms
+    waits that much longer between two, for taps the md spaces out.
   - `swipe('left', { distance: 0.8, duration: 150 })` on an element swipes 0.8 of its size the way it
     goes, the stroke centred on it, in 150 ms, the shorter the more of a fling: a carousel that turns
     only when dragged most of its width. On `screen`, `distance` is in points, as Mobilewright has
@@ -431,7 +432,8 @@ npx turtle observe [-s S] [--scope eN] [--screenshot [path]] [--full]   no path:
 npx turtle act [-s S] tap <ref | --id testID | --text text> [--at x,y] [--times n [--interval ms]]
     --at: a place of the element's own, shares of its width and height, tap({ position }); under a
     tap of the centre, covered: names the clickable child the centre is on, which took the tap.
-    --times: that many taps at the one place, --interval ms between two, tap({ times, interval })
+    --times: that many taps at the one place, some 0.2 s apart, the time a tap takes; --interval ms
+    waits that much longer between two, tap({ times, interval })
 npx turtle act [-s S] fill <ref | --id testID | --text text> <text>
 npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|right> [--distance share] [--duration ms]
     without one, the whole screen. --id or --text in place of a ref, as expect takes them: an
@@ -719,8 +721,8 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      `id=<testID>` or `text=<text>`, and `expect size <A> --min-width 48 --min-height 48`, in dp.
      These before `expect --ai`, which is for what only the eye can say, faces that overlap say.
    - **Gestures**: `act tap <A> --at 0.1,0.5` taps a place of the element's own, shares of its
-     width and height; `covered: …` under a plain tap says a child took it. `--times 2 --interval
-     100` taps twice at once, a double tap. `act swipe <A> left --distance 0.8 --duration 150`
+     width and height; `covered: …` under a plain tap says a child took it. `--times 2` taps
+     twice at once, a double tap. `act swipe <A> left --distance 0.8 --duration 150`
      swipes most of a carousel's width, fast. `act launch --resume` brings the App back as it was,
      from another App or the home screen, where `act launch` starts it cold.
    - The requests: `npx turtle requests` lists what the App sent in this behavior's window, seq,

@@ -294,7 +294,7 @@ test("the guide has iter-3's: the gestures in a case and in a session, the layou
 
   for (const said of [
     'tap({ position: { x: 0.1, y: 0.5 } })',
-    'tap({ times: 2, interval: 100 })',
+    'tap({ times: 2 })',
     "swipe('left', { distance: 0.8, duration: 150 })",
     'app.launch({ resume: true })',
   ]) {
