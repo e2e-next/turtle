@@ -52,8 +52,9 @@ export interface Line {
     /** The part of the behavior that could not be checked, of one that holds or fails (iter-2) */
     uncheckedPart?: string
   }
-  /** A finding's: what was found */
-  finding?: { title: string }
+  /** A finding's: what was found, and why it matters, and the earlier calls that are its evidence
+   *  too, by their numbers (iter-2) */
+  finding?: { title: string; reason?: string; cite?: number[] }
   /** A requests call's: the seqs it listed, or the one it showed and the file it saved (iter-1) */
   requests?: { seqs: number[]; saved?: string }
   /** A fault's: the key, the kind or clear, and the line of code a case makes it with (iter-1) */

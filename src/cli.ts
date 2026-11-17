@@ -109,6 +109,7 @@ interface SessionOptions {
   finding?: string
   grep?: string
   wait?: string
+  reason?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -488,14 +489,15 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'finding',
     summary:
-      '[-s S] <title>: what an exploration found; the calls since the last verdict or finding ' +
-      'are its evidence',
-    options: { ...SESSION },
+      '[-s S] <title> [--reason text] [--cite 12,14]: what an exploration found; the calls since ' +
+      'the last verdict or finding are its evidence, and the earlier ones --cite names, by the ' +
+      'numbers they printed',
+    options: { ...SESSION, reason: { type: 'string' }, cite: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args }) => {
-      const { session: sessionId } = values as SessionOptions
+      const { session: sessionId, reason, cite } = values as SessionOptions
       const title = args.length === 0 ? undefined : args.join(' ')
-      return (await sessionOps()).finding({ sessionId, title }, deps)
+      return (await sessionOps()).finding({ sessionId, title, reason, cite }, deps)
     },
   },
 ]

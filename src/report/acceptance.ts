@@ -95,9 +95,11 @@ function detour(calls: readonly Numbered[]): boolean {
   return failed >= 0 && calls.slice(failed + 1).some(isEntry)
 }
 
-/** The earlier calls a verdict cites as its evidence, by their numbers in the transcript */
+/** The earlier calls a verdict or a finding cites as its evidence, by their numbers in the
+ *  transcript */
 function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
-  return (span.end?.line.verdict?.cite ?? []).flatMap((no) => {
+  const end = span.end?.line
+  return (end?.verdict?.cite ?? end?.finding?.cite ?? []).flatMap((no) => {
     const at = lines[no - 1]
     return at === undefined ? [] : [{ no, line: at }]
   })
@@ -474,16 +476,25 @@ export function acceptanceReport(
   if (findings.length > 0) {
     out.push('## 发现', '')
     for (const [index, span] of findings.entries()) {
+      const { title, reason } = span.end!.line.finding!
+      // Its evidence, its own calls and those it cites, a one-off action's say (iter-2)
+      const cited = citedOf(span, lines)
       out.push(
-        `### F${index + 1}. ${span.end!.line.finding!.title}`,
+        `### F${index + 1}. ${title}`,
         '',
+        ...(reason === undefined ? [] : [reason, '']),
         ...body(span, cwd),
+        ...(cited.length > 0
+          ? ['- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`)]
+          : []),
         ...windowOf(span.end!.line),
         '',
         ...remarksOn(lines, { finding: index + 1 }, cwd),
       )
-      if (span.calls.length === 0) {
-        warnings.push(`发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次`)
+      if (span.calls.length === 0 && cited.length === 0) {
+        warnings.push(
+          `发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次，或者用 --cite 引用之前的调用`,
+        )
       }
     }
   }

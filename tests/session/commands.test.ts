@@ -2808,6 +2808,44 @@ test("session open --intent on a draft says so, with the questions it leaves ope
   assert.doesNotMatch(plain.out, /status:|open questions/)
 })
 
+test('finding takes --reason, what was found at length under its title, and --cite, earlier calls that are its evidence too: a finding that cites calls is no finding without evidence; a number after it is USAGE (iter-2)', async () => {
+  const { cwd, on, id } = await opened()
+
+  await json(cwd, on, 'observe')
+  await json(cwd, on, 'act', 'tap', CHATS)
+  await json(cwd, on, 'finding', 'the list opens')
+  const late = await json(cwd, on, 'finding', 'x', '--cite', '9')
+  const cited = await turtle(
+    cwd,
+    on,
+    ...['finding', 'the profile opens the next person at once'],
+    ...[
+      '--reason',
+      'after the pass on the profile, the next one opened: what Q1 asks',
+      '--cite',
+      '3',
+    ],
+  )
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.equal(late.error.code, 'USAGE')
+  assert.equal(cited.out, 'finding: the profile opens the next person at once\n')
+  assert.deepEqual(transcript(cwd, id).at(-2)?.finding, {
+    title: 'the profile opens the next person at once',
+    reason: 'after the pass on the profile, the next one opened: what Q1 asks',
+    cite: [3],
+  })
+  assert.match(
+    report,
+    /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 .*tab_three.*tap\(\)/,
+  )
+  assert.doesNotMatch(report, /发现 F2 没有证据/)
+})
+
 test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })

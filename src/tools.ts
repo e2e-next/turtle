@@ -301,6 +301,13 @@ export const TOOLS: readonly Tool[] = [
       properties: {
         sessionId,
         title: { type: 'string', description: 'What was found' },
+        reason: { type: 'string', description: 'What was found, at length' },
+        cite: {
+          type: 'array',
+          items: { type: 'integer' },
+          description:
+            'Earlier calls, by the numbers they printed (#n, data.call), that are its evidence too',
+        },
       },
       required: ['sessionId', 'title'],
       additionalProperties: false,

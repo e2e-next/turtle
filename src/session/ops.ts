@@ -1666,7 +1666,7 @@ function citeOf(given: string | number[] | undefined, lines: number): number[] |
   })
   if (wrong !== undefined || numbers.length === 0) {
     throw usage(
-      `verdict --cite takes the numbers of calls before it in the transcript, 1 to ${lines}, not ${wrong ?? given}`,
+      `--cite takes the numbers of calls before this one in the transcript, 1 to ${lines}, not ${wrong ?? given}`,
     )
   }
   return [...new Set(numbers)].sort((a, b) => a - b)
@@ -1753,8 +1753,17 @@ export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Prom
 
 /** finding: what an exploration found, by its title, with the calls since the verdict or finding
  *  before as its evidence. No intent needed (intent-acceptance) */
+export interface FindingParams {
+  sessionId?: string
+  title?: string
+  /** What was found at length, which the report gives under the title (iter-2) */
+  reason?: string
+  /** Earlier calls that are its evidence too, as verdict --cite takes them (iter-2) */
+  cite?: string | number[]
+}
+
 export function finding(
-  { sessionId, title }: { sessionId?: string; title?: string },
+  { sessionId, title, reason, cite }: FindingParams,
   deps: Deps,
 ): Promise<Output> {
   const more: Pick<Line, 'finding' | 'window'> = {}
@@ -1762,11 +1771,19 @@ export function finding(
     deps,
     sessionId,
     'finding',
-    { title },
+    { title, ...(reason !== undefined && { reason }), ...(cite !== undefined && { cite }) },
     async (session) => {
       const text = title?.trim() ?? ''
       if (text === '') throw usage('finding takes a title: what was found')
-      more.finding = { title: text }
+      const why = reason?.trim()
+      if (why === '') throw usage('finding --reason takes what was found, at length')
+      // What a one-off action showed in an earlier window, cited rather than done again (iter-2)
+      const cited = citeOf(cite, readTranscript(deps.cwd, session.id).length)
+      more.finding = {
+        title: text,
+        ...(why !== undefined && { reason: why }),
+        ...(cited && { cite: cited }),
+      }
       more.window = await nextBehavior(session, deps)
       return { data: { title: text }, text: `finding: ${text}\n` }
     },

@@ -446,7 +446,8 @@ npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14] [-
     evidence too. A behavior with a verdict takes another only with --again, another try of it, its own
     evidence, or --amend, a correction of the last, whose evidence it takes on. --unchecked-part: the part
     of a behavior that holds or fails that could not be checked
-npx turtle finding [-s S] <title>                    what an exploration found
+npx turtle finding [-s S] <title> [--reason text] [--cite 12,14]   what an exploration found: --reason says it at
+                                                    length, --cite names earlier calls that are its evidence too
 npx turtle logs [-s S] [--grep re] [--all] [--wait ms]  the App's log since the last verdict or finding, or since the
                                                     session opened with --all, redacted and saved in the session:
                                                     what the App said that no screen shows; --grep the lines that
