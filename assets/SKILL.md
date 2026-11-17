@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # turtle
@@ -139,6 +139,17 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **Start from the snapshot**: `app.launch({ snapshot: 'logged-in' })` stops the App, puts its data
   back to the snapshot and cold-starts it, so every run starts from the same place. Use the
   snapshot the preconditions call for, the one you opened the session with.
+- **Gestures**, where the md's action is more than a tap of the element's centre:
+  - `tap({ position: { x: 0.1, y: 0.5 } })` taps a place of the element's own, shares of its width
+    and height, the same place on any screen: a card whose centre a button covers.
+  - `tap({ times: 2, interval: 100 })` taps it that many times at the one place, the element found
+    once, `interval` ms between two: a double tap.
+  - `swipe('left', { distance: 0.8, duration: 150 })` on an element swipes 0.8 of its size the way it
+    goes, the stroke centred on it, in 150 ms, the shorter the more of a fling: a carousel that turns
+    only when dragged most of its width. On `screen`, `distance` is in points, as Mobilewright has
+    it.
+  - `app.launch({ resume: true })` brings the App back to the front as it was, not stopped first:
+    a step that comes back to the App from another one or the home screen.
 - **One `step` per md step**, numbered as the md numbers them, in order. A step without an
   expectation still has its action, and no assertion.
 - The case takes the fixtures it uses: `app`, `screen`, `step`, `interrupts` when it needs it
@@ -244,7 +255,8 @@ case: `npx turtle run --case <id> --to-step <n> --stop-at-failure -s <session>`.
 find it by: it has no ref, and nothing can act on it. Never reach for coordinates: no `adb shell
 input`, no taps at a point. When a clickable container has no ref but a child with text has one,
 tap the child; the tap lands on the container. Otherwise stop and report the element as needing a
-testID.
+testID. A place on an element is no coordinate: `tap({ position })` (Translating a case, Gestures)
+holds on any screen.
 
 **Lists:** an element below the fold is not in the tree at all. In a session, swipe the list with
 `npx turtle act swipe <list ref> up` and observe until the element shows. In the ts, write
@@ -279,6 +291,8 @@ it is false:
 | the button is greyed out | `await expect(button).toBeDisabled()` |
 | the tab is selected, the switch is on | `toBeSelected()`, `toBeChecked()` |
 | it does not contain "X" | `await expect(el).not.toContainText('X')` |
+| X is above Y, left of it, inside it | `await expect(x).toBeAbove(y)`, `toBeLeftOf(y)`, `toBeInside(y)` |
+| the button is at least 48 dp | `await expect(button).toHaveSize({ minWidth: 48, minHeight: 48 })` |
 
 - **Nothing else.** No assertion of your own choosing, however true it is on the screen today.
 - A matcher that reads an element needs one to read: `.not.toContainText('X')` on a locator that
@@ -302,6 +316,11 @@ it is false:
   in order, joined by a space: `toContainText('X')` on a row holds when X is anywhere in the row,
   on screen or not, and `.not.toContainText('X')` fails then; a text field reads only what was
   typed into it.
+- **Layout**: `toBeAbove`, `toBeBelow`, `toBeLeftOf`, `toBeRightOf` and `toBeInside` take another
+  locator and compare the two elements' bounds, read at the one moment, 1 px either way allowed:
+  "above" is its bottom no lower than the other's top. A failure gives both bounds.
+  `toHaveSize({ minWidth, minHeight })` is in dp, by the device's density, on Android. What only
+  the eye can say, faces that overlap, a colour, is `expect.ai`.
 - **Timeouts, not sleeps.** A matcher reads the screen every 100 ms until it holds, for 5 s by
   default; an action waits up to 5 s for its element to be visible, enabled and still. When the App
   needs longer, pass `{ timeout }`. After `app.launch()` a cold start takes 15–20 s: give the first
@@ -409,14 +428,19 @@ npx turtle session report [-s S]                    duration, calls, whether the
                                                     for a session with an intent or findings
 
 npx turtle observe [-s S] [--scope eN] [--screenshot [path]] [--full]   no path: into the session's screens/
-npx turtle act [-s S] tap <ref | --id testID | --text text>
+npx turtle act [-s S] tap <ref | --id testID | --text text> [--at x,y] [--times n [--interval ms]]
+    --at: a place of the element's own, shares of its width and height, tap({ position }); under a
+    tap of the centre, covered: names the clickable child the centre is on, which took the tap.
+    --times: that many taps at the one place, --interval ms between two, tap({ times, interval })
 npx turtle act [-s S] fill <ref | --id testID | --text text> <text>
-npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|right>
+npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|right> [--distance share] [--duration ms]
     without one, the whole screen. --id or --text in place of a ref, as expect takes them: an
-    element no observe has seen, the tab a screen still loading waited for, say
+    element no observe has seen, the tab a screen still loading waited for, say. --distance and
+    --duration take an element: a share of its size, above 0 to 1, the stroke centred on it, and ms
 npx turtle act [-s S] press <BACK|HOME|ENTER|VOLUME_UP|VOLUME_DOWN>
 npx turtle act [-s S] back
-npx turtle act [-s S] launch [--snapshot name]
+npx turtle act [-s S] launch [--snapshot name | --resume]
+    --resume: the App back to the front as it was, not stopped first, app.launch({ resume: true })
 npx turtle act [-s S] deeplink <url>
 npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] [--attribute name] [--timeout ms]
     matchers: visible hidden text containText value count enabled disabled checked selected
@@ -425,6 +449,10 @@ npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] 
               no observe has seen, a screen still loading (visible --id <id> --timeout 30000) or
               an element gone (hidden --text "<text>"). --timeout: how long to keep reading, 5 s
               by default
+npx turtle expect [-s S] <above|below|leftOf|rightOf|inside> <ref | --id testID | --text text> <ref | id=testID | text=text>
+    where the first element is against the second, by their bounds, as toBeAbove(other) in a case
+npx turtle expect [-s S] size <ref | --id testID | --text text> [--min-width dp] [--min-height dp]
+    at least that wide or high, in dp, as toHaveSize({ minWidth, minHeight })
 npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name] [--timeout ms]
     the requests the App sent, as a case's net matchers check them: status takes the status, json
     and query JSON, header the value with --header <name>, requests how many. A key that matches
@@ -501,10 +529,14 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   refs still hold, and `--full` prints the outline anyway; with `--json`, `refs` is always there,
   and the outline only when the screen changed, or with `--full`. `--scope eN` outlines that
   element's part of the screen, with refs of its own. `interrupted: <name>` means the registry
-  closed a dialog during the call. An observe right after an action may catch the screen half
-  changed: when it looks incomplete, observe again.
+  closed a dialog during the call. `popup: …` means the tree holds a popup alone, a menu or a
+  sheet: Android leaves the screen behind it out of the tree while it is up. An observe right
+  after an action may catch the screen half changed: when it looks incomplete, observe again.
 - **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
-  as `toHaveAttribute('placeholder', '<hint>')`.
+  as `toHaveAttribute('placeholder', '<hint>')`. The attributes are those the platform reported:
+  on Android, `label` is the content-desc, what a screen reader reads, `identifier` the
+  resource-id, `type` the class and `placeholder` the hint. `expect attribute` of one the element
+  does not have fails with the ones it has.
 - **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
   in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
   "Tap me" is part of a longer one there: `toContainText('Tap me')`.
@@ -539,7 +571,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 |---|---|---|---|
 | `AMBIGUOUS_LOCATOR` | 1 | A locator matched more than one visible element, for an action or a one-element matcher. `data` has the locator and the count | Narrow it (Locators). Never add `first()` just to get past it |
 | `STALE_REF` | 2 | The ref is not one of the last observe's, or with `--scope` it matches nothing now | Observe again and use the new refs |
-| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
+| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
@@ -555,7 +587,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
-| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`). An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list, `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there | The author's: stop and report what `lint` printed |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`). An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: stop and report, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
@@ -669,9 +701,10 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      the way the project says (its build record, the branch it was built from). When it is not,
      stop and say so: verifying another build verifies nothing.
    - **A draft** (`status: draft`): `session open` lists the questions it leaves open, its own and
-     its requirement's in the `coverage.md` beside it. Read them before the first behavior: a
-     behavior, or a part of one, that an open question decides is not checked yet (the rules say
-     how to record it).
+     its requirement's in the `coverage.md` beside it; where `coverage.md` says which behaviors
+     wait on which question, only those of this intent's behaviors, and how many more there are.
+     Read them before the first behavior: a behavior, or a part of one, that an open question
+     decides is not checked yet (the rules say how to record it).
    - **A screen still loading** after a cold start or a snapshot: `npx turtle expect visible
      --id <testID> --timeout 30000` waits for it, with no ref, and `npx turtle act tap --id
      <testID>` taps it, with none either.
@@ -682,6 +715,14 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      requests, `expect --ai` only where no matcher can say it (`--scope eN` for a part of the
      screen). A screenshot alone is no check. Something gone, a card passed: check it `visible`
      before the action, then `expect hidden --text "<its text>"` after it.
+   - **Where things are and how big**: `expect above|below|leftOf|rightOf|inside <A> <B>`, B a ref,
+     `id=<testID>` or `text=<text>`, and `expect size <A> --min-width 48 --min-height 48`, in dp.
+     These before `expect --ai`, which is for what only the eye can say, faces that overlap say.
+   - **Gestures**: `act tap <A> --at 0.1,0.5` taps a place of the element's own, shares of its
+     width and height; `covered: …` under a plain tap says a child took it. `--times 2 --interval
+     100` taps twice at once, a double tap. `act swipe <A> left --distance 0.8 --duration 150`
+     swipes most of a carousel's width, fast. `act launch --resume` brings the App back as it was,
+     from another App or the home screen, where `act launch` starts it cold.
    - The requests: `npx turtle requests` lists what the App sent in this behavior's window, seq,
      time, request, status, and `unmatched` for one tunnel could not answer; `npx turtle requests
      <seq>` shows one with its response and saves it as evidence, `--path a.b[0].c` one field of
@@ -755,6 +796,12 @@ The rules:
   logs-crash-*.txt the call wrote. Start over with `act launch`, which got past the dialog where
   `act press BACK` did not, and check the behavior again with `--again`. Your reply names every
   freeze and crash the report points out.
+- **A popup** (`popup: …` under `observe`, or a check that found nothing under one): while a menu,
+  a sheet or a popup window is up, Android leaves the screen behind it out of the tree, the App's
+  too, so nothing behind it can be found or checked. Close it, `act press BACK` or a tap outside
+  it, to reach that screen. A bubble the App puts up by itself, a tip that turns up when it likes,
+  is a dialog for the registry: report its text and the testID or text that finds it, and suggest
+  an entry (Interrupts); `interrupts.ts` changes only when the person asks.
 - **A dialog the registry closes** (`interrupted: <name>`): every call that reads the screen
   handles them, `observe`, `act`, `expect` and `screenshot --scope`. When the screen to check is
   one an entry closes, `npx turtle interrupts off <name>` before the call that brings it up, and
@@ -792,7 +839,10 @@ derive their own tests from it, and QA its regression cases.
    `status: draft`. A behavior is what a user can see, or what goes over the wire, and says what
    must hold, not how to get there.
 4. **What the documents leave open, or say two ways**, goes under `## 待确认` of the intent or of
-   the coverage, never into a behavior. A row the intents leave out on purpose says why.
+   the coverage, never into a behavior. A row the intents leave out on purpose says why. A row
+   whose behaviors wait on a question all the same says so after them, `APP-X-I01#2；待确认 Q1`:
+   a session on the draft then lists only the questions its behaviors wait on. Once the question
+   is answered, take `；待确认 Q1` out and leave the intent as it is.
 5. `npx turtle lint`, and hand the drafts over with the questions. The person answers them and takes
    `status: draft` out. Write no md and no ts.
 
@@ -810,13 +860,14 @@ sources:
 | 1 | 免费用户能直接跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#3 |
 | 2 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，走设计走查 |
 | 3 | 达到上限后的提示 | 讨论 11-02 | 待确认 Q1 |
+| 4 | 达到上限后不能再跳过 | PRD §4.4 | APP-X-I01#2；待确认 Q1 |
 
 ## 待确认
 1. Q1 达到上限以后提示什么？
 ```
 
 The English headings, `## Requirements` and `## Open questions`, mean the same, as do `Not covered:
-<reason>` and `Open Q1`. Each behavior of each intent belongs to a row: `lint` points out one that
+<reason>`, `Open Q1` and `APP-X-I01#2; Open Q1`. Each behavior of each intent belongs to a row: `lint` points out one that
 none names, an expectation of no known source. What a session needs to start from, `network:`,
 `snapshot:` and `settings:`, is no requirement: whoever verifies the intent adds it.
 

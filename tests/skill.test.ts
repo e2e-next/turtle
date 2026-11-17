@@ -284,3 +284,47 @@ test("Verifying an intent says how iter-2's session records what the trial neede
   )
   assert.doesNotMatch(verifying, /Close the\s+dialog with `act press BACK` and go on/)
 })
+
+test("the guide has iter-3's: the gestures in a case and in a session, the layout matchers, the popup, the attributes Android reports, and a coverage row's behaviors that wait on a question", () => {
+  const translating = section('Translating a case').text.join('\n')
+  const assertions = section('Assertions').text.join('\n')
+  const commands = section('Commands').code.join('\n')
+  const verifying = section('Verifying an intent').text.join('\n')
+  const writing = section('Writing intents').text.join('\n')
+
+  for (const said of [
+    'tap({ position: { x: 0.1, y: 0.5 } })',
+    'tap({ times: 2, interval: 100 })',
+    "swipe('left', { distance: 0.8, duration: 150 })",
+    'app.launch({ resume: true })',
+  ]) {
+    assert.ok(translating.includes(said), said)
+  }
+  for (const said of [
+    'toBeAbove(y)',
+    'toHaveSize({ minWidth: 48, minHeight: 48 })',
+    '1 px either way',
+  ]) {
+    assert.ok(assertions.includes(said), said)
+  }
+  for (const usage of [
+    /^npx turtle act .* tap .*\[--at x,y\] \[--times n \[--interval ms\]\]/m,
+    /^npx turtle act .* swipe .*\[--distance share\] \[--duration ms\]/m,
+    /^npx turtle act .* launch \[--snapshot name \| --resume\]/m,
+    /^npx turtle expect .*<above\|below\|leftOf\|rightOf\|inside>/m,
+    /^npx turtle expect .* size .*--min-width dp/m,
+  ]) {
+    assert.match(commands, usage)
+  }
+  for (const said of [
+    'popup: …',
+    '--at 0.1,0.5',
+    'act launch --resume',
+    'expect size <A>',
+    'covered: …',
+  ]) {
+    assert.ok(verifying.includes(said), said)
+  }
+  assert.match(section('Commands').text.join('\n'), /`label` is the content-desc/)
+  assert.ok(writing.includes('APP-X-I01#2；待确认 Q1'))
+})
