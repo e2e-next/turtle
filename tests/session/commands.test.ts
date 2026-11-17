@@ -1296,6 +1296,9 @@ test("the system's dialog for the App frozen is said by observe, and fails a che
     [checked.error.code, checked.error.data.cause.code],
     ['APP_NOT_RESPONDING', 'ASSERTION_FAILED'],
   )
+  // act launch, which got past the dialog where BACK did not (iter-2)
+  assert.match(checked.error.hint, /act launch/)
+  assert.doesNotMatch(`${checked.error.hint}\n${seen.out}`, /BACK, |press BACK/)
   assert.equal(crashed.data.app, 'APP_CRASHED')
   const dir = join(cwd, '.turtle', 'sessions', id)
   assert.equal(readFileSync(join(dir, 'logs.txt'), 'utf8'), log)

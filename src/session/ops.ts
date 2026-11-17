@@ -292,11 +292,12 @@ const APP: Record<NonNullable<Line['app']>, { code: ErrorCode; said: string }> =
 }
 
 /** What the session's environment did to a check or an action, the App frozen or dead, rather
- *  than the App's screen being other than expected */
+ *  than the App's screen being other than expected. act launch, since BACK left the dialog of an
+ *  App not responding on the screen of an emulator (iter-2) */
 const APP_HINT =
-  'The App, not the check: a verdict on what this call checked is unchecked, and why. ' +
-  "logs.txt in the session's directory has the App's log; close the dialog with act press BACK, " +
-  'or start the App again with act launch'
+  'The App, not the check: what this call checked is unchecked this time, and why. ' +
+  "logs.txt in the session's directory has the App's log. Start the App again with act launch, " +
+  'then check it again: BACK may leave the dialog where it is'
 
 function appFailure(app: NonNullable<Line['app']>, failure: unknown): unknown {
   if (!(failure instanceof TurtleError) || failure.code === 'DEVICE_NOT_READY') return failure
