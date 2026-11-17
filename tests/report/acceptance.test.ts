@@ -57,16 +57,17 @@ const check = (code: string, failed?: Line['code'], more: Partial<Line['expect']
 const verdict = (n: number, result: 'holds' | 'fails' | 'unchecked', reason: string) =>
   line('verdict', { verdict: { n, result, reason } })
 
-test('each behavior has its verdict, its reason and its evidence, the calls since the verdict before, with their numbers in the transcript; observes are counted, screenshots and verdicts of the judge and requests shown', () => {
+test('each behavior has its verdict, its reason and its evidence, the calls since the verdict before, with their numbers in the transcript; each observe by the screen it read, screenshots and verdicts of the judge and requests shown', () => {
+  const outline = (hash: string) => `/p/.turtle/sessions/abc123/screens/outline-${hash}.txt`
   const lines = [
     line('open'),
-    line('observe'),
+    line('observe', { treeHash: 'aaaaaaaaaaaa', outline: outline('aaaaaaaaaaaa') }),
     act("await screen.getByTestId('phone').fill('12')", 'fill'),
     check("await expect(screen.getByTestId('next')).toBeDisabled()"),
     line('screenshot', { screenshot: '/p/.turtle/sessions/abc123/screenshot-1.png' }),
     verdict(1, 'holds', 'Next stays disabled'),
-    line('observe'),
-    line('observe'),
+    line('observe', { treeHash: 'bbbbbbbbbbbb', outline: outline('bbbbbbbbbbbb') }),
+    line('observe', { treeHash: 'aaaaaaaaaaaa', outline: outline('aaaaaaaaaaaa') }),
     check(
       "await expect(net.request('POST:/auth/verify')).toHaveJson({ code: '123456' })",
       undefined,
@@ -88,11 +89,16 @@ test('each behavior has its verdict, its reason and its evidence, the calls sinc
   assert.match(report, /\| 3\. 资料填完后进入首页 \| \*\*没有结论\*\* \| {2}\|/)
   assert.match(
     report,
-    /## 1\. 号码格式不对时不能继续：成立\n\n理由：Next stays disabled\n\n- #3 `await screen\.getByTestId\('phone'\)\.fill\('12'\)`\n- #4 `await expect\(screen\.getByTestId\('next'\)\)\.toBeDisabled\(\)`：通过\n- #5 截图 `\.turtle\/sessions\/abc123\/screenshot-1\.png`\n- 读屏 1 次\n/,
+    /## 1\. 号码格式不对时不能继续：成立\n\n理由：Next stays disabled\n\n- #2 observe：屏幕 `aaaaaaaaaaaa`；大纲 `\.turtle\/sessions\/abc123\/screens\/outline-aaaaaaaaaaaa\.txt`\n- #3 `await screen\.getByTestId\('phone'\)\.fill\('12'\)`\n- #4 `await expect\(screen\.getByTestId\('next'\)\)\.toBeDisabled\(\)`：通过\n- #5 截图 `\.turtle\/sessions\/abc123\/screenshot-1\.png`\n\n/,
   )
   assert.match(report, /- #9 .*toHaveJson.*：通过；请求 seq 41/)
   assert.match(report, /- #10 .*expect\.ai.*：通过；裁决 `\.turtle\/sessions\/abc123\/ai-1`/)
-  assert.match(report, /- 读屏 2 次/)
+  // Every observe, by the screen it read: one an observe read before says which (iter-2)
+  assert.match(
+    report,
+    /- #7 observe：屏幕 `bbbbbbbbbbbb`；大纲 `[^`]+`\n- #8 observe：屏幕 `aaaaaaaaaaaa`（和 #2 相同）；大纲 `[^`]+outline-aaaaaaaaaaaa\.txt`\n/,
+  )
+  assert.doesNotMatch(report, /读屏/)
   assert.match(report, /## 提醒\n\n- 预期行为 3 没有结论\n$/)
 })
 
@@ -298,7 +304,7 @@ test("a behavior whose evidence had the system's dialog for the App frozen or cr
 
   const report = acceptanceReport(SESSION, lines, CWD)!
 
-  assert.match(report, /- #3 observe，截图 `s\.png`；屏幕上是系统报 App 无响应的弹窗/)
+  assert.match(report, /- #3 observe；截图 `s\.png`；屏幕上是系统报 App 无响应的弹窗/)
   assert.match(report, /#4 .*：失败（APP_NOT_RESPONDING）；屏幕上是系统报 App 无响应的弹窗/)
   assert.match(
     report,

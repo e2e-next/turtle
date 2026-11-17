@@ -37,6 +37,8 @@ export interface Line {
   expect?: ExpectLine
   /** A screenshot's: where it went (intent-acceptance) */
   screenshot?: string
+  /** An observe's: the file of the outline it printed, or would have, one a screen (iter-2) */
+  outline?: string
   /** A verdict's: the behavior of the intent, by its number, what it came to, and why */
   verdict?: {
     n: number
@@ -124,6 +126,7 @@ export function appendLine(cwd: string, line: Line): void {
     act,
     expect,
     screenshot,
+    outline,
     verdict,
     finding,
     requests,
@@ -152,6 +155,7 @@ export function appendLine(cwd: string, line: Line): void {
     act,
     expect,
     screenshot,
+    outline,
     verdict,
     finding,
     requests,

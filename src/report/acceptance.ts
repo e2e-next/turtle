@@ -106,7 +106,7 @@ function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
 }
 
 /** One call as a line of evidence */
-function evidence({ no, line }: Numbered, cwd: string): string {
+function evidence({ no, line }: Numbered, cwd: string, lines: readonly Line[]): string {
   const where = (path: string) => code(relative(cwd, path))
   const app =
     line.app === undefined
@@ -123,8 +123,23 @@ function evidence({ no, line }: Numbered, cwd: string): string {
     if (line.expect?.taskDir) parts.push(`裁决 ${where(line.expect.taskDir)}`)
     return parts.join('；')
   }
-  if (line.op === 'screenshot' || (line.op === 'observe' && line.screenshot)) {
-    return `- #${no} ${line.op === 'observe' ? 'observe，' : ''}截图 ${line.screenshot ? where(line.screenshot) : '（没有）'}${mark}`
+  if (line.op === 'observe') {
+    // The screen it read, by its hash, and when it was one an observe read before, which (iter-2)
+    const before =
+      line.treeHash === null
+        ? -1
+        : lines
+            .slice(0, no - 1)
+            .findLastIndex(({ op, treeHash }) => op === 'observe' && treeHash === line.treeHash)
+    const parts = [
+      `- #${no} observe${line.treeHash === null ? '' : `：屏幕 ${code(line.treeHash)}${before >= 0 ? `（和 #${before + 1} 相同）` : ''}`}`,
+      ...(line.outline ? [`大纲 ${where(line.outline)}`] : []),
+      ...(line.screenshot ? [`截图 ${where(line.screenshot)}`] : []),
+    ]
+    return `${parts.join('；')}${mark}`
+  }
+  if (line.op === 'screenshot') {
+    return `- #${no} 截图 ${line.screenshot ? where(line.screenshot) : '（没有）'}${mark}`
   }
   if (line.op === 'requests' && line.requests) {
     const { seqs, saved, path } = line.requests
@@ -162,14 +177,13 @@ function evidence({ no, line }: Numbered, cwd: string): string {
   return `- #${no} ${line.op}${mark}`
 }
 
-/** The span's evidence: its calls, observes without a screenshot counted rather than listed */
-function body(span: Span, cwd: string): string[] {
-  const shown = span.calls.filter(({ line }) => line.op !== 'observe' || line.screenshot)
-  const observed = span.calls.length - shown.length
+/** The span's evidence: its calls, each observe with the screen it read (iter-2) */
+function body(span: Span, cwd: string, lines: readonly Line[]): string[] {
   const entries = span.calls.filter(isEntry)
   return [
-    ...(shown.length === 0 ? ['- 没有调用'] : shown.map((call) => evidence(call, cwd))),
-    ...(observed > 0 ? [`- 读屏 ${observed} 次`] : []),
+    ...(span.calls.length === 0
+      ? ['- 没有调用']
+      : span.calls.map((call) => evidence(call, cwd, lines))),
     ...(entries.length > 0
       ? [`- 入口：${entries.map(({ no, line }) => `#${no} ${code(line.act!.code)}`).join('；')}`]
       : []),
@@ -451,13 +465,13 @@ export function acceptanceReport(
           )
           out.push(`改过：原来是 ${before.join('；再之前是 ')}`, '')
         }
-        out.push(...body(span, cwd))
+        out.push(...body(span, cwd, lines))
         // Earlier calls the verdicts cite as their evidence too (iter-1), a corrected one's as well
         const cited = [...attempt.amended, span.end!].flatMap((end) =>
           citedOf({ calls: [], end }, lines),
         )
         if (cited.length > 0) {
-          out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
+          out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`))
         }
         out.push(...windowOf(span.end!.line), '')
         warnings.push(...windowWarnings(which, span.end!.line))
@@ -502,9 +516,9 @@ export function acceptanceReport(
         `### F${index + 1}. ${title}`,
         '',
         ...(reason === undefined ? [] : [reason, '']),
-        ...body(span, cwd),
+        ...body(span, cwd, lines),
         ...(cited.length > 0
-          ? ['- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`)]
+          ? ['- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`)]
           : []),
         ...windowOf(span.end!.line),
         '',

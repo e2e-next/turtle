@@ -952,6 +952,26 @@ test('observe: the outline with its refs and its hash, and refs.json; the same s
   assert.deepEqual(lines[3]?.args, { full: true })
 })
 
+test('observe keeps the outline it read as evidence, once a screen: screens/outline-<hash>.txt, which the transcript names, an unchanged observe the same file (iter-2)', async () => {
+  const { cwd, on, id } = await opened()
+
+  await json(cwd, on, 'observe')
+  await json(cwd, on, 'observe')
+  on.state.screen = RATE_US
+  on.state.afterTap = VIEWS
+  await json(cwd, on, 'interrupts', 'off', 'rate-us')
+  await json(cwd, on, 'observe')
+
+  const [first, second, , third] = transcript(cwd, id).slice(1)
+  assert.ok(first?.outline?.endsWith(`outline-${first.treeHash}.txt`))
+  assert.equal(second?.outline, first?.outline)
+  assert.notEqual(third?.outline, first?.outline)
+  assert.match(readFileSync(first!.outline!, 'utf8'), /tab_three/)
+  assert.match(readFileSync(third!.outline!, 'utf8'), /"Not now"/)
+  const files = readdirSync(join(cwd, '.turtle', 'sessions', id, 'screens'))
+  assert.equal(files.filter((file) => file.startsWith('outline-')).length, 2)
+})
+
 test('observe of a screen with nothing to list says so, and to observe again, the same screen again too; with --json the outline is empty, and so are the refs', async () => {
   const { cwd, on } = await opened()
   // A root with nothing to say, as the tree is while the screen changes

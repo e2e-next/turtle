@@ -212,6 +212,7 @@ async function call(
     | 'act'
     | 'expect'
     | 'screenshot'
+    | 'outline'
     | 'verdict'
     | 'finding'
     | 'requests'
@@ -792,7 +793,7 @@ export interface ObserveParams {
  *  screen whose outline the last observe sent is `unchanged`, and its outline not sent again: its
  *  refs are, which spares an agent that reads them alone a second call */
 export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Promise<Output> {
-  const more: Pick<Line, 'screenshot'> = {}
+  const more: Pick<Line, 'screenshot' | 'outline'> = {}
   return call(
     deps,
     sessionId,
@@ -833,6 +834,16 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
           copyFileSync(shot.path, shot.copy)
         }
         more.screenshot = screenshot!
+      }
+      // The outline, evidence of what the screen showed, once a screen: an observe of the same one
+      // names the same file (iter-2)
+      if (text !== '') {
+        const file = join(sessionDir(deps.cwd, session.id), 'screens', `outline-${hash}.txt`)
+        if (!existsSync(file)) {
+          mkdirSync(dirname(file), { recursive: true })
+          writeFileSync(file, `${text}\n`)
+        }
+        more.outline = file
       }
       writeRefs(deps.cwd, session.id, refs)
       // As session.json is now: an executor's act may have counted itself in it meanwhile
