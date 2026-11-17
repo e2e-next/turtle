@@ -129,6 +129,13 @@ export function appendLine(cwd: string, line: Line): void {
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }
 
+/** The number the session's next line gets: its line in transcript.jsonl, from 1, by which a
+ *  verdict's --cite names a call (iter-2) */
+export function nextLineNo(cwd: string, id: string): number {
+  if (!existsSync(file(cwd, id))) return 1
+  return (readFileSync(file(cwd, id), 'utf8').match(/\n/g)?.length ?? 0) + 1
+}
+
 export function readTranscript(cwd: string, id: string): Line[] {
   if (!existsSync(file(cwd, id))) return []
   return readFileSync(file(cwd, id), 'utf8')

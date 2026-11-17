@@ -68,7 +68,7 @@ import {
   sessionDir,
   writeRefs,
 } from './state.ts'
-import { appendLine, type Line, readTranscript, summarize } from './transcript.ts'
+import { appendLine, type Line, nextLineNo, readTranscript, summarize } from './transcript.ts'
 
 /** What a command ends with: its data for --json, and the same as text */
 export interface Output {
@@ -217,6 +217,8 @@ async function call(
   const session = findSession(deps.cwd, sessionId)
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
   const executorOnly = session.executor !== undefined && !EXECUTOR_OPS.includes(op)
+  // The call's line in the transcript, which its output ends with (iter-2): one call at a time
+  const no = nextLineNo(deps.cwd, session.id)
   const ts = new Date().toISOString()
   const started = performance.now()
   let connection: Connection | undefined
@@ -258,8 +260,8 @@ async function call(
       if (failure !== undefined) failure = appFailure(app, failure)
       else output = withApp(app, output!)
     }
-    if (failure !== undefined) throw failure
-    return output!
+    if (failure !== undefined) throw numberedFailure(failure, no)
+    return numbered(output!, no)
   } finally {
     const tree = connection?.hook.lastTree
     // The run directory a run gives in its data, whether it passed or not
@@ -283,6 +285,28 @@ async function call(
     })
     await connection?.disconnect()
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** A call's output with its number, its line in the transcript, which --cite takes (iter-2): the
+ *  last line of the text, and `call` in the data */
+function numbered(output: Output, no: number): Output {
+  const { data } = output
+  return { data: isRecord(data) ? { ...data, call: no } : data, text: `${output.text}#${no}\n` }
+}
+
+/** A failed call's number, as `call` in its error's data. The error itself goes on: a matcher's
+ *  carries more than the fields a new one would have */
+function numberedFailure(failure: unknown, no: number): unknown {
+  if (failure instanceof TurtleError) {
+    const data = isRecord(failure.data)
+      ? { ...failure.data, call: no }
+      : (failure.data ?? { call: no })
+    Object.assign(failure, { data })
+  }
+  return failure
 }
 
 /** What each kind of the system's dialog is */

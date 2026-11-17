@@ -365,7 +365,7 @@ const COMMANDS: readonly Command[] = [
     summary:
       "[-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]: behavior n of the session's " +
       'intent, and why; the calls since the last verdict or finding are its evidence, and the ' +
-      'earlier ones --cite names by their numbers in the transcript',
+      'earlier ones --cite names by the numbers they printed, #n',
     options: { ...SESSION, cite: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args: [behavior, result, ...reason] }) => {

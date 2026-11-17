@@ -435,7 +435,7 @@ npx turtle fault [-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--
 npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was; session close puts back every rule
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]
-    behavior n of the session's intent; --cite: earlier calls, by their numbers in transcript.jsonl, that are its evidence too
+    behavior n of the session's intent; --cite: earlier calls, by the numbers they printed, that are its evidence too
 npx turtle finding [-s S] <title>                    what an exploration found
 
 npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
@@ -447,6 +447,9 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 - **`npx turtle`** works everywhere turtle is installed. In a project that has it in
   `node_modules`, `./node_modules/.bin/turtle …` is the same command without npm's own start-up,
   about 150 ms faster a call.
+- **Each call's number**: a session call ends its output with `#n`, its line in the session's
+  `transcript.jsonl`, and `data.call` with `--json`, a failure's in its error's `data`: the number
+  `--cite` takes, and the report numbers its evidence by.
 - **`-s S`** names the session. It can be left out while exactly one session is open, but name it
   on `run`: that is what records the run in the session's transcript. `session report` without it
   reads the one open, else the one closed last.
@@ -646,9 +649,8 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      verdict of the behavior you were on.
    - **One action, two behaviors**: a tap whose screen is behavior 1 and whose request is behavior
      3. Check both right after the action, while the request is in the window; give behavior 3 its
-     verdict later with `--cite <n>`, the number of that check in the transcript (each call's line
-     in `transcript.jsonl`). Never do the action again to get the request again: that is a detour,
-     and it changes the data.
+     verdict later with `--cite <n>`, the number that check printed last, `#n`. Never do the
+     action again to get the request again: that is a detour, and it changes the data.
    - **A check of yours that was wrong**, a count you guessed: say in the reason why it does not
      count. The report points out a `holds` with a failed check in its evidence.
 3. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes

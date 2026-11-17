@@ -197,7 +197,7 @@ export const TOOLS: readonly Tool[] = [
           type: 'array',
           items: { type: 'integer' },
           description:
-            "Calls before this behavior's own, by their numbers in the transcript, that are its evidence too",
+            "Calls before this behavior's own, by the numbers they printed (#n, data.call), that are its evidence too",
         },
       },
       required: ['sessionId', 'behavior', 'result', 'reason'],

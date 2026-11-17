@@ -155,13 +155,26 @@ async function turtle(cwd: string, { deps }: Phone, ...argv: string[]) {
   const io = { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) }
   const launch: Launch = () => 0
   const code = await main(argv, io, { cwd, launch, ...deps })
-  return { code, out, err }
+  // Each session call ends its text with its number, its line in the transcript (iter-2): a test of
+  // the number reads `no`, the others what the call said before it
+  const numbered = /(?:^|\n)#(\d+)\n$/.exec(out)
+  const no = numbered ? Number(numbered[1]) : undefined
+  if (numbered) out = out.slice(0, numbered.index + (numbered[0].startsWith('\n') ? 1 : 0))
+  return { code, out, err, no }
 }
 
-/** The same, with --json: the exit code and the envelope */
+/** The same, with --json: the exit code and the envelope, and the call's number, `call`, out of its
+ *  data, or out of its error's data, for the tests of the rest */
 async function json(cwd: string, phone: Phone, ...argv: string[]) {
   const { code, out } = await turtle(cwd, phone, ...argv, '--json')
-  return { code, ...JSON.parse(out) }
+  const envelope = JSON.parse(out)
+  const data = envelope.ok ? envelope.data : envelope.error?.data
+  const call: number | undefined = data?.call
+  if (call !== undefined) {
+    delete data.call
+    if (!envelope.ok && Object.keys(data).length === 0) delete envelope.error.data
+  }
+  return { code, call, ...envelope }
 }
 
 /** A project with a session open on its phone */
@@ -1013,6 +1026,33 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
     (await turtle(cwd, on, 'act', 'tap', CHATS)).out,
     "await screen.getByTestId('tab_three').tap()\n",
   )
+})
+
+test("each call ends with its number, its line in the transcript, which --cite takes: the text's last line, call in the data, and in a failure's data (iter-2)", async () => {
+  const { cwd, on, id } = await opened()
+
+  const seen = await turtle(cwd, on, 'observe')
+  const tapped = await turtle(cwd, on, 'act', 'tap', CHATS)
+  const listed = await json(cwd, on, 'observe')
+  const failed = await json(cwd, on, 'expect', 'visible', '--text', 'Nobody', '--timeout', '100')
+  const closed = await turtle(cwd, on, 'session', 'close')
+
+  assert.deepEqual([seen.no, tapped.no, listed.call, failed.call, closed.no], [2, 3, 4, 5, 6])
+  assert.equal(failed.error.code, 'ASSERTION_FAILED')
+  assert.deepEqual(
+    transcript(cwd, id).map(({ op }, i) => [i + 1, op]),
+    [
+      [1, 'open'],
+      [2, 'observe'],
+      [3, 'act'],
+      [4, 'observe'],
+      [5, 'expect'],
+      [6, 'close'],
+    ],
+  )
+  // The number is the text's last line, after what the call said
+  const raw = await turtle(cwd, on, 'session', 'list')
+  assert.equal(raw.no, undefined)
 })
 
 test('act echoes each action as the case writes it', async () => {
