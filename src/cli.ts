@@ -250,13 +250,24 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'act',
     summary:
-      '[-s S] tap <ref> | fill <ref> <text> | swipe [ref] <direction> | press <button> | back ' +
+      '[-s S] tap <ref | --id testID | --text text> | fill <ref | --id testID | --text text> ' +
+      '<text> | swipe [ref | --id testID | --text text] <direction> | press <button> | back ' +
       '| launch [--snapshot name] | deeplink <url>',
-    options: { ...SESSION, snapshot: { type: 'string' } },
+    options: {
+      ...SESSION,
+      snapshot: { type: 'string' },
+      id: { type: 'string' },
+      text: { type: 'string' },
+    },
     takesArgs: true,
     run: async (values, { deps, args }) => {
-      const { session: sessionId, snapshot } = values as SessionOptions
-      return (await sessionOps()).act({ sessionId, snapshot, ...actWords(args) }, deps)
+      const { session: sessionId, snapshot, id, text } = values as SessionOptions
+      // With --id or --text, the words after the action are its own: there is no ref (iter-2)
+      const located = id !== undefined || text !== undefined
+      return (await sessionOps()).act(
+        { sessionId, snapshot, id, byText: text, ...actWords(args, located) },
+        deps,
+      )
     },
   },
   {
@@ -390,12 +401,15 @@ const COMMANDS: readonly Command[] = [
 ]
 
 /** The words after act's action, by the names act takes them as. A swipe without a ref is the
- *  screen's */
-function actWords([action, ...words]: string[]): Omit<ActParams, 'sessionId' | 'snapshot'> {
+ *  screen's, and one with --id or --text, `located`, takes no ref either */
+function actWords(
+  [action, ...words]: string[],
+  located = false,
+): Omit<ActParams, 'sessionId' | 'snapshot'> {
   const names: Record<string, (keyof ActParams)[]> = {
-    tap: ['ref'],
-    fill: ['ref', 'text'],
-    swipe: words.length > 1 ? ['ref', 'direction'] : ['direction'],
+    tap: located ? [] : ['ref'],
+    fill: located ? ['text'] : ['ref', 'text'],
+    swipe: words.length > 1 && !located ? ['ref', 'direction'] : ['direction'],
     press: ['button'],
     deeplink: ['url'],
   }

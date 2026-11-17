@@ -406,9 +406,11 @@ npx turtle session report [-s S]                    duration, calls, whether the
                                                     for a session with an intent or findings
 
 npx turtle observe [-s S] [--scope eN] [--screenshot [path]] [--full]   no path: into the session's screens/
-npx turtle act [-s S] tap <ref>
-npx turtle act [-s S] fill <ref> <text>
-npx turtle act [-s S] swipe [ref] <up|down|left|right>      without a ref, the whole screen
+npx turtle act [-s S] tap <ref | --id testID | --text text>
+npx turtle act [-s S] fill <ref | --id testID | --text text> <text>
+npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|right>
+    without one, the whole screen. --id or --text in place of a ref, as expect takes them: an
+    element no observe has seen, the tab a screen still loading waited for, say
 npx turtle act [-s S] press <BACK|HOME|ENTER|VOLUME_UP|VOLUME_DOWN>
 npx turtle act [-s S] back
 npx turtle act [-s S] launch [--snapshot name]
@@ -632,7 +634,8 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
      the way the project says (its build record, the branch it was built from). When it is not,
      stop and say so: verifying another build verifies nothing.
    - **A screen still loading** after a cold start or a snapshot: `npx turtle expect visible
-     --id <testID> --timeout 30000` waits for it, with no ref.
+     --id <testID> --timeout 30000` waits for it, with no ref, and `npx turtle act tap --id
+     <testID>` taps it, with none either.
 2. **One behavior at a time, in order**:
    - Get to where it shows by the user's path, as the intent or the requirement it cites describes
      it: `observe`, `act`.

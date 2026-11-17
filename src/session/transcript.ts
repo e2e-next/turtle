@@ -71,6 +71,9 @@ export interface ExpectLine {
 export interface ActLine {
   action: string
   locator?: LocatorSpec
+  /** The element by its testID or its text, in place of a ref's locator (iter-2) */
+  id?: string
+  byText?: string
   text?: string
   direction?: string
   button?: string

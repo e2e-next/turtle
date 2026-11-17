@@ -818,6 +818,10 @@ export interface ActParams {
   sessionId?: string
   action?: 'tap' | 'fill' | 'swipe' | 'press' | 'launch' | 'deeplink' | 'back'
   ref?: string
+  /** In place of a ref, the element by its testID or its text, as expect takes them (iter-2) */
+  id?: string
+  byText?: string
+  /** What fill types */
   text?: string
   direction?: Direction
   button?: Button
@@ -825,15 +829,26 @@ export interface ActParams {
   snapshot?: string
 }
 
-/** What each action takes, besides the session. swipe swipes the screen without a ref */
-const ACTIONS: Record<NonNullable<ActParams['action']>, Exclude<keyof ActParams, 'sessionId'>[]> = {
-  tap: ['ref'],
-  fill: ['ref', 'text'],
+/** What each action takes, besides the session and the element: tap and fill act on one, swipe on
+ *  one or on the screen, the others on none */
+const ACTIONS: Record<
+  NonNullable<ActParams['action']>,
+  Exclude<keyof ActParams, 'sessionId' | 'ref' | 'id' | 'byText'>[]
+> = {
+  tap: [],
+  fill: ['text'],
   swipe: ['direction'],
   press: ['button'],
   launch: [],
   deeplink: ['url'],
   back: [],
+}
+
+/** Whether an action needs its element, may go without, or takes none */
+const ON_ELEMENT: Partial<Record<NonNullable<ActParams['action']>, 'one' | 'optional'>> = {
+  tap: 'one',
+  fill: 'one',
+  swipe: 'optional',
 }
 
 /** act: one action, through the façade on the ref's locator, as `run` does it; it echoes the line
@@ -859,7 +874,16 @@ async function acting(
   more: Pick<Line, 'act'>,
 ): Promise<Output> {
   check('act', args)
-  const { action, ref, text, direction, button, url, snapshot } = args
+  const { action, ref, id, byText, text, direction, button, url, snapshot } = args
+  const element = ON_ELEMENT[action!]
+  const located = [ref, id, byText].filter((given) => given !== undefined).length
+  if ((element === 'one' && located !== 1) || located > (element === undefined ? 0 : 1)) {
+    throw usage(
+      element === undefined
+        ? `act ${action} takes no element: no ref, --id or --text`
+        : `act ${action} takes ${element === 'one' ? 'one' : 'at most one'} of a ref, --id and --text`,
+    )
+  }
   const missing = ACTIONS[action!].filter((key) => args[key] === undefined)
   if (missing.length > 0) throw usage(`act ${action} takes ${missing.join(' and ')}`)
   const suggestion = ref === undefined ? undefined : readRef(deps.cwd, session.id, ref)
@@ -867,11 +891,19 @@ async function acting(
     if (action === 'launch') {
       throw usage("an executor's session does not launch the App: the case does that")
     }
-    const what = [action, suggestion?.code ?? null, text, direction, button, url]
+    const target = suggestion?.code ?? (id === undefined ? (byText ?? null) : `#${id}`)
+    const what = [action, target, text, direction, button, url]
     guard(deps.cwd, session, JSON.stringify(what))
   }
   const { screen, app, hook } = await device()
-  const locator = suggestion && rebuild(screen, suggestion.locator)
+  // By the ref's locator, or by the testID or the text, as expect builds them (iter-2)
+  const locator = suggestion
+    ? rebuild(screen, suggestion.locator)
+    : id !== undefined
+      ? screen.getByTestId(id)
+      : byText !== undefined
+        ? screen.getByText(byText)
+        : undefined
   const on = locator ? `screen.${locator.describe()}` : 'screen'
   let code: string
   switch (action) {
@@ -907,7 +939,9 @@ async function acting(
     action: action!,
     ...(suggestion !== undefined && { locator: suggestion.locator }),
     ...Object.fromEntries(
-      Object.entries({ text, direction, button, url }).filter(([, v]) => v !== undefined),
+      Object.entries({ id, byText, text, direction, button, url }).filter(
+        ([, v]) => v !== undefined,
+      ),
     ),
     code: `await ${code}`,
   }

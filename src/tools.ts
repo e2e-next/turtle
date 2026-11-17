@@ -49,6 +49,8 @@ export const TOOLS: readonly Tool[] = [
           enum: ['tap', 'fill', 'swipe', 'press', 'launch', 'deeplink', 'back'],
         },
         ref,
+        id: { type: 'string', description: 'In place of a ref: the element by its testID' },
+        byText: { type: 'string', description: 'In place of a ref: the element by its text' },
         text: { type: 'string', description: 'What fill types' },
         direction: {
           type: 'string',

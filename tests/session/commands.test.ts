@@ -1055,6 +1055,40 @@ test("each call ends with its number, its line in the transcript, which --cite t
   assert.equal(raw.no, undefined)
 })
 
+test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {
+  const { cwd, on, id } = await opened()
+  const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
+
+  const tapped = await act('tap', '--id', 'tab_three')
+  const taps = on.state.drivers.at(-1)!.calls.filter(([method]) => method === 'tap')
+  const filled = await act('fill', '--id', 'button_a', "it's me")
+  const swiped = await act('swipe', '--id', 'item_list', 'left')
+  const byText = await act('tap', '--text', 'Tab two')
+  const two = await act('tap', '--id', 'message')
+  const both = await act('tap', TITLE, '--id', 'tab_three')
+  const pressed = await act('press', 'HOME', '--id', 'tab_three')
+
+  assert.deepEqual(
+    [tapped.data.code, filled.data.code, swiped.data.code, byText.data.code],
+    [
+      "await screen.getByTestId('tab_three').tap()",
+      "await screen.getByTestId('button_a').fill('it\\'s me')",
+      "await screen.getByTestId('item_list').swipe('left')",
+      "await screen.getByText('Tab two').tap()",
+    ],
+  )
+  // At the middle of the tab, (720,2200) 360 by 128
+  assert.deepEqual(taps, [['tap', 900, 2264]])
+  assert.equal(two.error.code, 'AMBIGUOUS_LOCATOR')
+  assert.deepEqual([both.error.code, pressed.error.code], ['USAGE', 'USAGE'])
+  assert.deepEqual(transcript(cwd, id)[1]?.act, {
+    action: 'tap',
+    id: 'tab_three',
+    code: "await screen.getByTestId('tab_three').tap()",
+  })
+  assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Tab two')
+})
+
 test('act echoes each action as the case writes it', async () => {
   const { cwd, on } = await opened()
   await json(cwd, on, 'observe')
