@@ -49,6 +49,7 @@ import {
   CaseNet,
   type FaultKind,
   lastSeq,
+  loadScenario,
   NetRequest,
   NetRequests,
   openNet,
@@ -213,6 +214,7 @@ async function call(
     | 'fault'
     | 'app'
     | 'registry'
+    | 'scenario'
   > = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
@@ -517,6 +519,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         touched: net.touched,
         since: net.since,
         opened: net.since,
+        initial: scenario,
       }
     : tunnel === false
       ? null
@@ -527,6 +530,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
             touched: {},
             since,
             opened: since,
+            initial: null,
           }),
           () => null,
         )
@@ -1438,6 +1442,58 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
       const code = `await net.fault(${[key, kind].map(literal).join(', ')}${given === '' ? '' : `, ${given}`})`
       more.fault = { key, kind: kind!, code }
       return { data: { code, key, kind }, text: `${code}\n` }
+    },
+    more,
+  )
+}
+
+export interface ScenarioParams {
+  sessionId?: string
+  file?: string
+}
+
+/** scenario (iter-2): the session's network on another scenario, mid-session. The rules the session
+ *  changed so far go back first, the last scenario's and any fault's, since tunnel applies a
+ *  scenario over the rules it has: one key of the last scenario left would mix the two. Then the
+ *  file's rules, and tunnel's state starts over, as session open --scenario has them: the same file
+ *  again starts its state over. The App is left be, which may hold what the last scenario gave
+ *  till act launch. It reaches no device */
+export function scenario({ sessionId, file }: ScenarioParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'scenario'> = {}
+  return call(
+    deps,
+    sessionId,
+    'scenario',
+    { file },
+    async (session) => {
+      if (file === undefined || file.trim() === '') throw usage('scenario takes a scenario file')
+      const network = tunnelOf(session)
+      // A file that is not there, or that a session may not apply, changes nothing
+      loadScenario(deps.cwd, file)
+      // As session.json is now: another call may have changed it meanwhile
+      const now = findSession(deps.cwd, session.id, { closed: true })
+      const touched = { ...now.network?.touched }
+      await restoreRules(network.adminUrl, touched)
+      // No scenario and no fault till the file's is on, whatever comes of it
+      const between = now.network && { ...now.network, scenario: null, faults: {} }
+      saveSession(deps.cwd, { ...now, network: between })
+      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      const rules = await net.apply(file)
+      // What a rule was before the session stays the one close puts back
+      for (const [key, before] of Object.entries(net.touched)) {
+        if (!Object.hasOwn(touched, key)) touched[key] = before
+      }
+      saveSession(deps.cwd, {
+        ...now,
+        network: between && { ...between, scenario: file, touched },
+      })
+      more.scenario = { file, rules }
+      return {
+        data: { file, rules },
+        text:
+          `network: ${file}, ${rules.length} rules, tunnel's state started over\n` +
+          'The App may still hold what the last scenario gave: act launch starts it again\n',
+      }
     },
     more,
   )

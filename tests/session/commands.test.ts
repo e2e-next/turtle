@@ -592,6 +592,7 @@ test("session open --case applies the scenario of the case's md before the App s
     adminUrl: tunnel.adminUrl,
     scenario: 'scenarios/list-two.scenario.json',
     touched: { [LIKES]: null },
+    initial: 'scenarios/list-two.scenario.json',
   })
   // Where its network matchers start: tunnel's log as the session opened
   assert.equal(typeof since, 'number')
@@ -638,7 +639,12 @@ test('session open --case of an md without network: opens as ever, and touches n
   assert.equal(code, 0)
   assert.equal(data.network, undefined)
   const { since, opened, ...network } = sessionFile(cwd, data.sessionId).network!
-  assert.deepEqual(network, { adminUrl: tunnel.adminUrl, scenario: null, touched: {} })
+  assert.deepEqual(network, {
+    adminUrl: tunnel.adminUrl,
+    scenario: null,
+    touched: {},
+    initial: null,
+  })
   assert.equal(typeof since, 'number')
   assert.equal(opened, since)
   assert.deepEqual(await tunnel.listRules(), [])
@@ -2167,6 +2173,107 @@ function send(method: string, path: string, body?: unknown): Promise<number> {
     req.end(payload)
   })
 }
+
+/** Two scenarios for a session to go from one to the other: A answers ITEMS and PHONE, B answers
+ *  ITEMS alone, by a script that counts the requests it answered, 201, 202 and on */
+const TWO_SCENARIOS = {
+  'scenarios/a.scenario.json': JSON.stringify({
+    mocks: [
+      { key: ITEMS, mode: 'json', json_response: { from: 'a' } },
+      { key: PHONE, mode: 'json', json_response: { ok: true } },
+    ],
+  }),
+  'scenarios/b.scenario.json': JSON.stringify({
+    mocks: [{ key: ITEMS, mode: 'script', script_file: 'b.js' }],
+  }),
+  'scenarios/b.js':
+    'async function handler(ctx) {\n' +
+    '  ctx.state.n = (ctx.state.n ?? 0) + 1\n' +
+    '  return ctx.reply({ from: "b" }, 200 + ctx.state.n)\n' +
+    '}\n',
+}
+
+test("turtle scenario puts the session on another scenario mid-session: the rules it changed go back first, a fault's too, then the file's, with tunnel's state started over, the same file again as well; close puts every rule back as before the session; the report says which scenario each behavior was on (iter-2)", async (t) => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, TWO_SCENARIOS)
+  write(cwd, {
+    'intents/APP-X-I01.md': [
+      '---',
+      'id: APP-X-I01',
+      '---',
+      '## 预期行为',
+      '1. 一',
+      '2. 二',
+      '',
+    ].join('\n'),
+  })
+  const on = phone()
+  // Rules from before the session: MINE, and whatever the tests before left
+  await tunnel.setRule({ key: MINE, mode: 'json', json_response: { mine: true } })
+  t.after(() => tunnel.deleteRule(MINE).catch(() => {}))
+  const before = await tunnel.listRules()
+  const { data } = await json(
+    cwd,
+    on,
+    ...['session', 'open', '--intent', 'intents/APP-X-I01.md'],
+    ...['--scenario', 'scenarios/a.scenario.json'],
+  )
+  const id = data.sessionId as string
+  await json(cwd, on, 'fault', PHONE, 'status', '--status', '503')
+  await json(cwd, on, 'verdict', '1', 'holds', 'on a')
+
+  const switched = await turtle(cwd, on, 'scenario', 'scenarios/b.scenario.json')
+  const keys = (await tunnel.listRules()).map(({ key }) => key).sort()
+  const counted = [await send('GET', '/items'), await send('GET', '/items')]
+  await json(cwd, on, 'scenario', 'scenarios/b.scenario.json')
+  const again = await send('GET', '/items')
+  await json(cwd, on, 'verdict', '2', 'fails', 'on b')
+  const missing = await json(cwd, on, 'scenario', 'scenarios/none.scenario.json')
+  const still = [
+    sessionFile(cwd, id).network?.scenario,
+    (await tunnel.listRules()).filter(({ key }) => key === ITEMS).length,
+  ]
+  const closed = await json(cwd, on, 'session', 'close')
+  const rulesAfter = await tunnel.listRules()
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.equal(
+    switched.out,
+    "network: scenarios/b.scenario.json, 1 rules, tunnel's state started over\n" +
+      'The App may still hold what the last scenario gave: act launch starts it again\n',
+  )
+  // A's PHONE, faulted or not, is back as before the session; MINE, there before it, stays
+  assert.deepEqual(keys, [...new Set([...before.map(({ key }) => key), ITEMS])].sort())
+  const now = await tunnel.listRules()
+  assert.deepEqual(
+    [PHONE, MINE].map((key) => now.filter((rule) => rule.key === key).length),
+    [before.filter(({ key }) => key === PHONE).length, 1],
+  )
+
+  assert.deepEqual(counted, [201, 202])
+  assert.equal(again, 201)
+  // A file that is not there changes nothing, as session open --scenario refuses it
+  assert.equal(missing.error.code, 'USAGE')
+  assert.deepEqual(still, ['scenarios/b.scenario.json', 1])
+  assert.deepEqual(closed.data.restored.sort(), [ITEMS, PHONE].sort())
+  assert.deepEqual(rulesAfter, before)
+  assert.match(
+    report,
+    /- 场景：`scenarios\/a\.scenario\.json`；#4 起 `scenarios\/b\.scenario\.json`；#5 起 `scenarios\/b\.scenario\.json`/,
+  )
+  assert.match(report, /理由：on a\n\n场景：`scenarios\/a\.scenario\.json`\n/)
+  assert.match(
+    report,
+    /理由：on b\n\n场景：`scenarios\/a\.scenario\.json`，#4 起 `scenarios\/b\.scenario\.json`，#5 起 `scenarios\/b\.scenario\.json`\n/,
+  )
+  assert.match(
+    report,
+    /- #4 换场景 `scenarios\/b\.scenario\.json`：1 条规则，tunnel 的状态从头开始/,
+  )
+})
 
 /** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */
 async function requestsSession() {

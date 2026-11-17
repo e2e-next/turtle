@@ -374,6 +374,21 @@ const COMMANDS: readonly Command[] = [
     },
   },
   {
+    name: 'scenario',
+    summary:
+      "[-s S] <file>: the session's network on another scenario: the rules the session changed go " +
+      "back, the file's are applied and tunnel's state starts over; the App is left be",
+    options: { ...SESSION },
+    takesArgs: true,
+    run: async (values, { deps, args: [file, ...rest] }) => {
+      if (rest.length > 0) {
+        throw new TurtleError('USAGE', 'scenario takes one scenario file', { hint: USAGE_HINT })
+      }
+      const { session: sessionId } = values as SessionOptions
+      return (await sessionOps()).scenario({ sessionId, file }, deps)
+    },
+  },
+  {
     name: 'interrupts',
     summary:
       "[-s S] [off <name> | on <name>]: the interrupt registry's entries, and which are off in the " +

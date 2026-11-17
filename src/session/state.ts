@@ -40,6 +40,9 @@ export interface Session {
     /** The rules as they were before the session's own faults, by key, which `fault <key> clear`
      *  puts back (iter-1); touched keeps them as they were before the session, for close */
     faults?: Touched
+    /** The scenario the session opened on, null for none: `scenario` is the one on it now, which a
+     *  scenario call changes (iter-2). A session.json without it opened on `scenario` */
+    initial?: string | null
   } | null
   /** ISO 8601 */
   startedAt: string

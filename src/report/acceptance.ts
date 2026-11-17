@@ -112,6 +112,10 @@ function evidence({ no, line }: Numbered, cwd: string): string {
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
   }
+  if (line.op === 'scenario' && line.scenario) {
+    const { file, rules } = line.scenario
+    return `- #${no} 换场景 ${code(file)}：${rules.length} 条规则，tunnel 的状态从头开始${mark}`
+  }
   if (line.op === 'interrupts' && line.registry) {
     const { action, name } = line.registry
     return `- #${no} 登记表的 ${code(name)}：${action === 'off' ? '关掉，之后的调用不再处理它' : '重新打开'}${mark}`
@@ -134,6 +138,40 @@ function body(span: Span, cwd: string): string[] {
   ]
 }
 
+/** A scenario the session's network was on from a call, by its number, or from the open: null */
+interface OnScenario {
+  file: string | null
+  at: number | null
+}
+
+/** The scenarios the session's network was on, in order: the one it opened on, none being null,
+ *  then each scenario call's (iter-2) */
+function scenariosOf(session: Session, lines: readonly Line[]): OnScenario[] {
+  const calls = lines.flatMap((line, index) =>
+    line.op === 'scenario' && line.ok && line.scenario
+      ? [{ file: line.scenario.file, at: index + 1 }]
+      : [],
+  )
+  // A session.json from before iter-2 has no initial: it never changed its scenario
+  const initial =
+    session.network?.initial ?? (calls.length === 0 ? session.network?.scenario : null)
+  return [{ file: initial ?? null, at: null }, ...calls]
+}
+
+const scenarioName = (file: string | null) => (file === null ? '无' : code(file))
+
+/** The scenarios of a span: the one on as it started, then the calls in it that changed it */
+function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
+  const from = span.calls[0]?.no ?? span.end?.no ?? Number.POSITIVE_INFINITY
+  const to = span.end?.no ?? Number.POSITIVE_INFINITY
+  const on = timeline.filter(({ at }) => at === null || at < from).at(-1)!
+  const changed = timeline.filter(({ at }) => at !== null && at >= from && at < to)
+  return [
+    scenarioName(on.file),
+    ...changed.map(({ file, at }) => `#${at} 起 ${scenarioName(file)}`),
+  ].join('，')
+}
+
 /** acceptance.md of a session with an intent, or with findings: null for one with neither */
 export function acceptanceReport(
   session: Session,
@@ -146,6 +184,9 @@ export function acceptanceReport(
   const out: string[] = []
   const warnings: string[] = []
   const { intent } = session
+  const timeline = scenariosOf(session, lines)
+  // Each behavior says its scenario once the session changed it (iter-2)
+  const changed = timeline.length > 1
   out.push(
     `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
     '',
@@ -157,7 +198,9 @@ export function acceptanceReport(
     }`,
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
     ...(intent ? [`- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}`] : []),
-    `- 场景：${session.network?.scenario ? code(session.network.scenario) : '无'}`,
+    `- 场景：${timeline
+      .map(({ file, at }) => (at === null ? scenarioName(file) : `#${at} 起 ${scenarioName(file)}`))
+      .join('；')}`,
     ...(existsSync(join(cwd, '.turtle', 'sessions', session.id, 'logs.txt'))
       ? [`- App 的日志：${code(`.turtle/sessions/${session.id}/logs.txt`)}`]
       : []),
@@ -185,6 +228,7 @@ export function acceptanceReport(
       }
       const { result, reason } = span.end!.line.verdict!
       out.push(`## ${n}. ${text}：${RESULTS[result]}`, '', `理由：${reason}`, '')
+      if (changed) out.push(`场景：${spanScenarios(span, timeline)}`, '')
       if (given.length > 1) {
         const before = given
           .slice(0, -1)

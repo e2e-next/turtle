@@ -435,6 +435,7 @@ test('the tool table holds the session commands, each requiring only what it dec
       'expect',
       'requests',
       'fault',
+      'scenario',
       'screenshot',
       'verdict',
       'interrupts',

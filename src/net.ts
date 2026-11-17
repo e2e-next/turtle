@@ -296,6 +296,12 @@ function readJson(path: string): unknown {
  *  read into json_response and script, since tunnel reads no file of anyone's. Rules and nothing
  *  else: replace would clear the rules of the session and of a person, and config set the mode of
  *  the whole run, which is turtle.config.ts's */
+/** A scenario file as apply() reads it, which throws its problem: what a session's scenario call
+ *  checks before it puts any rule back (iter-2) */
+export function loadScenario(root: string, file: string): object {
+  return readScenario(networkFile(root, file))
+}
+
 function readScenario(file: string): object {
   const scenario = readJson(file) as {
     mocks?: Record<string, unknown>[]

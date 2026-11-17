@@ -175,6 +175,24 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'scenario',
+    description:
+      "Put the session's network on another scenario: the rules the session changed go back, the file's are applied, and tunnel's state starts over. The App is left as it is.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        file: {
+          type: 'string',
+          description:
+            'The scenario file, relative to turtle.config.ts, as session open --scenario takes it',
+        },
+      },
+      required: ['sessionId', 'file'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'screenshot',
     description: 'Take a screenshot of the screen.',
     parameters: {
