@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { lintCoverage } from '../../src/case/coverage.ts'
+import { dependenciesOf, lintCoverage } from '../../src/case/coverage.ts'
 
 const intent = (id: string, behaviors: string[]) =>
   [
@@ -86,7 +86,7 @@ test('a row with fewer than four cells, or no source, is an error at its line', 
 test('the intents cell is a list of ID#n, "不覆盖：<原因>" with its reason, or "待确认 Qn" of a question there', () => {
   assert.deepEqual(lint(ZH.replace('APP-X-I02#1 |', 'I02 第一条 |')), [
     '7 warning: APP-X-I02#1 不对应任何需求条目：这条期望出处不明',
-    '11 error: 意图一列写成了 "I02 第一条"：要么是 ID#n 的列表，要么是 "不覆盖：原因"，要么是 "待确认 Qn"',
+    '11 error: 意图一列写成了 "I02 第一条"：要么是 ID#n 的列表（要等问题答复的，后面接 "；待确认 Qn"），要么是 "不覆盖：原因"，要么是 "待确认 Qn"',
   ])
   assert.deepEqual(lint(ZH.replace('不覆盖：纯视觉，走设计走查', '不覆盖：')), [
     '12 error: "不覆盖" 后面要写原因',
@@ -121,4 +121,30 @@ test('the English headings and words mean the same, and its problems are in Engl
 
 test("GFM's shorter delimiter rows, a hyphen a cell and colons either side, are no data rows (review 3)", () => {
   assert.deepEqual(lint(ZH.replace('| --- | --- | --- | --- |', '|:-:|:-|-|-:|')), [])
+})
+
+test('a row covered by behaviors that wait on questions says so after them, "ID#n；待确认 Qn、Qn" or "ID#n; Open Qn, Qn": each question is there, and dependenciesOf maps each behavior to them (iter-3)', () => {
+  const waiting = ZH.replace('| 待确认 Q1 |', '| APP-X-I01#2；待确认 Q1 |')
+  const en = waiting
+    .replace('## 需求条目', '## Requirements')
+    .replace('不覆盖：纯视觉，走设计走查', 'Not covered: visual only')
+    .replace('APP-X-I01#2；待确认 Q1', 'APP-X-I01#2, APP-X-I02#1; Open Q1, Q2')
+    .replace('## 待确认', '## Open questions')
+    .replace('1. Q1 达到上限以后提示什么？', '1. Q1 What then?\n2. Q2 And after?')
+
+  assert.deepEqual(lint(waiting), [])
+  assert.deepEqual(lint(en), [])
+  assert.deepEqual(lint(waiting.replace('；待确认 Q1', '；待确认 Q1、Q2')), [
+    '13 error: "## 待确认" 里没有 Q2',
+  ])
+  assert.deepEqual(lint(waiting.replace('；待确认 Q1', '；Q1')).length, 1)
+  assert.deepEqual([...dependenciesOf(waiting)], [['APP-X-I01#2', ['Q1']]])
+  assert.deepEqual(
+    [...dependenciesOf(en)],
+    [
+      ['APP-X-I01#2', ['Q1', 'Q2']],
+      ['APP-X-I02#1', ['Q1', 'Q2']],
+    ],
+  )
+  assert.equal(dependenciesOf(ZH).size, 0)
 })

@@ -26,6 +26,9 @@ const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
 const REF = /^([^\s#]+)#(\d+)$/
 const NOT_COVERED = /^(?:不覆盖\s*[:：]|Not covered\s*:)\s*(.*)$/i
 const OPEN = /^(?:待确认|Open)\s+(Q\d+)$/i
+/** After the behaviors that cover a row, the questions they wait on (iter-3): `；待确认 Q3、Q5`,
+ *  `; Open Q3, Q5` */
+const WAITS = /^(?:待确认|Open)\s+(Q\d+(?:\s*[,，、]\s*Q\d+)*)$/i
 /** A question's own name, at the start of its item: `Q1 …` */
 const QUESTION = /^(Q\d+)\b/
 
@@ -39,7 +42,7 @@ const MESSAGES = {
     columns: '这一行不到四列：| # | 条目 | 出处 | 意图 |',
     source: '这一行没有出处：写明出自需求资料的哪里',
     covers: (given: string) =>
-      `意图一列写成了 "${given}"：要么是 ID#n 的列表，要么是 "不覆盖：原因"，要么是 "待确认 Qn"`,
+      `意图一列写成了 "${given}"：要么是 ID#n 的列表（要等问题答复的，后面接 "；待确认 Qn"），要么是 "不覆盖：原因"，要么是 "待确认 Qn"`,
     reason: '"不覆盖" 后面要写原因',
     intent: (id: string) => `没有意图 ${id}：这个目录里没有这个 id 的意图`,
     behavior: (id: string, n: number, count: number) =>
@@ -56,7 +59,7 @@ const MESSAGES = {
     columns: 'the row has fewer than four cells: | # | Item | Source | Intents |',
     source: 'the row has no source: say where in the requirement documents it comes from',
     covers: (given: string) =>
-      `the intents cell says "${given}": a list of ID#n, "Not covered: <reason>" or "Open Qn"`,
+      `the intents cell says "${given}": a list of ID#n, with "; Open Qn" after it where they wait on questions, "Not covered: <reason>" or "Open Qn"`,
     reason: '"Not covered" takes a reason',
     intent: (id: string) => `no intent ${id}: this directory has no intent of that id`,
     behavior: (id: string, n: number, count: number) =>
@@ -99,6 +102,39 @@ export function questionsOf(markdown: string): string[] {
     if (item !== undefined && QUESTION.test(item)) questions.push(item)
   }
   return questions
+}
+
+/** A row's intents cell as the behaviors that cover it and the questions they wait on, `ID#n,
+ *  ID#n；待确认 Qn、Qn` (iter-3): undefined for a cell of another form */
+function coveredBy(covers: string): { refs: string[]; waits: string[] } | undefined {
+  const [given, waiting, ...more] = covers.split(/[;；]/).map((part) => part.trim())
+  if (more.length > 0 || given === undefined || given === '') return undefined
+  const refs = given.split(/[,，、]/).map((ref) => ref.trim())
+  if (refs.some((ref) => !REF.test(ref))) return undefined
+  if (waiting === undefined) return { refs, waits: [] }
+  const waits = WAITS.exec(waiting)?.[1]
+  if (waits === undefined) return undefined
+  return { refs, waits: waits.split(/[,，、]/).map((q) => q.trim().toUpperCase()) }
+}
+
+/** Each behavior a row of a coverage.md has wait on questions, `ID#n` to the questions, Qn
+ *  (iter-3): a session on a draft lists those its behaviors wait on */
+export function dependenciesOf(markdown: string): Map<string, string[]> {
+  const waits = new Map<string, string[]>()
+  let section: 'rows' | 'questions' | undefined
+  for (const line of markdown.split(/\r?\n/)) {
+    const heading = HEADING.exec(line)?.[1]
+    if (heading !== undefined) {
+      section = SECTIONS.get(heading)
+      continue
+    }
+    if (section !== 'rows' || !line.trim().startsWith('|')) continue
+    const covered = coveredBy(cells(line)[3] ?? '')
+    for (const ref of covered?.refs ?? []) {
+      waits.set(ref, [...new Set([...(waits.get(ref) ?? []), ...covered!.waits])])
+    }
+  }
+  return new Map([...waits].filter(([, questions]) => questions.length > 0))
 }
 
 /** The problems of a coverage.md, whose intents are the md files of `dir`, beside it */
@@ -178,12 +214,14 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
       if (!questions.has(open[1]!.toUpperCase())) error(line, say.question(open[1]!))
       continue
     }
-    const refs = covers.split(/[,，、]/).map((ref) => ref.trim())
-    if (covers === '' || refs.some((ref) => !REF.test(ref))) {
+    const covered = coveredBy(covers)
+    if (covered === undefined) {
       error(line, say.covers(covers))
       continue
     }
-    for (const ref of refs) {
+    // The questions the behaviors wait on are there (iter-3)
+    for (const q of covered.waits) if (!questions.has(q)) error(line, say.question(q))
+    for (const ref of covered.refs) {
       const [, id, number] = REF.exec(ref)!
       const n = Number(number)
       const count = intents.get(id!)

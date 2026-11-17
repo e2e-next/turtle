@@ -480,12 +480,18 @@ export function acceptanceReport(
         ]
       : []),
     // What a draft left open as the session opened (iter-2)
-    ...(intent?.questions?.length
+    ...(intent?.questions?.length || intent?.moreQuestions
       ? [
           '- 待确认（打开会话时）：',
-          ...intent.questions.map(
+          ...(intent.questions ?? []).map(
             ({ from, text }) => `  - ${from === 'coverage' ? 'coverage.md：' : ''}${text}`,
           ),
+          // Those no behavior of the intent waits on, as coverage.md says (iter-3)
+          ...(intent.moreQuestions
+            ? [
+                `  - coverage.md 里还有 ${intent.moreQuestions} 个待确认问题，这条意图的预期行为都不依赖它们`,
+              ]
+            : []),
         ]
       : []),
     `- 场景：${timeline

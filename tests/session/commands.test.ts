@@ -3447,6 +3447,62 @@ test("session open --intent on a draft says so, with the questions it leaves ope
   assert.doesNotMatch(plain.out, /status:|open questions/)
 })
 
+test("session open --intent on a draft lists of coverage.md's questions those its behaviors wait on, as coverage.md says, and how many more it has; the report too (iter-3)", async () => {
+  const cwd = project()
+  write(cwd, {
+    'intents/list-two/APP-Y-I01.md': [
+      '---',
+      'id: APP-Y-I01',
+      'status: draft',
+      '---',
+      '## 预期行为',
+      '1. 有新条目时显示计数',
+      '2. 计数到 99 以后显示 99+',
+      '',
+    ].join('\n'),
+    'intents/list-two/coverage.md': [
+      '## 需求条目',
+      '| # | 条目 | 出处 | 意图 |',
+      '| --- | --- | --- | --- |',
+      '| 1 | 计数 | PRD | APP-Y-I01#1 |',
+      '| 2 | 封顶 | PRD | APP-Y-I01#2；待确认 Q3 |',
+      '| 3 | 订阅 | PRD | 待确认 Q2 |',
+      '',
+      '## 待确认',
+      '1. Q1 列表空了还显示标题吗',
+      '2. Q2 没登录也显示吗',
+      '3. Q3 计数有上限吗',
+      '',
+    ].join('\n'),
+  })
+  const on = phone()
+
+  const draft = await turtle(
+    cwd,
+    on,
+    'session',
+    'open',
+    '--intent',
+    'intents/list-two/APP-Y-I01.md',
+  )
+  const id = /^session ([0-9a-f]+)/.exec(draft.out)![1]!
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(
+    draft.out,
+    /\nopen questions:\n- coverage\.md: Q3 计数有上限吗\n- coverage\.md: 2 more, which no behavior of this intent waits on\n$/,
+  )
+  assert.equal(sessionFile(cwd, id).intent?.moreQuestions, 2)
+  assert.match(
+    report,
+    /- 待确认（打开会话时）：\n {2}- coverage\.md：Q3 计数有上限吗\n {2}- coverage\.md 里还有 2 个待确认问题，这条意图的预期行为都不依赖它们\n/,
+  )
+})
+
 test('finding takes --reason, what was found at length under its title, and --cite, earlier calls that are its evidence too: a finding that cites calls is no finding without evidence; a number after it is USAGE (iter-2)', async () => {
   const { cwd, on, id } = await opened()
 

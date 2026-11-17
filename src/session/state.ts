@@ -81,6 +81,9 @@ export interface Session {
     /** Of a draft: the questions the requirement leaves open, its own and those of the coverage.md
      *  beside it, as the session opened (iter-2) */
     questions?: { from: 'intent' | 'coverage'; text: string }[]
+    /** How many more open questions its coverage.md has, which no behavior of the intent waits on:
+     *  where coverage.md says which wait on which, only those are listed (iter-3) */
+    moreQuestions?: number
   }
 }
 

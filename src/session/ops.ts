@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { questionsOf } from '../case/coverage.ts'
+import { dependenciesOf, questionsOf } from '../case/coverage.ts'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
@@ -495,7 +495,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   // Before anything starts: an intent that is no intent opens nothing
   const read = params.intent === undefined ? undefined : readIntent(deps.cwd, params.intent)
   // A draft's open questions, its own and its requirement's, which the session says (iter-2)
-  const questions = read?.status === 'draft' ? openQuestionsOf(deps.cwd, params.intent!, read) : []
+  const open =
+    read?.status === 'draft'
+      ? openQuestionsOf(deps.cwd, params.intent!, read)
+      : { questions: [], more: 0 }
+  const { questions } = open
   const intent = read && {
     file: params.intent!,
     id: read.id,
@@ -503,6 +507,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(read.status !== null && { status: read.status }),
     ...(read.network !== null && { network: read.network }),
     ...(questions.length > 0 && { questions }),
+    ...(open.more > 0 && { moreQuestions: open.more }),
   }
   // The intent's scenario as much as --scenario's
   const given = params.scenario ?? read?.network ?? undefined
@@ -659,12 +664,18 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       : []),
     // A draft is verified with what its requirement leaves open in view (iter-2)
     ...(intent?.status === 'draft' ? ['status: draft'] : []),
-    ...(questions.length > 0
+    ...(questions.length > 0 || (intent?.moreQuestions ?? 0) > 0
       ? [
           'open questions:',
           ...questions.map(
             ({ from, text }) => `- ${from === 'coverage' ? 'coverage.md: ' : ''}${text}`,
           ),
+          // Those coverage.md says no behavior of this intent waits on (iter-3)
+          ...((intent?.moreQuestions ?? 0) > 0
+            ? [
+                `- coverage.md: ${intent!.moreQuestions} more, which no behavior of this intent waits on`,
+              ]
+            : []),
         ]
       : []),
   ]
@@ -710,21 +721,25 @@ function timeSaid({ timeZone, hours, behindMs }: DeviceTime): string {
 }
 
 /** The questions a draft intent leaves open: under its own ## 待确认, and under the one of the
- *  coverage.md beside it, its requirement's (iter-2) */
+ *  coverage.md beside it, its requirement's (iter-2). Where coverage.md says which behaviors wait
+ *  on which questions, those of the intent's behaviors alone, and how many more it has (iter-3) */
 function openQuestionsOf(
   cwd: string,
   file: string,
-  read: { openQuestions: { text: string }[] },
-): { from: 'intent' | 'coverage'; text: string }[] {
+  read: { id: string; behaviors: { n: number }[]; openQuestions: { text: string }[] },
+): { questions: { from: 'intent' | 'coverage'; text: string }[]; more: number } {
   const own = read.openQuestions.map(({ text }) => ({ from: 'intent' as const, text }))
   const coverage = join(dirname(resolve(cwd, file)), 'coverage.md')
-  const theirs = existsSync(coverage)
-    ? questionsOf(readFileSync(coverage, 'utf8')).map((text) => ({
-        from: 'coverage' as const,
-        text,
-      }))
-    : []
-  return [...own, ...theirs]
+  const markdown = existsSync(coverage) ? readFileSync(coverage, 'utf8') : ''
+  const all = questionsOf(markdown)
+  const waits = dependenciesOf(markdown)
+  const related = new Set(read.behaviors.flatMap(({ n }) => waits.get(`${read.id}#${n}`) ?? []))
+  const listed =
+    waits.size === 0
+      ? all
+      : all.filter((text) => related.has(/^(Q\d+)/.exec(text)![1]!.toUpperCase()))
+  const theirs = listed.map((text) => ({ from: 'coverage' as const, text }))
+  return { questions: [...own, ...theirs], more: all.length - listed.length }
 }
 
 /** What an executor's session works on: what a run already has */
