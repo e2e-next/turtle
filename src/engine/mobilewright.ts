@@ -415,6 +415,7 @@ const wrapped = new WeakMap<object, Wrapped>()
 export function wrap({ device }: { device: MwDevice }): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known
+  keepSwipesOnScreen(device.driver)
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
@@ -428,6 +429,30 @@ export function wrap({ device }: { device: MwDevice }): Wrapped {
   }
   wrapped.set(device.driver, facade)
   return facade
+}
+
+/** How far from the edge a swipe that would have ended off the screen ends instead, as a share of
+ *  the screen */
+const SWIPE_MARGIN = 0.05
+
+/** A swipe that would end off the screen ends inside it (iter-2). Mobilewright swipes an element
+ *  from its center by half the screen, so that one in the upper half swiped up would end above its
+ *  top, which the device refuses with "negative coordinates": it goes as far as the screen leaves
+ *  room for, short of the edge. A swipe that ends on the screen goes as it would have */
+function keepSwipesOnScreen(driver: MobilewrightDriver): void {
+  const swipe = driver.swipe.bind(driver)
+  driver.swipe = async (direction, opts) => {
+    const { width, height } = await driver.getScreenSize()
+    const across = direction === 'left' || direction === 'right'
+    const size = across ? width : height
+    const start = (across ? opts?.startX : opts?.startY) ?? size / 2
+    const back = direction === 'up' || direction === 'left'
+    const end = start + (back ? -1 : 1) * (opts?.distance ?? size / 2)
+    const room = back ? start : size - start
+    if ((end >= 0 && end <= size) || room <= 0) return swipe(direction, opts)
+    const margin = size * SWIPE_MARGIN
+    return swipe(direction, { ...opts, distance: room > 2 * margin ? room - margin : room / 2 })
+  }
 }
 
 /** Device makes the id public, and keeps the platform in the session connect() returned */

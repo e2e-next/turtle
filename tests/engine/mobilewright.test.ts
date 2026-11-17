@@ -391,7 +391,8 @@ const ACTIONS: {
   { name: 'longPress', ours: (l) => l.longPress(), theirs: (l) => l.longPress() },
   { name: 'fill', ours: (l) => l.fill('Grace'), theirs: (l) => l.fill('Grace') },
   { name: 'clear', ours: (l) => l.clear(), theirs: (l) => l.clear() },
-  { name: 'swipe', ours: (l) => l.swipe('left'), theirs: (l) => l.swipe({ direction: 'left' }) },
+  // Up, which ends on the screen: one that would not ends inside it (iter-2), as a test below has
+  { name: 'swipe', ours: (l) => l.swipe('up'), theirs: (l) => l.swipe({ direction: 'up' }) },
   {
     name: 'scrollIntoView',
     ours: (l) => l.scrollIntoView(),
@@ -413,6 +414,33 @@ for (const { name, ours, theirs } of ACTIONS) {
     assert.equal(wrapped.driver.reads, bare.driver.reads)
   })
 }
+
+test('a swipe that would end off the screen ends inside it, short of the edge; one that ends on it goes as it would have (iter-2)', async () => {
+  // A card in the upper half, as the one whose swipe up the device refused with negative coordinates
+  const CARD = node({ identifier: 'card', bounds: { x: 42, y: 700, width: 996, height: 609 } })
+  const { device, driver } = await fakeDevice(screenOf(CARD, LIKE))
+  const { screen } = wrap({ device })
+  const swipes = () => driver.calls.filter(([method]) => method === 'swipe')
+
+  await screen.getByTestId('card').swipe('up')
+  await screen.getByTestId('card').swipe('down')
+  await screen.getByTestId('button_a').swipe('left')
+  await screen.getByTestId('button_a').swipe('right')
+  await screen.swipe('up')
+  await screen.swipe('down', { distance: 3000 })
+
+  // The card's center, as Mobilewright rounds it, is at y 1005 of 2400: up, 1005 less 5% of 2400;
+  // down, half the screen as ever. Button A's at x 200 of 1080: left, 200 less 54; right, half the
+  // screen as ever
+  assert.deepEqual(swipes(), [
+    ['swipe', 'up', { startX: 540, startY: 1005, distance: 885 }],
+    ['swipe', 'down', { startX: 540, startY: 1005 }],
+    ['swipe', 'left', { startX: 200, startY: 2040, distance: 146 }],
+    ['swipe', 'right', { startX: 200, startY: 2040 }],
+    ['swipe', 'up', undefined],
+    ['swipe', 'down', { distance: 1080 }],
+  ])
+})
 
 /** What the hook logs to the step under way, as [code, error] for an action and the interrupt's
  *  name for an interrupt; `entries` the entries as they are */
