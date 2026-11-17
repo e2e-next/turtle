@@ -2437,7 +2437,7 @@ test("turtle scenario puts the session on another scenario mid-session: the rule
   )
 })
 
-test("a verdict, or a finding, keeps what its window had that no check looked at: the App's errors by tag, the most first, an example of each redacted, and the requests tunnel had no rule and no recording for, by key; the report lists them under the behavior and in its reminders; a log that cannot be read leaves the verdict as it is (iter-2)", async (t) => {
+test("a verdict, or a finding, keeps what its window had that no check looked at: the App's errors by tag, the most first, those no window of the session had before marked new with an example, redacted, and the requests tunnel had no rule and no recording for, by key; the report lists them under the behavior, the new ones first, and reminds of what is new alone; a log that cannot be read leaves the verdict as it is (iter-2)", async (t) => {
   // Under replay, as an App's tunnel runs: a request with no rule and no recording is unmatched
   const { default_mode } = await tunnel.getConfig()
   await tunnel.setConfig({ default_mode: 'replay' })
@@ -2451,6 +2451,7 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
       '## 预期行为',
       '1. 一',
       '2. 二',
+      '3. 三',
       '',
     ].join('\n'),
   })
@@ -2485,36 +2486,48 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
   await send('GET', '/else')
 
   await json(cwd, logged, 'verdict', '1', 'holds', 'it shows')
+  // The same errors and the same endpoint again: nothing new
+  await send('GET', '/nothing')
+  await json(cwd, logged, 'verdict', '2', 'holds', 'it shows too')
   broken = true
-  const second = await json(cwd, logged, 'verdict', '2', 'holds', 'it shows too')
+  const third = await json(cwd, logged, 'verdict', '3', 'holds', 'and so')
   await turtle(cwd, logged, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, logged, 'session', 'report', '-s', id)).data.acceptance,
     'utf8',
   )
 
-  const { window } = transcript(cwd, id).find(({ verdict }) => verdict?.n === 1)!
-  assert.deepEqual(window, {
+  const windows = transcript(cwd, id).flatMap(({ verdict, window }) => (verdict ? [window] : []))
+  assert.deepEqual(windows[0], {
     errors: [
-      { tag: 'Store', count: 2, example: 'insert failed: Bearer [REDACTED]' },
-      { tag: 'Net', count: 1, example: 'socket closed' },
+      { tag: 'Store', count: 2, new: true, example: 'insert failed: Bearer [REDACTED]' },
+      { tag: 'Net', count: 1, new: true, example: 'socket closed' },
     ],
     unmatched: { 'GET:api.example.test/nothing': 2, 'GET:api.example.test/else': 1 },
   })
-  assert.equal(second.code, 0)
-  assert.equal(transcript(cwd, id).find(({ verdict }) => verdict?.n === 2)?.window, undefined)
+  assert.deepEqual(windows[1], {
+    errors: [
+      { tag: 'Store', count: 2 },
+      { tag: 'Net', count: 1 },
+    ],
+    unmatched: { 'GET:api.example.test/nothing': 1 },
+  })
+  assert.equal(third.code, 0)
+  assert.equal(windows[2], undefined)
   assert.match(
     report,
-    /- App 的报错：`Store` ×2（例：insert failed: Bearer \[REDACTED\]）；`Net` ×1（例：socket closed）\n- tunnel 没有规则也没有录制、答了 404 的请求：`GET:api\.example\.test\/nothing` ×2、`GET:api\.example\.test\/else` ×1\n/,
+    /- App 的报错：3 条；会话里新出现的：`Store` ×2（例：insert failed: Bearer \[REDACTED\]）；`Net` ×1（例：socket closed）\n- tunnel 没有规则也没有录制、答了 404 的请求：`GET:api\.example\.test\/nothing` ×2、`GET:api\.example\.test\/else` ×1\n/,
+  )
+  assert.match(report, /- App 的报错：3 条；之前出现过的：`Store` ×2、`Net` ×1\n/)
+  assert.match(
+    report,
+    /- 预期行为 1 的窗口里，App 第一次打出这些报错（Store ×2、Net ×1）：看看和这条行为有没有关系/,
   )
   assert.match(
     report,
-    /- 预期行为 1 的窗口里 App 打了 3 条报错（Store ×2、Net ×1）：看看和这条行为有没有关系/,
+    /- 预期行为 1 的窗口里有 tunnel 第一次答不了的请求（GET:api\.example\.test\/nothing ×2、GET:api\.example\.test\/else ×1）/,
   )
-  assert.match(
-    report,
-    /- 预期行为 1 的窗口里有 tunnel 答不了的请求（GET:api\.example\.test\/nothing ×2、GET:api\.example\.test\/else ×1）/,
-  )
+  assert.doesNotMatch(report, /预期行为 2 的窗口里/)
 })
 
 /** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */

@@ -1745,12 +1745,14 @@ async function nextBehavior(session: Session, deps: Deps): Promise<Line['window'
 const ERROR_LINE = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+\s+[EF]\s+(.*?)\s*: (.*)$/
 
 /** The most tags of errors a verdict keeps, and the most of an example's characters */
-const ERROR_TAGS = 5
+const ERROR_TAGS = 40
 const EXAMPLE_CHARS = 160
 
-/** The App's errors in its log since the window started, by tag, the most first, each with how many
- *  and the first, redacted: none with none, and none when the log cannot be read, which is no
- *  failure of the verdict (iter-2) */
+/** The App's errors in its log since the window started, by tag, the most first, each with how
+ *  many; a tag no window of the session had before is `new`, with its first line, redacted: the
+ *  error the window brought, which an App that logs hundreds at each start would bury among the
+ *  ones it always logs (iter-2). None with none, and none when the log cannot be read, which is no
+ *  failure of the verdict */
 async function windowErrors(
   session: Session,
   deps: Deps,
@@ -1764,15 +1766,27 @@ async function windowErrors(
       appLog(deps.adb, serial, session.app.bundleId!, since, Number.POSITIVE_INFINITY),
       logRedaction(session, deps.cwd),
     ])
-    const tags = new Map<string, { tag: string; count: number; example: string }>()
+    const seen = new Set(
+      readTranscript(deps.cwd, session.id).flatMap(
+        (line) => line.window?.errors?.map(({ tag }) => tag) ?? [],
+      ),
+    )
+    const tags = new Map<string, { tag: string; count: number; first: string }>()
     for (const line of log.split('\n')) {
       const [, tag, said] = ERROR_LINE.exec(line.trim()) ?? []
       if (tag === undefined) continue
       const known = tags.get(tag)
       if (known) known.count += 1
-      else tags.set(tag, { tag, count: 1, example: redact.text(said!).slice(0, EXAMPLE_CHARS) })
+      else tags.set(tag, { tag, count: 1, first: said! })
     }
-    const errors = [...tags.values()].sort((a, b) => b.count - a.count).slice(0, ERROR_TAGS)
+    const errors = [...tags.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, ERROR_TAGS)
+      .map(({ tag, count, first }) =>
+        seen.has(tag)
+          ? { tag, count }
+          : { tag, count, new: true as const, example: redact.text(first).slice(0, EXAMPLE_CHARS) },
+      )
     return errors.length === 0 ? undefined : errors
   } catch {
     return undefined

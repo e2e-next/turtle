@@ -77,10 +77,11 @@ export interface Line {
    *  how long it waited for one, if it did */
   logs?: { saved: string; lines: number; grep?: string; waited?: number }
   /** A verdict's or a finding's (iter-2): what its window had that no check looked at, read as it
-   *  was given: the App's errors in its log, E and F lines by their tag, with how many and the
-   *  first, redacted; and the requests tunnel had no rule and no recording for, by their key */
+   *  was given: the App's errors in its log, E and F lines by their tag, the most first, with how
+   *  many, `new` for a tag no window of the session had before, and the first line of a new one,
+   *  redacted; and the requests tunnel had no rule and no recording for, by their key */
   window?: {
-    errors?: { tag: string; count: number; example: string }[]
+    errors?: { tag: string; count: number; new?: true; example?: string }[]
     unmatched?: Record<string, number>
   }
 }

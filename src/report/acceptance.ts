@@ -208,6 +208,7 @@ function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[])
     const { file, rules } = line.scenario
     return `- #${no} 换场景 ${code(file)}：${rules.length} 条规则，tunnel 的状态从头开始${mark}`
   }
+  if (line.op === 'interrupts' && !line.registry) return `- #${no} 列出登记表的条目${mark}`
   if (line.op === 'interrupts' && line.registry) {
     const { action, name } = line.registry
     return `- #${no} 登记表的 ${code(name)}：${action === 'off' ? '关掉，之后的调用不再处理它' : '重新打开'}${mark}`
@@ -349,44 +350,79 @@ function overall(given: readonly Try[]): string {
   ].join('，')
 }
 
+/** At most this many tags or keys a line of the window names, the rest counted */
+const WINDOW_SHOWN = 5
+
+/** Names, `A ×2、B ×1`, the first WINDOW_SHOWN of them, and how many more */
+function named(entries: readonly [string, number][], quote = false): string {
+  const shown = entries
+    .slice(0, WINDOW_SHOWN)
+    .map(([name, count]) => `${quote ? code(name) : name} ×${count}`)
+  const more = entries.length - shown.length
+  return `${shown.join('、')}${more > 0 ? ` 等 ${entries.length} 种` : ''}`
+}
+
+/** The keys of the requests tunnel could not answer that no window before `line`'s had */
+function newUnmatched(line: Line, lines: readonly Line[]): [string, number][] {
+  const at = lines.indexOf(line)
+  const seen = new Set(
+    lines
+      .slice(0, at < 0 ? lines.length : at)
+      .flatMap((each) => Object.keys(each.window?.unmatched ?? {})),
+  )
+  return Object.entries(line.window?.unmatched ?? {}).filter(([key]) => !seen.has(key))
+}
+
 /** The errors of the App's log and the requests tunnel could not answer in a verdict's or a
- *  finding's window, which it read as it was given (iter-2) */
+ *  finding's window, which it read as it was given (iter-2): those new in the session first, with
+ *  an example, then how many of the ones it had before */
 function windowOf(line: Line): string[] {
   const { errors, unmatched } = line.window ?? {}
+  const fresh = (errors ?? []).filter((error) => error.new)
+  const known = (errors ?? []).filter((error) => !error.new)
+  const total = (errors ?? []).reduce((sum, { count }) => sum + count, 0)
   return [
     ...(errors?.length
       ? [
-          `- App 的报错：${errors
-            .map(({ tag, count, example }) => `${code(tag)} ×${count}（例：${cell(example)}）`)
-            .join('；')}`,
+          `- App 的报错：${total} 条` +
+            (fresh.length > 0
+              ? `；会话里新出现的：${fresh
+                  .slice(0, WINDOW_SHOWN)
+                  .map(
+                    ({ tag, count, example }) =>
+                      `${code(tag)} ×${count}（例：${cell(example ?? '')}）`,
+                  )
+                  .join('；')}${fresh.length > WINDOW_SHOWN ? ` 等 ${fresh.length} 种` : ''}`
+              : '') +
+            (known.length > 0
+              ? `；之前出现过的：${named(
+                  known.map(({ tag, count }) => [tag, count]),
+                  true,
+                )}`
+              : ''),
         ]
       : []),
     ...(unmatched
-      ? [
-          `- tunnel 没有规则也没有录制、答了 404 的请求：${Object.entries(unmatched)
-            .map(([key, count]) => `${code(key)} ×${count}`)
-            .join('、')}`,
-        ]
+      ? [`- tunnel 没有规则也没有录制、答了 404 的请求：${named(Object.entries(unmatched), true)}`]
       : []),
   ]
 }
 
 /** The reminders of a verdict's window: what the App said and tunnel could not answer while the
- *  behavior was checked, which a check of it may not have seen */
-function windowWarnings(which: string, line: Line): string[] {
-  const { errors, unmatched } = line.window ?? {}
+ *  behavior was checked, the first time the session had it, which a check of it may not have seen */
+function windowWarnings(which: string, line: Line, lines: readonly Line[]): string[] {
+  const fresh = (line.window?.errors ?? []).filter((error) => error.new)
+  const unanswered = newUnmatched(line, lines)
   return [
-    ...(errors?.length
+    ...(fresh.length > 0
       ? [
-          `${which} 的窗口里 App 打了 ${errors.reduce((sum, { count }) => sum + count, 0)} 条报错` +
-            `（${errors.map(({ tag, count }) => `${tag} ×${count}`).join('、')}）：看看和这条行为有没有关系`,
+          `${which} 的窗口里，App 第一次打出这些报错（${named(fresh.map(({ tag, count }) => [tag, count]))}）：` +
+            '看看和这条行为有没有关系',
         ]
       : []),
-    ...(unmatched
+    ...(unanswered.length > 0
       ? [
-          `${which} 的窗口里有 tunnel 答不了的请求（${Object.entries(unmatched)
-            .map(([key, count]) => `${key} ×${count}`)
-            .join('、')}）：App 的表现可能受它们左右`,
+          `${which} 的窗口里有 tunnel 第一次答不了的请求（${named(unanswered)}）：App 的表现可能受它们左右`,
         ]
       : []),
   ]
@@ -513,7 +549,7 @@ export function acceptanceReport(
           out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`))
         }
         out.push(...windowOf(span.end!.line), '')
-        warnings.push(...windowWarnings(which, span.end!.line))
+        warnings.push(...windowWarnings(which, span.end!.line, lines))
         const evidenceOf = [...span.calls, ...cited]
         const passed = evidenceOf.filter(passedCheck)
         if (result === 'holds' && passed.length === 0) {
