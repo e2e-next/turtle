@@ -117,6 +117,9 @@ export interface ActLine {
   /** A swipe's distance, a share of the element, and its duration in ms (iter-3) */
   distance?: number
   duration?: number
+  /** A tap's count at the one place, and the ms between two (iter-3) */
+  times?: number
+  interval?: number
   text?: string
   direction?: string
   button?: string

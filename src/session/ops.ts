@@ -950,6 +950,9 @@ export interface ActParams {
   /** swipe: how far, as a share of the element, and how long, in ms (iter-3) */
   distance?: string
   duration?: string
+  /** tap: how many taps at the one place, and the ms between two (iter-3) */
+  times?: string
+  interval?: string
 }
 
 /** A number the command line gave, or USAGE naming its flag (iter-3) */
@@ -1062,6 +1065,12 @@ async function acting(
     swiping.distance === undefined ? undefined : numberOf('--distance', swiping.distance)
   const duration =
     swiping.duration === undefined ? undefined : numberOf('--duration', swiping.duration)
+  for (const [name, given] of Object.entries({ times: args.times, interval: args.interval })) {
+    if (given !== undefined && action !== 'tap')
+      throw usage(`act ${action} takes no --${name}: tap does`)
+  }
+  const times = args.times === undefined ? undefined : numberOf('--times', args.times)
+  const interval = args.interval === undefined ? undefined : numberOf('--interval', args.interval)
   const element = ON_ELEMENT[action!]
   const located = [ref, id, byText].filter((given) => given !== undefined).length
   if ((element === 'one' && located !== 1) || located > (element === undefined ? 0 : 1)) {
@@ -1080,7 +1089,7 @@ async function acting(
     }
     // agent.act's replay cache rebuilds an action from its ref's locator alone (iter-2), and
     // keeps none of a gesture's options (iter-3)
-    const options = [at, distance, duration].some((given) => given !== undefined)
+    const options = [at, distance, duration, times, interval].some((given) => given !== undefined)
     if (id !== undefined || byText !== undefined || options) {
       throw usage(
         "an executor's session acts on refs, which its replay cache keeps: no --id or --text, and none of a gesture's options",
@@ -1103,7 +1112,10 @@ async function acting(
   const notes: string[] = []
   switch (action) {
     case 'tap': {
-      const opts = position === undefined ? undefined : { position }
+      const given = Object.fromEntries(
+        Object.entries({ position, times, interval }).filter(([, value]) => value !== undefined),
+      )
+      const opts = Object.keys(given).length === 0 ? undefined : given
       await locator!.tap(opts)
       code = `${on}.tap(${literal(opts)})`
       // The tree the tap was aimed by: a child that covers the center took it (iter-3)
@@ -1154,6 +1166,8 @@ async function acting(
         position,
         distance,
         duration,
+        times,
+        interval,
       }).filter(([, v]) => v !== undefined),
     ),
     code: `await ${code}`,

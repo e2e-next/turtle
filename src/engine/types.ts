@@ -49,6 +49,10 @@ export interface TapOptions extends ActionOptions {
   /** Where on the element to tap, its center by default: what a child covers there takes a tap of
    *  its center, a card's blank space being elsewhere (iter-3) */
   position?: Position
+  /** How many taps at the one place, the element found once: 1 by default (iter-3) */
+  times?: number
+  /** With times, the ms waited between two taps, on top of each tap's own time: 0 by default */
+  interval?: number
 }
 
 export interface SwipeOptions {

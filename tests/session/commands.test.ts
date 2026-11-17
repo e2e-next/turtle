@@ -1386,6 +1386,33 @@ test('act swipe <target> <direction> --distance share --duration ms swipes that 
   )
 })
 
+test('act tap <target> --times n --interval ms taps it that many times at the one place, echoed as tap({ times, interval }); they go with tap alone (iter-3)', async () => {
+  const { cwd, on, id } = await opened()
+  const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
+
+  const tapped = await act('tap', '--id', 'tab_three', '--times', '3', '--interval', '50')
+  const taps = on.state.drivers.flatMap(({ calls }) => calls.filter(([method]) => method === 'tap'))
+  const swiped = await act('swipe', '--id', 'tab_three', 'left', '--times', '2')
+  const none = await act('tap', '--id', 'tab_three', '--times', '0')
+
+  assert.equal(
+    tapped.data.code,
+    "await screen.getByTestId('tab_three').tap({ times: 3, interval: 50 })",
+  )
+  // At the middle of the tab, (720,2200) 360 by 128
+  assert.deepEqual(taps, [
+    ['tap', 900, 2264],
+    ['tap', 900, 2264],
+    ['tap', 900, 2264],
+  ])
+  assert.deepEqual(
+    [transcript(cwd, id)[1]?.act?.times, transcript(cwd, id)[1]?.act?.interval],
+    [3, 50],
+  )
+  assert.deepEqual([swiped.error.code, none.error.code], ['USAGE', 'USAGE'])
+  assert.equal(swiped.error.message, 'act swipe takes no --times: tap does')
+})
+
 test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {
   const { cwd, on, id } = await opened()
   const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)

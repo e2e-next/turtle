@@ -107,6 +107,8 @@ interface SessionOptions {
   at?: string
   distance?: string
   duration?: string
+  times?: string
+  interval?: string
   file?: string
   behavior?: string
   finding?: string
@@ -263,7 +265,8 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'act',
     summary:
-      '[-s S] tap <ref | --id testID | --text text> [--at x,y] | fill <ref | --id testID | --text text> ' +
+      '[-s S] tap <ref | --id testID | --text text> [--at x,y] [--times n [--interval ms]] | ' +
+      'fill <ref | --id testID | --text text> ' +
       '<text> | swipe [ref | --id testID | --text text] <direction> [--distance share] ' +
       '[--duration ms] | press <button> | back ' +
       '| launch [--snapshot name] | deeplink <url>',
@@ -275,6 +278,8 @@ const COMMANDS: readonly Command[] = [
       at: { type: 'string' },
       distance: { type: 'string' },
       duration: { type: 'string' },
+      times: { type: 'string' },
+      interval: { type: 'string' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
@@ -286,6 +291,8 @@ const COMMANDS: readonly Command[] = [
         at,
         distance,
         duration,
+        times,
+        interval,
       } = values as SessionOptions
       // With --id or --text, the words after the action are its own: there is no ref (iter-2)
       const located = id !== undefined || text !== undefined
@@ -298,6 +305,8 @@ const COMMANDS: readonly Command[] = [
           at,
           distance,
           duration,
+          times,
+          interval,
           ...actWords(args, located),
         },
         deps,

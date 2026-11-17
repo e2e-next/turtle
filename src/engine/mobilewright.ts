@@ -2,6 +2,7 @@
 // keeps the code that built it, which describe() returns. Single-element calls are strict: more
 // than one visible match fails at once, where Mobilewright would use the first.
 import { performance } from 'node:perf_hooks'
+import { setTimeout as sleep } from 'node:timers/promises'
 import {
   LocatorError,
   queryAll,
@@ -211,15 +212,24 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   }
 
   async tap(opts?: TapOptions): Promise<void> {
-    if (opts?.position === undefined) return this.#act('tap', [opts], (raw) => raw.tap(opts))
-    // At a place of its own on the element, by its bounds once it can take the tap (iter-3)
-    const { x, y } = positionOf(opts.position)
+    const { position, times, interval } = opts ?? {}
+    if (position === undefined && times === undefined && interval === undefined) {
+      return this.#act('tap', [opts], (raw) => raw.tap(opts))
+    }
+    // At a place of its own on the element, by its bounds once it can take the tap, as many times
+    // as asked, the element found once (iter-3)
+    const { x, y } = positionOf(position ?? { x: 0.5, y: 0.5 })
+    const repeat = timesOf(times, interval)
     return this.#act('tap', [opts], async (raw) => {
-      const { bounds } = await internals(raw).resolveActionable(opts.timeout)
-      await internals(raw).driver.tap(
-        Math.round(bounds.x + bounds.width * x),
-        Math.round(bounds.y + bounds.height * y),
-      )
+      const { bounds } = await internals(raw).resolveActionable(opts?.timeout)
+      const at = {
+        x: Math.round(bounds.x + bounds.width * x),
+        y: Math.round(bounds.y + bounds.height * y),
+      }
+      for (let tap = 0; tap < repeat.times; tap += 1) {
+        if (tap > 0 && repeat.interval > 0) await sleep(repeat.interval)
+        await internals(raw).driver.tap(at.x, at.y)
+      }
     })
   }
 
@@ -477,6 +487,27 @@ function positionOf(position: Position): Position {
     )
   }
   return position
+}
+
+/** How many taps, a whole number from 1, and the ms between two, from 0, which only goes with
+ *  times; or USAGE (iter-3) */
+function timesOf(
+  times: number | undefined,
+  interval: number | undefined,
+): { times: number; interval: number } {
+  if (times !== undefined && (!Number.isInteger(times) || times < 1)) {
+    throw new TurtleError(
+      'USAGE',
+      `tap({ times }) takes a whole number from 1, not ${literal(times)}`,
+    )
+  }
+  if (interval !== undefined && times === undefined) {
+    throw new TurtleError('USAGE', 'tap({ interval }) is the time between taps: it goes with times')
+  }
+  if (interval !== undefined && !(Number.isFinite(interval) && interval >= 0)) {
+    throw new TurtleError('USAGE', `tap({ interval }) takes ms from 0, not ${literal(interval)}`)
+  }
+  return { times: times ?? 1, interval: interval ?? 0 }
 }
 
 /** An element's swipe's distance, above 0 to 1, and its duration, ms above 0, or USAGE (iter-3) */

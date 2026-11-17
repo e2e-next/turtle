@@ -513,6 +513,44 @@ test('swipe(direction, { distance, duration }) swipes that share of the element,
   assert.deepEqual(wrapped.driver.calls, bare.driver.calls)
 })
 
+test('tap({ times, interval }) taps the one place that many times, the element found once, the interval waited between two; a count that is not a whole number from 1, or an interval without one, is USAGE (iter-3)', async () => {
+  const { device, driver } = await fakeDevice(screenOf(LIKE))
+  const { screen } = wrap({ device })
+  const at: number[] = []
+  const tap = driver.tap.bind(driver)
+  driver.tap = async (x, y) => {
+    at.push(performance.now())
+    return tap(x, y)
+  }
+
+  // As many reads as one tap, which Mobilewright makes
+  const once = await fakeDevice(screenOf(LIKE))
+  await once.device.screen.getByText('Button A').tap()
+  await screen.getByText('Button A').tap({ times: 3, interval: 100 })
+
+  // LIKE's center, (200,2040), three times
+  assert.deepEqual(driver.calls, [
+    ['tap', 200, 2040],
+    ['tap', 200, 2040],
+    ['tap', 200, 2040],
+  ])
+  assert.equal(driver.reads, once.driver.reads)
+  assert.ok(at[1]! - at[0]! >= 99 && at[2]! - at[1]! >= 99, `${at}`)
+  for (const opts of [
+    { times: 0 },
+    { times: 1.5 },
+    { interval: 100 },
+    { times: 2, interval: -1 },
+  ]) {
+    await assert.rejects(
+      screen.getByText('Button A').tap(opts),
+      { code: 'USAGE' },
+      JSON.stringify(opts),
+    )
+  }
+  assert.equal(driver.calls.length, 3)
+})
+
 test('each action logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {
   const { device } = await fakeDevice(SETTINGS)
   const { screen, hook } = wrap({ device })
