@@ -377,14 +377,14 @@ function newUnmatched(line: Line, lines: readonly Line[]): [string, number][] {
  *  finding's window, which it read as it was given (iter-2): those new in the session first, with
  *  an example, then how many of the ones it had before */
 function windowOf(line: Line): string[] {
-  const { errors, unmatched } = line.window ?? {}
+  const { errors, unmatched, errorTotal } = line.window ?? {}
   const fresh = (errors ?? []).filter((error) => error.new)
   const known = (errors ?? []).filter((error) => !error.new)
-  const total = (errors ?? []).reduce((sum, { count }) => sum + count, 0)
+  const total = errorTotal ?? (errors ?? []).reduce((sum, { count }) => sum + count, 0)
   return [
     ...(errors?.length
       ? [
-          `- App 的报错：${total} 条` +
+          `- App 的报错：${total} 次` +
             (fresh.length > 0
               ? `；会话里新出现的：${fresh
                   .slice(0, WINDOW_SHOWN)

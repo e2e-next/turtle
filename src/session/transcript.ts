@@ -82,6 +82,8 @@ export interface Line {
    *  redacted; and the requests tunnel had no rule and no recording for, by their key */
   window?: {
     errors?: { tag: string; count: number; new?: true; example?: string }[]
+    /** How many errors the App logged in all, a stack trace one (review 6) */
+    errorTotal?: number
     unmatched?: Record<string, number>
   }
 }

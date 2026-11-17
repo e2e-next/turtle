@@ -1725,13 +1725,14 @@ export type Result = (typeof RESULTS)[number]
  *  tunnel that does not answer leaves them where they were */
 async function nextBehavior(session: Session, deps: Deps): Promise<Line['window']> {
   const { network } = session
+  // The App's log of the next one starts now, before this one's is read: a line logged while it
+  // is read falls in one of them at least (review 13)
+  const logFrom = Date.now()
   // What the window had that no check looked at, before the next one starts (iter-2)
   const [errors, unmatched] = await Promise.all([
     windowErrors(session, deps),
     windowUnmatched(session, deps),
   ])
-  // The App's log of the next one starts now too (iter-2)
-  const logFrom = Date.now()
   const since =
     network === null ? undefined : await lastSeq(network.adminUrl).catch(() => network.since)
   // As session.json is now, as each call is a process of its own
@@ -1742,26 +1743,43 @@ async function nextBehavior(session: Session, deps: Deps): Promise<Line['window'
     network: now.network && { ...now.network, since: since ?? now.network.since },
   })
   return errors || unmatched
-    ? { ...(errors && { errors }), ...(unmatched && { unmatched }) }
+    ? {
+        ...(errors && { errors: errors.errors, errorTotal: errors.total }),
+        ...(unmatched && { unmatched }),
+      }
     : undefined
 }
 
-/** A line of logcat's threadtime format at level E or F: its tag and what it says */
-const ERROR_LINE = /^\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+\s+[EF]\s+(.*?)\s*: (.*)$/
+/** A line of logcat's threadtime format at level E or F: its time, process, thread, tag and what
+ *  it says */
+const ERROR_LINE = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+(\d+)\s+[EF]\s+(.*?)\s*: (.*)$/
 
-/** The most tags of errors a verdict keeps, and the most of an example's characters */
+/** The most tags of errors seen before that a verdict keeps, and the most of an example's
+ *  characters: a new tag is always kept */
 const ERROR_TAGS = 40
 const EXAMPLE_CHARS = 160
 
+/** The line of an error that says most: a stack trace's root cause, else its exception */
+function tellingLine(lines: readonly string[]): string {
+  return (
+    [...lines].reverse().find((line) => /^\s*Caused by: /.test(line)) ??
+    lines.find((line) => /\b[\w.$]+(?:Exception|Error)\b/.test(line)) ??
+    lines[0]!
+  )
+}
+
 /** The App's errors in its log since the window started, by tag, the most first, each with how
- *  many; a tag no window of the session had before is `new`, with its first line, redacted: the
- *  error the window brought, which an App that logs hundreds at each start would bury among the
- *  ones it always logs (iter-2). None with none, and none when the log cannot be read, which is no
- *  failure of the verdict */
+ *  many times it logged one: the lines of a stack trace, logged at once by one thread, are one
+ *  (review 6). A tag no window of the session had before is `new`, with its most telling line,
+ *  redacted with its tag, as a log is: the error the window brought, which an App that logs
+ *  hundreds at each start would bury among the ones it always logs (iter-2). None with none, and
+ *  none when the log cannot be read, which is no failure of the verdict */
 async function windowErrors(
   session: Session,
   deps: Deps,
-): Promise<NonNullable<Line['window']>['errors']> {
+): Promise<
+  { errors: NonNullable<NonNullable<Line['window']>['errors']>; total: number } | undefined
+> {
   const { serial } = session.device
   if (serial === null || session.logSince === undefined) return undefined
   try {
@@ -1776,23 +1794,39 @@ async function windowErrors(
         (line) => line.window?.errors?.map(({ tag }) => tag) ?? [],
       ),
     )
-    const tags = new Map<string, { tag: string; count: number; first: string }>()
+    // One error a tag, process, thread and time: a stack trace's lines share them
+    const events = new Map<string, { tag: string; lines: string[] }>()
     for (const line of log.split('\n')) {
-      const [, tag, said] = ERROR_LINE.exec(line.trim()) ?? []
+      const [, time, pid, tid, tag, said] = ERROR_LINE.exec(line.trim()) ?? []
       if (tag === undefined) continue
+      const key = [tag, pid, tid, time].join('\t')
+      const event = events.get(key)
+      if (event) event.lines.push(said!)
+      else events.set(key, { tag, lines: [said!] })
+    }
+    const tags = new Map<string, { tag: string; count: number; first: string[] }>()
+    for (const { tag, lines } of events.values()) {
       const known = tags.get(tag)
       if (known) known.count += 1
-      else tags.set(tag, { tag, count: 1, first: said! })
+      else tags.set(tag, { tag, count: 1, first: lines })
     }
-    const errors = [...tags.values()]
-      .sort((a, b) => b.count - a.count)
-      .slice(0, ERROR_TAGS)
+    const example = (tag: string, lines: string[]) => {
+      const said = redact.text(`${tag}: ${tellingLine(lines)}`)
+      return (said.startsWith(`${tag}: `) ? said.slice(tag.length + 2) : said)
+        .trim()
+        .slice(0, EXAMPLE_CHARS)
+    }
+    const sorted = [...tags.values()].sort((a, b) => b.count - a.count)
+    // Every new one, and the ones seen before as many as ERROR_TAGS
+    const before = sorted.filter(({ tag }) => seen.has(tag)).slice(0, ERROR_TAGS)
+    const errors = sorted
+      .filter((entry) => !seen.has(entry.tag) || before.includes(entry))
       .map(({ tag, count, first }) =>
         seen.has(tag)
           ? { tag, count }
-          : { tag, count, new: true as const, example: redact.text(first).slice(0, EXAMPLE_CHARS) },
+          : { tag, count, new: true as const, example: example(tag, first) },
       )
-    return errors.length === 0 ? undefined : errors
+    return errors.length === 0 ? undefined : { errors, total: events.size }
   } catch {
     return undefined
   }

@@ -2486,6 +2486,12 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
     '11-17 10:00:02.000 10123 10200 W Feed    : slow',
     '11-17 10:00:03.000 10123 10200 E Store   : insert failed again',
     '11-17 10:00:04.000 10123 10200 F Net     : socket closed',
+    // A stack trace, its lines logged at once by one thread: one error (review 6)
+    '11-17 10:00:05.000 10123 10201 E Worker  : Exception thrown by RxJava.',
+    '11-17 10:00:05.000 10123 10201 E Worker  : \tat io.reactivex.Single.subscribe(Single.java:1)',
+    '11-17 10:00:05.000 10123 10201 E Worker  : Caused by: java.util.NoSuchElementException: List is empty',
+    // A secret the tag names, redacted as the line is
+    '11-17 10:00:06.000 10123 10200 E AuthToken: 9f8e7d6c5b4a39281706f5e4d3c2b1a0',
   ].join('\n')
   let broken = false
   const logged: Phone = {
@@ -2527,26 +2533,41 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
     errors: [
       { tag: 'Store', count: 2, new: true, example: 'insert failed: Bearer [REDACTED]' },
       { tag: 'Net', count: 1, new: true, example: 'socket closed' },
+      {
+        tag: 'Worker',
+        count: 1,
+        new: true,
+        example: 'Caused by: java.util.NoSuchElementException: List is empty',
+      },
+      { tag: 'AuthToken', count: 1, new: true, example: '[REDACTED]' },
     ],
+    errorTotal: 5,
     unmatched: { 'GET:api.example.test/nothing': 2, 'GET:api.example.test/else': 1 },
   })
   assert.deepEqual(windows[1], {
     errors: [
       { tag: 'Store', count: 2 },
       { tag: 'Net', count: 1 },
+      { tag: 'Worker', count: 1 },
+      { tag: 'AuthToken', count: 1 },
     ],
+    errorTotal: 5,
     unmatched: { 'GET:api.example.test/nothing': 1 },
   })
   assert.equal(third.code, 0)
   assert.equal(windows[2], undefined)
   assert.match(
     report,
-    /- App 的报错：3 条；会话里新出现的：`Store` ×2（例：insert failed: Bearer \[REDACTED\]）；`Net` ×1（例：socket closed）\n- tunnel 没有规则也没有录制、答了 404 的请求：`GET:api\.example\.test\/nothing` ×2、`GET:api\.example\.test\/else` ×1\n/,
+    /- App 的报错：5 次；会话里新出现的：`Store` ×2（例：insert failed: Bearer \[REDACTED\]）；`Net` ×1（例：socket closed）；`Worker` ×1（例：Caused by: java\.util\.NoSuchElementException: List is empty）；`AuthToken` ×1（例：\[REDACTED\]）\n- tunnel 没有规则也没有录制、答了 404 的请求：`GET:api\.example\.test\/nothing` ×2、`GET:api\.example\.test\/else` ×1\n/,
   )
-  assert.match(report, /- App 的报错：3 条；之前出现过的：`Store` ×2、`Net` ×1\n/)
   assert.match(
     report,
-    /- 预期行为 1 的窗口里，App 第一次打出这些报错（Store ×2、Net ×1）：看看和这条行为有没有关系/,
+    /- App 的报错：5 次；之前出现过的：`Store` ×2、`Net` ×1、`Worker` ×1、`AuthToken` ×1\n/,
+  )
+  assert.doesNotMatch(report, /9f8e7d6c/)
+  assert.match(
+    report,
+    /- 预期行为 1 的窗口里，App 第一次打出这些报错（Store ×2、Net ×1、Worker ×1、AuthToken ×1）：看看和这条行为有没有关系/,
   )
   assert.match(
     report,
