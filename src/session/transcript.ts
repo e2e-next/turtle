@@ -120,6 +120,8 @@ export interface ActLine {
   /** A tap's count at the one place, and the ms between two (iter-3) */
   times?: number
   interval?: number
+  /** A launch that brought the App back to the front as it was (iter-3) */
+  resume?: boolean
   text?: string
   direction?: string
   button?: string

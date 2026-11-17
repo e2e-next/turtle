@@ -62,6 +62,10 @@ export const TOOLS: readonly Tool[] = [
         duration: { type: 'number', description: 'swipe of an element: how long, in ms' },
         times: { type: 'number', description: 'tap: how many taps at the one place' },
         interval: { type: 'number', description: 'tap with times: the ms between two taps' },
+        resume: {
+          type: 'boolean',
+          description: 'launch: bring the App back to the front as it was, not stopped first',
+        },
         text: { type: 'string', description: 'What fill types' },
         direction: {
           type: 'string',

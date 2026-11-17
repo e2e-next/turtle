@@ -953,6 +953,8 @@ export interface ActParams {
   /** tap: how many taps at the one place, and the ms between two (iter-3) */
   times?: string
   interval?: string
+  /** launch: the App brought back to the front as it was, not stopped first (iter-3) */
+  resume?: boolean
 }
 
 /** A number the command line gave, or USAGE naming its flag (iter-3) */
@@ -1052,6 +1054,14 @@ async function acting(
   const { action, ref, id, byText, text, direction, button, url, snapshot, at } = args
   if (at !== undefined && action !== 'tap') throw usage(`act ${action} takes no --at: tap does`)
   const position = at === undefined ? undefined : atOf(at)
+  if (args.resume === true && action !== 'launch') {
+    throw usage(`act ${action} takes no --resume: launch does`)
+  }
+  if (args.resume === true && snapshot !== undefined) {
+    throw usage(
+      'act launch takes --snapshot or --resume: a snapshot is put back with the App stopped',
+    )
+  }
   const swiping = { distance: args.distance, duration: args.duration }
   for (const [name, given] of Object.entries(swiping)) {
     if (given === undefined) continue
@@ -1144,10 +1154,12 @@ async function acting(
       await screen.pressButton('BACK')
       code = "screen.pressButton('BACK')"
       break
-    case 'launch':
-      await app.launch({ snapshot })
-      code = `app.launch(${literal({ snapshot })})`
+    case 'launch': {
+      const opts = args.resume === true ? { snapshot, resume: true } : { snapshot }
+      await app.launch(opts)
+      code = `app.launch(${literal(opts)})`
       break
+    }
     default:
       await app.deeplink(url!)
       code = `app.deeplink(${literal(url)})`
@@ -1168,6 +1180,7 @@ async function acting(
         duration,
         times,
         interval,
+        resume: args.resume === true ? true : undefined,
       }).filter(([, v]) => v !== undefined),
     ),
     code: `await ${code}`,

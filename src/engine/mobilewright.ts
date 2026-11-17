@@ -592,11 +592,11 @@ export function wrapApp(
       logged('launch', [opts], async () => {
         // One it does not know would be left out without a word, and the case would go on as if
         // it had, clearState above all
-        const unknown = Object.keys(opts).filter((key) => key !== 'snapshot')
+        const unknown = Object.keys(opts).filter((key) => key !== 'snapshot' && key !== 'resume')
         if (unknown.length > 0) {
           throw new TurtleError(
             'USAGE',
-            `app.launch() takes { snapshot } alone, not ${unknown.join(', ')}`,
+            `app.launch() takes { snapshot } or { resume }, not ${unknown.join(', ')}`,
             {
               hint:
                 "The App's data is put back by a snapshot: app.launch({ snapshot: 'name' }), " +
@@ -605,13 +605,21 @@ export function wrapApp(
             },
           )
         }
+        if (opts.resume === true && opts.snapshot !== undefined) {
+          throw new TurtleError(
+            'USAGE',
+            'app.launch() takes { snapshot } or { resume: true }, not both: a snapshot is put back with the App stopped',
+          )
+        }
         if (opts.snapshot !== undefined) {
           const serial = await serialFor('app.launch({ snapshot })')
           const warning = await android.restoreSnapshot(adb, serial, bundleId, files(opts.snapshot))
           // Playwright shows what a test writes to stderr with the test
           if (warning !== undefined) console.warn(warning)
         }
-        await terminate()
+        // Resumed, the App is left running: the launch brings its task back to the front, as a tap
+        // of its icon does (iter-3)
+        if (opts.resume !== true) await terminate()
         if (info(device).platform !== 'android') {
           return device.launchApp(bundleId, { activity: launchActivity })
         }

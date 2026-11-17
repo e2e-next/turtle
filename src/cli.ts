@@ -109,6 +109,7 @@ interface SessionOptions {
   duration?: string
   times?: string
   interval?: string
+  resume?: boolean
   file?: string
   behavior?: string
   finding?: string
@@ -269,7 +270,7 @@ const COMMANDS: readonly Command[] = [
       'fill <ref | --id testID | --text text> ' +
       '<text> | swipe [ref | --id testID | --text text] <direction> [--distance share] ' +
       '[--duration ms] | press <button> | back ' +
-      '| launch [--snapshot name] | deeplink <url>',
+      '| launch [--snapshot name | --resume] | deeplink <url>',
     options: {
       ...SESSION,
       snapshot: { type: 'string' },
@@ -280,6 +281,7 @@ const COMMANDS: readonly Command[] = [
       duration: { type: 'string' },
       times: { type: 'string' },
       interval: { type: 'string' },
+      resume: { type: 'boolean' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
@@ -293,6 +295,7 @@ const COMMANDS: readonly Command[] = [
         duration,
         times,
         interval,
+        resume,
       } = values as SessionOptions
       // With --id or --text, the words after the action are its own: there is no ref (iter-2)
       const located = id !== undefined || text !== undefined
@@ -307,6 +310,7 @@ const COMMANDS: readonly Command[] = [
           duration,
           times,
           interval,
+          resume,
           ...actWords(args, located),
         },
         deps,

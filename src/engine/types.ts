@@ -178,8 +178,9 @@ export interface Device {
 export interface App {
   /** A cold start: a running App is stopped first. With the project's launchActivity, which a
    *  debug build with two LAUNCHER activities needs. With a snapshot, the App's data is put back
-   *  to that snapshot first, its runtime permissions left as they are */
-  launch(opts?: { snapshot?: string }): Promise<void>
+   *  to that snapshot first, its runtime permissions left as they are. With resume, not a cold
+   *  start: the App is not stopped, and comes back to the front where it was left (iter-3) */
+  launch(opts?: { snapshot?: string; resume?: boolean }): Promise<void>
   terminate(): Promise<void>
   /** Opens the URL on the device, for the App that handles it */
   deeplink(url: string): Promise<void>

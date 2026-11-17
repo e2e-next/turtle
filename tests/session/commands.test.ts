@@ -1413,6 +1413,28 @@ test('act tap <target> --times n --interval ms taps it that many times at the on
   assert.equal(swiped.error.message, 'act swipe takes no --times: tap does')
 })
 
+test('act launch --resume brings the App back to the front as it was, echoed as app.launch({ resume: true }); it goes with launch alone, and not with --snapshot (iter-3)', async () => {
+  const { cwd, on, id } = await opened()
+  const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
+
+  const resumed = await act('launch', '--resume')
+  // The act's own driver: the open before it launched the App cold
+  const calls = on.state.drivers.at(-1)!.calls.map(([method]) => method)
+  const both = await act('launch', '--resume', '--snapshot', 'logged-in')
+  const tapped = await act('tap', '--id', 'tab_three', '--resume')
+
+  assert.equal(resumed.data.code, 'await app.launch({ resume: true })')
+  assert.equal(calls.includes('terminateApp'), false)
+  assert.equal(calls.includes('launchApp'), true)
+  assert.equal(transcript(cwd, id)[1]?.act?.resume, true)
+  assert.deepEqual([both.error.code, tapped.error.code], ['USAGE', 'USAGE'])
+  assert.equal(
+    both.error.message,
+    'act launch takes --snapshot or --resume: a snapshot is put back with the App stopped',
+  )
+  assert.equal(tapped.error.message, 'act tap takes no --resume: launch does')
+})
+
 test('act takes --id or --text in place of a ref, as expect does: an element no observe has seen, echoed by its locator; one of the three, and none for an action on no element (iter-2)', async () => {
   const { cwd, on, id } = await opened()
   const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)

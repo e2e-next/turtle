@@ -903,6 +903,25 @@ test("app.launch() stops the App first, then starts it with its launch activity;
   ])
 })
 
+test('app.launch({ resume: true }) does not stop the App: it brings it back to the front where it was left, and waits for it there; with a snapshot it is USAGE, and does nothing (iter-3)', async () => {
+  const { driver, app } = await appOn('android')
+
+  await app.launch({ resume: true })
+  const both = await app.launch({ resume: true, snapshot: 'logged-in' }).then(
+    () => assert.fail('it launched'),
+    (error: unknown) => error,
+  )
+
+  assert.deepEqual(driver.calls, [
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
+    ['adb', 'devices'],
+    ['adb', FRONT],
+  ])
+  assert.ok(both instanceof TurtleError)
+  assert.equal(both.code, 'USAGE')
+  assert.match(both.message, /not both: a snapshot is put back with the App stopped$/)
+})
+
 test('on iOS, app.launch() leaves the wait for the App in front to Mobilewright, and reads nothing through adb', async () => {
   const { driver, app } = await appOn('ios')
 
