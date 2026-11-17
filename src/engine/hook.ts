@@ -89,9 +89,13 @@ export class Hook {
     return this.#match(locator, tree)
   }
 
-  /** The screen's size in pixels, read once (iter-3): 0 by 0 where the driver cannot say */
+  /** The screen's size in pixels, read once (iter-3): 0 by 0 where the driver cannot say, and
+   *  where the read fails, which the next call reads again (review 2) */
   screenSize(): Promise<{ width: number; height: number }> {
-    this.#sized ??= this.#size?.() ?? Promise.resolve({ width: 0, height: 0 })
+    this.#sized ??= (this.#size?.() ?? Promise.resolve({ width: 0, height: 0 })).catch(() => {
+      this.#sized = undefined
+      return { width: 0, height: 0 }
+    })
     return this.#sized
   }
 

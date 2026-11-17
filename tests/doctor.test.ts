@@ -270,6 +270,8 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
   assert.match(row(examined, 'mobilecli').detail, /mobilecli version 1\.0\.22/)
   assert.match(row(examined, 'uiautomation').detail, /mobilecli's DeviceServer/)
   assert.match(row(examined, 'recordings').detail, /session clean: 1 recording/)
+  // The global proxy, which a line says from the one on the network (iter-3)
+  assert.match(row(examined, 'proxy').detail, /, tunnel's proxy, for the whole device$/)
   assert.ok(examined.checks.every(({ fix }) => fix === undefined))
   const lines = examined.text.trimEnd().split('\n')
   assert.equal(lines.length, examined.checks.length + 1)
@@ -626,6 +628,10 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.equal(row(elsewhere, 'proxy').status, 'degraded')
   assert.match(row(elsewhere, 'proxy').detail, /network has 10\.0\.2\.2:9999 as its proxy/)
   assert.match(row(mobile, 'proxy').detail, /has no proxy, for the whole device or on its network/)
+  // A dump that says no default network: the network's proxy unread, said so (review)
+  const unread = await examined('nothing of the kind')
+  assert.equal(row(unread, 'proxy').status, 'degraded')
+  assert.match(row(unread, 'proxy').detail, /could not read the one of the network it is on$/)
 })
 
 test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says whether any is", async () => {
@@ -823,6 +829,36 @@ test("turtle run checks the device's language before it starts anything: another
   const en = project(false, 'en')
   await run({ all: true }, { launch, json: false, cwd: en, adb: adbOf(), driver: driverOf() })
   assert.equal(launched.length, 3)
+})
+
+test("turtle run checks the App's own language where it has one: a device in zh-Hans-CN whose App shows en-US runs a project written for en, and an App in fr-FR stops it, said as the App's (iter-3, review)", async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false, 'en')
+  const appIn = (tags: string) =>
+    adbOf({
+      [`-s ${SERIAL} shell getprop persist.sys.locale`]: 'zh-Hans-CN\n',
+      [`-s ${SERIAL} shell cmd locale get-app-locales com.example.app`]: `Locales for com.example.app for user 0 are [${tags}]\n`,
+    })
+
+  await run({ all: true }, { launch, json: false, cwd, adb: appIn('en-US'), driver: driverOf() })
+  assert.equal(launched.length, 1)
+  await assert.rejects(
+    run({ all: true }, { launch, json: false, cwd, adb: appIn('fr-FR'), driver: driverOf() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(
+        error.message,
+        `the cases of android-emu are written for en, and com.example.app on ${SERIAL} has a language of its own, fr-FR`,
+      )
+      assert.equal((error.data as { of?: string }).of, 'app')
+      return true
+    },
+  )
+  assert.equal(launched.length, 1)
 })
 
 test('animations off with no session open is degraded, with the commands that turn them back on: a run or a session stopped before it put the settings back; with a session open, ok (iter-1)', async () => {

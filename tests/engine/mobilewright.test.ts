@@ -458,8 +458,12 @@ test('tap({ position }) taps that place on the element, shares of its width and 
 
   await screen.getByText('Button A').tap({ position: { x: 0.1, y: 0.5 } })
 
-  // LIKE is at (100,2000), 200 by 80
-  assert.deepEqual(driver.calls, [['tap', 120, 2040]])
+  // LIKE is at (100,2000), 200 by 80; a share of 1 is its last pixel (review 3)
+  await screen.getByText('Button A').tap({ position: { x: 1, y: 1 } })
+  assert.deepEqual(driver.calls, [
+    ['tap', 120, 2040],
+    ['tap', 299, 2079],
+  ])
   await assert.rejects(screen.getByText('Button A').tap({ position: { x: 1.5, y: 0 } }), {
     code: 'USAGE',
   })
@@ -470,7 +474,7 @@ test('tap({ position }) taps that place on the element, shares of its width and 
       code: 'ASSERTION_FAILED',
     },
   )
-  assert.equal(driver.calls.length, 1)
+  assert.equal(driver.calls.length, 2)
 })
 
 test('swipe(direction, { distance, duration }) swipes that share of the element, centered on it, that fast; one that would still end off the screen ends inside it; with neither, as Mobilewright does; a distance outside above 0 to 1 is USAGE (iter-3)', async () => {
@@ -494,9 +498,25 @@ test('swipe(direction, { distance, duration }) swipes that share of the element,
     ['swipe', 'left', { startX: 905, startY: 1100, distance: 730, duration: 150 }],
     // 0.5 of 600 is 300, from 150 above the center to 150 below it
     ['swipe', 'down', { startX: 540, startY: 950, distance: 300 }],
-    // From 540 right of its center, x 0, to 540 left of it: the screen leaves room for 540 less a
-    // margin of 54
-    ['swipe', 'left', { startX: 540, startY: 1650, distance: 486 }],
+    // From its last pixel, 539, to its first: the screen leaves room for 539 less a margin of 54
+    ['swipe', 'left', { startX: 539, startY: 1650, distance: 485 }],
+  ])
+  driver.calls.length = 0
+  // Its whole width, from its last pixel to its first, both within it and on the screen (review 3)
+  const { device: wide, driver: wideDriver } = await fakeDevice(
+    screenOf(
+      node({
+        identifier: 'com.example:id/pager',
+        bounds: { x: 0, y: 800, width: 1080, height: 600 },
+      }),
+    ),
+  )
+  await wrap({ device: wide }).screen.getByTestId('pager').swipe('left', { distance: 1 })
+  // A duration alone: from the center, as far as Mobilewright goes by default
+  await wrap({ device: wide }).screen.getByTestId('pager').swipe('right', { duration: 80 })
+  assert.deepEqual(wideDriver.calls, [
+    ['swipe', 'left', { startX: 1079, startY: 1100, distance: 1079 }],
+    ['swipe', 'right', { startX: 540, startY: 1100, duration: 80 }],
   ])
   await assert.rejects(screen.getByTestId('carousel').swipe('left', { distance: 1.5 }), {
     code: 'USAGE',
@@ -549,6 +569,44 @@ test('tap({ times, interval }) taps the one place that many times, the element f
     )
   }
   assert.equal(driver.calls.length, 3)
+})
+
+test("a tap at a place, a tap repeated and an element's swipe with a distance are each a step of Mobilewright's to a runner that reports them, as a plain tap is (iter-3, review 5)", async () => {
+  const { device } = await fakeDevice(screenOf(LIKE))
+  const titles: string[] = []
+  device.setStepFn((title: string, body: () => Promise<unknown>) => {
+    titles.push(title)
+    return body()
+  })
+  const { screen } = wrap({ device })
+
+  await screen.getByText('Button A').tap()
+  await screen.getByText('Button A').tap({ position: { x: 0.1, y: 0.5 } })
+  await screen.getByText('Button A').tap({ times: 2 })
+  await screen.getByText('Button A').swipe('left', { distance: 0.5 })
+
+  assert.deepEqual(titles, [
+    'locator.tap()',
+    'locator.tap()',
+    'locator.tap()',
+    'locator.swipe(left)',
+  ])
+})
+
+test("the screen's size, which the hook reads once, is 0 by 0 where the read fails, and read again the next time (iter-3, review 2)", async () => {
+  const { device, driver } = await fakeDevice(screenOf(LIKE))
+  let reads = 0
+  driver.getScreenSize = async () => {
+    reads += 1
+    if (reads === 1) throw new Error('RPC call "device.info" timed out after 30000ms')
+    return { width: 1080, height: 2400, scale: 1 }
+  }
+  const { hook } = wrap({ device })
+
+  assert.deepEqual(await hook.screenSize(), { width: 0, height: 0 })
+  assert.deepEqual(await hook.screenSize(), { width: 1080, height: 2400, scale: 1 })
+  assert.deepEqual(await hook.screenSize(), { width: 1080, height: 2400, scale: 1 })
+  assert.equal(reads, 2)
 })
 
 test('each action logs itself to the step under way as the case writes it, with when it started and how long it took', async () => {

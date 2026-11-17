@@ -440,25 +440,22 @@ const isBar = ({ bounds }: ViewNode, screen: { width: number; height: number }) 
   bounds.height <= screen.height * 0.1 &&
   (bounds.y <= screen.height * 0.02 || bounds.y + bounds.height >= screen.height * 0.98)
 
-/** Where a window that is not the screen's own sits, when it is all the tree has besides the
- *  system's bars (iter-3): a popup that takes the screen's touches, a menu or a bubble, which
- *  Android leaves the windows behind it out of the tree for, the App's own screen too, till it
- *  closes. null when a window fills the screen, as an App's does, or the tree has nothing else */
+/** Where a window that is not the screen's own sits, when it is the one window the tree has besides
+ *  the system's bars, and takes less than half the screen (iter-3): a popup that takes the
+ *  screen's touches, a menu or a bubble, which Android leaves the windows behind it out of the tree
+ *  for, the App's own screen too, till it closes. null for anything else: an App's window, whole or
+ *  short of the screen by its bars or turned on its side, more than half of it; two windows, an
+ *  App's with a keyboard or beside another App's (review 1) */
 export function popupAlone(
   tree: readonly ViewNode[],
   screen: { width: number; height: number },
 ): { x: number; y: number; width: number; height: number } | null {
   if (screen.width <= 0 || screen.height <= 0) return null
-  const fills = ({ bounds }: ViewNode) =>
-    bounds.width >= screen.width * FULL && bounds.height >= screen.height * FULL
-  if (tree.some(fills)) return null
   const windows = tree.filter((root) => !isBar(root, screen))
-  if (windows.length === 0) return null
-  const left = Math.min(...windows.map(({ bounds }) => bounds.x))
-  const top = Math.min(...windows.map(({ bounds }) => bounds.y))
-  const right = Math.max(...windows.map(({ bounds }) => bounds.x + bounds.width))
-  const bottom = Math.max(...windows.map(({ bounds }) => bounds.y + bounds.height))
-  return { x: left, y: top, width: right - left, height: bottom - top }
+  if (windows.length !== 1) return null
+  const { x, y, width, height } = windows[0]!.bounds
+  if (width * height >= (screen.width * screen.height) / 2) return null
+  return { x, y, width, height }
 }
 
 /** The deepest clickable node within `node` that `point` is on, but `node` itself: what takes a tap

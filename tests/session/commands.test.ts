@@ -26,7 +26,7 @@ import { main } from '../../src/cli.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import type { Launch } from '../../src/run.ts'
-import { closeExecutor, openExecutor } from '../../src/session/ops.ts'
+import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
 import { avdName, devices, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
@@ -1137,6 +1137,36 @@ test("a popup alone in the tree is said: observe's popup line, a check that foun
   )
 })
 
+test("under a popup, a check that found its element and failed on it keeps its own failure, with no popup hint; the system's dialog for the App frozen, over the App's window as Android 15 has it, is no popup: the app: line alone says what to do (iter-3, review 7)", async () => {
+  const window = (bounds: ViewNode['bounds'], children: ViewNode[] = []): ViewNode =>
+    node({ type: 'android.widget.FrameLayout', bounds, children })
+  const MENU = [
+    window({ x: 569, y: 268, width: 500, height: 294 }, [
+      node({ text: 'Show system', bounds: { x: 601, y: 321, width: 258, height: 63 } }),
+    ]),
+  ]
+  const { cwd, on } = await opened(MENU)
+
+  const matched = await json(
+    cwd,
+    on,
+    'expect',
+    'text',
+    '--text',
+    'Show system',
+    'Hide system',
+    '--timeout',
+    '100',
+  )
+  on.state.screen = systemDialog()
+  const frozen = await turtle(cwd, on, 'observe')
+
+  assert.equal(matched.error.data.kind, 'mismatch')
+  assert.equal(matched.error.hint, undefined)
+  assert.doesNotMatch(frozen.out, /^popup:/m)
+  assert.match(frozen.out, /^app: APP_NOT_RESPONDING/m)
+})
+
 test('observe handles the interrupts it finds, says which, and outlines the screen behind them', async () => {
   const { cwd, on, id } = await opened(RATE_US)
   on.state.afterTap = VIEWS
@@ -1298,6 +1328,7 @@ test('act tap --at x,y taps that place on the element, echoed as tap({ position 
 
   const centered = await turtle(cwd, on, 'act', 'tap', '--id', 'card')
   const aside = await act('tap', '--id', 'card', '--at', '0.1,0.5')
+  const asideText = await turtle(cwd, on, 'act', 'tap', '--id', 'card', '--at', '0.1,0.5')
   const taps = on.state.drivers.flatMap(({ calls }) => calls.filter(([method]) => method === 'tap'))
   const bad = await act('tap', '--id', 'card', '--at', '1.5,0')
   const filled = await act('fill', '--id', 'card', 'x', '--at', '0.1,0.5')
@@ -1310,10 +1341,11 @@ test('act tap --at x,y taps that place on the element, echoed as tap({ position 
     aside.data.code,
     "await screen.getByTestId('card').tap({ position: { x: 0.1, y: 0.5 } })",
   )
-  assert.equal(aside.data.covered, undefined)
-  // The card's center, (540,1100), then a tenth of its width in, half its height down
+  assert.doesNotMatch(asideText.out, /covered:/)
+  // The card's center, (540,1100), then a tenth of its width in, half its height down, twice
   assert.deepEqual(taps, [
     ['tap', 540, 1100],
+    ['tap', 108, 1100],
     ['tap', 108, 1100],
   ])
   assert.deepEqual(transcript(cwd, id)[2]?.act?.position, { x: 0.1, y: 0.5 })
@@ -1336,9 +1368,17 @@ test('act tap --at x,y taps that place on the element, echoed as tap({ position 
   const seen = await turtle(cwd, on, 'observe', '-s', executor.id)
   const ref = /^\s*(e\d+) .*id=card/m.exec(seen.out)?.[1]
   assert.ok(ref, seen.out)
-  const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', ref!, '--at', '0.1,0.5')
-  assert.equal(refused.error.code, 'USAGE')
-  assert.match(refused.error.message, /none of a gesture's options/)
+  for (const argv of [
+    ['tap', ref!, '--at', '0.1,0.5'],
+    ['tap', ref!, '--times', '2'],
+    ['tap', ref!, '--times', '2', '--interval', '50'],
+    ['swipe', ref!, 'left', '--distance', '0.8'],
+    ['swipe', ref!, 'left', '--duration', '150'],
+  ]) {
+    const refused = await json(cwd, on, 'act', '-s', executor.id, ...argv)
+    assert.equal(refused.error.code, 'USAGE', argv.join(' '))
+    assert.match(refused.error.message, /none of a gesture's options/)
+  }
 })
 
 test('act swipe <target> <direction> --distance share --duration ms swipes that share of the element, centered on it, that fast, echoed as swipe(direction, { distance, duration }); both need an element, and go with swipe alone (iter-3)', async () => {
@@ -1413,6 +1453,29 @@ test('act tap <target> --times n --interval ms taps it that many times at the on
   )
   assert.deepEqual([swiped.error.code, none.error.code], ['USAGE', 'USAGE'])
   assert.equal(swiped.error.message, 'act swipe takes no --times: tap does')
+})
+
+test("act takes the numbers of a gesture as the tool table declares them, numbers, as well as the command line's text (iter-3, review 4)", async () => {
+  const { cwd, on, id } = await opened()
+
+  const tapped = await actOp(
+    { sessionId: id, action: 'tap', id: 'tab_three', times: 2, interval: 0 },
+    { cwd, ...on.deps },
+  )
+  const swiped = await actOp(
+    {
+      sessionId: id,
+      action: 'swipe',
+      id: 'item_list',
+      direction: 'left',
+      distance: 0.5,
+      duration: 100,
+    },
+    { cwd, ...on.deps },
+  )
+
+  assert.match(tapped.text, /tap\(\{ times: 2, interval: 0 \}\)/)
+  assert.match(swiped.text, /swipe\('left', \{ distance: 0\.5, duration: 100 \}\)/)
 })
 
 test('act launch --resume brings the App back to the front as it was, echoed as app.launch({ resume: true }); it goes with launch alone, and not with --snapshot (iter-3)', async () => {

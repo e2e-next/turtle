@@ -474,3 +474,20 @@ test("a cited call that failed, or saw the App frozen, is pointed out as one of 
   assert.match(report, /- 预期行为 2 判了成立，但证据里有失败的检查（#2）/)
   assert.match(report, /- 预期行为 2 的证据里，App 没有响应或崩溃了（#3）/)
 })
+
+test('a launch that resumed the App, after a check failed, is no detour and no entry: it brings the App back as it was, the user going back to it (iter-3, review 8)', () => {
+  const lines = [
+    line('open'),
+    check("await expect(screen.getByText('Home')).toBeVisible()", 'ASSERTION_FAILED'),
+    line('act', {
+      act: { action: 'launch', resume: true, code: 'await app.launch({ resume: true })' },
+    }),
+    check("await expect(screen.getByText('Profile')).toBeVisible()"),
+    verdict(1, 'holds', 'the profile is still there after the App comes back'),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.doesNotMatch(report, /可能绕路/)
+  assert.doesNotMatch(report, /- 入口：/)
+})

@@ -84,7 +84,10 @@ function remarksOn(
 }
 
 const isEntry = ({ line }: Numbered) =>
-  line.op === 'act' && (line.act?.action === 'deeplink' || line.act?.action === 'launch')
+  line.op === 'act' &&
+  (line.act?.action === 'deeplink' ||
+    // A resumed one brings the App back as it was: no start over (review 8)
+    (line.act?.action === 'launch' && line.act.resume !== true))
 
 const passedCheck = ({ line }: Numbered) => line.op === 'expect' && line.ok
 

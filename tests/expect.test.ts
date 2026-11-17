@@ -935,3 +935,21 @@ test('toHaveSize compares in dp, the density read once by adb: at 2.625, 115 px 
     await assert.rejects(narrow.expect(narrow.it).toHaveSize(size), { code: 'USAGE' })
   }
 })
+
+test("a layout matcher whose other element matches more than one visible element fails at once with AMBIGUOUS_LOCATOR, its data naming the other's locator (iter-3, review 6)", async () => {
+  const twice = node({
+    identifier: 'com.example:id/badge',
+    bounds: { x: 300, y: 320, width: 100, height: 40 },
+  })
+  const { expect, screen } = await setup(screenOf(HEADER, PHOTO, BADGE, twice))
+
+  await assert.rejects(
+    expect(screen.getByTestId('header')).toBeAbove(screen.getByTestId('badge')),
+    (error: TurtleError) => {
+      assert.equal(error.code, 'AMBIGUOUS_LOCATOR')
+      assert.equal((error.data as Tier0Failure).locator, "getByTestId('badge')")
+      assert.match(error.message, /: 2 visible elements match getByTestId\('badge'\)$/)
+      return true
+    },
+  )
+})

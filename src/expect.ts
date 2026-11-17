@@ -570,8 +570,13 @@ class Assertions implements LocatorAssertions {
       actual,
       ...(node !== undefined && { node }),
     })
-    const failure = (kind: Tier0Failure['kind'], actual: Actual, elapsed: number, what: string) =>
-      this.#failure(spec, code, matcher, { kind, actual, elapsed }, what)
+    const failure = (
+      kind: Tier0Failure['kind'],
+      actual: Actual,
+      elapsed: number,
+      what: string,
+      locator = target,
+    ) => this.#failure(spec, code, matcher, { kind, actual, elapsed, locator }, what)
     await spec.prepare?.()
     for (;;) {
       const readAt = performance.now()
@@ -594,7 +599,7 @@ class Assertions implements LocatorAssertions {
       if (spec.other !== undefined && theirs.length > 1) {
         const what = `${theirs.length} visible elements match ${spec.other.describe()}`
         return {
-          failure: failure('ambiguous', theirs.length, elapsed, what),
+          failure: failure('ambiguous', theirs.length, elapsed, what, spec.other.describe()),
           assertion: assertion(theirs.length),
         }
       }
@@ -628,7 +633,12 @@ class Assertions implements LocatorAssertions {
     spec: Spec,
     code: string,
     matcher: string,
-    { kind, actual, elapsed }: Pick<Tier0Failure, 'kind' | 'actual' | 'elapsed'>,
+    {
+      kind,
+      actual,
+      elapsed,
+      locator,
+    }: Pick<Tier0Failure, 'kind' | 'actual' | 'elapsed' | 'locator'>,
     what: string,
   ): TurtleError {
     const data: Tier0Failure = {
@@ -636,7 +646,7 @@ class Assertions implements LocatorAssertions {
       matcher,
       expected: spec.expected,
       actual,
-      locator: this.#locator.describe(),
+      locator,
       elapsed: Math.round(elapsed),
     }
     const message = `${code}: ${what}`

@@ -495,7 +495,7 @@ test("a scope outlines its node's subtree, with locators still unique on the who
   assert.notEqual(result.hash, outline(VIEWS).hash)
 })
 
-test("popupAlone: a window that is not the screen's own, alone in the tree but for the system's bars, is a popup's; a window that fills the screen, an App's or a dialog's, is none (iter-3)", () => {
+test("popupAlone: one window alone in the tree but for the system's bars, under half the screen, is a popup's; an App's window, whole, short of the screen or turned, or two windows, are none (iter-3, review 1)", () => {
   const SCREEN = { width: 1080, height: 2400 }
   const win = (x: number, y: number, width: number, height: number): ViewNode => ({
     type: 'android.widget.FrameLayout',
@@ -515,12 +515,21 @@ test("popupAlone: a window that is not the screen's own, alone in the tree but f
     height: 294,
   })
   // A bottom sheet's window alone, the App's behind it left out
-  assert.deepEqual(popupAlone([BAR, win(0, 1200, 1080, 1200)], SCREEN), {
+  assert.deepEqual(popupAlone([BAR, win(0, 1500, 1080, 900)], SCREEN), {
     x: 0,
-    y: 1200,
+    y: 1500,
     width: 1080,
-    height: 1200,
+    height: 900,
   })
+  // Half the screen or more is an App's, whatever it is
+  assert.equal(popupAlone([BAR, win(0, 1200, 1080, 1200)], SCREEN), null)
+  // An App's window short of the screen, between a tall status bar and three buttons
+  assert.equal(popupAlone([win(0, 0, 1080, 110), win(0, 110, 1080, 2146), NAV], SCREEN), null)
+  // Turned on its side, which the screen's size, its natural one, does not say
+  assert.equal(popupAlone([win(0, 0, 2400, 63), win(0, 63, 2400, 1017)], SCREEN), null)
+  // Two windows: an App's above the keyboard, and two Apps side by side
+  assert.equal(popupAlone([BAR, win(0, 74, 1080, 1300), win(0, 1500, 1080, 900)], SCREEN), null)
+  assert.equal(popupAlone([BAR, win(0, 74, 1080, 1150), win(0, 1250, 1080, 1150)], SCREEN), null)
   // The same screen with the menu closed: the App's window fills it
   assert.equal(popupAlone([BAR, BAR, win(0, 0, 1080, 2400)], SCREEN), null)
   // A dialog whose window fills the screen, and a screen of bars alone

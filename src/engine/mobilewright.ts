@@ -47,7 +47,14 @@ interface Internals {
   strategy: LocatorStrategy
   /** The wait tap() does: visible, enabled and still (iter-3) */
   resolveActionable(timeout?: number): Promise<ViewNode>
+  /** The step a Mobilewright action is to a runner that reports them, Playwright's (review 5) */
+  _step<T>(title: string, body: () => Promise<T>): Promise<T>
 }
+
+/** A share of an element's size along one side, as the pixel it falls on: within the element, its
+ *  last pixel for a share of 1 (review 3) */
+const pixelAt = (start: number, size: number, share: number): number =>
+  Math.min(start + size - 1, Math.max(start, Math.round(start + size * share)))
 
 const internals = (locator: MwLocator) => locator as unknown as Internals
 
@@ -249,17 +256,19 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     // as asked, the element found once (iter-3)
     const { x, y } = positionOf(position ?? { x: 0.5, y: 0.5 })
     const repeat = timesOf(times, interval)
-    return this.#act('tap', [opts], async (raw) => {
-      const { bounds } = await internals(raw).resolveActionable(opts?.timeout)
-      const at = {
-        x: Math.round(bounds.x + bounds.width * x),
-        y: Math.round(bounds.y + bounds.height * y),
-      }
-      for (let tap = 0; tap < repeat.times; tap += 1) {
-        if (tap > 0 && repeat.interval > 0) await sleep(repeat.interval)
-        await internals(raw).driver.tap(at.x, at.y)
-      }
-    })
+    return this.#act('tap', [opts], (raw) =>
+      internals(raw)._step('locator.tap()', async () => {
+        const { bounds } = await internals(raw).resolveActionable(opts?.timeout)
+        const at = {
+          x: pixelAt(bounds.x, bounds.width, x),
+          y: pixelAt(bounds.y, bounds.height, y),
+        }
+        for (let tap = 0; tap < repeat.times; tap += 1) {
+          if (tap > 0 && repeat.interval > 0) await sleep(repeat.interval)
+          await internals(raw).driver.tap(at.x, at.y)
+        }
+      }),
+    )
   }
 
   longPress(opts?: ActionOptions): Promise<void> {
@@ -280,20 +289,32 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     }
     // How far and how fast, by the element's bounds once it can take the swipe (iter-3)
     const { distance, duration } = swipeOf(opts)
-    return this.#act('swipe', [direction, opts], async (raw) => {
-      const { bounds } = await internals(raw).resolveActionable(opts.timeout)
-      const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
-      const across = direction === 'left' || direction === 'right'
-      // A share of the element, centered on it: from its center with none
-      const length = distance === undefined ? 0 : (across ? bounds.width : bounds.height) * distance
-      const back = direction === 'up' || direction === 'left' ? 1 : -1
-      await internals(raw).driver.swipe(direction, {
-        startX: Math.round(center.x + (across ? (back * length) / 2 : 0)),
-        startY: Math.round(center.y + (across ? 0 : (back * length) / 2)),
-        ...(distance === undefined ? {} : { distance: Math.round(length) }),
-        ...(duration === undefined ? {} : { duration }),
-      })
-    })
+    return this.#act('swipe', [direction, opts], (raw) =>
+      internals(raw)._step(`locator.swipe(${direction})`, async () => {
+        const { bounds } = await internals(raw).resolveActionable(opts.timeout)
+        const across = direction === 'left' || direction === 'right'
+        // Where it starts and how big it is the way the swipe goes; across it, its middle
+        const [from, size] = across ? [bounds.x, bounds.width] : [bounds.y, bounds.height]
+        const middle = across
+          ? Math.round(bounds.y + bounds.height / 2)
+          : Math.round(bounds.x + bounds.width / 2)
+        const back = direction === 'up' || direction === 'left'
+        // A share of the element, centered on it, both ends within it (review 3); from its center
+        // with none
+        const length = distance === undefined ? 0 : size * distance
+        const start = Math.min(
+          from + size - 1,
+          Math.max(from, Math.round(from + size / 2 + ((back ? 1 : -1) * length) / 2)),
+        )
+        const room = back ? start - from : from + size - 1 - start
+        await internals(raw).driver.swipe(direction, {
+          startX: across ? start : middle,
+          startY: across ? middle : start,
+          ...(distance === undefined ? {} : { distance: Math.min(Math.round(length), room) }),
+          ...(duration === undefined ? {} : { duration }),
+        })
+      }),
+    )
   }
 
   scrollIntoView(opts?: ScrollOptions): Promise<void> {

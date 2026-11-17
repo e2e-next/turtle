@@ -735,9 +735,7 @@ function openQuestionsOf(
   const waits = dependenciesOf(markdown)
   const related = new Set(read.behaviors.flatMap(({ n }) => waits.get(`${read.id}#${n}`) ?? []))
   const listed =
-    waits.size === 0
-      ? all
-      : all.filter((text) => related.has(/^(Q\d+)/.exec(text)![1]!.toUpperCase()))
+    waits.size === 0 ? all : all.filter((text) => related.has(/^(Q\d+)/.exec(text)![1]!))
   const theirs = listed.map((text) => ({ from: 'coverage' as const, text }))
   return { questions: [...own, ...theirs], more: all.length - listed.length }
 }
@@ -886,13 +884,14 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
         }
         more.outline = file
       }
+      // A popup alone in the tree, the screen behind it left out (iter-3), read before the refs and
+      // the hash change (review 2)
+      const popup = popupAlone(tree, await hook.screenSize())
+      if (popup !== null) more.popup = popup
       writeRefs(deps.cwd, session.id, refs)
       // As session.json is now: an executor's act may have counted itself in it meanwhile
       saveSession(deps.cwd, { ...findSession(deps.cwd, session.id, { closed: true }), hash })
       const interrupted = [...hook.handled]
-      // A popup alone in the tree, the screen behind it left out (iter-3)
-      const popup = popupAlone(tree, await hook.screenSize())
-      if (popup !== null) more.popup = popup
       // An empty outline, the same screen again or not, is mostly a screen on its way to the next
       const lines = [
         text === ''
@@ -962,20 +961,21 @@ export interface ActParams {
   snapshot?: string
   /** tap: where on the element, "x,y" as shares of its width and height (iter-3) */
   at?: string
-  /** swipe: how far, as a share of the element, and how long, in ms (iter-3) */
-  distance?: string
-  duration?: string
+  /** swipe: how far, as a share of the element, and how long, in ms (iter-3): text on the command
+   *  line, numbers as the tool table has them (review 4) */
+  distance?: string | number
+  duration?: string | number
   /** tap: how many taps at the one place, and the ms between two (iter-3) */
-  times?: string
-  interval?: string
+  times?: string | number
+  interval?: string | number
   /** launch: the App brought back to the front as it was, not stopped first (iter-3) */
   resume?: boolean
 }
 
 /** A number the command line gave, or USAGE naming its flag (iter-3) */
-function numberOf(flag: string, given: string): number {
+function numberOf(flag: string, given: string | number): number {
   const value = Number(given)
-  if (given.trim() === '' || !Number.isFinite(value)) {
+  if (String(given).trim() === '' || !Number.isFinite(value)) {
     throw usage(`act ${flag} takes a number, not ${given}`)
   }
   return value
