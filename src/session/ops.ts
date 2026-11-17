@@ -59,7 +59,7 @@ import {
   openNet,
   restoreRules,
 } from '../net.ts'
-import { type Redaction, redaction } from '../redact.ts'
+import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
@@ -2050,9 +2050,12 @@ function isText(bytes: Buffer): boolean {
  *  redacted when it is text. With --behavior or --finding, a remark on that behavior's last verdict
  *  or that finding instead, in no behavior's evidence, which a closed session takes too. It reaches
  *  no device and checks nothing */
-export function note({ sessionId, ...args }: NoteParams, deps: Deps): Promise<Output> {
+export function note({ sessionId, ...given }: NoteParams, deps: Deps): Promise<Output> {
   const more: Pick<Line, 'note'> = {}
-  const remark = args.behavior !== undefined || args.finding !== undefined
+  const remark = given.behavior !== undefined || given.finding !== undefined
+  // What the note says is a sentence: its tokens go, a word before a colon is no header's name, and
+  // the transcript keeps what the report shows (iter-2)
+  const args = given.text === undefined ? given : { ...given, text: tokens(given.text) }
   return call(
     deps,
     sessionId,
@@ -2097,7 +2100,7 @@ export function note({ sessionId, ...args }: NoteParams, deps: Deps): Promise<Ou
         mkdirSync(dirname(file), { recursive: true })
         writeFileSync(file, isText(bytes) ? redact.text(bytes.toString('utf8')) : bytes)
       }
-      const text = redact.text(said)
+      const text = said
       more.note = {
         text,
         ...(file !== undefined && { file }),

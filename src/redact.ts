@@ -56,8 +56,10 @@ const KEYED = /"([^"\\\n]*)"(\s*:\s*)(?:"(?:[^"\\\n]|\\.)*"|[^\s,}\]"{[]+)/g
  *  letter in it */
 const NAMED = /(?<![\w.-])([\w.-]+)\s*[:=]/g
 
-/** The Bearer tokens and the JWTs taken out, and nothing else */
-const tokens = (text: string) => text.replace(BEARER, `$1${REDACTED}`).replace(JWT, REDACTED)
+/** The Bearer tokens and the JWTs taken out, and nothing else: what a sentence a person or an
+ *  agent wrote keeps, where a word and a colon are no header (iter-2) */
+export const tokens = (text: string): string =>
+  text.replace(BEARER, `$1${REDACTED}`).replace(JWT, REDACTED)
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

@@ -3031,6 +3031,20 @@ test('finding takes --reason, what was found at length under its title, and --ci
   assert.doesNotMatch(report, /发现 F2 没有证据/)
 })
 
+test("a note's text loses its tokens and nothing else, in the report and in the transcript's args alike: a word and a colon in a sentence is no header (iter-2)", async () => {
+  const { cwd, on, id } = await opened()
+  const said =
+    'Build check, outside the session: build.json says ref feat/x at 550b5552, Bearer abc.def-ghi'
+
+  await turtle(cwd, on, 'note', said)
+
+  const line = transcript(cwd, id).at(-1)!
+  const kept =
+    'Build check, outside the session: build.json says ref feat/x at 550b5552, Bearer [REDACTED]'
+  assert.equal(line.note?.text, kept)
+  assert.equal(line.args['text'], kept)
+})
+
 test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })
