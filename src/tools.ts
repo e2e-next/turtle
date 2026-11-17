@@ -223,6 +223,19 @@ export const TOOLS: readonly Tool[] = [
           description:
             "Calls before this behavior's own, by the numbers they printed (#n, data.call), that are its evidence too",
         },
+        again: {
+          type: 'boolean',
+          description: 'Of a behavior with a verdict: another try of it, with its own evidence',
+        },
+        amend: {
+          type: 'boolean',
+          description:
+            'Of a behavior with a verdict: a correction of the last one, whose evidence it takes on',
+        },
+        uncheckedPart: {
+          type: 'string',
+          description: 'With holds or fails: the part of the behavior that could not be checked',
+        },
       },
       required: ['sessionId', 'behavior', 'result', 'reason'],
       additionalProperties: false,

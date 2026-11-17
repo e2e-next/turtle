@@ -172,6 +172,63 @@ function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
   ].join('，')
 }
 
+/** One try of a behavior (iter-2): the span of the verdict that counts for it, with the calls of
+ *  the verdicts it corrected; those verdicts, `amended`, oldest first; and `earlier`, the verdicts
+ *  a transcript from before iter-2 gave the behavior before its last, which counted as that one */
+interface Try {
+  span: Span
+  amended: Numbered[]
+  earlier: Numbered[]
+}
+
+/** A behavior's verdicts as tries: a first verdict, or one --again, starts one; one --amend
+ *  corrects the try's last, taking on its calls; one with neither, which a transcript from before
+ *  iter-2 has, counted as the last, its calls alone, as it did then */
+function tries(verdicts: readonly Span[]): Try[] {
+  const result: Try[] = []
+  for (const span of verdicts) {
+    const verdict = span.end!.line.verdict!
+    const last = result.at(-1)
+    if (last === undefined || verdict.again) {
+      result.push({ span, amended: [], earlier: [] })
+    } else if (verdict.amend) {
+      result[result.length - 1] = {
+        span: { calls: [...last.span.calls, ...span.calls], end: span.end },
+        amended: [...last.amended, last.span.end!],
+        earlier: last.earlier,
+      }
+    } else {
+      result[result.length - 1] = {
+        span,
+        amended: [],
+        earlier: [...last.earlier, ...last.amended, last.span.end!],
+      }
+    }
+  }
+  return result
+}
+
+/** What a behavior comes to over its tries (iter-2): a failure that comes and goes is a failure,
+ *  and says how often; tries that could not be checked count for nothing while one could */
+function overall(given: readonly Try[]): string {
+  const verdicts = given.map(({ span }) => span.end!.line.verdict!)
+  const checked = verdicts.filter(({ result }) => result !== 'unchecked')
+  const failing = checked.filter(({ result }) => result === 'fails').length
+  const unchecked = verdicts.length - checked.length
+  const word =
+    checked.length === 0
+      ? RESULTS.unchecked
+      : failing > 0 && failing < checked.length
+        ? `${RESULTS.fails}（偶发：${checked.length} 次里 ${failing} 次）`
+        : `${failing > 0 ? RESULTS.fails : RESULTS.holds}${checked.length > 1 ? `（${checked.length} 次）` : ''}`
+  const part = checked.some(({ uncheckedPart }) => uncheckedPart !== undefined)
+  return [
+    word,
+    ...(unchecked > 0 && checked.length > 0 ? [`另有 ${unchecked} 次没查到`] : []),
+    ...(part ? ['部分没查到'] : []),
+  ].join('，')
+}
+
 /** acceptance.md of a session with an intent, or with findings: null for one with neither */
 export function acceptanceReport(
   session: Session,
@@ -210,63 +267,97 @@ export function acceptanceReport(
 
   if (intent) {
     const verdicts = all.filter(({ end }) => end?.line.verdict !== undefined)
-    const last = (n: number) => verdicts.filter(({ end }) => end!.line.verdict!.n === n)
+    const triesOf = (n: number) => tries(verdicts.filter(({ end }) => end!.line.verdict!.n === n))
     out.push('## 结论', '', '| 预期行为 | 结论 | 理由 |', '| --- | --- | --- |')
     for (const { n, text } of intent.behaviors) {
-      const given = last(n).at(-1)?.end?.line.verdict
+      const given = triesOf(n)
+      const last = given.at(-1)?.span.end?.line.verdict
       out.push(
-        `| ${n}. ${cell(text)} | ${given ? RESULTS[given.result] : '**没有结论**'} | ${cell(given?.reason ?? '')} |`,
+        `| ${n}. ${cell(text)} | ${last ? overall(given) : '**没有结论**'} | ${cell(last?.reason ?? '')} |`,
       )
     }
     out.push('')
     for (const { n, text } of intent.behaviors) {
-      const given = last(n)
-      const span = given.at(-1)
-      if (span === undefined) {
+      const given = triesOf(n)
+      if (given.length === 0) {
         warnings.push(`预期行为 ${n} 没有结论`)
         continue
       }
-      const { result, reason } = span.end!.line.verdict!
-      out.push(`## ${n}. ${text}：${RESULTS[result]}`, '', `理由：${reason}`, '')
-      if (changed) out.push(`场景：${spanScenarios(span, timeline)}`, '')
-      if (given.length > 1) {
-        const before = given
-          .slice(0, -1)
-          .map(({ end }) => `${RESULTS[end!.line.verdict!.result]}（#${end!.no}）`)
-        out.push(`之前的结论：${before.join('，')}`, '')
-      }
-      out.push(...body(span, cwd))
-      // Earlier calls the verdict cites as its evidence too (iter-1)
-      const cited = citedOf(span, lines)
-      if (cited.length > 0) {
-        out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
-      }
-      out.push('')
-      if (result === 'holds' && ![...span.calls, ...cited].some(passedCheck)) {
-        warnings.push(`预期行为 ${n} 判了成立，但证据里没有一条通过的检查`)
-      }
-      const failedChecks = [...span.calls, ...cited].filter(
-        (call) => call.line.op === 'expect' && failedOnApp(call),
-      )
-      if (result === 'holds' && failedChecks.length > 0) {
+      out.push(`## ${n}. ${text}：${overall(given)}`, '')
+      // A failure that comes and goes is one, and says how often (iter-2)
+      const results = given.map(({ span }) => span.end!.line.verdict!.result)
+      const failing = given.filter(({ span }) => span.end!.line.verdict!.result === 'fails')
+      if (failing.length > 0 && results.includes('holds')) {
+        const checked = results.filter((result) => result !== 'unchecked').length
         warnings.push(
-          `预期行为 ${n} 判了成立，但证据里有失败的检查（${failedChecks.map(({ no }) => `#${no}`).join('、')}）：` +
-            '理由里要说明它为什么不算',
+          `预期行为 ${n} 偶发：${checked} 次里 ${failing.length} 次不成立（${failing.map(({ span }) => `#${span.end!.no}`).join('、')}）`,
         )
       }
-      // The verdict's evidence, its own calls and those it cites (review 5)
-      const evidenceOf = [...span.calls, ...citedOf(span, lines)]
-      const troubled = evidenceOf.filter(({ line }) => line.app !== undefined)
-      if (troubled.length > 0) {
-        warnings.push(
-          `预期行为 ${n} 的证据里，App 没有响应或崩溃了（${troubled.map(({ no }) => `#${no}`).join('、')}）：` +
-            '这条结论可能是环境造成的，不是 App 的行为',
+      for (const [index, attempt] of given.entries()) {
+        const { span } = attempt
+        const { result, reason, uncheckedPart } = span.end!.line.verdict!
+        // A behavior tried once reads as it did before there were tries
+        const which = given.length === 1 ? `预期行为 ${n}` : `预期行为 ${n} 第 ${index + 1} 次`
+        if (given.length > 1) {
+          out.push(
+            `### 第 ${index + 1} 次：${RESULTS[result]}${uncheckedPart === undefined ? '' : '，部分没查到'}`,
+            '',
+          )
+        }
+        out.push(`理由：${reason}`, '')
+        if (uncheckedPart !== undefined) {
+          out.push(`没查到的部分：${uncheckedPart}`, '')
+          warnings.push(`${which} 有没查到的部分（#${span.end!.no}）：${uncheckedPart}`)
+        }
+        if (changed) out.push(`场景：${spanScenarios(span, timeline)}`, '')
+        if (attempt.earlier.length > 0) {
+          const before = attempt.earlier.map(
+            ({ no, line }) => `${RESULTS[line.verdict!.result]}（#${no}）`,
+          )
+          out.push(`之前的结论：${before.join('，')}`, '')
+        }
+        if (attempt.amended.length > 0) {
+          const before = attempt.amended.map(
+            ({ no, line }) =>
+              `${RESULTS[line.verdict!.result]}（#${no}，理由：${line.verdict!.reason}）`,
+          )
+          out.push(`改过：原来是 ${before.join('；再之前是 ')}`, '')
+        }
+        out.push(...body(span, cwd))
+        // Earlier calls the verdicts cite as their evidence too (iter-1), a corrected one's as well
+        const cited = [...attempt.amended, span.end!].flatMap((end) =>
+          citedOf({ calls: [], end }, lines),
         )
-      }
-      if (result === 'holds' && detour(span.calls)) {
-        warnings.push(
-          `预期行为 ${n} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
+        if (cited.length > 0) {
+          out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd)}`))
+        }
+        out.push('')
+        const evidenceOf = [...span.calls, ...cited]
+        if (result === 'holds' && !evidenceOf.some(passedCheck)) {
+          warnings.push(`${which} 判了成立，但证据里没有一条通过的检查`)
+        }
+        const failedChecks = evidenceOf.filter(
+          (call) => call.line.op === 'expect' && failedOnApp(call),
         )
+        if (result === 'holds' && failedChecks.length > 0) {
+          warnings.push(
+            `${which} 判了成立，但证据里有失败的检查（${failedChecks.map(({ no }) => `#${no}`).join('、')}）：` +
+              '理由里要说明它为什么不算',
+          )
+        }
+        // The verdict's evidence, its own calls and those it cites (review 5)
+        const troubled = evidenceOf.filter(({ line }) => line.app !== undefined)
+        if (troubled.length > 0) {
+          warnings.push(
+            `${which} 的证据里，App 没有响应或崩溃了（${troubled.map(({ no }) => `#${no}`).join('、')}）：` +
+              '这条结论可能是环境造成的，不是 App 的行为',
+          )
+        }
+        if (result === 'holds' && detour(span.calls)) {
+          warnings.push(
+            `${which} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
+          )
+        }
       }
     }
   }

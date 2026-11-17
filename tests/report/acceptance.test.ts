@@ -141,6 +141,83 @@ test('a verdict given twice counts the last one, and says what came before it; c
   assert.match(report, /- 最后一条结论或发现之后还有 1 个调用，没有归到任何一条/)
 })
 
+/** A verdict with the flags of iter-2 */
+const verdictOf = (
+  n: number,
+  result: 'holds' | 'fails' | 'unchecked',
+  reason: string,
+  more: { again?: true; amend?: true; uncheckedPart?: string } = {},
+) => line('verdict', { verdict: { n, result, reason, ...more } })
+
+test('a behavior tried again says each try, and comes to what they come to: a failure that comes and goes is a failure, and says how often; a try that could not be checked counts for nothing while one could (iter-2)', () => {
+  const pass = "await screen.getByTestId('pass').tap()"
+  const gone = "await expect(screen.getByText('Ada')).toBeHidden()"
+  const lines = [
+    line('open'),
+    act(pass),
+    check(gone, 'ASSERTION_FAILED'),
+    verdictOf(1, 'fails', 'Ada stayed'),
+    act(pass),
+    check(gone),
+    verdictOf(1, 'holds', 'gone', { again: true }),
+    act(pass),
+    check(gone),
+    verdictOf(1, 'holds', 'gone again', { again: true }),
+    line('observe', { app: 'anr' }),
+    verdictOf(2, 'unchecked', 'the App froze'),
+    check("await expect(screen.getByText('Profile')).toBeVisible()"),
+    verdictOf(2, 'holds', 'the profile opened', { again: true }),
+    check("await expect(screen.getByText('Home')).toBeVisible()"),
+    verdictOf(3, 'holds', 'home', { again: true }),
+  ]
+  // A third, --again with no first: the report reads it as a first all the same
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(
+    report,
+    /\| 1\. 号码格式不对时不能继续 \| 不成立（偶发：3 次里 1 次） \| gone again \|/,
+  )
+  assert.match(
+    report,
+    /\| 2\. 输入正确验证码后进入资料页 \| 成立，另有 1 次没查到 \| the profile opened \|/,
+  )
+  assert.match(report, /\| 3\. 资料填完后进入首页 \| 成立 \| home \|/)
+  assert.match(
+    report,
+    /## 1\. 号码格式不对时不能继续：不成立（偶发：3 次里 1 次）\n\n### 第 1 次：不成立\n\n理由：Ada stayed\n\n- #2 .*\n- #3 .*失败（ASSERTION_FAILED）\n\n### 第 2 次：成立\n\n理由：gone\n\n- #5 .*\n- #6 .*：通过\n/,
+  )
+  assert.match(report, /- 预期行为 1 偶发：3 次里 1 次不成立（#4）/)
+  // The freeze is the first try's, and the second holds on its own
+  assert.match(report, /- 预期行为 2 第 1 次 的证据里，App 没有响应或崩溃了（#11）/)
+  assert.doesNotMatch(report, /预期行为 2 第 2 次 的证据里/)
+  assert.match(report, /\| 3\. 资料填完后进入首页 \| 成立 \|/)
+})
+
+test('a verdict --amend corrects the last, taking on its evidence and saying what it was; a part that could not be checked is said in the table, under the behavior and in the reminders (iter-2)', () => {
+  const lines = [
+    line('open'),
+    check("await expect(screen.getByText('8:00 PM')).toBeVisible()"),
+    verdictOf(1, 'fails', 'the time is wrong'),
+    verdictOf(1, 'holds', 'the time is right for 12-hour', {
+      amend: true,
+      uncheckedPart: 'the 24-hour format',
+    }),
+  ]
+
+  const report = acceptanceReport(SESSION, lines, CWD)!
+
+  assert.match(
+    report,
+    /\| 1\. 号码格式不对时不能继续 \| 成立，部分没查到 \| the time is right for 12-hour \|/,
+  )
+  assert.match(
+    report,
+    /## 1\. 号码格式不对时不能继续：成立，部分没查到\n\n理由：the time is right for 12-hour\n\n没查到的部分：the 24-hour format\n\n改过：原来是 不成立（#3，理由：the time is wrong）\n\n- #2 .*：通过\n/,
+  )
+  assert.match(report, /- 预期行为 1 有没查到的部分（#4）：the 24-hour format/)
+  assert.doesNotMatch(report, /没有一条通过的检查/)
+})
+
 test('findings come under their own heading with their evidence; a session with neither an intent nor a finding has no report', () => {
   const plain: Session = { ...SESSION, intent: undefined }
   const lines = [

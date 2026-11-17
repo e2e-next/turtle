@@ -44,6 +44,13 @@ export interface Line {
     reason: string
     /** Calls before its own that are its evidence too, by their numbers (iter-1) */
     cite?: number[]
+    /** Another try of a behavior that has a verdict, or the last one's correction, whose evidence
+     *  it takes on (iter-2). A line before iter-2 with neither, on a behavior with a verdict,
+     *  counted as the last */
+    again?: true
+    amend?: true
+    /** The part of the behavior that could not be checked, of one that holds or fails (iter-2) */
+    uncheckedPart?: string
   }
   /** A finding's: what was found */
   finding?: { title: string }

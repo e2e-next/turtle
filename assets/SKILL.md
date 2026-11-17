@@ -440,8 +440,11 @@ npx turtle scenario [-s S] <file>                    the session's network on an
                                                     changed go back, the file's are applied and tunnel's state starts
                                                     over, the same file again too; the App is left as it is
 npx turtle screenshot [-s S] [--scope eN] [-o path]
-npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]
-    behavior n of the session's intent; --cite: earlier calls, by the numbers they printed, that are its evidence too
+npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14] [--again | --amend] [--unchecked-part text]
+    behavior n of the session's intent; --cite: earlier calls, by the numbers they printed, that are its
+    evidence too. A behavior with a verdict takes another only with --again, another try of it, its own
+    evidence, or --amend, a correction of the last, whose evidence it takes on. --unchecked-part: the part
+    of a behavior that holds or fails that could not be checked
 npx turtle finding [-s S] <title>                    what an exploration found
 npx turtle interrupts [-s S] [off <name> | on <name>]  the registry's entries, and which are off in the session;
                                                     off turns one off for the calls after it, as interrupts.except()

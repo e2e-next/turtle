@@ -101,6 +101,9 @@ interface SessionOptions {
   status?: string
   body?: string
   cite?: string
+  again?: boolean
+  amend?: boolean
+  'unchecked-part'?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -408,15 +411,36 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'verdict',
     summary:
-      "[-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]: behavior n of the session's " +
-      'intent, and why; the calls since the last verdict or finding are its evidence, and the ' +
-      'earlier ones --cite names by the numbers they printed, #n',
-    options: { ...SESSION, cite: { type: 'string' } },
+      '[-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14] [--again | --amend] ' +
+      "[--unchecked-part text]: behavior n of the session's intent, and why; the calls since the " +
+      'last verdict or finding are its evidence, and the earlier ones --cite names by the numbers ' +
+      'they printed, #n. A behavior with a verdict takes another with --again, another try of ' +
+      'it, or --amend, a correction of the last',
+    options: {
+      ...SESSION,
+      cite: { type: 'string' },
+      again: { type: 'boolean' },
+      amend: { type: 'boolean' },
+      'unchecked-part': { type: 'string' },
+    },
     takesArgs: true,
     run: async (values, { deps, args: [behavior, result, ...reason] }) => {
-      const { session: sessionId, cite } = values as SessionOptions
+      const options = values as SessionOptions
+      const { session: sessionId, cite, again, amend } = options
       const why = reason.length === 0 ? undefined : reason.join(' ')
-      return (await sessionOps()).verdict({ sessionId, behavior, result, reason: why, cite }, deps)
+      return (await sessionOps()).verdict(
+        {
+          sessionId,
+          behavior,
+          result,
+          reason: why,
+          cite,
+          again,
+          amend,
+          uncheckedPart: options['unchecked-part'],
+        },
+        deps,
+      )
     },
   },
   {

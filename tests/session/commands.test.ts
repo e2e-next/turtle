@@ -2599,7 +2599,7 @@ test('verdict --cite names earlier calls by their numbers in the transcript as i
   assert.deepEqual(refused, ['USAGE', 'USAGE', 'USAGE', 'USAGE'])
 })
 
-test('verdict gives a behavior of the intent its verdict and reason, in the transcript; a second one on the same behavior is kept too, the last one counting', async () => {
+test('verdict gives a behavior of the intent its verdict and reason, in the transcript; a behavior with one takes another only with --again, another try of it, or --amend, a correction of the last; --unchecked-part goes with holds or fails (iter-2)', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })
   const on = phone()
@@ -2607,17 +2607,49 @@ test('verdict gives a behavior of the intent its verdict and reason, in the tran
   const drivers = on.state.drivers.length
 
   const first = await turtle(cwd, on, 'verdict', '2', 'fails', 'the code page did not open')
-  const again = await turtle(cwd, on, 'verdict', '2', 'holds', 'opened', 'after', 'a', 'wait')
+  const plain = await json(cwd, on, 'verdict', '2', 'holds', 'opened')
+  const tried = await turtle(
+    cwd,
+    on,
+    'verdict',
+    '2',
+    'holds',
+    'opened',
+    'after',
+    'a',
+    'wait',
+    '--again',
+  )
+  const fixed = await turtle(
+    cwd,
+    on,
+    ...['verdict', '2', 'holds', 'opened at once', '--amend'],
+    ...['--unchecked-part', 'the page in Chinese'],
+  )
+  const both = await json(cwd, on, 'verdict', '2', 'holds', 'x', '--again', '--amend')
+  const none = await json(cwd, on, 'verdict', '1', 'holds', 'x', '--amend')
+  const part = await json(cwd, on, 'verdict', '1', 'unchecked', 'x', '--unchecked-part', 'y')
 
   assert.equal(first.code, 0)
   assert.equal(first.out, '2. 输入正确验证码后进入资料页: fails\n')
-  assert.equal(again.code, 0)
+  assert.equal(plain.error.code, 'USAGE')
+  assert.match(plain.error.message, /^behavior 2 has a verdict, #2: --again records another try/)
+  assert.equal(tried.out, '2. 输入正确验证码后进入资料页: holds (try 2)\n')
+  assert.equal(fixed.out, '2. 输入正确验证码后进入资料页: holds (in place of the verdict at #4)\n')
+  assert.deepEqual([both.error.code, none.error.code, part.error.code], ['USAGE', 'USAGE', 'USAGE'])
   const verdicts = transcript(cwd, data.sessionId).flatMap(({ verdict }) =>
     verdict ? [verdict] : [],
   )
   assert.deepEqual(verdicts, [
     { n: 2, result: 'fails', reason: 'the code page did not open' },
-    { n: 2, result: 'holds', reason: 'opened after a wait' },
+    { n: 2, result: 'holds', reason: 'opened after a wait', again: true },
+    {
+      n: 2,
+      result: 'holds',
+      reason: 'opened at once',
+      amend: true,
+      uncheckedPart: 'the page in Chinese',
+    },
   ])
   // A verdict reaches no device
   assert.equal(on.state.drivers.length, drivers)

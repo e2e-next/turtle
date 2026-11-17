@@ -1534,6 +1534,11 @@ export interface VerdictParams {
   /** Calls before this behavior's own, by their numbers in the transcript, that are its evidence
    *  too: a request an earlier behavior's action sent, say (iter-1). `12,14` or a list */
   cite?: string | number[]
+  /** Of a behavior with a verdict: another try of it, or a correction of the last (iter-2) */
+  again?: boolean
+  amend?: boolean
+  /** The part of a behavior that holds or fails that could not be checked (iter-2) */
+  uncheckedPart?: string
 }
 
 /** --cite as transcript numbers, each a line there is before this verdict's */
@@ -1583,12 +1588,49 @@ export function verdict({ sessionId, ...args }: VerdictParams, deps: Deps): Prom
       }
       const reason = args.reason?.trim() ?? ''
       if (reason === '') throw usage('verdict takes a reason: what the evidence shows')
-      const cite = citeOf(args.cite, readTranscript(deps.cwd, session.id).length)
-      more.verdict = { n, result, reason, ...(cite && { cite }) }
+      const { again, amend } = args
+      const part = args.uncheckedPart?.trim()
+      if (part !== undefined && (part === '' || result === 'unchecked')) {
+        throw usage('verdict --unchecked-part takes the part of a behavior that holds or fails')
+      }
+      if (again && amend) throw usage('verdict takes --again or --amend, not both')
+      const lines = readTranscript(deps.cwd, session.id)
+      const cite = citeOf(args.cite, lines.length)
+      // A behavior with a verdict takes another only as a try of its own or a correction (iter-2):
+      // either read as the other would hide a failure that comes and goes, or count a slip as one
+      const given = lines.flatMap((line, index) =>
+        line.ok && line.verdict?.n === n ? [index + 1] : [],
+      )
+      const last = given.at(-1)
+      if (last !== undefined && !again && !amend) {
+        throw usage(
+          `behavior ${n} has a verdict, #${last}: --again records another try of it, with the ` +
+            'calls since the last verdict or finding as its evidence; --amend corrects that ' +
+            'verdict, whose evidence it takes on',
+        )
+      }
+      if (last === undefined && (again || amend)) {
+        throw usage(`behavior ${n} has no verdict to try again or to correct: give it one first`)
+      }
+      more.verdict = {
+        n,
+        result,
+        reason,
+        ...(cite && { cite }),
+        ...(again && { again: true as const }),
+        ...(amend && { amend: true as const }),
+        ...(part !== undefined && { uncheckedPart: part }),
+      }
       await nextBehavior(session, deps)
+      const tries = lines.filter((line) => line.ok && line.verdict?.n === n && !line.verdict.amend)
+      const which = again
+        ? ` (try ${tries.length + 1})`
+        : amend
+          ? ` (in place of the verdict at #${last})`
+          : ''
       return {
-        data: { behavior: n, result, reason },
-        text: `${n}. ${behavior.text}: ${result}\n`,
+        data: { behavior: n, result, reason, ...(part !== undefined && { uncheckedPart: part }) },
+        text: `${n}. ${behavior.text}: ${result}${which}\n`,
       }
     },
     more,
