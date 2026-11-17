@@ -15,6 +15,7 @@ import {
   deviceLocale,
   deviceTime,
   languageOf,
+  networkProxy,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -553,4 +554,24 @@ test("appLocale and languageOf: the App's own language, the first it lists, over
     ),
     { tag: 'zh-Hans-CN', of: 'system' },
   )
+})
+
+test('networkProxy: the proxy of the network the device takes by default, as dumpsys connectivity says it; none on it is empty, and a dump that says no default network cannot tell (iter-3)', async () => {
+  const dumped = readFileSync(
+    new URL('../fixtures/dumpsys-connectivity.txt', import.meta.url),
+    'utf8',
+  )
+  const of = (dump: string) =>
+    networkProxy(
+      fakeAdb({ '-s emulator-5554 shell dumpsys connectivity': dump }).adb,
+      'emulator-5554',
+    )
+
+  // As dumped: the default network the mobile one, the proxy on the Wi-Fi network beside it
+  assert.equal(await of(dumped), '')
+  assert.equal(
+    await of(dumped.replace('Active default network: 106', 'Active default network: 107')),
+    '10.0.2.2:8891',
+  )
+  assert.equal(await of('nothing of the kind'), undefined)
 })

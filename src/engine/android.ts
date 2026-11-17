@@ -140,6 +140,23 @@ export async function deviceLocale(adb: Adb, serial: string): Promise<string> {
   return (await prop('persist.sys.locale')) || prop('ro.product.locale')
 }
 
+/** The proxy of the network the device's traffic takes by default, `host:port`, as `dumpsys
+ *  connectivity` says it (iter-3): a phone's is set on its Wi-Fi network, which the global
+ *  http_proxy does not show. '' for none; undefined where it cannot be read */
+export async function networkProxy(adb: Adb, serial: string): Promise<string | undefined> {
+  try {
+    const said = String(await adb(['-s', serial, 'shell', 'dumpsys', 'connectivity']))
+    const id = /Active default network: (\d+)/.exec(said)?.[1]
+    if (id === undefined) return undefined
+    const agent = said.split('\n').find((line) => line.includes(`NetworkAgentInfo{network{${id}}`))
+    if (agent === undefined) return undefined
+    const found = /HttpProxy: \[([^\]]*)\] (\d+)/.exec(agent)
+    return found ? `${found[1]}:${found[2]}` : ''
+  } catch {
+    return undefined
+  }
+}
+
 /** The language the App has of its own, which Android 13 and on let it have apart from the
  *  device's (iter-3): `cmd locale get-app-locales` lists it. '' when it has none, or the device
  *  cannot say, below Android 13 say */

@@ -15,6 +15,7 @@ import {
   adb as realAdb,
   checkLocale,
   languageOf,
+  networkProxy,
   onlineSerials,
   serialOf,
 } from './engine/android.ts'
@@ -358,18 +359,30 @@ async function animations(adb: Adb, serial: string, cwd: string): Promise<Found>
  *  network, and tunnel's proxy port */
 async function proxy(adb: Adb, serial: string, { proxy: tunnel }: Health): Promise<Found> {
   const set = String(await adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']))
-  const proxy = set.trim()
+  const global = set.trim()
   const hosts = ['10.0.2.2', ...tunnel.lan_ips]
-  if (hosts.some((host) => proxy === `${host}:${tunnel.port}`)) {
-    return ok(`${serial}: ${proxy}, tunnel's proxy`)
-  }
+  const tunnels = (proxy: string) => hosts.some((host) => proxy === `${host}:${tunnel.port}`)
+  if (tunnels(global)) return ok(`${serial}: ${global}, tunnel's proxy, for the whole device`)
   const host = serial.startsWith('emulator-') ? '10.0.2.2' : (tunnel.lan_ips[0] ?? '<this host>')
-  const none = ['null', ':0', ''].includes(proxy)
+  const globally = `adb -s ${serial} shell settings put global http_proxy ${host}:${tunnel.port}`
+  const onNetwork =
+    `or in ${serial}'s settings of the Wi-Fi network it is on, Proxy: Manual, ${host} and ` +
+    `port ${tunnel.port}`
+  if (!['null', ':0', ''].includes(global)) {
+    return degraded(`${serial}'s proxy is ${global}, and tunnel's is port ${tunnel.port}`, globally)
+  }
+  // None for the whole device: a phone's is set on its Wi-Fi network (iter-3)
+  const network = await networkProxy(adb, serial)
+  if (network !== undefined && tunnels(network)) {
+    return ok(`${serial}: ${network}, tunnel's proxy, set on the network it is on`)
+  }
   return degraded(
-    none
-      ? `${serial} has no proxy: its requests go past tunnel`
-      : `${serial}'s proxy is ${proxy}, and tunnel's is port ${tunnel.port}`,
-    `adb -s ${serial} shell settings put global http_proxy ${host}:${tunnel.port}`,
+    network === undefined
+      ? `${serial} has no proxy for the whole device, and turtle could not read the one of the network it is on`
+      : network === ''
+        ? `${serial} has no proxy, for the whole device or on its network: its requests go past tunnel`
+        : `${serial}'s network has ${network} as its proxy, and tunnel's is port ${tunnel.port}`,
+    `${globally}; ${onNetwork}`,
   )
 }
 

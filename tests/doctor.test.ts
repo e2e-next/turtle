@@ -582,11 +582,50 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
     )
 
     assert.equal(row(examined, 'proxy').status, 'degraded', proxy)
-    assert.equal(
-      row(examined, 'proxy').fix,
-      `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${tunnel.proxyPort}`,
-    )
+    const globally = `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${tunnel.proxyPort}`
+    // None for the whole device: one on the Wi-Fi network would do as well (iter-3)
+    if (proxy === '10.0.2.2:8888') assert.equal(row(examined, 'proxy').fix, globally)
+    else
+      assert.match(
+        row(examined, 'proxy').fix ?? '',
+        new RegExp(`^${globally}; or in .* Wi-Fi network`),
+      )
   }
+})
+
+test("a device with no proxy for the whole device is checked by the proxy of the network it is on, which a phone's Wi-Fi network has (iter-3)", async () => {
+  const dumped = readFileSync(
+    new URL('./fixtures/dumpsys-connectivity.txt', import.meta.url),
+    'utf8',
+  )
+  // The Wi-Fi network the default one, and its proxy tunnel's, as a phone on Wi-Fi has it
+  const onWifi = (port: number) =>
+    dumped
+      .replace('Active default network: 106', 'Active default network: 107')
+      .replace('[10.0.2.2] 8891', `[10.0.2.2] ${port}`)
+  const examined = (dump: string) =>
+    examine(
+      deps(project(), {
+        adb: adbOf({
+          [`-s ${SERIAL} shell settings get global http_proxy`]: 'null\n',
+          [`-s ${SERIAL} shell dumpsys connectivity`]: dump,
+        }),
+      }),
+    )
+
+  const wifi = await examined(onWifi(tunnel.proxyPort))
+  const elsewhere = await examined(onWifi(9999))
+  // The emulator as it was dumped: its default network the mobile one, with no proxy
+  const mobile = await examined(dumped)
+
+  assert.equal(row(wifi, 'proxy').status, 'ok')
+  assert.equal(
+    row(wifi, 'proxy').detail,
+    `${SERIAL}: 10.0.2.2:${tunnel.proxyPort}, tunnel's proxy, set on the network it is on`,
+  )
+  assert.equal(row(elsewhere, 'proxy').status, 'degraded')
+  assert.match(row(elsewhere, 'proxy').detail, /network has 10\.0\.2\.2:9999 as its proxy/)
+  assert.match(row(mobile, 'proxy').detail, /has no proxy, for the whole device or on its network/)
 })
 
 test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says whether any is", async () => {
