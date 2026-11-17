@@ -20,6 +20,9 @@ export interface Session {
    *  here, since loading the config loads Playwright, which alone takes much of a call's budget */
   app: AppTarget
   interrupts: string | null
+  /** The registry's entries the session turned off with `interrupts off`, by name, which its calls
+   *  leave be, as interrupts.except() does in a case (iter-2) */
+  except?: string[]
   /** The tunnel turtle.config.ts names, as the session opened: the scenario applied on it, of the
    *  case it opened on or the file --scenario named, null for none, and the rules it changed as
    *  they were, which session close puts back; `since`, the last seq of tunnel's log where the

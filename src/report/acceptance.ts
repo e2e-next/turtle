@@ -112,6 +112,10 @@ function evidence({ no, line }: Numbered, cwd: string): string {
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
   }
+  if (line.op === 'interrupts' && line.registry) {
+    const { action, name } = line.registry
+    return `- #${no} 登记表的 ${code(name)}：${action === 'off' ? '关掉，之后的调用不再处理它' : '重新打开'}${mark}`
+  }
   if (line.op === 'run') return `- #${no} run${line.runDir ? ` ${where(line.runDir)}` : ''}${mark}`
   return `- #${no} ${line.op}${mark}`
 }

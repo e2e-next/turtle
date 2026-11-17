@@ -372,6 +372,23 @@ const COMMANDS: readonly Command[] = [
     },
   },
   {
+    name: 'interrupts',
+    summary:
+      "[-s S] [off <name> | on <name>]: the interrupt registry's entries, and which are off in the " +
+      'session; off turns one off for the calls after it, as interrupts.except() in a case',
+    options: { ...SESSION },
+    takesArgs: true,
+    run: async (values, { deps, args: [action, name, ...rest] }) => {
+      if (rest.length > 0) {
+        throw new TurtleError('USAGE', 'interrupts takes off <name>, on <name>, or nothing', {
+          hint: USAGE_HINT,
+        })
+      }
+      const { session: sessionId } = values as SessionOptions
+      return (await sessionOps()).interrupts({ sessionId, action, name }, deps)
+    },
+  },
+  {
     name: 'verdict',
     summary:
       "[-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]: behavior n of the session's " +

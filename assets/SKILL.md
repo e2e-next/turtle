@@ -439,6 +439,9 @@ npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14]
     behavior n of the session's intent; --cite: earlier calls, by the numbers they printed, that are its evidence too
 npx turtle finding [-s S] <title>                    what an exploration found
+npx turtle interrupts [-s S] [off <name> | on <name>]  the registry's entries, and which are off in the session;
+                                                    off turns one off for the calls after it, as interrupts.except()
+                                                    in a case, and on turns it on again
 
 npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
 npx turtle run --tags a,b | --all [--project p] [--evidence all|failures]
@@ -859,8 +862,11 @@ export const interrupts: Interrupt[] = [
   })
   ```
 
-  A session always closes them, an observe included, so such a dialog is checked only by running
-  the case with its entry off.
+  In a session, every call that reads the screen handles them: `observe`, `act`, `expect` on the
+  screen and with `--ai`, and `screenshot --scope`; `screenshot` without a scope, and the calls on
+  requests, verdicts and findings, do not. To check such a dialog in a session, `npx turtle
+  interrupts off <name>` before the call that brings it up: the session's calls after it leave
+  that entry be, till `interrupts on <name>`.
 - **A dialog the registry does not know** fails the step it gets in the way of. When it is not part
   of the case, do not handle it in the case: report it with its text and the testID or text that
   identifies it, and suggest an entry like the one above. Change `interrupts.ts` only when the

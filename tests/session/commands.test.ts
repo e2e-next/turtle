@@ -912,6 +912,63 @@ test('observe of a screen with nothing to list says so, and to observe again, th
   assert.deepEqual([data.outline, data.refs, data.hash], ['', {}, hash])
 })
 
+test("turtle interrupts lists the registry's entries; off turns one off for the session's calls after it, echoed as a case turns it off, and on turns it on again; a name the registry lacks is USAGE, and an executor's session takes none of it (iter-2)", async () => {
+  const { cwd, on, id } = await opened(RATE_US)
+  on.state.afterTap = VIEWS
+
+  const listed = await turtle(cwd, on, 'interrupts')
+  const off = await turtle(cwd, on, 'interrupts', 'off', 'rate-us')
+  const kept = await json(cwd, on, 'observe')
+  const offList = await turtle(cwd, on, 'interrupts')
+  const back = await turtle(cwd, on, 'interrupts', 'on', 'rate-us')
+  const closed = await json(cwd, on, 'observe')
+  const wrong = await json(cwd, on, 'interrupts', 'off', 'nope')
+  await json(cwd, on, 'finding', 'the dialog that asks for a rating')
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.equal(listed.out, 'rate-us  on\npromo  on\n')
+  assert.equal(off.out, "interrupts.except('rate-us')\n")
+  // The dialog stays, for the session to check
+  assert.deepEqual(kept.data.interrupted, [])
+  assert.match(kept.data.outline, /"Not now"/)
+  assert.equal(offList.out, 'rate-us  off\npromo  on\n')
+  assert.equal(back.out, 'rate-us handles its dialog again\n')
+  assert.deepEqual(closed.data.interrupted, ['rate-us'])
+  assert.equal(wrong.error.code, 'USAGE')
+  assert.match(wrong.error.message, /the registry has rate-us, promo, not nope/)
+  assert.deepEqual(sessionFile(cwd, id).except, [])
+  assert.deepEqual(
+    transcript(cwd, id)
+      .filter(({ registry }) => registry)
+      .map(({ registry }) => registry),
+    [
+      { action: 'off', name: 'rate-us' },
+      { action: 'on', name: 'rate-us' },
+    ],
+  )
+  assert.match(report, /- #3 登记表的 `rate-us`：关掉，之后的调用不再处理它/)
+
+  const executor = openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+  const refused = await json(cwd, on, 'interrupts', '-s', executor.id)
+  assert.equal(refused.error.code, 'USAGE')
+  assert.match(refused.error.message, /^interrupts is not for an executor's session/)
+})
+
 test('observe handles the interrupts it finds, says which, and outlines the screen behind them', async () => {
   const { cwd, on, id } = await opened(RATE_US)
   on.state.afterTap = VIEWS

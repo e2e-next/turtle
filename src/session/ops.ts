@@ -212,6 +212,7 @@ async function call(
     | 'requests'
     | 'fault'
     | 'app'
+    | 'registry'
   > = {},
 ): Promise<Output> {
   const session = findSession(deps.cwd, sessionId)
@@ -229,6 +230,8 @@ async function call(
       driver: deps.driver?.(),
     })
     connection.hook.install(interrupts)
+    // The entries the session turned off (iter-2)
+    if (session.except?.length) connection.hook.except(...session.except)
     return connection
   }
   let output: Output | undefined
@@ -1542,6 +1545,63 @@ export function finding(
       more.finding = { title: text }
       await nextBehavior(session, deps)
       return { data: { title: text }, text: `finding: ${text}\n` }
+    },
+    more,
+  )
+}
+
+export interface InterruptsParams {
+  sessionId?: string
+  /** off or on, or none to list the entries */
+  action?: string
+  name?: string
+}
+
+/** interrupts (iter-2): the registry's entries, and which the session turned off; `off <name>`
+ *  turns one off for the session's calls after it, as interrupts.except() does in a case, so that a
+ *  screen the entry would close can be checked, and `on <name>` turns it on again. It reaches no
+ *  device */
+export function interrupts({ sessionId, ...args }: InterruptsParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'registry'> = {}
+  return call(
+    deps,
+    sessionId,
+    'interrupts',
+    args,
+    async (session) => {
+      const { action, name } = args
+      const entries = (await loadInterrupts(session.interrupts ?? undefined)).map(
+        (entry) => entry.name,
+      )
+      // As session.json is now: another call may have changed it meanwhile
+      const now = findSession(deps.cwd, session.id, { closed: true })
+      const off = new Set(now.except ?? [])
+      if (action === undefined) {
+        if (name !== undefined) throw usage('interrupts takes off <name>, on <name>, or nothing')
+        const lines = entries.map((entry) => `${entry}  ${off.has(entry) ? 'off' : 'on'}`)
+        return {
+          data: { entries: entries.map((entry) => ({ name: entry, on: !off.has(entry) })) },
+          text: `${lines.length === 0 ? 'the registry has no entries' : lines.join('\n')}\n`,
+        }
+      }
+      if (action !== 'off' && action !== 'on') {
+        throw usage(`interrupts takes off <name> or on <name>, not ${action}`)
+      }
+      if (name === undefined || !entries.includes(name)) {
+        throw usage(
+          `the registry has ${entries.length === 0 ? 'no entries' : entries.join(', ')}, not ${name ?? 'nothing'}`,
+        )
+      }
+      if (action === 'off') off.add(name)
+      else off.delete(name)
+      saveSession(deps.cwd, { ...now, except: [...off] })
+      more.registry = { action, name }
+      // A case turns an entry off for the whole case: on has no code of its own, as fault clear
+      if (action === 'on') {
+        return { data: { action, name }, text: `${name} handles its dialog again\n` }
+      }
+      const code = `interrupts.except(${literal(name)})`
+      return { data: { action, name, code }, text: `${code}\n` }
     },
     more,
   )

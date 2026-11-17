@@ -207,6 +207,21 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'interrupts',
+    description:
+      "List the interrupt registry's entries and which are off in the session; or turn one off for the calls after it, as interrupts.except() in a case, or on again.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        action: { type: 'string', enum: ['off', 'on'] },
+        name: { type: 'string', description: "The entry's name in the registry" },
+      },
+      required: ['sessionId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'finding',
     description:
       'Record what an exploration found: the calls since the last verdict or finding are its evidence.',

@@ -429,7 +429,17 @@ test('a TurtleError carries its code, message, hint and data', () => {
 test('the tool table holds the session commands, each requiring only what it declares', () => {
   assert.deepEqual(
     TOOLS.map(({ name }) => name),
-    ['observe', 'act', 'expect', 'requests', 'fault', 'screenshot', 'verdict', 'finding'],
+    [
+      'observe',
+      'act',
+      'expect',
+      'requests',
+      'fault',
+      'screenshot',
+      'verdict',
+      'interrupts',
+      'finding',
+    ],
   )
   for (const { name, description, parameters } of TOOLS) {
     assert.notEqual(description, '', name)
