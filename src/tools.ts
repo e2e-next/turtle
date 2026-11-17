@@ -242,6 +242,23 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'note',
+    description:
+      "Record what came from outside the session as evidence of the behavior under way, a file of it copied in; or, with behavior or finding, a remark on that behavior's last verdict or that finding, a closed session's too.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        text: { type: 'string', description: 'What it says' },
+        file: { type: 'string', description: 'A file to bring in, copied into the session' },
+        behavior: { type: 'string', description: "A remark on this behavior's last verdict" },
+        finding: { type: 'string', description: 'A remark on this finding, F1 being 1' },
+      },
+      required: ['sessionId', 'text'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'interrupts',
     description:
       "List the interrupt registry's entries and which are off in the session; or turn one off for the calls after it, as interrupts.except() in a case, or on again.",

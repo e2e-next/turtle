@@ -67,6 +67,9 @@ export interface Line {
   registry?: { action: 'off' | 'on'; name: string }
   /** A scenario call's: the file the session's network is on from it, and the rules it set (iter-2) */
   scenario?: { file: string; rules: string[] }
+  /** A note's (iter-2): what it says, redacted, and the copy of the file it brought in. One with a
+   *  behavior or a finding is a remark on it, in no behavior's evidence */
+  note?: { text: string; file?: string; behavior?: number; finding?: number }
 }
 
 /** What an expect checked, as the transcript keeps it */
@@ -118,6 +121,7 @@ export function appendLine(cwd: string, line: Line): void {
     log,
     registry,
     scenario,
+    note,
   } = line
   // In the spec's order, whichever order the line was built in
   const ordered = {
@@ -143,6 +147,7 @@ export function appendLine(cwd: string, line: Line): void {
     log,
     registry,
     scenario,
+    note,
   }
   appendFileSync(file(cwd, session), `${JSON.stringify(ordered)}\n`)
 }

@@ -2,7 +2,7 @@
 // There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
 // does its one thing, records itself in the transcript and lets the device go. The device keeps
 // the screen from one call to the next, and refs.json the refs.
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { readIntent } from '../case/intent.ts'
@@ -215,9 +215,12 @@ async function call(
     | 'app'
     | 'registry'
     | 'scenario'
+    | 'note'
   > = {},
+  /** A closed session takes the call too: a note on one of its verdicts or findings (iter-2) */
+  { closed = false }: { closed?: boolean } = {},
 ): Promise<Output> {
-  const session = findSession(deps.cwd, sessionId)
+  const session = findSession(deps.cwd, sessionId, { closed })
   // An executor's session reads the screen and acts on it, and that is all: turtle closes it
   const executorOnly = session.executor !== undefined && !EXECUTOR_OPS.includes(op)
   // The call's line in the transcript, which its output ends with (iter-2): one call at a time
@@ -1714,6 +1717,103 @@ export function interrupts({ sessionId, ...args }: InterruptsParams, deps: Deps)
       return { data: { action, name, code }, text: `${code}\n` }
     },
     more,
+  )
+}
+
+export interface NoteParams {
+  sessionId?: string
+  text?: string
+  /** A file to bring in as evidence, copied into the session's notes/ */
+  file?: string
+  /** A remark on the last verdict of this behavior, or on this finding, from 1 */
+  behavior?: string | number
+  finding?: string | number
+}
+
+/** Whether a file is text, as a person reads it: UTF-8 with no NUL in what is read of it */
+function isText(bytes: Buffer): boolean {
+  const head = bytes.subarray(0, 8192)
+  if (head.includes(0)) return false
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(head)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** note (iter-2): what came from outside the session, as evidence of the behavior under way: what
+ *  a curl showed, a build record compared, and a file of it, copied into the session's notes/ and
+ *  redacted when it is text. With --behavior or --finding, a remark on that behavior's last verdict
+ *  or that finding instead, in no behavior's evidence, which a closed session takes too. It reaches
+ *  no device and checks nothing */
+export function note({ sessionId, ...args }: NoteParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'note'> = {}
+  const remark = args.behavior !== undefined || args.finding !== undefined
+  return call(
+    deps,
+    sessionId,
+    'note',
+    args,
+    async (session) => {
+      const said = args.text?.trim() ?? ''
+      if (said === '') throw usage('note takes what it says')
+      if (args.behavior !== undefined && args.finding !== undefined) {
+        throw usage('note takes --behavior or --finding, not both')
+      }
+      const lines = readTranscript(deps.cwd, session.id)
+      const whole = (name: string, given: string | number) => {
+        const n = Number(given)
+        if (!Number.isInteger(n) || n < 1)
+          throw usage(`note --${name} takes a number from 1, not ${given}`)
+        return n
+      }
+      const behavior = args.behavior === undefined ? undefined : whole('behavior', args.behavior)
+      const finding = args.finding === undefined ? undefined : whole('finding', args.finding)
+      if (
+        behavior !== undefined &&
+        !lines.some((line) => line.ok && line.verdict?.n === behavior)
+      ) {
+        throw usage(`behavior ${behavior} has no verdict to remark on`)
+      }
+      const found = lines.filter((line) => line.ok && line.finding !== undefined).length
+      if (finding !== undefined && finding > found) {
+        throw usage(`session ${session.id} has ${found} findings, not F${finding}`)
+      }
+      const redact = await logRedaction(session, deps.cwd)
+      let file: string | undefined
+      if (args.file !== undefined) {
+        const from = resolve(deps.cwd, args.file)
+        let bytes: Buffer
+        try {
+          bytes = readFileSync(from)
+        } catch (error) {
+          throw usage(`note --file ${args.file}: ${(error as Error).message}`)
+        }
+        file = join(sessionDir(deps.cwd, session.id), 'notes', `${Date.now()}-${basename(from)}`)
+        mkdirSync(dirname(file), { recursive: true })
+        writeFileSync(file, isText(bytes) ? redact.text(bytes.toString('utf8')) : bytes)
+      }
+      const text = redact.text(said)
+      more.note = {
+        text,
+        ...(file !== undefined && { file }),
+        ...(behavior !== undefined && { behavior }),
+        ...(finding !== undefined && { finding }),
+      }
+      const on =
+        behavior !== undefined
+          ? `a remark on behavior ${behavior}`
+          : finding !== undefined
+            ? `a remark on F${finding}`
+            : 'noted'
+      return {
+        data: more.note,
+        text: `${on}${file === undefined ? '' : `, with ${relative(deps.cwd, file)}`}\n`,
+      }
+    },
+    more,
+    { closed: remark },
   )
 }
 

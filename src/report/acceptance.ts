@@ -47,11 +47,34 @@ function spans(lines: readonly Line[]): Span[] {
       calls = []
     } else if (line.op !== 'open' && line.op !== 'close') {
       if ((line.op === 'verdict' || line.op === 'finding') && !line.ok) continue
+      // A remark on a verdict or a finding is no evidence of what comes next (iter-2)
+      if (isRemark(line)) continue
       calls.push(numbered)
     }
   }
   if (calls.length > 0) result.push({ calls, end: null })
   return result
+}
+
+/** A note on a behavior's verdict or a finding, rather than evidence of the one under way: one
+ *  refused as well, which a closed session's transcript may end with */
+const isRemark = (line: Line) =>
+  line.op === 'note' && (line.args['behavior'] !== undefined || line.args['finding'] !== undefined)
+
+/** The remarks the notes made on behavior n, or on finding k */
+function remarksOn(
+  lines: readonly Line[],
+  on: { behavior: number } | { finding: number },
+  cwd: string,
+): string[] {
+  const said = lines.flatMap((line, index) => {
+    const note = isRemark(line) && line.ok ? line.note! : undefined
+    const mine = 'behavior' in on ? note?.behavior === on.behavior : note?.finding === on.finding
+    if (!mine) return []
+    const file = note!.file === undefined ? '' : `（文件 ${code(relative(cwd, note!.file))}）`
+    return [`- #${index + 1} ${note!.text}${file}`]
+  })
+  return said.length === 0 ? [] : ['备注：', ...said, '']
 }
 
 const isEntry = ({ line }: Numbered) =>
@@ -111,6 +134,10 @@ function evidence({ no, line }: Numbered, cwd: string): string {
     return made
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
+  }
+  if (line.op === 'note' && line.note) {
+    const { text, file } = line.note
+    return `- #${no} 备注：${text}${file === undefined ? '' : `（文件 ${where(file)}）`}${mark}`
   }
   if (line.op === 'scenario' && line.scenario) {
     const { file, rules } = line.scenario
@@ -359,13 +386,20 @@ export function acceptanceReport(
           )
         }
       }
+      out.push(...remarksOn(lines, { behavior: n }, cwd))
     }
   }
 
   if (findings.length > 0) {
     out.push('## 发现', '')
     for (const [index, span] of findings.entries()) {
-      out.push(`### F${index + 1}. ${span.end!.line.finding!.title}`, '', ...body(span, cwd), '')
+      out.push(
+        `### F${index + 1}. ${span.end!.line.finding!.title}`,
+        '',
+        ...body(span, cwd),
+        '',
+        ...remarksOn(lines, { finding: index + 1 }, cwd),
+      )
       if (span.calls.length === 0) {
         warnings.push(`发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次`)
       }

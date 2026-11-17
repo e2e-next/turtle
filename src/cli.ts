@@ -104,6 +104,9 @@ interface SessionOptions {
   again?: boolean
   amend?: boolean
   'unchecked-part'?: string
+  file?: string
+  behavior?: string
+  finding?: string
 }
 
 const COMMANDS: readonly Command[] = [
@@ -389,6 +392,26 @@ const COMMANDS: readonly Command[] = [
       }
       const { session: sessionId } = values as SessionOptions
       return (await sessionOps()).scenario({ sessionId, file }, deps)
+    },
+  },
+  {
+    name: 'note',
+    summary:
+      '[-s S] <text> [--file path] [--behavior n | --finding k]: what came from outside the ' +
+      'session, as evidence of the behavior under way, a file of it copied into the session; ' +
+      "with --behavior or --finding, a remark on that behavior's last verdict or that finding, " +
+      'a closed session too',
+    options: {
+      ...SESSION,
+      file: { type: 'string' },
+      behavior: { type: 'string' },
+      finding: { type: 'string' },
+    },
+    takesArgs: true,
+    run: async (values, { deps, args }) => {
+      const { session: sessionId, file, behavior, finding } = values as SessionOptions
+      const text = args.length === 0 ? undefined : args.join(' ')
+      return (await sessionOps()).note({ sessionId, text, file, behavior, finding }, deps)
     },
   },
   {

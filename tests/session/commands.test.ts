@@ -2528,6 +2528,77 @@ const INTENT = [
   '',
 ].join('\n')
 
+test('turtle note records what came from outside the session in the window, a file of it copied in and redacted; with --behavior or --finding it remarks on that verdict or finding, a closed session too, in no window (iter-2)', async () => {
+  const cwd = project()
+  write(cwd, {
+    'intents/APP-REG-I01.md': INTENT,
+    'curl.txt': 'HTTP/1.1 404\nAuthorization: Bearer s3cr3t-t0ken-value\n',
+  })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
+  const id = data.sessionId as string
+
+  const noted = await turtle(
+    cwd,
+    on,
+    'note',
+    'the photo host answers 404 to curl',
+    '--file',
+    'curl.txt',
+  )
+  await json(cwd, on, 'verdict', '1', 'holds', 'the grey placeholder shows')
+  const early = await json(cwd, on, 'note', 'about 2', '--behavior', '2')
+  await json(cwd, on, 'finding', 'the badge stays')
+  await turtle(cwd, on, 'session', 'close')
+  const closed = await json(cwd, on, 'note', 'more')
+  const later = await turtle(
+    cwd,
+    on,
+    'note',
+    '-s',
+    id,
+    'a later session showed it on 1 of 5',
+    '--behavior',
+    '1',
+  )
+  const onF1 = await turtle(
+    cwd,
+    on,
+    'note',
+    '-s',
+    id,
+    'it goes after a cold start',
+    '--finding',
+    '1',
+  )
+  const noF2 = await json(cwd, on, 'note', '-s', id, 'x', '--finding', '2')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.match(noted.out, /^noted, with \.turtle\/sessions\/[0-9a-f]+\/notes\/\d+-curl\.txt\n$/)
+  const copy = transcript(cwd, id)[1]?.note?.file!
+  assert.match(readFileSync(copy, 'utf8'), /Authorization: \[REDACTED\]/)
+  assert.doesNotMatch(readFileSync(copy, 'utf8'), /s3cr3t/)
+  assert.equal(early.error.code, 'USAGE')
+  assert.equal(closed.error.code, 'SESSION_NOT_FOUND')
+  assert.equal(later.out, 'a remark on behavior 1\n')
+  assert.equal(onF1.out, 'a remark on F1\n')
+  assert.equal(noF2.error.code, 'USAGE')
+  // In behavior 1's evidence, and the remarks under it and under F1
+  assert.match(
+    report,
+    /- #2 备注：the photo host answers 404 to curl（文件 `\.turtle\/sessions\/[0-9a-f]+\/notes\/\d+-curl\.txt`）/,
+  )
+  assert.match(report, /备注：\n- #\d+ a later session showed it on 1 of 5\n/)
+  assert.match(
+    report,
+    /### F1\. the badge stays\n[\s\S]*备注：\n- #\d+ it goes after a cold start\n/,
+  )
+  assert.doesNotMatch(report, /没有归到任何一条/)
+})
+
 test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {
   const cwd = project()
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })
