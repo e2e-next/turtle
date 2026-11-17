@@ -1685,6 +1685,27 @@ test('expect --ai asks the judge about the screen as it is now, in a task direct
   )
 })
 
+test("expect --ai --scope eN asks the judge about that part of the screen alone, as expect.ai()'s scope does, and echoes it; a stale ref is STALE_REF, and --scope without --ai is USAGE (iter-2)", async () => {
+  const { cwd, on, id } = await judging('holds')
+  await json(cwd, on, 'observe')
+
+  const scoped = await json(cwd, on, 'expect', '--ai', 'Is the title bold?', '--scope', TITLE)
+  const stale = await json(cwd, on, 'expect', '--ai', 'Is it bold?', '--scope', 'e999')
+  const stray = await json(cwd, on, 'expect', 'visible', '--id', 'heading_text', '--scope', TITLE)
+
+  assert.equal(
+    scoped.data.code,
+    "await expect.ai('Is the title bold?', { scope: screen.getByTestId('heading_text') })",
+  )
+  // The judge was shown the title alone
+  const scene = JSON.parse(readFileSync(join(scoped.data.taskDir, 'scene.json'), 'utf8'))
+  assert.match(scene.tree, /heading_text/)
+  assert.doesNotMatch(scene.tree, /tab_three/)
+  assert.equal(transcript(cwd, id).at(-3)?.expect?.code, scoped.data.code)
+  assert.equal(stale.error.code, 'STALE_REF')
+  assert.equal(stray.error.code, 'USAGE')
+})
+
 test('expect --ai whose verdict is not holds is AI_ASSERTION_FAILED, exit 1, with the verdict', async () => {
   const { cwd, on } = await judging('fails')
 

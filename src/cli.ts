@@ -277,8 +277,8 @@ const COMMANDS: readonly Command[] = [
       '[--timeout ms]: visible, hidden, text, containText, value, count, enabled, disabled, ' +
       'checked, selected, focused, attribute; or [-s S] <status|json|header|query|requests> ' +
       '<METHOD:host/path> <expected> [--header name] [--timeout ms]: the requests sent since the ' +
-      'session opened, or since its last verdict or finding; or [-s S] --ai "question": the ' +
-      "judge's verdict on the screen now",
+      'session opened, or since its last verdict or finding; or [-s S] --ai "question" [--scope eN]: the ' +
+      "judge's verdict on the screen now, or with --scope eN on that part of it",
     options: {
       ...SESSION,
       attribute: { type: 'string' },
@@ -287,6 +287,7 @@ const COMMANDS: readonly Command[] = [
       id: { type: 'string' },
       text: { type: 'string' },
       timeout: { type: 'string' },
+      scope: { type: 'string' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
@@ -298,6 +299,7 @@ const COMMANDS: readonly Command[] = [
         id,
         text,
         timeout,
+        scope,
       } = values as SessionOptions
       // With --id or --text, what follows the matcher is what it expects: there is no ref
       const located = id !== undefined || text !== undefined
@@ -320,7 +322,7 @@ const COMMANDS: readonly Command[] = [
         })
       }
       return (await sessionOps()).expect(
-        { sessionId, matcher, ref, expected, attribute, header, ai, id, text, timeout },
+        { sessionId, matcher, ref, expected, attribute, header, ai, id, text, timeout, scope },
         deps,
       )
     },

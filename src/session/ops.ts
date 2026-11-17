@@ -966,6 +966,9 @@ export interface ExpectParams {
   text?: string
   /** How long the matcher keeps reading, in ms, in place of 5 s (iter-1) */
   timeout?: number | string
+  /** With --ai, the ref of the part of the screen the question is about, as expect.ai()'s scope
+   *  (iter-2) */
+  scope?: string
 }
 
 /** --timeout as a whole number of ms above 0, or none */
@@ -1025,11 +1028,13 @@ const outsideRun = createExpect({
  *  that is not holds is AI_ASSERTION_FAILED, as in a case */
 async function expectAi(
   question: string,
+  scopeRef: string | undefined,
   session: Session,
   device: () => Promise<Connection>,
   deps: Deps,
   more: Pick<Line, 'expect'>,
 ): Promise<Output> {
+  const scope = scopeRef === undefined ? undefined : readRef(deps.cwd, session.id, scopeRef)
   const config = (await loadConfig(deps.cwd)).metadata.turtle.judge
   if (config === undefined) {
     throw new TurtleError(
@@ -1044,7 +1049,10 @@ async function expectAi(
   }
   const { screen } = await device()
   const taskDir = join(sessionDir(deps.cwd, session.id), `ai-${Date.now()}`)
-  const code = `await expect.ai(${literal(question)})`
+  // The part of the screen the judge is asked about, as a case scopes it (iter-2)
+  const scoped = scope && rebuild(screen, scope.locator)
+  const opts = scoped ? `, { scope: screen.${scoped.describe()} }` : ''
+  const code = `await expect.ai(${literal(question)}${opts})`
   more.expect = { code, taskDir }
   const judged = await judge({
     config,
@@ -1053,6 +1061,7 @@ async function expectAi(
     question,
     read: () => screen.viewTree(),
     screenshot: () => screen.screenshot(),
+    ...(scoped && { scope: scoped }),
   })
   if (judged.verdict !== 'holds') throw aiFailure(judged)
   return {
@@ -1190,7 +1199,10 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
     'expect',
     args,
     async (session, device) => {
-      if (args.ai !== undefined) return expectAi(args.ai, session, device, deps, more)
+      if (args.ai !== undefined) return expectAi(args.ai, args.scope, session, device, deps, more)
+      if (args.scope !== undefined) {
+        throw usage('expect --scope goes with --ai: a matcher takes a ref, --id or --text')
+      }
       check('expect', args)
       if (Object.hasOwn(REQUEST_MATCHERS, args.matcher!)) {
         if (args.id !== undefined || args.text !== undefined) {

@@ -125,6 +125,10 @@ export const TOOLS: readonly Tool[] = [
           type: 'integer',
           description: 'How long the matcher keeps reading, in ms: 5000 by default',
         },
+        scope: {
+          type: 'string',
+          description: 'With ai: an eN ref, the part of the screen the question is about',
+        },
       },
       required: ['sessionId', 'matcher'],
       additionalProperties: false,
