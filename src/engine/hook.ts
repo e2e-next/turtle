@@ -56,20 +56,33 @@ export class Hook {
   #handling = false
   #reuse: ViewNode[] | null = null
   readonly #original: () => Promise<ViewNode[]>
+  /** What reads the screen's size, and what it read: once a connection, the screen keeps it */
+  readonly #size: (() => Promise<{ width: number; height: number }>) | undefined
+  #sized: Promise<{ width: number; height: number }> | undefined
   readonly #screen: () => Screen
   readonly #match: (locator: Locator, tree: ViewNode[]) => ViewNode[]
 
   /** `screen` is the façade the interrupts are written against, and `match` how one of its
    *  locators matches a tree, which only the façade knows */
   constructor(
-    driver: { getViewHierarchy(): Promise<ViewNode[]> },
+    driver: {
+      getViewHierarchy(): Promise<ViewNode[]>
+      getScreenSize?(): Promise<{ width: number; height: number }>
+    },
     screen: () => Screen,
     match: (locator: Locator, tree: ViewNode[]) => ViewNode[],
   ) {
+    this.#size = driver.getScreenSize?.bind(driver)
     this.#original = driver.getViewHierarchy.bind(driver)
     this.#screen = screen
     this.#match = match
     driver.getViewHierarchy = () => this.#read()
+  }
+
+  /** The screen's size in pixels, read once (iter-3): 0 by 0 where the driver cannot say */
+  screenSize(): Promise<{ width: number; height: number }> {
+    this.#sized ??= this.#size?.() ?? Promise.resolve({ width: 0, height: 0 })
+    return this.#sized
   }
 
   /** The App's registry, checked in its order */

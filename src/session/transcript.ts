@@ -39,6 +39,9 @@ export interface Line {
   screenshot?: string
   /** An observe's: the file of the outline it printed, or would have, one a screen (iter-2) */
   outline?: string
+  /** An observe's, or an expect's that found nothing: where the window sits that the tree had
+   *  alone, a popup's, the screen behind it left out (iter-3) */
+  popup?: { x: number; y: number; width: number; height: number }
   /** A verdict's: the behavior of the intent, by its number, what it came to, and why */
   verdict?: {
     n: number
@@ -135,6 +138,7 @@ export function appendLine(cwd: string, line: Line): void {
     expect,
     screenshot,
     outline,
+    popup,
     verdict,
     finding,
     requests,
@@ -164,6 +168,7 @@ export function appendLine(cwd: string, line: Line): void {
     expect,
     screenshot,
     outline,
+    popup,
     verdict,
     finding,
     requests,

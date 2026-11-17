@@ -1043,6 +1043,58 @@ test("turtle interrupts lists the registry's entries; off turns one off for the 
   assert.match(refused.error.message, /^interrupts is not for an executor's session/)
 })
 
+test("a popup alone in the tree is said: observe's popup line, a check that found nothing under it gives the reason as its hint, and the report marks both (iter-3)", async () => {
+  // The bars and a menu: what the emulator dumps with a settings screen's overflow menu open
+  const window = (bounds: ViewNode['bounds'], children: ViewNode[] = []): ViewNode =>
+    node({ type: 'android.widget.FrameLayout', bounds, children })
+  const MENU = [
+    window({ x: 0, y: 0, width: 1080, height: 74 }),
+    window({ x: 569, y: 268, width: 500, height: 294 }, [
+      node({ text: 'Show system', bounds: { x: 601, y: 321, width: 258, height: 63 } }),
+    ]),
+  ]
+  const { cwd, on, id } = await opened(MENU)
+
+  const seen = await json(cwd, on, 'observe')
+  const text = await turtle(cwd, on, 'observe', '--full')
+  const missed = await json(
+    cwd,
+    on,
+    'expect',
+    'visible',
+    '--id',
+    'tab_three',
+    '--timeout',
+    '100',
+  )
+  on.state.screen = VIEWS
+  const plain = await json(cwd, on, 'observe')
+  await json(cwd, on, 'finding', 'the menu hides the list')
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.deepEqual(seen.data.popup, { x: 569, y: 268, width: 500, height: 294 })
+  assert.match(
+    text.out,
+    /\npopup: the screen's tree has a window of 500x294 at \(569,268\) alone, a popup's/,
+  )
+  assert.equal(missed.error.code, 'ASSERTION_FAILED')
+  assert.match(missed.error.hint, /a window of 500x294 at \(569,268\) alone[\s\S]*act press BACK/)
+  assert.equal(plain.data.popup, undefined)
+  assert.equal(transcript(cwd, id)[3]?.popup?.width, 500)
+  assert.match(
+    report,
+    /- #2 \d\d:\d\d:\d\d observe[^\n]*；只读得到一个弹出窗口（500×294，在 \(569,268\)），它后面的界面不在树里/,
+  )
+  assert.match(
+    report,
+    /- #4 \d\d:\d\d:\d\d `await expect[^\n]*失败（ASSERTION_FAILED）；只读得到一个弹出窗口/,
+  )
+})
+
 test('observe handles the interrupts it finds, says which, and outlines the screen behind them', async () => {
   const { cwd, on, id } = await opened(RATE_US)
   on.state.afterTap = VIEWS

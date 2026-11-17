@@ -4,7 +4,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { wrap } from '../../src/engine/mobilewright.ts'
-import { type Outline, outline, rebuild, type Suggestion, toText } from '../../src/engine/tree.ts'
+import {
+  type Outline,
+  outline,
+  popupAlone,
+  rebuild,
+  type Suggestion,
+  toText,
+} from '../../src/engine/tree.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { fakeDevice } from '../support/fake-driver.ts'
 
@@ -485,4 +492,39 @@ test("a scope outlines its node's subtree, with locators still unique on the who
     "getByTestId('tab_two').getByTestId('tab_badge')",
   )
   assert.notEqual(result.hash, outline(VIEWS).hash)
+})
+
+test("popupAlone: a window that is not the screen's own, alone in the tree but for the system's bars, is a popup's; a window that fills the screen, an App's or a dialog's, is none (iter-3)", () => {
+  const SCREEN = { width: 1080, height: 2400 }
+  const win = (x: number, y: number, width: number, height: number): ViewNode => ({
+    type: 'android.widget.FrameLayout',
+    isVisible: true,
+    isEnabled: true,
+    bounds: { x, y, width, height },
+    children: [],
+  })
+  const BAR = win(0, 0, 1080, 74)
+  const NAV = win(0, 2274, 1080, 126)
+
+  // As the emulator dumped a settings screen with its overflow menu open: the bars and the menu
+  assert.deepEqual(popupAlone([BAR, BAR, win(569, 268, 500, 294)], SCREEN), {
+    x: 569,
+    y: 268,
+    width: 500,
+    height: 294,
+  })
+  // A bottom sheet's window alone, the App's behind it left out
+  assert.deepEqual(popupAlone([BAR, win(0, 1200, 1080, 1200)], SCREEN), {
+    x: 0,
+    y: 1200,
+    width: 1080,
+    height: 1200,
+  })
+  // The same screen with the menu closed: the App's window fills it
+  assert.equal(popupAlone([BAR, BAR, win(0, 0, 1080, 2400)], SCREEN), null)
+  // A dialog whose window fills the screen, and a screen of bars alone
+  assert.equal(popupAlone([win(0, 0, 1080, 2337), win(140, 900, 800, 600)], SCREEN), null)
+  assert.equal(popupAlone([BAR, NAV], SCREEN), null)
+  // A screen whose size the driver cannot say
+  assert.equal(popupAlone([win(569, 268, 500, 294)], { width: 0, height: 0 }), null)
 })

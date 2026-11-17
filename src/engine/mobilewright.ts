@@ -415,12 +415,12 @@ const wrapped = new WeakMap<object, Wrapped>()
 export function wrap({ device }: { device: MwDevice }): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known
-  keepSwipesOnScreen(device.driver)
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
     (locator, tree) => matching(tree, internals(TurtleLocator.raw(locator)).strategy).nodes,
   )
+  keepSwipesOnScreen(device.driver, () => hook.screenSize())
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {
     screen,
@@ -439,20 +439,21 @@ const SWIPE_MARGIN = 0.05
  *  from its center by half the screen, so that one in the upper half swiped up would end above its
  *  top, which the device refuses with "negative coordinates": it goes as far as the screen leaves
  *  room for, short of the edge. A swipe that ends on the screen goes as it would have */
-function keepSwipesOnScreen(driver: MobilewrightDriver): void {
+function keepSwipesOnScreen(
+  driver: MobilewrightDriver,
+  screenSize: () => Promise<{ width: number; height: number }>,
+): void {
   const swipe = driver.swipe.bind(driver)
-  // Read once a connection: the screen keeps its size while a call goes on
-  let screen: Promise<{ width: number; height: number }> | undefined
   driver.swipe = async (direction, opts) => {
-    screen ??= driver.getScreenSize()
-    const { width, height } = await screen
+    const { width, height } = await screenSize()
     const across = direction === 'left' || direction === 'right'
     const size = across ? width : height
     const start = (across ? opts?.startX : opts?.startY) ?? size / 2
     const back = direction === 'up' || direction === 'left'
     const end = start + (back ? -1 : 1) * (opts?.distance ?? size / 2)
     const room = back ? start : size - start
-    if ((end >= 0 && end <= size) || room <= 0) return swipe(direction, opts)
+    // A screen whose size the driver cannot say is left to the device
+    if (size <= 0 || (end >= 0 && end <= size) || room <= 0) return swipe(direction, opts)
     const margin = size * SWIPE_MARGIN
     return swipe(direction, { ...opts, distance: room > 2 * margin ? room - margin : room / 2 })
   }

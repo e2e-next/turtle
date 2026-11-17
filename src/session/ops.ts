@@ -33,7 +33,7 @@ import {
   literal,
   mobilecliBinary,
 } from '../engine/mobilewright.ts'
-import { outline, rebuild, type Suggestion } from '../engine/tree.ts'
+import { outline, popupAlone, rebuild, type Suggestion } from '../engine/tree.ts'
 import type { Direction, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -213,6 +213,7 @@ async function call(
     | 'expect'
     | 'screenshot'
     | 'outline'
+    | 'popup'
     | 'verdict'
     | 'finding'
     | 'requests'
@@ -792,8 +793,17 @@ export interface ObserveParams {
 /** observe: the screen as an outline with eN refs, which refs.json keeps till the next observe. A
  *  screen whose outline the last observe sent is `unchanged`, and its outline not sent again: its
  *  refs are, which spares an agent that reads them alone a second call */
+/** What a popup alone in the tree means, and what to do about it (iter-3) */
+function popupSaid({ x, y, width, height }: NonNullable<Line['popup']>): string {
+  return (
+    `the screen's tree has a window of ${width}x${height} at (${x},${y}) alone, a popup's: ` +
+    "Android leaves what is behind it out of the tree while it is up, the App's screen too. " +
+    'Close it, act press BACK or a tap outside it, to reach that'
+  )
+}
+
 export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Promise<Output> {
-  const more: Pick<Line, 'screenshot' | 'outline'> = {}
+  const more: Pick<Line, 'screenshot' | 'outline' | 'popup'> = {}
   return call(
     deps,
     sessionId,
@@ -849,6 +859,9 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
       // As session.json is now: an executor's act may have counted itself in it meanwhile
       saveSession(deps.cwd, { ...findSession(deps.cwd, session.id, { closed: true }), hash })
       const interrupted = [...hook.handled]
+      // A popup alone in the tree, the screen behind it left out (iter-3)
+      const popup = popupAlone(tree, await hook.screenSize())
+      if (popup !== null) more.popup = popup
       // An empty outline, the same screen again or not, is mostly a screen on its way to the next
       const lines = [
         text === ''
@@ -856,6 +869,7 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
           : unchanged
             ? 'unchanged: the screen is as the last observe saw it'
             : text,
+        ...(popup === null ? [] : [`popup: ${popupSaid(popup)}`]),
         ...seen(interrupted),
         ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
         `hash: ${hash}`,
@@ -868,6 +882,7 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
           ...(!unchanged && { outline: text }),
           refs,
           screenshot,
+          ...(popup !== null && { popup }),
         },
         text: `${lines.join('\n')}\n`,
       }
@@ -1281,7 +1296,7 @@ async function expectRequest(
  *  line of code that makes it in a case. A failure is the matcher's, with its Tier0Failure. With
  *  --ai, the judge's verdict instead; with a network matcher, on a request */
 export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promise<Output> {
-  const more: Pick<Line, 'expect'> = {}
+  const more: Pick<Line, 'expect' | 'popup'> = {}
   return call(
     deps,
     sessionId,
@@ -1340,7 +1355,22 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       >
       const code = `await expect(screen.${locator.describe()}).${name}(${values.map(literal).join(', ')})`
       more.expect = { code }
-      await matchers[name]!(...values)
+      try {
+        await matchers[name]!(...values)
+      } catch (error) {
+        // Nothing found, under a popup that keeps the screen behind it out of the tree (iter-3)
+        const popup =
+          error instanceof TurtleError &&
+          (error.data as { kind?: string } | undefined)?.kind === 'not-found' &&
+          hook.lastTree
+            ? popupAlone(hook.lastTree, await hook.screenSize())
+            : null
+        if (popup !== null) {
+          more.popup = popup
+          Object.assign(error as TurtleError, { hint: popupSaid(popup) })
+        }
+        throw error
+      }
       // What the check that passed says less than it seems to (iter-2)
       const weak = weakness(args, suggestion, locator.describe(), deps.cwd, session.id)
       if (weak) more.expect = { code, weak: weak.kind }

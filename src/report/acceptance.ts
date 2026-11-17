@@ -138,9 +138,13 @@ function evidence(call: Numbered, cwd: string, lines: readonly Line[]): string {
   const closed = line.interrupts?.length
     ? `；登记表关掉了 ${line.interrupts.map((name) => code(name)).join('、')}`
     : ''
+  // A popup alone in the tree, which left the screen behind it out (iter-3)
+  const popup = line.popup
+    ? `；只读得到一个弹出窗口（${line.popup.width}×${line.popup.height}，在 (${line.popup.x},${line.popup.y})），它后面的界面不在树里`
+    : ''
   const said = evidenceOf(call, cwd, lines)
   const time = timeOf(line.ts)
-  return `- #${no} ${time === '' ? '' : `${time} `}${said.slice(`- #${no} `.length)}${closed}`
+  return `- #${no} ${time === '' ? '' : `${time} `}${said.slice(`- #${no} `.length)}${closed}${popup}`
 }
 
 /** One call as a line of evidence, what it did */
