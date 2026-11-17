@@ -5,9 +5,9 @@
 // matter, then sections, under Chinese or English headings, which one intent may mix.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { isMap, isScalar, LineCounter, parseDocument } from 'yaml'
+import { isMap, isScalar } from 'yaml'
 import { TurtleError } from '../errors.ts'
-import { map } from './load.ts'
+import { map, readFront, text } from './front.ts'
 
 /** One behavior expected, by its number, on one line however it was wrapped */
 export interface Behavior {
@@ -64,10 +64,6 @@ const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
 const HEADING = /^##\s+(.+?)\s*$/
 const ITEM = /^(\d+)[.)]\s+(.*)$/
 
-/** A scalar as text, since `id: 123` is still an id. Anything else is missing */
-const text = (value: unknown) =>
-  value === null || value === undefined || typeof value === 'object' ? null : String(value)
-
 interface Problem {
   line: number
   message: string
@@ -82,24 +78,21 @@ interface Head {
 
 /** The front matter's fields, or the problem with it, and the index of the line after it */
 function frontMatter(source: string[]): Head | Problem {
-  const close =
-    source[0]?.trim() === '---' ? source.findIndex((l, i) => i > 0 && l.trim() === '---') : -1
-  if (close < 0) return { line: 1, message: 'the front matter has no id' }
-  const lineCounter = new LineCounter()
-  const doc = parseDocument(source.slice(0, close).join('\n'), { lineCounter, prettyErrors: false })
-  const [error] = doc.errors
-  if (error) return { line: lineCounter.linePos(error.pos[0]).line, message: error.message }
+  const front = readFront(source)
+  if (front.kind === 'none' || front.kind === 'unclosed') {
+    return { line: 1, message: 'the front matter has no id' }
+  }
+  if (front.kind === 'error') return { line: front.line, message: front.message }
+  const { doc, lineAt, end } = front
   const fields = new Map<string, string>()
   const lines: Record<string, number> = {}
   for (const { key, value } of isMap(doc.contents) ? doc.contents.items : []) {
     const name = isScalar(key) ? text(key.value) : null
     const field = isScalar(value) ? text(value.value) : null
-    if (name !== null && isScalar(key) && key.range) {
-      lines[name] = lineCounter.linePos(key.range[0]).line
-    }
+    if (name !== null && isScalar(key) && key.range) lines[name] = lineAt(key.range[0])
     if (name !== null && field !== null) fields.set(name, field)
   }
-  return { fields, settings: map(doc.get('settings')), lines, end: close + 1 }
+  return { fields, settings: map(doc.get('settings')), lines, end }
 }
 
 /** The intent an md holds, or the first problem that keeps it from being one */

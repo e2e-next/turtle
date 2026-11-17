@@ -6,7 +6,8 @@
 // behavior no row names is an expectation of no known source.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
+import { isMap, isScalar, isSeq } from 'yaml'
+import { readFront } from './front.ts'
 import { parseIntent } from './intent.ts'
 import type { Problem } from './lint.ts'
 
@@ -111,21 +112,17 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
 
   // Front matter: the requirement's name, and the documents it comes from
   let end = 0
-  if (source[0]?.trim() === '---') {
-    const close = source.findIndex((line, index) => index > 0 && line.trim() === '---')
-    if (close > 0) {
-      end = close + 1
-      const doc = parseDocument(source.slice(0, close).join('\n'), {
-        lineCounter: new LineCounter(),
-      })
-      const contents = isMap(doc.contents) ? doc.contents : null
-      const requirement = contents?.get('requirement', true)
-      const sources = contents?.get('sources', true)
-      if (!isScalar(requirement) || String(requirement.value ?? '').trim() === '') {
-        error(1, say.frontMatter('requirement'))
-      }
-      if (!isSeq(sources) || sources.items.length === 0) error(1, say.frontMatter('sources'))
+  const front = readFront(source)
+  // What YAML could read of one with an error too, as before there was one reader (iter-2)
+  if (front.kind === 'ok' || front.kind === 'error') {
+    end = front.end
+    const contents = isMap(front.doc.contents) ? front.doc.contents : null
+    const requirement = contents?.get('requirement', true)
+    const sources = contents?.get('sources', true)
+    if (!isScalar(requirement) || String(requirement.value ?? '').trim() === '') {
+      error(1, say.frontMatter('requirement'))
     }
+    if (!isSeq(sources) || sources.items.length === 0) error(1, say.frontMatter('sources'))
   }
   if (end === 0) {
     error(1, say.frontMatter('requirement'))

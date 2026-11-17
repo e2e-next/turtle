@@ -4,8 +4,11 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml'
+import { isMap, isScalar } from 'yaml'
 import { TurtleError } from '../errors.ts'
+import { list, map, readFront, text } from './front.ts'
+
+export { map } from './front.ts'
 
 const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status', 'settings'] as const
 type Field = (typeof FIELDS)[number]
@@ -106,28 +109,7 @@ const NO_FIELDS = {
   settings: null,
 }
 
-/** A map of the front matter as a plain object, its values as text; anything else as YAML has it */
-export function map(value: unknown): unknown {
-  if (value === undefined || value === null) return null
-  if (!isMap(value)) return isScalar(value) ? value.value : value
-  return Object.fromEntries(
-    value.items.flatMap(({ key, value: field }) => {
-      const name = isScalar(key) ? text(key.value) : null
-      return name === null ? [] : [[name, isScalar(field) ? text(field.value) : field]]
-    }),
-  )
-}
-
 const isField = (key: unknown): key is Field => FIELDS.includes(key as Field)
-
-/** A scalar as text, since `id: 123` is still an id. Anything else, YAML's null included, is missing */
-const text = (value: unknown) =>
-  value === null || value === undefined || typeof value === 'object' ? null : String(value)
-
-const list = (value: unknown) =>
-  isSeq(value)
-    ? value.items.flatMap((item) => text(isScalar(item) ? item.value : null) ?? [])
-    : null
 
 /** A wrapped line goes on with one space, so that wrapping is not an error */
 const join = (field: string | null, more: string) => (field ? `${field} ${more}` : more)
@@ -152,22 +134,17 @@ interface FrontMatter extends Pick<ParsedCase, Field | 'problem'> {
 }
 
 function readFrontMatter(source: string[]): FrontMatter {
-  if (source[0]?.trim() !== '---') return { ...NO_FIELDS, lines: {}, end: 0, problem: null }
-  const close = source.findIndex((line, index) => index > 0 && line.trim() === '---')
-  if (close < 0) {
+  const front = readFront(source)
+  if (front.kind === 'none') return { ...NO_FIELDS, lines: {}, end: 0, problem: null }
+  if (front.kind === 'unclosed') {
     const problem = { line: 1, message: 'the front matter has no closing ---' }
     return { ...NO_FIELDS, lines: {}, end: 0, problem }
   }
-  const lineCounter = new LineCounter()
-  // The opening --- goes in too: YAML reads it as the start of a document, and its lines are then
-  // the file's
-  const doc = parseDocument(source.slice(0, close).join('\n'), { lineCounter, prettyErrors: false })
-  const lineAt = (offset: number) => lineCounter.linePos(offset).line
-  const [error] = doc.errors
-  if (error) {
-    const problem = { line: lineAt(error.pos[0]), message: error.message }
-    return { ...NO_FIELDS, lines: {}, end: close + 1, problem }
+  if (front.kind === 'error') {
+    const problem = { line: front.line, message: front.message }
+    return { ...NO_FIELDS, lines: {}, end: front.end, problem }
   }
+  const { doc, lineAt, end } = front
 
   const lines: FrontMatter['lines'] = {}
   for (const { key } of isMap(doc.contents) ? doc.contents.items : []) {
@@ -184,7 +161,7 @@ function readFrontMatter(source: string[]): FrontMatter {
     status: text(doc.get('status')),
     settings: map(doc.get('settings')),
     lines,
-    end: close + 1,
+    end,
     problem: null,
   }
 }
