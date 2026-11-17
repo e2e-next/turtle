@@ -63,7 +63,18 @@ export interface Session {
   executor?: ExecutorState
   /** The intent session open --intent read, its file as given: the behaviors a verdict names by
    *  number, and an acceptance report lists (intent-acceptance) */
-  intent?: { file: string; id: string; behaviors: { n: number; text: string }[] }
+  intent?: {
+    file: string
+    id: string
+    behaviors: { n: number; text: string }[]
+    /** draft, as the intent's front matter says, when it does (iter-2) */
+    status?: string
+    /** The scenario the intent names, which --scenario may have put another in place of (iter-2) */
+    network?: string
+    /** Of a draft: the questions the requirement leaves open, its own and those of the coverage.md
+     *  beside it, as the session opened (iter-2) */
+    questions?: { from: 'intent' | 'coverage'; text: string }[]
+  }
 }
 
 /** What an executor's session may still do, kept in session.json as each call is a process */

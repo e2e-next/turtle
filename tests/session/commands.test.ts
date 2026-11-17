@@ -2262,7 +2262,7 @@ test("turtle scenario puts the session on another scenario mid-session: the rule
   assert.deepEqual(rulesAfter, before)
   assert.match(
     report,
-    /- 场景：`scenarios\/a\.scenario\.json`；#4 起 `scenarios\/b\.scenario\.json`；#5 起 `scenarios\/b\.scenario\.json`/,
+    /- 场景：`scenarios\/a\.scenario\.json`（命令行给的）；#4 起 `scenarios\/b\.scenario\.json`；#5 起 `scenarios\/b\.scenario\.json`/,
   )
   assert.match(report, /理由：on a\n\n场景：`scenarios\/a\.scenario\.json`\n/)
   assert.match(
@@ -2597,6 +2597,79 @@ test('turtle note records what came from outside the session in the window, a fi
     /### F1\. the badge stays\n[\s\S]*备注：\n- #\d+ it goes after a cold start\n/,
   )
   assert.doesNotMatch(report, /没有归到任何一条/)
+})
+
+test("session open --intent on a draft says so, with the questions it leaves open, its own and its coverage.md's, which session.json and the report keep; the report says the scenario is the command line's in place of the intent's (iter-2)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIKES_SCENARIO)
+  write(cwd, { 'scenarios/other.scenario.json': JSON.stringify({ mocks: [] }) })
+  write(cwd, {
+    'intents/list-two/APP-Y-I01.md': [
+      '---',
+      'id: APP-Y-I01',
+      'status: draft',
+      'network: scenarios/list-two.scenario.json',
+      '---',
+      '## 预期行为',
+      '1. 有新条目时显示计数',
+      '',
+      '## 待确认',
+      '1. 计数有上限吗',
+      '',
+    ].join('\n'),
+    'intents/list-two/coverage.md': [
+      '## 待确认',
+      '1. Q1 列表空了还显示标题吗',
+      '   - 开发验收看到：显示',
+      '2. Q2 没登录也显示吗',
+      '',
+    ].join('\n'),
+    'intents/APP-Y-I02.md': [
+      '---',
+      'id: APP-Y-I02',
+      '---',
+      '## 预期行为',
+      '1. 一',
+      '',
+    ].join('\n'),
+  })
+  const on = phone()
+
+  const draft = await turtle(
+    cwd,
+    on,
+    ...['session', 'open', '--intent', 'intents/list-two/APP-Y-I01.md'],
+    ...['--scenario', 'scenarios/other.scenario.json'],
+  )
+  const id = /^session ([0-9a-f]+)/.exec(draft.out)![1]!
+  await json(cwd, on, 'verdict', '1', 'unchecked', 'Q1 decides it')
+  await turtle(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+  const plain = await turtle(cwd, on, 'session', 'open', '--intent', 'intents/APP-Y-I02.md')
+  await turtle(cwd, on, 'session', 'close')
+
+  assert.match(
+    draft.out,
+    /\nstatus: draft\nopen questions:\n- 计数有上限吗\n- coverage\.md: Q1 列表空了还显示标题吗\n- coverage\.md: Q2 没登录也显示吗\n$/,
+  )
+  assert.deepEqual(sessionFile(cwd, id).intent?.questions, [
+    { from: 'intent', text: '计数有上限吗' },
+    { from: 'coverage', text: 'Q1 列表空了还显示标题吗' },
+    { from: 'coverage', text: 'Q2 没登录也显示吗' },
+  ])
+  assert.equal(sessionFile(cwd, id).intent?.network, 'scenarios/list-two.scenario.json')
+  assert.match(
+    report,
+    /- 意图：`intents\/list-two\/APP-Y-I01\.md`，草稿\n- 待确认（打开会话时）：\n {2}- 计数有上限吗\n {2}- coverage\.md：Q1 列表空了还显示标题吗\n/,
+  )
+  assert.match(
+    report,
+    /- 场景：`scenarios\/other\.scenario\.json`（命令行给的；意图写的是 `scenarios\/list-two\.scenario\.json`）\n/,
+  )
+  assert.doesNotMatch(plain.out, /status:|open questions/)
 })
 
 test('session open --intent keeps the intent in the session, its behaviors by number, and says so in the transcript', async () => {

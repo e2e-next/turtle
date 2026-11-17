@@ -2,9 +2,10 @@
 // There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
 // does its one thing, records itself in the transcript and lets the device go. The device keeps
 // the screen from one call to the next, and refs.json the refs.
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
+import { questionsOf } from '../case/coverage.ts'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
@@ -479,10 +480,15 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   await loadInterrupts(turtle.interrupts)
   // Before anything starts: an intent that is no intent opens nothing
   const read = params.intent === undefined ? undefined : readIntent(deps.cwd, params.intent)
+  // A draft's open questions, its own and its requirement's, which the session says (iter-2)
+  const questions = read?.status === 'draft' ? openQuestionsOf(deps.cwd, params.intent!, read) : []
   const intent = read && {
     file: params.intent!,
     id: read.id,
     behaviors: read.behaviors.map(({ n, text }) => ({ n, text })),
+    ...(read.status !== null && { status: read.status }),
+    ...(read.network !== null && { network: read.network }),
+    ...(questions.length > 0 && { questions }),
   }
   // The intent's scenario as much as --scenario's
   const given = params.scenario ?? read?.network ?? undefined
@@ -623,6 +629,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
             .join(', ')}, ${fromIntent.settings ? "the intent's" : "the case's"}`,
         ]
       : []),
+    // A draft is verified with what its requirement leaves open in view (iter-2)
+    ...(intent?.status === 'draft' ? ['status: draft'] : []),
+    ...(questions.length > 0
+      ? [
+          'open questions:',
+          ...questions.map(
+            ({ from, text }) => `- ${from === 'coverage' ? 'coverage.md: ' : ''}${text}`,
+          ),
+        ]
+      : []),
   ]
   return {
     data: {
@@ -647,6 +663,24 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     },
     text: `${lines.join('\n')}\n`,
   }
+}
+
+/** The questions a draft intent leaves open: under its own ## 待确认, and under the one of the
+ *  coverage.md beside it, its requirement's (iter-2) */
+function openQuestionsOf(
+  cwd: string,
+  file: string,
+  read: { openQuestions: { text: string }[] },
+): { from: 'intent' | 'coverage'; text: string }[] {
+  const own = read.openQuestions.map(({ text }) => ({ from: 'intent' as const, text }))
+  const coverage = join(dirname(resolve(cwd, file)), 'coverage.md')
+  const theirs = existsSync(coverage)
+    ? questionsOf(readFileSync(coverage, 'utf8')).map((text) => ({
+        from: 'coverage' as const,
+        text,
+      }))
+    : []
+  return [...own, ...theirs]
 }
 
 /** What an executor's session works on: what a run already has */

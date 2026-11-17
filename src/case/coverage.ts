@@ -83,6 +83,23 @@ function intentsIn(dir: string): Map<string, number> {
   return found
 }
 
+/** The open questions of a coverage.md, each as its item says it, Qn first: what a session on a
+ *  draft intent beside it lists (iter-2). Items under a question, its notes, are not questions */
+export function questionsOf(markdown: string): string[] {
+  const questions: string[] = []
+  let section: 'rows' | 'questions' | undefined
+  for (const line of markdown.split(/\r?\n/)) {
+    const heading = HEADING.exec(line)?.[1]
+    if (heading !== undefined) {
+      section = SECTIONS.get(heading)
+      continue
+    }
+    const item = section === 'questions' ? LIST_ITEM.exec(line)?.[1] : undefined
+    if (item !== undefined && QUESTION.test(item)) questions.push(item)
+  }
+  return questions
+}
+
 /** The problems of a coverage.md, whose intents are the md files of `dir`, beside it */
 export function lintCoverage(markdown: string, { dir }: { dir: string }): Problem[] {
   const source = markdown.split(/\r?\n/)

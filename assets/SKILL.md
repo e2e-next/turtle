@@ -398,7 +398,8 @@ npx turtle sync --check | --accept [id]             whether each ts follows its 
 
 npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
     says the App's version and when it was installed: the build the session checks. With --intent,
-    the intent's network:, snapshot: and settings: unless the command line says otherwise; with
+    the intent's network:, snapshot: and settings: unless the command line says otherwise, and of a
+    draft, status: draft and the questions it leaves open, its own and its coverage.md's; with
     --case, the md's network: and settings:. session close puts the rules and the settings back
 npx turtle session list
 npx turtle session close [-s S]

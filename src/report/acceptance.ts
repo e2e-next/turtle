@@ -187,6 +187,20 @@ function scenariosOf(session: Session, lines: readonly Line[]): OnScenario[] {
 
 const scenarioName = (file: string | null) => (file === null ? '无' : code(file))
 
+/** Where the scenario an intent's session opened on came from (iter-2): the intent, or the command
+ *  line, in place of what the intent names, if it names one */
+function openedOn(session: Session, lines: readonly Line[]): string {
+  const { intent } = session
+  if (intent === undefined) return ''
+  const given = lines.find(({ op }) => op === 'open')?.args['scenario']
+  if (typeof given === 'string') {
+    return intent.network === undefined
+      ? '（命令行给的）'
+      : `（命令行给的；意图写的是 ${code(intent.network)}）`
+  }
+  return intent.network === undefined ? '' : '（意图的）'
+}
+
 /** The scenarios of a span: the one on as it started, then the calls in it that changed it */
 function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
   const from = span.calls[0]?.no ?? span.end?.no ?? Number.POSITIVE_INFINITY
@@ -281,9 +295,26 @@ export function acceptanceReport(
         : '不知道版本'
     }`,
     `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
-    ...(intent ? [`- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}`] : []),
+    ...(intent
+      ? [
+          `- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}${intent.status === 'draft' ? '，草稿' : ''}`,
+        ]
+      : []),
+    // What a draft left open as the session opened (iter-2)
+    ...(intent?.questions?.length
+      ? [
+          '- 待确认（打开会话时）：',
+          ...intent.questions.map(
+            ({ from, text }) => `  - ${from === 'coverage' ? 'coverage.md：' : ''}${text}`,
+          ),
+        ]
+      : []),
     `- 场景：${timeline
-      .map(({ file, at }) => (at === null ? scenarioName(file) : `#${at} 起 ${scenarioName(file)}`))
+      .map(({ file, at }) =>
+        at === null
+          ? `${scenarioName(file)}${openedOn(session, lines)}`
+          : `#${at} 起 ${scenarioName(file)}`,
+      )
       .join('；')}`,
     ...(existsSync(join(cwd, '.turtle', 'sessions', session.id, 'logs.txt'))
       ? [`- App 的日志：${code(`.turtle/sessions/${session.id}/logs.txt`)}`]
