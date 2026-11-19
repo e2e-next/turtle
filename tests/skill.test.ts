@@ -130,6 +130,11 @@ test('Commands names the commands of this version, and run takes --project', () 
     /^npx turtle verdict /m,
     /^npx turtle finding /m,
     /^npx turtle run --case <id> .*--project/m,
+    // Stage 2's
+    /^npx turtle run .*--affected <file> .*--workers n/m,
+    /^npx turtle quarantine add <id> --reason "…" \| rm <id> \| list/m,
+    /^npx turtle stats\b/m,
+    /^npx turtle expect .* texts .*--item/m,
   ]) {
     assert.match(commands, usage)
   }

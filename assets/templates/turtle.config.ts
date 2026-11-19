@@ -9,6 +9,17 @@ export default defineConfig({
   // tunnel, the mock server the App's traffic goes through, once you use one: its admin port, and
   // the session of recordings a run replays. Without net, the App talks to its real backend
   // net: { adminUrl: 'http://127.0.0.1:8000', session: 'default' },
+  // A second device with a tunnel of its own, for turtle run --workers 2: the device's id as
+  // turtle doctor prints it, an emulator's AVD name, to that tunnel's admin port
+  // net: { adminUrl: 'http://127.0.0.1:8000', devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' } },
+
+  // What a change of the App touches, for turtle run --affected: a glob of the App repository's
+  // paths to the tags of the cases. P0, the tag p0, always runs
+  // affected: { 'feature/cart/**': ['cart'] },
+  // How often a case tagged flaky runs again after it fails, 1 by default; no other case does
+  // retries: { flaky: 1 },
+  // turtle stats: the runs a case keeps, and the days in quarantine or with no pass to stale
+  // stats: { window: 20, staleDays: 14 },
 
   // expect.ai's judge and agent.act's executor, headless commands of your coding agent:
   // turtle init --claude or --codex writes them here. Without them, expect.ai() is
