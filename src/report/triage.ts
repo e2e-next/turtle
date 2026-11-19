@@ -23,6 +23,7 @@ import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
 import { loadConfig } from '../load-config.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
+import { writeOutputs } from './outputs.ts'
 import { shown, traceMd } from './trace.ts'
 
 export type Category = 'app' | 'test' | 'environment' | 'undecided'
@@ -819,6 +820,7 @@ export async function triageRun(
   const trace = join(runDir, 'trace.md')
   writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`)
   writeFileSync(trace, traceMd({ ...run, runDir }, cwd))
+  writeOutputs({ ...run, runDir })
 
   const failures = run.cases.flatMap(({ id, project, failure }) =>
     failure === null ? [] : [{ id, project, step: failure.step, ...failure.triage }],

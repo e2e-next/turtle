@@ -21,6 +21,7 @@ import { expect as playwrightExpect } from '../../src/engine/index.ts'
 import { CaseEvidence, type CaseRecord, type StepRecord } from '../../src/evidence.ts'
 import type { Tier0Failure } from '../../src/expect.ts'
 import setup from '../../src/net-setup.ts'
+import { junitXml, prComment } from '../../src/report/outputs.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
 import type { RunInfo, Selection } from '../../src/run.ts'
 
@@ -339,6 +340,9 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
     exitCode: 1,
     ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
   })
+  // Beside them, what the run hands on, from run.json (stage 2)
+  assert.equal(readFileSync(join(runDir, 'pr-comment.md'), 'utf8'), prComment(run!))
+  assert.equal(readFileSync(join(runDir, 'junit.xml'), 'utf8'), junitXml(run!))
 })
 
 test('with --affected, the console first says which tags run and which paths no glob matched, and run.json keeps both', async () => {

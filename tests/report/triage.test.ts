@@ -15,6 +15,7 @@ import type { ViewNode } from '../../src/engine/types.ts'
 import type { ErrorCode } from '../../src/errors.ts'
 import type { CaseFailure } from '../../src/evidence.ts'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
+import { junitXml, prComment } from '../../src/report/outputs.ts'
 import { type Category, exitCodeOf, type Triage, triage } from '../../src/report/triage.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
@@ -1265,6 +1266,9 @@ test("turtle triage <run> triages each failure again from the evidence alone: ru
   assert.match(trace, /### 建议补丁\n\n```ts\n\{\n {2}name: 'rate-dialog',/)
   assert.match(out, /^DEMO-002 android-emu step 2: test$/m)
   assert.match(out, /trace\.md: runs\/2026-11-10T08-00-00\/trace\.md$/m)
+  // And what the run hands on, from the new run.json (stage 2)
+  assert.equal(readFileSync(join(runDir, 'pr-comment.md'), 'utf8'), prComment(run))
+  assert.equal(readFileSync(join(runDir, 'junit.xml'), 'utf8'), junitXml(run))
 })
 
 test('turtle triage --last takes the newest run that has a run.json; --json is each failure in brief', async () => {

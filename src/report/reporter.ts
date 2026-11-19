@@ -27,6 +27,7 @@ import { SETUP_FAILURE } from '../net-setup.ts'
 import { redaction } from '../redact.ts'
 import type { RunInfo, Selection } from '../run.ts'
 import { CASE } from '../test.ts'
+import { writeOutputs } from './outputs.ts'
 import { seconds, traceMd } from './trace.ts'
 import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
 
@@ -301,6 +302,7 @@ export default class TurtleReporter implements Reporter {
       const trace = join(runDir, 'trace.md')
       writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
       writeFileSync(trace, traceMd(run, this.#root))
+      writeOutputs(run)
       summary.push(relative(this.#root, runDir))
       if (exitCode !== 0) summary.push(`trace.md: ${relative(this.#root, trace)}`)
     }

@@ -34,7 +34,7 @@ const DIFF_LINES = 20
 export const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
 
 /** Text in a table cell, where a | would end it */
-const cell = (text: string) => text.replaceAll('|', '\\|')
+export const cell = (text: string) => text.replaceAll('|', '\\|')
 
 const fenced = (text: string, language: string) => ['```' + language, text, '```']
 
