@@ -14,6 +14,8 @@ export class FakeDriver {
   readonly calls: unknown[][] = []
   /** What a tap does to the screen: show() the screen behind a dialog, say */
   onTap: (() => void) | undefined
+  /** What a swipe does to the screen: show() the next screen of a list, say */
+  onSwipe: (() => void) | undefined
   /** What connect() was given */
   connected: { platform?: string; deviceId?: string; deviceType?: string } | undefined
   /** The devices listDevices() lists */
@@ -66,6 +68,7 @@ export class FakeDriver {
 
   async swipe(direction: string, opts?: object) {
     this.calls.push(['swipe', direction, opts])
+    this.onSwipe?.()
   }
 
   async pressButton(button: string) {

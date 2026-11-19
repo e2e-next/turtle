@@ -112,6 +112,7 @@ export const TOOLS: readonly Tool[] = [
             'attribute',
             ...LAYOUT,
             'size',
+            'texts',
             'status',
             'json',
             'header',
@@ -127,7 +128,12 @@ export const TOOLS: readonly Tool[] = [
         expected: {
           type: ['string', 'integer'],
           description:
-            'What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests; for above, below, leftOf, rightOf and inside, the other element: an eN ref, id=testID or text=text',
+            "What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests; for above, below, leftOf, rightOf and inside, the other element: an eN ref, id=testID or text=text; for texts, the items' texts in order, as a JSON array",
+        },
+        item: {
+          type: 'string',
+          description:
+            "texts: an item's text in the list, by id=testID, text=text or an eN ref of one of them",
         },
         minWidth: { type: 'number', description: 'size: the least width, in dp' },
         minHeight: { type: 'number', description: 'size: the least height, in dp' },

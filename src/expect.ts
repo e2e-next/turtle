@@ -107,6 +107,11 @@ export interface LocatorAssertions {
   /** At least this wide or high, or both, in dp, the device's density read by adb: a touch target
    *  of 48 dp say, 1 px short allowed for rounding (iter-3). Android only */
   toHaveSize(size: { minWidth?: number; minHeight?: number }, opts?: MatcherOptions): Promise<void>
+  /** The texts of a list's items, in order, from where the list is to its end (stage 2): the list
+   *  is swiped half its height at a time, the items `item` finds read on each screen, and what two
+   *  screens show both counted once. One pass, with no timeout: start it with the list at its top
+   *  and its items in. A failure says where the texts first differ, and an item seen twice */
+  toHaveTexts(texts: string[], opts: { item: Locator }): Promise<void>
 }
 
 /** On net.request(): the request, and the answer tunnel gave it */
@@ -202,6 +207,64 @@ interface Spec {
 
 /** How far, in px, a layout matcher lets bounds be off: rounding, to the pixel, of sizes in dp */
 const SLACK = 1
+
+/** How many swipes toHaveTexts takes at most to reach the end of a list (stage 2) */
+const LIST_SWIPES = 30
+/** How far toHaveTexts swipes a list, as a share of its height: two screens in a row show the
+ *  rest both, by which their items are matched up */
+const LIST_SHARE = 0.5
+/** How far, in px, an item's place may be off from the others' move for it to be the same item */
+const LIST_SLACK = 3
+
+/** An item of a list, as one screen shows it */
+interface ListItem {
+  text: string
+  y: number
+}
+
+/** The items `item` finds on the screen, top to bottom, by the text the text matchers read */
+async function listItems(item: Locator): Promise<ListItem[]> {
+  return (await item.nodes())
+    .filter((node) => node.isVisible)
+    .map((node) => ({ text: normalize(textOf(node)), y: node.bounds.y }))
+    .sort((a, b) => a.y - b.y)
+}
+
+/** Whether two screens of a list show the same items in the same places: the swipe moved it no
+ *  further, so the list is at its end */
+const sameItems = (seen: ListItem[], next: ListItem[]) =>
+  seen.length === next.length &&
+  seen.every((one, i) => one.text === next[i]!.text && Math.abs(one.y - next[i]!.y) <= LIST_SLACK)
+
+/** How many items at the top of `next` are the last ones of `seen`: the most whose texts are the
+ *  same and that all moved as far. 0 when the screens share none */
+function sharedItems(seen: ListItem[], next: ListItem[]): number {
+  for (let k = Math.min(seen.length, next.length); k > 0; k -= 1) {
+    const tail = seen.slice(seen.length - k)
+    const moved = tail[0]!.y - next[0]!.y
+    const same = tail.every(
+      (one, i) => one.text === next[i]!.text && Math.abs(one.y - next[i]!.y - moved) <= LIST_SLACK,
+    )
+    if (same) return k
+  }
+  return 0
+}
+
+/** Where a list's texts first differ from the ones expected, and an item seen twice */
+function listDiff(expected: string[], got: string[]): string {
+  const at = expected.findIndex((text, n) => got[n] !== text)
+  const said = (text: string | undefined) => escapeInvisible(JSON.stringify(text))
+  const first =
+    at === -1
+      ? `${got.length} items, ${expected.length} expected: item ${expected.length + 1} is ${said(got[expected.length])}`
+      : at >= got.length
+        ? `${got.length} items, ${expected.length} expected: item ${at + 1}, ${said(expected[at])}, is not there`
+        : `item ${at + 1} is ${said(got[at])}, ${said(expected[at])} expected`
+  const again = got.findIndex((text, n) => got.indexOf(text) !== n)
+  return again === -1
+    ? first
+    : `${first}; ${said(got[again])} is item ${got.indexOf(got[again]!) + 1} and item ${again + 1}`
+}
 
 /** Bounds as the outline shows them: (x,y,width,height) */
 const box = ({ bounds: { x, y, width, height } }: ViewNode): string =>
@@ -480,6 +543,75 @@ class Assertions implements LocatorAssertions {
           actual: `${dp(width)} by ${dp(height)} dp, ${width} by ${height} px`,
         }
       },
+    })
+  }
+
+  toHaveTexts(texts: string[], opts: { item: Locator }): Promise<void> {
+    const { item } = opts ?? {}
+    if (!Array.isArray(texts) || !texts.every((text) => typeof text === 'string')) {
+      return Promise.reject(
+        new TurtleError(
+          'USAGE',
+          `toHaveTexts() takes the texts, a list of strings, not ${literal(texts)}`,
+        ),
+      )
+    }
+    if (!isLocator(item)) {
+      return Promise.reject(
+        new TurtleError('USAGE', "toHaveTexts() takes { item }: a locator of an item's text", {
+          hint: "expect(screen.getByTestId('list')).toHaveTexts(['A', 'B'], { item: screen.getByTestId('name') })",
+        }),
+      )
+    }
+    const matcher = `${this.#negated ? 'not.' : ''}toHaveTexts`
+    const list = this.#locator.describe()
+    const code = `expect(screen.${list}).${matcher}(${literal(texts)}, { item: screen.${item.describe()} })`
+    const expected = escapeInvisible(JSON.stringify(texts))
+    return judged(code, { soft: this.#soft, runner: this.#runner }, async () => {
+      const started = performance.now()
+      const read: string[] = []
+      let seen = await listItems(item)
+      read.push(...seen.map(({ text }) => text))
+      let why: string | undefined
+      for (let swipes = 0; ; swipes += 1) {
+        if (swipes === LIST_SWIPES) {
+          why = `the list did not end in ${LIST_SWIPES} swipes, ${read.length} items read`
+          break
+        }
+        await this.#locator.swipe('up', { distance: LIST_SHARE })
+        const next = await listItems(item)
+        if (sameItems(seen, next)) break
+        const shared = sharedItems(seen, next)
+        if (shared === 0) {
+          why = `two screens in a row showed no item both, after ${read.length} items: the order cannot be told`
+          break
+        }
+        read.push(...next.slice(shared).map(({ text }) => text))
+        seen = next
+      }
+      const actual = escapeInvisible(JSON.stringify(read))
+      const assertion: Assertion = { matcher, target: list, expected, actual }
+      const equal = read.length === texts.length && read.every((text, n) => text === texts[n])
+      if (why === undefined && equal !== this.#negated) return { assertion }
+      const what =
+        why ??
+        (read.length === 0
+          ? 'nothing matched'
+          : equal
+            ? 'got the same items'
+            : listDiff(texts, read))
+      const kind = read.length === 0 ? 'not-found' : 'mismatch'
+      const failure = new TurtleError('ASSERTION_FAILED', `${code}: ${what}`, {
+        data: {
+          kind,
+          matcher,
+          expected,
+          actual,
+          locator: list,
+          elapsed: Math.round(performance.now() - started),
+        } satisfies Tier0Failure,
+      })
+      return { failure, assertion }
     })
   }
 

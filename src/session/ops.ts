@@ -1237,6 +1237,8 @@ export interface ExpectParams {
   /** size: the least width and height, in dp (iter-3) */
   minWidth?: number | string
   minHeight?: number | string
+  /** texts: an item's text in the list, by id=testID, text=text or a ref (stage 2) */
+  item?: string
 }
 
 /** --timeout as a whole number of ms above 0, or none */
@@ -1286,6 +1288,8 @@ const MATCHERS: Record<string, [string, ...('attribute' | 'expected')[]]> = {
   rightOf: ['toBeRightOf', 'expected'],
   inside: ['toBeInside', 'expected'],
   size: ['toHaveSize'],
+  // The items' texts, a JSON array, and --item: a list read to its end, in one pass (stage 2)
+  texts: ['toHaveTexts', 'expected'],
 }
 
 /** The other element of a layout matcher, as the session names it: a ref, id=testID or
@@ -1303,6 +1307,20 @@ function otherOf(
   throw usage(
     `expect ${matcher} takes the other element as a ref, id=testID or text=text, not ${given}`,
   )
+}
+
+/** texts' value: the items' texts in order, a JSON array of strings (stage 2) */
+function textsOf(given: string): string[] {
+  let texts: unknown
+  try {
+    texts = JSON.parse(given)
+  } catch {
+    texts = undefined
+  }
+  if (!Array.isArray(texts) || !texts.every((text) => typeof text === 'string')) {
+    throw usage(`expect texts takes the items' texts as a JSON array of strings, not ${given}`)
+  }
+  return texts
 }
 
 /** size's --min-width and --min-height, dp above 0, one at least (iter-3) */
@@ -1546,6 +1564,17 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (sizing && args.matcher !== 'size') {
         throw usage(`expect ${args.matcher} takes no --min-width or --min-height: size does`)
       }
+      const texts = args.matcher === 'texts'
+      if (texts !== (args.item !== undefined)) {
+        throw usage(
+          texts
+            ? "expect texts takes --item: an item's text in the list, id=testID, text=text or a ref"
+            : `expect ${args.matcher} takes no --item: texts does`,
+        )
+      }
+      if (texts && args.timeout !== undefined) {
+        throw usage('expect texts takes no --timeout: it reads the list once, to its end')
+      }
       const timeout = timeoutOf(args.timeout)
       const layout = (LAYOUT as readonly string[]).includes(args.matcher!)
       const values: unknown[] = takes.map((key) =>
@@ -1558,6 +1587,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (args.matcher === 'count' && !Number.isInteger(values[0])) {
         throw usage(`expect count takes a whole number, not ${args.expected}`)
       }
+      if (texts) values[0] = textsOf(String(args.expected))
       if (args.matcher === 'size') values.push(sizeOf(args))
       values.push(...(timeout === undefined ? [] : [{ timeout }]))
       const suggestion =
@@ -1571,13 +1601,19 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       // The other element, in place of the value expected (iter-3)
       if (layout)
         values[0] = otherOf(String(args.expected), args.matcher!, screen, deps.cwd, session.id)
+      // A list's item, the one option of texts (stage 2)
+      if (texts) values.push({ item: otherOf(args.item!, 'texts', screen, deps.cwd, session.id) })
       const matchers = outsideRun(locator) as unknown as Record<
         string,
         (...values: unknown[]) => Promise<void>
       >
-      // The other element as the case writes it, on the screen (iter-3)
+      // The other element as the case writes it, on the screen (iter-3); a list's item too
       const written = values.map((value, i) =>
-        layout && i === 0 ? `screen.${(value as Locator).describe()}` : literal(value),
+        layout && i === 0
+          ? `screen.${(value as Locator).describe()}`
+          : texts && i === 1
+            ? `{ item: screen.${(value as { item: Locator }).item.describe()} }`
+            : literal(value),
       )
       const code = `await expect(screen.${locator.describe()}).${name}(${written.join(', ')})`
       more.expect = { code }

@@ -953,3 +953,144 @@ test("a layout matcher whose other element matches more than one visible element
     },
   )
 })
+
+/** A list of names, by the texts each screen of it shows and where: each swipe shows the next
+ *  screen, and the last one from then on, as the end of a list does (stage 2) */
+async function scrolling(...screens: [string, number][][]) {
+  const tree = (items: [string, number][]) =>
+    screenOf(
+      node({
+        type: 'androidx.recyclerview.widget.RecyclerView',
+        identifier: 'com.example:id/list',
+        bounds: { x: 0, y: 0, width: 1080, height: 1000 },
+        children: items.map(([text, y]) =>
+          node({
+            identifier: 'com.example:id/name',
+            text,
+            bounds: { x: 40, y, width: 500, height: 40 },
+          }),
+        ),
+      }),
+    )
+  const at = await setup(tree(screens[0]!))
+  let shown = 0
+  at.driver.onSwipe = () => {
+    shown = Math.min(shown + 1, screens.length - 1)
+    at.driver.show(tree(screens[shown]!))
+  }
+  return { ...at, list: at.screen.getByTestId('list'), name: at.screen.getByTestId('name') }
+}
+
+/** Screens of a list of names A to G, half a screen a swipe, as a RecyclerView moves */
+const AG: [string, number][][] = [
+  [
+    ['A', 100],
+    ['B', 300],
+    ['C', 500],
+    ['D', 700],
+  ],
+  [
+    ['C', 100],
+    ['D', 300],
+    ['E', 500],
+    ['F', 700],
+  ],
+  [
+    ['E', 100],
+    ['F', 300],
+    ['G', 500],
+  ],
+]
+
+test('toHaveTexts reads a list to its end, a swipe of half its height at a time, what two screens show both counted once, and holds where the texts are those, in order; it logs what it read (stage 2)', async () => {
+  const { expect, list, name, logged, driver } = await scrolling(...AG)
+
+  await expect(list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], { item: name })
+
+  const swipes = driver.calls.filter(([method]) => method === 'swipe')
+  // Two that moved the list, and one that did not: its end
+  assert.equal(swipes.length, 3)
+  assert.equal(swipes[0]![1], 'up')
+  const [checked] = logged
+  assert.equal(
+    checked?.code,
+    "expect(screen.getByTestId('list')).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], { item: screen.getByTestId('name') })",
+  )
+  assert.equal(checked?.assertion?.actual, '["A","B","C","D","E","F","G"]')
+})
+
+test('toHaveTexts fails with where the texts first differ: an item that is not the one expected, one missing, one more; and an item seen twice, screens apart, says where both are (stage 2)', async () => {
+  const cases: [string[], RegExp][] = [
+    [['A', 'B', 'X', 'D', 'E', 'F', 'G'], /: item 3 is "C", "X" expected$/],
+    [['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], /: 7 items, 8 expected: item 8, "H", is not there$/],
+    [['A', 'B', 'C', 'D', 'E', 'F'], /: 7 items, 6 expected: item 7 is "G"$/],
+  ]
+  for (const [texts, message] of cases) {
+    const { expect, list, name } = await scrolling(...AG)
+    await assert.rejects(
+      expect(list).toHaveTexts(texts, { item: name }),
+      (error: unknown) =>
+        error instanceof TurtleError &&
+        error.code === 'ASSERTION_FAILED' &&
+        message.test(error.message) &&
+        (error.data as Tier0Failure).actual === '["A","B","C","D","E","F","G"]',
+      String(texts),
+    )
+  }
+
+  const twice: [string, number][][] = [
+    AG[0]!,
+    AG[1]!,
+    [
+      ['E', 100],
+      ['F', 300],
+      ['B', 500],
+    ],
+  ]
+  const { expect, list, name } = await scrolling(...twice)
+  await assert.rejects(
+    expect(list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], { item: name }),
+    /: item 7 is "B", "G" expected; "B" is item 2 and item 7$/,
+  )
+})
+
+test('toHaveTexts fails where it cannot read the list whole: no end in 30 swipes, two screens that show no item both, nothing matched; and takes a list of strings and { item } (stage 2)', async () => {
+  // Every swipe shows new names: the list never ends
+  const endless = Array.from({ length: 40 }, (_, n): [string, number][] => [
+    [`N${n}`, 100],
+    [`N${n + 1}`, 500],
+  ])
+  const long = await scrolling(...endless)
+  await assert.rejects(
+    long.expect(long.list).toHaveTexts(['N0'], { item: long.name }),
+    // The first screen's two, and one more a swipe
+    /: the list did not end in 30 swipes, 32 items read$/,
+  )
+
+  const jump = await scrolling(AG[0]!, [
+    ['X', 100],
+    ['Y', 300],
+  ])
+  await assert.rejects(
+    jump.expect(jump.list).toHaveTexts(['A'], { item: jump.name }),
+    /: two screens in a row showed no item both, after 4 items: the order cannot be told$/,
+  )
+
+  const empty = await scrolling([])
+  await assert.rejects(
+    empty.expect(empty.list).toHaveTexts(['A'], { item: empty.name }),
+    (error: unknown) =>
+      error instanceof TurtleError &&
+      /: nothing matched$/.test(error.message) &&
+      (error.data as Tier0Failure).kind === 'not-found',
+  )
+
+  const { expect, list, name } = await scrolling(...AG)
+  for (const call of [
+    () => expect(list).toHaveTexts('A' as unknown as string[], { item: name }),
+    () => expect(list).toHaveTexts([1] as unknown as string[], { item: name }),
+    () => expect(list).toHaveTexts(['A'], {} as { item: never }),
+  ]) {
+    await assert.rejects(call, { name: 'TurtleError', code: 'USAGE' })
+  }
+})

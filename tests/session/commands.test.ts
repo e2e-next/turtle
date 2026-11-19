@@ -1565,6 +1565,63 @@ test('expect above|below|leftOf|rightOf|inside <A> <B> checks where A is against
   )
 })
 
+test('expect texts <list> \'["A",…]\' --item id=testID reads the list to its end and is echoed as toHaveTexts(…, { item }); without --item, with --timeout, or with a value that is no JSON array of strings, it is USAGE, and --item goes with texts alone (stage 2)', async () => {
+  const list = (items: [string, number][]) =>
+    screenOf(
+      node({
+        type: 'androidx.recyclerview.widget.RecyclerView',
+        identifier: 'com.example.app:id/list',
+        bounds: { x: 0, y: 0, width: 1080, height: 1000 },
+        children: items.map(([text, y]) =>
+          node({
+            identifier: 'com.example.app:id/name',
+            text,
+            bounds: { x: 40, y, width: 500, height: 40 },
+          }),
+        ),
+      }),
+    )
+  const screens: [string, number][][] = [
+    [
+      ['A', 100],
+      ['B', 300],
+      ['C', 500],
+    ],
+    [
+      ['B', 100],
+      ['C', 300],
+      ['D', 500],
+    ],
+  ]
+  const { cwd, on } = await opened(list(screens[0]!))
+  on.state.broken = (driver) => {
+    let shown = 0
+    driver.onSwipe = () => {
+      shown = Math.min(shown + 1, screens.length - 1)
+      on.state.screen = list(screens[shown]!)
+      driver.show(on.state.screen)
+    }
+  }
+  const expect = (...argv: string[]) => json(cwd, on, 'expect', ...argv)
+
+  const held = await expect('texts', '--id', 'list', '["A","B","C","D"]', '--item', 'id=name')
+
+  assert.equal(held.code, 0)
+  assert.equal(
+    held.data.code,
+    "await expect(screen.getByTestId('list')).toHaveTexts(['A', 'B', 'C', 'D'], { item: screen.getByTestId('name') })",
+  )
+  for (const argv of [
+    ['texts', '--id', 'list', '["A"]'],
+    ['texts', '--id', 'list', '["A"]', '--item', 'id=name', '--timeout', '100'],
+    ['texts', '--id', 'list', 'A,B', '--item', 'id=name'],
+    ['texts', '--id', 'list', '[1,2]', '--item', 'id=name'],
+    ['visible', '--id', 'list', '--item', 'id=name'],
+  ]) {
+    assert.equal((await expect(...argv)).error?.code, 'USAGE', argv.join(' '))
+  }
+})
+
 test("expect attribute of an attribute the element does not have fails with the ones it has, in its hint and its data, and what Android's names are (iter-3)", async () => {
   const { cwd, on } = await opened()
 

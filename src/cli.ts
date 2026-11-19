@@ -117,6 +117,8 @@ interface SessionOptions {
   resume?: boolean
   'min-width'?: string
   'min-height'?: string
+  /** expect texts: a list's item (stage 2) */
+  item?: string
   file?: string
   behavior?: string
   finding?: string
@@ -351,7 +353,8 @@ const COMMANDS: readonly Command[] = [
       '[--timeout ms]: visible, hidden, text, containText, value, count, enabled, disabled, ' +
       'checked, selected, focused, attribute; above, below, leftOf, rightOf, inside, the ' +
       'expected the other element: a ref, id=testID or text=text; size --min-width dp ' +
-      '--min-height dp; or [-s S] <status|json|header|query|requests> ' +
+      '--min-height dp; texts \'["a","b"]\' --item id=testID: a list read to its end; or [-s S] ' +
+      '<status|json|header|query|requests> ' +
       '<METHOD:host/path> <expected> [--header name] [--timeout ms]: the requests sent since the ' +
       'session opened, or since its last verdict or finding; or [-s S] --ai "question" [--scope eN]: the ' +
       "judge's verdict on the screen now, or with --scope eN on that part of it",
@@ -366,11 +369,13 @@ const COMMANDS: readonly Command[] = [
       scope: { type: 'string' },
       'min-width': { type: 'string' },
       'min-height': { type: 'string' },
+      item: { type: 'string' },
     },
     takesArgs: true,
     run: async (values, { deps, args }) => {
       const {
         session: sessionId,
+        item,
         attribute,
         header,
         ai,
@@ -418,6 +423,7 @@ const COMMANDS: readonly Command[] = [
           scope,
           minWidth,
           minHeight,
+          item,
         },
         deps,
       )
