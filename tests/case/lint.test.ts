@@ -837,3 +837,61 @@ test('turtle lint takes a coverage.md in the intents directory for a coverage ta
     /^intents\/registration\/coverage\.md:9: error APP-REG-I01 没有第 2 条预期行为：它有 1 条 \[coverage\]$/m,
   )
 })
+
+/** A md of the fixture's template whose steps are these lines, each "action" or "action\nexpect" */
+function withSteps(template: string, steps: string[]): string {
+  const expect = template === ZH ? '期望：' : 'Expect: '
+  const heading = template === ZH ? '## 步骤' : '## Steps'
+  const head = template.slice(0, template.indexOf(heading) + heading.length)
+  const lines = steps.map((step, i) => {
+    const [action, expected] = step.split('\n')
+    return `${i + 1}. ${action}${expected === undefined ? '' : `\n   ${expect}${expected}`}`
+  })
+  return `${head}\n${lines.join('\n')}\n`
+}
+
+const values = (md: string) =>
+  lint(md)
+    .filter(({ rule }) => rule === 'values')
+    .map(({ line, level, message }) => ({ line, level, message }))
+
+test('values: a value one step records, 记为 {A}, a later one uses as {A}; a use no step records, one before its record, and a name recorded twice are errors, in the words of the template; braces that open JSON are none (stage 2)', () => {
+  const fine = withSteps(ZH, [
+    '记下第一张卡上的名字（记为 {A}）\n名字和 {A} 一样，请求是 {"cursor": null}，发出 PUT /items/{id}',
+    '滑到下一张\n名字不再是 {A}',
+  ])
+  assert.deepEqual(values(fine), [])
+
+  const wrong = withSteps(ZH, [
+    '点 {B} 那一行',
+    '记下标题（记为 {A}）',
+    '再记一次（记为 {A}）\n标题是 {C}',
+    '返回\n标题还是 {B}，记为 {B}',
+  ])
+  // The fixture's lines up to "## 步骤" are 13: step 1 is at 14
+  assert.deepEqual(values(wrong), [
+    { line: 14, level: 'error', message: '第 1 步用了 {B}，它到第 4 步才记下：先记再用' },
+    {
+      line: 16,
+      level: 'error',
+      message: '{A} 第 2 步记了，第 3 步又记：一个名字只记一次，另起一个名字',
+    },
+    { line: 17, level: 'error', message: '第 3 步用了 {C}，可没有哪一步"记为 {C}"' },
+  ])
+})
+
+test('values in the English template: (as {A}), in brackets, records, where "the same as {A}" uses it; the problems are worded in English (stage 2)', () => {
+  const md = withSteps(EN, [
+    'note the first name (as {A})\nthe title is the same as {A}',
+    'tap {B}',
+    'note it again (as {A})',
+  ])
+
+  assert.deepEqual(
+    values(md).map(({ message }) => message),
+    [
+      'step 2 uses {B}, which no step records "as {B}"',
+      '{A} is recorded in step 1 and again in step 3: record a name once, and give another value another',
+    ],
+  )
+})

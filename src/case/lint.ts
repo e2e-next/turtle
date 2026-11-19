@@ -25,6 +25,7 @@ export type Rule =
   | 'open-questions'
   | 'intent'
   | 'coverage'
+  | 'values'
 
 export interface Problem {
   /** 1-based, in the md */
@@ -74,6 +75,15 @@ const VAGUE = /正常|正确|成功|\b(?:works|correct|success|ok)\b/gi
  *  double quotes, curly single ones, or CJK brackets. Not in ', which is as often an apostrophe */
 const QUOTED = /"[^"]*"|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』/g
 
+/** A value a step records for the steps after it, by a name in braces: 记为 {A}, and in English
+ *  (as {A}), in brackets, as "the same as {A}" uses one (stage 2) */
+const RECORD = /(?:记为\s*|[(（]\s*as\s+)\{([^{}\s"'“”]+)\}/g
+
+/** A name in braces, which a later step uses as the value recorded: not a brace and a quote, which
+ *  starts the JSON a step expects of a request, say, nor one after a /, a path's parameter, as in
+ *  PUT /items/{id} */
+const BRACED = /(?<!\/)\{(?!\s*["'“”])([^{}\s"'“”]+)\}/g
+
 /** Vague words and nothing else: no quote, and no other word or number. An expect that has more
  *  says something to check, however vaguely */
 function onlyVague(expect: string): boolean {
@@ -119,6 +129,9 @@ interface Messages {
   openQuestions(count: number): string
   intent(problem: string): string
   status(status: string): string
+  /** A value used where no step records it, or only a later one does */
+  unrecorded(name: string, step: number, recordedIn: number | undefined): string
+  recordedTwice(name: string, first: number, again: number): string
 }
 
 const ZH: Messages = {
@@ -150,6 +163,12 @@ const ZH: Messages = {
     `不是草稿，"## 待确认" 下还有 ${count} 个问题：答完写进正文后删掉，或者标上 status: draft`,
   intent: (problem) => `意图读不出来：${problem}`,
   status: (status) => `status 只能写 draft，或者不写，不能是 ${status}`,
+  unrecorded: (name, step, recordedIn) =>
+    recordedIn === undefined
+      ? `第 ${step} 步用了 {${name}}，可没有哪一步"记为 {${name}}"`
+      : `第 ${step} 步用了 {${name}}，它到第 ${recordedIn} 步才记下：先记再用`,
+  recordedTwice: (name, first, again) =>
+    `{${name}} 第 ${first} 步记了，第 ${again} 步又记：一个名字只记一次，另起一个名字`,
 }
 
 /** Two or more, as a, b and c */
@@ -188,6 +207,12 @@ const EN: Messages = {
     '"## Open questions": answer them into the md and take them out, or mark it status: draft',
   intent: (problem) => `the intent does not parse: ${problem}`,
   status: (status) => `status takes draft, or nothing, not ${status}`,
+  unrecorded: (name, step, recordedIn) =>
+    recordedIn === undefined
+      ? `step ${step} uses {${name}}, which no step records "as {${name}}"`
+      : `step ${step} uses {${name}}, which step ${recordedIn} records only later: record it first`,
+  recordedTwice: (name, first, again) =>
+    `{${name}} is recorded in step ${first} and again in step ${again}: record a name once, and give another value another`,
 }
 
 /** The problems of one md, in the order of their lines */
@@ -252,6 +277,34 @@ export function lintCase(
     if (step.expect !== null && onlyVague(step.expect)) {
       warning('vague-expect', step.expectLine!, say.vague(step.expect))
     }
+  }
+  // The values steps record and use, by name (stage 2): one used is recorded in its step or one
+  // before, and a name is recorded once
+  const recorded = new Map<string, number>()
+  const uses: { name: string; step: number; line: number }[] = []
+  for (const [i, step] of md.steps.entries()) {
+    const texts: [string | null, number | null][] = [
+      [step.action, step.actionLine],
+      [step.expect, step.expectLine],
+    ]
+    for (const [text, line] of texts) {
+      if (text === null || line === null) continue
+      const records = new Set<number>()
+      for (const { 1: name, index } of text.matchAll(RECORD)) {
+        // The brace of the record, which is no use of the name
+        records.add(index + text.slice(index).indexOf('{'))
+        const first = recorded.get(name!)
+        if (first !== undefined) error('values', line, say.recordedTwice(name!, first, i + 1))
+        else recorded.set(name!, i + 1)
+      }
+      for (const { 1: name, index } of text.matchAll(BRACED)) {
+        if (!records.has(index)) uses.push({ name: name!, step: i + 1, line })
+      }
+    }
+  }
+  for (const { name, step, line } of uses) {
+    const at = recorded.get(name)
+    if (at === undefined || at > step) error('values', line, say.unrecorded(name, step, at))
   }
   // One warning a md, at the first of its steps, naming each by its place as step-numbers does: a
   // warning a step would bury the others under a case of titles. Only for the projects it runs on,
