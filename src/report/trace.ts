@@ -32,7 +32,8 @@ export const QUARANTINED = '隔离中'
 
 /** What a case that ran again after it failed is marked with (stage 2): passed then, or not */
 export const retried = ({ result, retries }: CaseEntry): string =>
-  retries === 0 ? '' : result === 'failed' ? `重试 ${retries} 次仍失败` : `重试 ${retries} 次后通过`
+  // A run.json from before stage 2 has no retries
+  !retries ? '' : result === 'failed' ? `重试 ${retries} 次仍失败` : `重试 ${retries} 次后通过`
 
 /** The screen diff's lines a side: a step that went to another page changes most of a tree */
 const DIFF_LINES = 20

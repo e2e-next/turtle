@@ -188,6 +188,14 @@ function check(config: TurtleConfig): void {
   }
   if (net) checkNetDevices(net.devices)
   checkAffected(config.affected)
+  // Playwright's retries: 2 would be every case's, which turtle has not: say so, not ignore it
+  fieldsOf(
+    'retries',
+    config.retries,
+    ['flaky'],
+    'retries: { flaky: 1 } runs a case tagged flaky again',
+  )
+  fieldsOf('stats', config.stats, ['window', 'staleDays'], 'stats: { window: 20, staleDays: 14 }')
   const flaky = config.retries?.flaky
   if (flaky !== undefined && !(Number.isInteger(flaky) && flaky >= 0)) {
     throw invalid(
@@ -219,6 +227,19 @@ function checkNetDevices(devices: unknown): void {
     if (id === '' || typeof url !== 'string' || url === '') {
       throw invalid(`net.devices: '${id}' maps to ${JSON.stringify(url)}, not to a tunnel`, hint)
     }
+  }
+}
+
+/** A field that is an object of these fields alone, where there is one */
+function fieldsOf(name: string, value: unknown, fields: string[], hint: string): void {
+  if (value === undefined) return
+  const object = typeof value === 'object' && value !== null && !Array.isArray(value)
+  const others = object ? Object.keys(value).filter((key) => !fields.includes(key)) : []
+  if (!object || others.length > 0) {
+    throw invalid(
+      `${name} is an object of ${fields.join(' and ')}, not ${JSON.stringify(value)}`,
+      hint,
+    )
   }
 }
 

@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CaseResult } from './contracts.ts'
+import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import { readQuarantine } from './quarantine.ts'
 import type { RunRecord } from './report/reporter.ts'
@@ -18,11 +19,14 @@ interface Ran {
   retries?: number
 }
 
-/** A case of a project: its last runs, the window's worth, oldest first, and when it passed last,
- *  which the window may have let go of */
+/** A case of a project: its last runs, the window's worth, oldest first; and what the window may
+ *  have let go of: when it passed last, when it ran first, and how many times in a row it has
+ *  failed since it passed */
 interface History {
   runs: Ran[]
   lastPassedAt: string | null
+  firstRunAt: string
+  failing: number
 }
 
 /** stats.json: each case, by id, then by project */
@@ -40,9 +44,17 @@ export const STALE_DAYS = 14
 
 const FILE = 'stats.json'
 
+/** runs/stats.json: one that is no JSON is CONFIG_INVALID, which names it */
 function readStats(runs: string): Stats {
   const file = join(runs, FILE)
-  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Stats) : {}
+  if (!existsSync(file)) return {}
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as Stats
+  } catch (error) {
+    throw new TurtleError('CONFIG_INVALID', `${file} is no JSON: ${(error as Error).message}`, {
+      hint: `delete ${file}, and the next turtle run starts the history over`,
+    })
+  }
 }
 
 /** Brings runs/stats.json up to date with a run: each case that ran, the last `window` of its runs
@@ -51,10 +63,16 @@ export function updateStats(runs: string, run: RunRecord, window = WINDOW): void
   const stats = readStats(runs)
   for (const { id, project, result, retries } of run.cases) {
     if (result === 'skipped') continue
-    const history = (stats[id] ??= {})[project] ?? { runs: [], lastPassedAt: null }
+    const history: History = (stats[id] ??= {})[project] ?? {
+      runs: [],
+      lastPassedAt: null,
+      firstRunAt: run.startedAt,
+      failing: 0,
+    }
     const ran: Ran = { at: run.startedAt, result, ...(retries > 0 && { retries }) }
     history.runs = [...history.runs, ran].slice(-window)
     if (result !== 'failed') history.lastPassedAt = run.startedAt
+    history.failing = result === 'failed' ? history.failing + 1 : 0
     stats[id][project] = history
   }
   const sorted = Object.fromEntries(Object.entries(stats).sort(([a], [b]) => a.localeCompare(b)))
@@ -85,14 +103,12 @@ export async function stats({
   const quarantine = readQuarantine(cwd)
   const today = now()
   const cases = Object.entries(readStats(turtle.runs)).flatMap(([id, projects]) =>
-    Object.entries(projects).map(([project, { runs, lastPassedAt }]) => {
-      const lastPass = runs.findLastIndex(({ result }) => result !== 'failed')
-      const failing = runs.length - 1 - lastPass
+    Object.entries(projects).map(([project, { runs, lastPassedAt, firstRunAt, failing }]) => {
       const passed = runs.filter(({ result }) => result !== 'failed').length
       const held = quarantine[id]
       const quarantinedDays = held === undefined ? null : days(dayStart(held.since), today)
-      // Without a pass for a while: since the last, or since its history starts
-      const unpassed = days(lastPassedAt ?? runs[0]!.at, today)
+      // Without a pass for a while: since the last, or since it ran first
+      const unpassed = days(lastPassedAt ?? firstRunAt, today)
       const stale = [
         ...(quarantinedDays !== null && quarantinedDays > staleDays
           ? [`in quarantine for ${quarantinedDays} days`]

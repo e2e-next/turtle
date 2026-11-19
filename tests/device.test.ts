@@ -34,13 +34,16 @@ const GET_PROXY = `-s ${SERIAL} shell settings get global http_proxy`
 
 /** A project directory: turtle.config.ts as defineConfig returns it, with one project on a Pixel 8
  *  emulator, or on an iPhone simulator, and this test's tunnel as its net, or none */
-function project({ platform = 'android', net = true } = {}): string {
+function project({
+  platform = 'android',
+  net = true as boolean | object,
+}: { platform?: string; net?: boolean | object } = {}): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-device-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
-    net: net && { adminUrl: tunnel.adminUrl },
+    net: net === true ? { adminUrl: tunnel.adminUrl } : net,
     projects: { phone: {} },
   }
   const use =
@@ -122,6 +125,20 @@ test("a proxy that is tunnel's already is left as it is; tunnel's CA goes to Dow
   )
   assert.match(out, /Security & privacy > More security & privacy/)
   assert.match(out.trimEnd().split('\n').at(-1)!, /npx turtle doctor/)
+})
+
+test("a device net.devices gives a tunnel of its own is pointed at that one, and gets that one's CA: adminUrl's is not asked (stage 2)", async () => {
+  const nowhere = 'http://127.0.0.1:9'
+  const cwd = project({
+    net: { adminUrl: nowhere, devices: { Pixel_8_API_35: tunnel.adminUrl } },
+  })
+  const phone = emulator(':0')
+
+  const { code, out } = await turtle(cwd, phone.adb, 'device', 'prepare', '--json')
+
+  assert.equal(code, 0, out)
+  assert.ok(phone.calls.includes(`-s ${SERIAL} shell settings put global http_proxy ${TUNNELS}`))
+  assert.deepEqual(phone.pushed, [readFileSync(tunnel.caFile)])
 })
 
 test("a proxy that is not tunnel's is set to tunnel's, the emulator's way to this machine, and the output says what it was", async () => {

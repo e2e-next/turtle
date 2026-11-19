@@ -222,10 +222,12 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
     where.length > 0
       ? `${where.length} of ${run.cases.length} cases failed: ${where.join(', ')}`
       : `the run failed outside its cases: ${error?.message ?? 'Playwright stopped it'}`
+  // A case in quarantine counts in no exit code, and gives it no code either (stage 2)
+  const counted = run.cases.filter(({ quarantined }) => !quarantined)
   const made = [
     ...run.errors.map(({ code }) => code),
-    ...run.cases.map(({ failure }) => failure?.triage.code ?? null),
-    ...run.cases.map(({ failure }) => failure?.code ?? null),
+    ...counted.map(({ failure }) => failure?.triage.code ?? null),
+    ...counted.map(({ failure }) => failure?.code ?? null),
   ].find((code) => code !== null && EXIT_CODES[code] === run.exitCode)
   const code = run.exitCode === 3 ? 'ASSERTION_FAILED' : (made ?? 'ASSERTION_FAILED')
   const trace = `trace.md has each failure, step by step: ${relative(cwd, data.trace)}`
@@ -340,24 +342,19 @@ export async function run(
     })
   }
 
+  // Before anything starts: a quarantine.json the reporter cannot read would fail the run, and
+  // its exit code, for no fault of the cases (stage 2)
+  const { readQuarantine } = await import('./quarantine.ts')
+  readQuarantine(cwd)
   // Before anything starts: a device that is not online, that another tool holds, or in another
   // language than the cases, fails the run later, with an error that says none of it
   const { assertDevicesReady } = await import('./doctor.ts')
-  const devices = await assertDevicesReady(config, options.project, { adb, driver })
-  // Each worker takes a device of its own: more workers than devices only wait for one
-  for (const [name, found] of Object.entries(devices)) {
-    if (workers === undefined || Number(workers) <= found.length) continue
-    const serials = found.map(({ serial }) => serial)
-    throw new TurtleError(
-      'USAGE',
-      `--workers ${workers} runs ${workers} devices at once, and project ${name} has ` +
-        `${found.length} online: ${serials.join(', ')}`,
-      {
-        hint: `Start more of the devices the project names, or run with --workers ${found.length}`,
-        data: { project: name, devices: serials },
-      },
-    )
-  }
+  const devices = await assertDevicesReady(
+    config,
+    options.project,
+    { adb, driver },
+    Number(workers ?? 1),
+  )
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
   for (const [name, found] of Object.entries(devices)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
@@ -416,11 +413,16 @@ export async function run(
     })
   }
   const record = JSON.parse(readFileSync(report, 'utf8')) as RunRecord
-  // Each case's history, but of a run that did not run its cases through (stage 2)
+  // Each case's history, but of a run that did not run its cases through (stage 2). A history
+  // that cannot be kept takes nothing from the run: its result is what this command ends with
   if (toStep === undefined && !options['stop-at-failure']) {
     const { updateStats } = await import('./stats.ts')
     const { runs, stats } = config.metadata.turtle
-    updateStats(runs, record, stats?.window)
+    try {
+      updateStats(runs, record, stats?.window)
+    } catch (error) {
+      process.stderr.write(`turtle: runs/stats.json not brought up to date: ${String(error)}\n`)
+    }
   }
   const data = summary(record)
   if (record.exitCode !== 0) throw failed(record, data, cwd)

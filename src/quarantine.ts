@@ -2,7 +2,7 @@
 // root of the cases repository, beside turtle.config.ts. git keeps it, so that the team and CI read
 // the same one. A case in quarantine runs as ever: its failure is marked so, and counts in no exit
 // code.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readCase } from './case/load.ts'
 import { TurtleError } from './errors.ts'
@@ -22,12 +22,36 @@ interface Output {
 
 const FILE = 'quarantine.json'
 
-/** quarantine.json of the cases repository whose root is `root`: none is an empty one */
+/** quarantine.json of the cases repository whose root is `root`: none is an empty one. One that
+ *  is no JSON, as a merge leaves its conflict, or not of its shape, is CONFIG_INVALID, which names
+ *  it */
 export function readQuarantine(root: string): Record<string, Quarantined> {
   const file = join(root, FILE)
-  return existsSync(file)
-    ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Quarantined>)
-    : {}
+  if (!existsSync(file)) return {}
+  const hint =
+    `${FILE} is { "<id>": { "reason": "…", "since": "2026-11-19" } }: fix it, a merge's ` +
+    'conflict say, or turtle quarantine rm and add again'
+  let entries: unknown
+  try {
+    entries = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new TurtleError('CONFIG_INVALID', `${file} is no JSON: ${(error as Error).message}`, {
+      hint,
+    })
+  }
+  const shaped = (value: unknown) =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Quarantined).reason === 'string' &&
+    typeof (value as Quarantined).since === 'string'
+  if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) {
+    throw new TurtleError('CONFIG_INVALID', `${file} is no object of cases`, { hint })
+  }
+  const bad = Object.entries(entries).find(([, value]) => !shaped(value))
+  if (bad !== undefined) {
+    throw new TurtleError('CONFIG_INVALID', `${file}: ${bad[0]} has no reason and since`, { hint })
+  }
+  return entries as Record<string, Quarantined>
 }
 
 /** Sorted by id, so that a change is a line of its diff */
@@ -72,7 +96,16 @@ export async function quarantine(
     })
   }
   // A case that has no md is no case: CASE_NOT_FOUND, which says where turtle looked
-  readCase((await loadConfig(cwd)).metadata.turtle.cases, id)
+  const { cases } = (await loadConfig(cwd)).metadata.turtle
+  readCase(cases, id)
+  // Its id as its md's name is: a disk that ignores case finds demo-001.md for DEMO-001, where a
+  // run matches the id exactly
+  const named = readdirSync(cases).find((file) => file.toLowerCase() === `${id}.md`.toLowerCase())
+  if (named !== `${id}.md`) {
+    throw new TurtleError('USAGE', `no case is ${id}: its md is ${named}`, {
+      hint: `turtle quarantine add ${named?.slice(0, -'.md'.length)} --reason "…"`,
+    })
+  }
   // In already: the reason is the new one, and it has been in since it went in
   const since = entries[id]?.since ?? dayOf(now())
   writeQuarantine(cwd, { ...entries, [id]: { reason: reason.trim(), since } })

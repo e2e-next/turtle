@@ -457,6 +457,9 @@ test("the run's setup sets replay and the session on every tunnel turtle.config.
     await setup(off)
     process.env.TURTLE_DEVICES = JSON.stringify(['Pixel_8_API_35', 'Pixel_8_API_35_2'])
     await assert.rejects(setup(off), failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }))
+    // No device of the run's own: adminUrl's alone, as before
+    process.env.TURTLE_DEVICES = '[]'
+    await setup(off)
   } finally {
     delete process.env.TURTLE_DEVICES
   }

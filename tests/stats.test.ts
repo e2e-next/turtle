@@ -10,6 +10,10 @@ import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import { type Launch, run } from '../src/run.ts'
 import { stats, updateStats } from '../src/stats.ts'
 
+// Days are this machine's, and a quarantine's since is its midnight: the test's days are UTC's,
+// wherever it runs (review M4). node --test runs each file in a process of its own
+process.env.TZ = 'UTC'
+
 /** A project directory, with its runs in runs/ and turtle's fields `more` */
 function project(more: Record<string, unknown> = {}): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-stats-'))
@@ -65,6 +69,8 @@ test('each run adds a run to each case it ran, the last of the window kept, and 
           { at: '2026-11-04T08:00:00.000Z', result: 'failed' },
         ],
         lastPassedAt: '2026-11-02T08:00:00.000Z',
+        firstRunAt: '2026-11-01T08:00:00.000Z',
+        failing: 2,
       },
     },
     B: {
@@ -74,6 +80,8 @@ test('each run adds a run to each case it ran, the last of the window kept, and 
           { at: '2026-11-03T08:00:00.000Z', result: 'passed', retries: 1 },
         ],
         lastPassedAt: '2026-11-03T08:00:00.000Z',
+        firstRunAt: '2026-11-02T08:00:00.000Z',
+        failing: 0,
       },
     },
   })
@@ -90,7 +98,6 @@ test('turtle stats: when each case passed last, how many times in a row it faile
     JSON.stringify({ B: { reason: 'redone', since: '2026-11-01' } }),
   )
 
-  // In UTC, so that whole days are whole wherever the test runs
   const { data, text } = await stats({ cwd, now: () => new Date('2026-11-20T09:00:00.000Z') })
 
   assert.deepEqual(
@@ -142,6 +149,44 @@ test('turtle stats: when each case passed last, how many times in a row it faile
   // Within staleDays, nothing is stale
   const soon = await stats({ cwd, now: () => new Date('2026-11-10T09:00:00.000Z') })
   assert.doesNotMatch(soon.text, /stale/)
+})
+
+test('a case that never passes is stale once it has failed for staleDays, however many runs the window has let go of; its failures in a row are counted past the window (review I2)', async () => {
+  const cwd = project({ stats: { window: 2, staleDays: 14 } })
+  const runs = join(cwd, 'runs')
+  for (const day of ['01', '10', '18', '19']) {
+    updateStats(runs, runOf(`2026-11-${day}T08:00:00.000Z`, [ran('A', 'failed')]), 2)
+  }
+
+  const { data, text } = await stats({ cwd, now: () => new Date('2026-11-20T09:00:00.000Z') })
+
+  const [a] = (data as { cases: Record<string, unknown>[] }).cases
+  assert.deepEqual([a?.failing, a?.runs, a?.stale], [4, 2, ['no pass in 19 days']])
+  assert.match(text, /^A {2}never passed {2}4 failed in a row {2}0 of the last 2 passed$/m)
+})
+
+test('a stats.json that is no JSON: turtle stats is CONFIG_INVALID, which names it; turtle run keeps its own result, and says on stderr that the history is not up to date (review I4)', async () => {
+  const cwd = project()
+  writeFileSync(join(cwd, 'runs', 'stats.json'), '{ "A": ')
+
+  await assert.rejects(stats({ cwd }), (error: Error & { code?: string }) => {
+    return error.code === 'CONFIG_INVALID' && error.message.includes('stats.json is no JSON')
+  })
+  const launch: Launch = (_args, env) => {
+    const record = {
+      startedAt: '2026-11-19T08:00:00.000Z',
+      runDir: env.TURTLE_RUN_DIR,
+      cases: [ran('A', 'passed')],
+      totals: { cases: 1, passed: 1, 'passed-by-ai': 0, failed: 0, skipped: 0 },
+      errors: [],
+      exitCode: 0,
+      selection: null,
+    }
+    writeFileSync(join(env.TURTLE_RUN_DIR!, 'run.json'), JSON.stringify(record))
+    return 0
+  }
+  const result = await run({ all: true }, { launch, json: false, cwd })
+  assert.equal((result as { exitCode: number }).exitCode, 0)
 })
 
 test('turtle run brings runs/stats.json up to date, by stats.window; not a run with --to-step or --stop-at-failure, which does not run its cases through', async () => {

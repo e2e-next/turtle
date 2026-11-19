@@ -814,7 +814,7 @@ test('turtle run --workers n takes n devices of the project at once: with fewer 
       assert.equal(error.code, 'USAGE')
       assert.equal(
         error.message,
-        '--workers 2 runs 2 devices at once, and project android-emu has 1 online: emulator-5554',
+        '--workers 2 runs 2 devices at once, and project android-emu has 1 online: Pixel_8_API_35',
       )
       assert.match(error.hint ?? '', /--workers 1/)
       return true
@@ -829,7 +829,7 @@ test('turtle run --workers n takes n devices of the project at once: with fewer 
   assert.deepEqual(launched[0]!.slice(-2), ['--workers', '2'])
 })
 
-test("turtle run checks every device of the project before it starts anything: another tool on the second one's UiAutomation is DEVICE_NOT_READY too, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
+test("turtle run checks the devices it takes before it starts anything, --workers of them, the first listed: another tool on the second one's UiAutomation is DEVICE_NOT_READY, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
   const infos: string[] = []
   const found: string[] = []
   const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
@@ -842,19 +842,20 @@ test("turtle run checks every device of the project before it starts anything: a
   const app = (serial: string, name: string, code: number) => ({
     [`-s ${serial} shell dumpsys package com.example.app`]: dumpsys(name, code),
   })
+  const both = { all: true, workers: '2' }
 
   await assert.rejects(
-    run(
-      { all: true },
-      { ...two, adb: adbOfTwo({ [`-s ${OTHER} shell dumpsys activity processes`]: AGENT_DEVICE }) },
-    ),
+    run(both, {
+      ...two,
+      adb: adbOfTwo({ [`-s ${OTHER} shell dumpsys activity processes`]: AGENT_DEVICE }),
+    }),
     (error) => error instanceof TurtleError && /emulator-5556/.test(error.message),
   )
   const older = adbOfTwo({
     ...app(SERIAL, '2.12.0', 1140),
     ...app(OTHER, '2.11.0', 1100),
   })
-  await assert.rejects(run({ all: true }, { ...two, adb: older }), (error) => {
+  await assert.rejects(run(both, { ...two, adb: older }), (error) => {
     assert.ok(error instanceof TurtleError, String(error))
     assert.equal(error.code, 'DEVICE_NOT_READY')
     assert.equal(
@@ -866,12 +867,21 @@ test("turtle run checks every device of the project before it starts anything: a
   assert.deepEqual(infos, [])
 
   const same = adbOfTwo({ ...app(SERIAL, '2.12.0', 1140), ...app(OTHER, '2.12.0', 1140) })
-  await run({ all: true }, { ...two, adb: same })
+  await run(both, { ...two, adb: same })
   assert.deepEqual((JSON.parse(infos[0]!) as RunInfo).apps, {
     'android-emu': { versionName: '2.12.0', versionCode: 1140 },
   })
   // The run's setup readies the tunnels of these
   assert.deepEqual(JSON.parse(found[0]!), ['Pixel_8_API_35', 'Pixel_8_API_35_2'])
+
+  // One worker takes the first device alone: the second, held and of another App, stops nothing
+  const held = adbOfTwo({
+    [`-s ${OTHER} shell dumpsys activity processes`]: AGENT_DEVICE,
+    ...app(SERIAL, '2.12.0', 1140),
+    ...app(OTHER, '2.11.0', 1100),
+  })
+  await run({ all: true }, { ...two, adb: held })
+  assert.deepEqual(JSON.parse(found[1]!), ['Pixel_8_API_35'])
 })
 
 test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {

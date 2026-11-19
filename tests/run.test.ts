@@ -797,6 +797,18 @@ test("exit code 4 has the environment's code: the one triage gave a case's failu
   )
 })
 
+test('the error a failed run throws takes its code from a case that counts: not from one in quarantine (review M2)', async () => {
+  const crashed = failedAt('DEMO-001', 1, 'APP_CRASHED', {
+    quarantined: { reason: 'crashes', since: '2026-11-19' },
+  })
+  const cases = [crashed, failedAt('DEMO-002', 2, 'ASSERTION_FAILED')]
+
+  const error = await thrown(runFaked({ all: true }, { report: report(cases, { exitCode: 1 }) }))
+
+  assert.deepEqual([error.code, error.exitCode], ['ASSERTION_FAILED', 1])
+  assert.match(error.message, /DEMO-001 step 1 \(quarantined\), DEMO-002 step 2$/)
+})
+
 test('exit code 3, a case its timeout stopped, has no code of its own (A§7.7): ASSERTION_FAILED, with exit code 3', async () => {
   const cases = [failedAt('DEMO-001', 2, null, { status: 'timedOut' })]
 

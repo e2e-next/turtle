@@ -1404,6 +1404,24 @@ test("a case in quarantine counts in no exit code: failures all in quarantine ar
   assert.equal(exitCodeOf([old], [], 'failed'), 1)
 })
 
+test("--stop-at-failure: what Playwright says as it stops the run is no error of the run's own, as the failure that stopped it counts already: a test one alone is 6, one in quarantine alone 0; any other error outside the cases counts as ever (review I1)", () => {
+  const as = (category: Category, more: Partial<CaseEntry> = {}): CaseEntry =>
+    ({
+      status: 'failed',
+      quarantined: null,
+      failure: { code: 'ASSERTION_FAILED', triage: { category, reason: '', patch: null } },
+      ...more,
+    }) as CaseEntry
+  const stopped = { code: null, message: 'Testing stopped early after 1 maximum allowed failures.' }
+  const skipped = { status: 'skipped', failure: null, quarantined: null } as unknown as CaseEntry
+  const held = { quarantined: { reason: 'redone', since: '2026-11-19' } }
+
+  assert.equal(exitCodeOf([as('test'), skipped], [stopped], 'failed'), 6)
+  assert.equal(exitCodeOf([as('app', held), skipped], [stopped], 'failed'), 0)
+  assert.equal(exitCodeOf([as('undecided'), skipped], [stopped], 'failed'), 1)
+  assert.equal(exitCodeOf([as('test')], [stopped, { code: null, message: 'x' }], 'failed'), 1)
+})
+
 test("exit code 2 for a case that failed as a judge or an executor could not run, which is the call's: JUDGE_UNAVAILABLE, JUDGE_BUDGET_EXCEEDED, NO_EXECUTOR; 4 comes before it, and it before 3", () => {
   const failed = (code: ErrorCode | null, more: Partial<CaseEntry> = {}): CaseEntry =>
     ({

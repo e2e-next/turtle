@@ -291,6 +291,21 @@ test('stats: window and staleDays as given land in metadata.turtle, each a whole
   }
 })
 
+test("retries and stats are objects of their own fields: Playwright's retries: 2, or a field turtle does not have, is CONFIG_INVALID, not ignored (review M5)", () => {
+  for (const [config, message] of [
+    [{ retries: 2 }, /^retries is an object of flaky, not 2/],
+    [{ retries: { flaky: 1, all: 2 } }, /^retries is an object of flaky/],
+    [{ stats: 5 }, /^stats is an object of window and staleDays, not 5/],
+    [{ stats: { window: 5, days: 3 } }, /^stats is an object of window and staleDays/],
+  ] as const) {
+    assert.throws(
+      () => defineConfig({ projects: [PROJECT], ...config } as unknown as TurtleConfig),
+      { name: 'TurtleError', code: 'CONFIG_INVALID', message },
+      JSON.stringify(config),
+    )
+  }
+})
+
 test('affected maps each glob to a tag at least: any other is CONFIG_INVALID, which names the glob and says how to write one', () => {
   for (const affected of [
     [],

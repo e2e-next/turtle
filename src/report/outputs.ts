@@ -46,7 +46,7 @@ export function prComment(run: RunRecord): string {
           : `第 ${failure.step} 步：${failure.action ?? ''}`
     const marks = [
       status === 'timedOut' ? '超时' : '',
-      entry.retries === 0 ? '' : `重试 ${entry.retries} 次`,
+      !entry.retries ? '' : `重试 ${entry.retries} 次`,
       entry.quarantined ? QUARANTINED : '',
     ].filter((mark) => mark !== '')
     return [

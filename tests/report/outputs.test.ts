@@ -137,6 +137,18 @@ test('a failure in quarantine: pr-comment.md marks it; junit.xml skips it, with 
   assert.doesNotMatch(xml, /<failure /)
 })
 
+test('a run.json from before stage 2, whose entries have no retries and no quarantined, is written as it was: no mark of either (review M1)', () => {
+  const {
+    retries: _retries,
+    quarantined: _quarantined,
+    ...old
+  } = failed('DEMO-002', '合成用例二', 2)
+  const run = record([old as CaseEntry])
+
+  assert.doesNotMatch(prComment(run), /重试|隔离|undefined/)
+  assert.doesNotMatch(junitXml(run), /重试|隔离|undefined|system-out/)
+})
+
 test('junit.xml: a testsuite a project, a testcase a case; a failure is its step in the md sentence, what the md expects, and the error; a case that did not run is skipped', () => {
   assert.equal(
     junitXml(FOUR),

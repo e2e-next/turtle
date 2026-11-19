@@ -558,13 +558,16 @@ export async function doctor(
  *  written in, is DEVICE_NOT_READY, which says so. The run would fail on each later, with an error
  *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
  *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
- *  the checks: what else is wrong with a device, the run says as it does. Each device a project's
- *  cases may run on is checked (stage 2). Resolves with each Android project's devices that adb
+ *  the checks: what else is wrong with a device, the run says as it does. They are the checks of
+ *  the devices the run takes, `workers` of each project's, the first ones listed, as Mobilewright's
+ *  pool gives them: a device beside them that is not ready stops nothing (stage 2). Fewer online
+ *  than `workers` is USAGE. Resolves with each Android project's devices the run takes that adb
  *  could read, by mobilecli's id and adb's serial */
 export async function assertDevicesReady(
   config: LoadedConfig,
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
+  workers = 1,
 ): Promise<Record<string, { id: string; serial: string }[]>> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
   const projects = config.projects.filter(
@@ -603,7 +606,21 @@ export async function assertDevicesReady(
   }
   for (const each of projects) {
     serials[each.name] = []
-    for (const { id } of online(each)) {
+    const devices = online(each)
+    // Each worker takes a device of its own: more workers than devices only wait for one
+    if (devices.length < workers) {
+      const ids = devices.map(({ id }) => id)
+      throw new TurtleError(
+        'USAGE',
+        `--workers ${workers} runs ${workers} devices at once, and project ${each.name} has ` +
+          `${devices.length} online: ${ids.join(', ')}`,
+        {
+          hint: `Start more of the devices the project names, or run with --workers ${devices.length}`,
+          data: { project: each.name, devices: ids },
+        },
+      )
+    }
+    for (const { id } of devices.slice(0, workers)) {
       // adb that fails here fails the run as well, which says so itself
       const found = await held(id).catch(() => undefined)
       if (found === undefined) continue

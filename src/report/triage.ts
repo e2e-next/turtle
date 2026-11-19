@@ -735,6 +735,10 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
 export const stepDirOf = (runDir: string, dir: string, step: number | null): string | undefined =>
   step === null ? undefined : join(runDir, dir, `step-${step}`)
 
+/** What Playwright says as --stop-at-failure stops a run: an error outside every case, of no case
+ *  but the one that failed, whose own failure counts already (stage 2) */
+const STOPPED_EARLY = /^Testing stopped early after \d+ maximum allowed failures/
+
 /** A§7.7, the first that holds: 4 for a failure CI retries, outside every case or one triage gave a
  *  code to, the environment's or an App not responding; 2 for a case that failed as its judge or
  *  its executor could not run, the call's and no failure of the case (local-ai-core, designs 4
@@ -752,6 +756,7 @@ export function exitCodeOf(
     code !== null && code !== undefined && EXIT_CODES[code] === exit
   // A run.json from before stage 2 has no quarantined at all
   const counted = cases.filter(({ quarantined }) => !quarantined)
+  const outside = errors.filter(({ message }) => !STOPPED_EARLY.test(message))
   if (errors.some(({ code }) => exits(code, 4))) return 4
   if (counted.some(({ failure }) => exits(failure?.triage.code, 4))) return 4
   if (counted.some(({ failure }) => exits(failure?.code, 2))) return 2
@@ -760,10 +765,10 @@ export function exitCodeOf(
   // Playwright's status, a failure in quarantine aside: errors outside every case, or a run it
   // stopped, as a global timeout does
   const held = cases.some(({ failure, quarantined }) => failure !== null && quarantined)
-  const passed = status === 'passed' || (held && status === 'failed' && errors.length === 0)
+  const passed = status === 'passed' || (held && status === 'failed' && outside.length === 0)
   if (failures.length === 0 && passed) return 0
   const tests = failures.length > 0 && failures.every(({ triage }) => triage.category === 'test')
-  return tests && errors.length === 0 ? 6 : 1
+  return tests && outside.length === 0 ? 6 : 1
 }
 
 /** The newest run in `runs` with a run.json: their names sort as they started */

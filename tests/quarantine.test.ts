@@ -92,6 +92,42 @@ test('a case with no md is CASE_NOT_FOUND; add without a reason, rm of a case no
   assert.deepEqual(readQuarantine(cwd), {})
 })
 
+test("a quarantine.json that is no JSON, a merge's conflict say, or not of its shape, is CONFIG_INVALID, which names it: for turtle quarantine, and for turtle run before anything starts (review I4)", async () => {
+  const { run } = await import('../src/run.ts')
+  for (const content of ['<<<<<<< HEAD\n{}', '[]', '{ "DEMO-001": { "reason": "x" } }']) {
+    const cwd = project()
+    writeFileSync(join(cwd, 'quarantine.json'), content)
+    const fails = (error: unknown) =>
+      error instanceof TurtleError &&
+      error.code === 'CONFIG_INVALID' &&
+      error.message.includes(join(cwd, 'quarantine.json'))
+
+    await assert.rejects(quarantine(['list'], {}, { cwd }), fails, content)
+    const launched: unknown[] = []
+    await assert.rejects(
+      run({ all: true }, { launch: (...args) => launched.push(args), json: false, cwd }),
+      fails,
+      content,
+    )
+    assert.deepEqual(launched, [])
+  }
+})
+
+test("add takes the id as its md's name has it: another case of the letters is no case, as a run matches ids exactly (review M3)", async () => {
+  const cwd = project()
+
+  await assert.rejects(
+    quarantine(['add', 'demo-001'], { reason: 'x' }, { cwd }),
+    // A disk that ignores case finds the md, and turtle names it; one that does not, finds none
+    (error: unknown) =>
+      error instanceof TurtleError &&
+      (error.code === 'USAGE'
+        ? /no case is demo-001: its md is DEMO-001\.md/.test(error.message)
+        : error.code === 'CASE_NOT_FOUND'),
+  )
+  assert.deepEqual(readQuarantine(cwd), {})
+})
+
 test('on the command line: turtle quarantine add with --reason, and list --json', async () => {
   const { main } = await import('../src/cli.ts')
   const { Writable } = await import('node:stream')
