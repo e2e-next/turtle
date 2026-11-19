@@ -426,7 +426,7 @@ test("a case's net is on its device's tunnel: the scenario's rules and the reset
   assert.deepEqual(await second.listRules(), [])
 })
 
-test("the run's setup sets replay and the session on every tunnel turtle.config.ts names, and one that does not answer is TUNNEL_UNREACHABLE", async () => {
+test("the run's setup sets replay and the session on every tunnel turtle.config.ts names, and one that does not answer is TUNNEL_UNREACHABLE; under turtle run, on the tunnels of the devices it found alone", async () => {
   const second = await startTunnel({ proxyHost: '127.0.0.1' })
   after(() => second.stop())
   await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
@@ -445,10 +445,21 @@ test("the run's setup sets replay and the session on every tunnel turtle.config.
     assert.deepEqual([default_mode, session], ['replay', 'recorded'])
   }
   const nowhere = await closedUrl()
-  await assert.rejects(
-    setup({ metadata: { turtle: { net: { adminUrl, devices: { Pixel_8_API_35_2: nowhere } } } } }),
-    failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }),
-  )
+  const off = {
+    metadata: { turtle: { net: { adminUrl, devices: { Pixel_8_API_35_2: nowhere } } } },
+  }
+  await assert.rejects(setup(off), failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }))
+
+  // Under turtle run, which hands over the devices it found: a device that is off has its tunnel
+  // left alone, and one that is on not
+  try {
+    process.env.TURTLE_DEVICES = JSON.stringify(['Pixel_8_API_35'])
+    await setup(off)
+    process.env.TURTLE_DEVICES = JSON.stringify(['Pixel_8_API_35', 'Pixel_8_API_35_2'])
+    await assert.rejects(setup(off), failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }))
+  } finally {
+    delete process.env.TURTLE_DEVICES
+  }
   await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
 })
 

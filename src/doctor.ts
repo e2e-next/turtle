@@ -512,9 +512,10 @@ export async function doctor(
   }
   const net = config?.metadata.turtle.net
   if (net) {
-    // Each tunnel the config names, and each device against its own (stage 2)
+    // The tunnel of each device found, and each device against its own: one whose device is off
+    // is not checked (stage 2)
     const healths = new Map<string, Health>()
-    for (const adminUrl of tunnelsOf(net)) {
+    for (const adminUrl of tunnelsOf(net, [...serials.values()])) {
       let health: Health | undefined
       checks.push(
         await check('tunnel', async () => {
@@ -558,14 +559,14 @@ export async function doctor(
  *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
  *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
  *  the checks: what else is wrong with a device, the run says as it does. Each device a project's
- *  cases may run on is checked (stage 2). Resolves with the serials of each Android project's
- *  devices that adb could read */
+ *  cases may run on is checked (stage 2). Resolves with each Android project's devices that adb
+ *  could read, by mobilecli's id and adb's serial */
 export async function assertDevicesReady(
   config: LoadedConfig,
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
-): Promise<Record<string, string[]>> {
-  const serials: Record<string, string[]> = {}
+): Promise<Record<string, { id: string; serial: string }[]>> {
+  const serials: Record<string, { id: string; serial: string }[]> = {}
   const projects = config.projects.filter(
     ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
   )
@@ -607,7 +608,7 @@ export async function assertDevicesReady(
       const found = await held(id).catch(() => undefined)
       if (found === undefined) continue
       const { serial, others } = found
-      serials[each.name]!.push(serial)
+      serials[each.name]!.push({ id, serial })
       if (others.length > 0) {
         const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
         throw new TurtleError(

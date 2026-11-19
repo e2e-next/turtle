@@ -266,7 +266,7 @@ test('--project goes to Playwright as it is, and --stop-at-failure stops at the 
   assert.deepEqual(args, [...config, '--project', 'android-emu', '-x', '--retries=0'])
 })
 
-test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, and the last step', async () => {
+test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, the devices it found, and the last step', async () => {
   const { env } = await launchOf({ all: true })
 
   assert.deepEqual(Object.keys(env), [
@@ -274,7 +274,10 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
     'TURTLE_RUN_DIR',
     'TURTLE_EVIDENCE',
     'TURTLE_RUN_INFO',
+    'TURTLE_DEVICES',
   ])
+  // No Android project here: none
+  assert.equal(env.TURTLE_DEVICES, '[]')
   assert.equal(env.MOBILEWRIGHT_DISABLE_TELEMETRY, '1')
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 

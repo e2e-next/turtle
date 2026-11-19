@@ -659,6 +659,24 @@ test('two devices of the project, each with a tunnel of its own: every device an
   assert.match(proxies[1]!.fix!, new RegExp(`http_proxy 10\\.0\\.2\\.2:${second.proxyPort}`))
 })
 
+test('a tunnel net.devices gives a device that is not online is not checked, as the device is not: a run would not go through it (stage 2)', async () => {
+  const net = {
+    adminUrl,
+    session: 'clean',
+    devices: { Pixel_8_API_35_2: `http://127.0.0.1:${CLOSED}` },
+  }
+
+  const examined = await examine(deps(project(net)))
+
+  assert.equal(examined.verdict, 'ready')
+  assert.deepEqual(
+    examined.checks
+      .filter(({ name }) => name === 'tunnel')
+      .map(({ detail }) => detail.replace(/^tunnel \S+ at /, '')),
+    [adminUrl],
+  )
+})
+
 test("a device with no proxy for the whole device is checked by the proxy of the network it is on, which a phone's Wi-Fi network has (iter-3)", async () => {
   const dumped = readFileSync(
     new URL('./fixtures/dumpsys-connectivity.txt', import.meta.url),
@@ -813,8 +831,10 @@ test('turtle run --workers n takes n devices of the project at once: with fewer 
 
 test("turtle run checks every device of the project before it starts anything: another tool on the second one's UiAutomation is DEVICE_NOT_READY too, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
   const infos: string[] = []
+  const found: string[] = []
   const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
     infos.push(env.TURTLE_RUN_INFO!)
+    found.push(env.TURTLE_DEVICES!)
     return 0
   }
   const cwd = project(false)
@@ -850,6 +870,8 @@ test("turtle run checks every device of the project before it starts anything: a
   assert.deepEqual((JSON.parse(infos[0]!) as RunInfo).apps, {
     'android-emu': { versionName: '2.12.0', versionCode: 1140 },
   })
+  // The run's setup readies the tunnels of these
+  assert.deepEqual(JSON.parse(found[0]!), ['Pixel_8_API_35', 'Pixel_8_API_35_2'])
 })
 
 test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {

@@ -266,9 +266,16 @@ export function tunnelFor(net: Exclude<NetConfig, false>, device: string): strin
   return net.devices?.[device] ?? net.adminUrl
 }
 
-/** Every tunnel turtle.config.ts names, each once: adminUrl's, then the devices' own */
-export function tunnelsOf(net: Exclude<NetConfig, false>): string[] {
-  return [...new Set([net.adminUrl, ...Object.values(net.devices ?? {})])]
+/** The tunnels the devices go through, each once: a tunnel of a device that is off is none of them.
+ *  With no devices given, every tunnel turtle.config.ts names; with none online, adminUrl's */
+export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly string[]): string[] {
+  const urls =
+    devices === undefined
+      ? [net.adminUrl, ...Object.values(net.devices ?? {})]
+      : devices.length === 0
+        ? [net.adminUrl]
+        : devices.map((device) => tunnelFor(net, device))
+  return [...new Set(urls)]
 }
 
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session

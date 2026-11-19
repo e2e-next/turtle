@@ -9,6 +9,7 @@ import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
+import { RUN_DEVICES } from './net-setup.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
 import { version } from './version.ts'
@@ -332,25 +333,26 @@ export async function run(
   // Before anything starts: a device that is not online, that another tool holds, or in another
   // language than the cases, fails the run later, with an error that says none of it
   const { assertDevicesReady } = await import('./doctor.ts')
-  const serials = await assertDevicesReady(config, options.project, { adb, driver })
+  const devices = await assertDevicesReady(config, options.project, { adb, driver })
   // Each worker takes a device of its own: more workers than devices only wait for one
-  for (const [name, found] of Object.entries(serials)) {
+  for (const [name, found] of Object.entries(devices)) {
     if (workers === undefined || Number(workers) <= found.length) continue
+    const serials = found.map(({ serial }) => serial)
     throw new TurtleError(
       'USAGE',
       `--workers ${workers} runs ${workers} devices at once, and project ${name} has ` +
-        `${found.length} online: ${found.join(', ')}`,
+        `${found.length} online: ${serials.join(', ')}`,
       {
         hint: `Start more of the devices the project names, or run with --workers ${found.length}`,
-        data: { project: name, devices: found },
+        data: { project: name, devices: serials },
       },
     )
   }
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
-  for (const [name, found] of Object.entries(serials)) {
+  for (const [name, found] of Object.entries(devices)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
     const apps = new Map<string, RunInfo['apps'][string]>()
-    for (const serial of found) {
+    for (const { serial } of found) {
       // adb that fails here fails the run as well, which says so itself
       const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
       if (app !== undefined) apps.set(serial, app)
@@ -381,6 +383,12 @@ export async function run(
     TURTLE_RUN_DIR: runDir,
     TURTLE_EVIDENCE: evidence,
     TURTLE_RUN_INFO: JSON.stringify(info),
+    // The run's setup readies the tunnels of these devices alone (stage 2)
+    [RUN_DEVICES]: JSON.stringify(
+      Object.values(devices)
+        .flat()
+        .map(({ id }) => id),
+    ),
   }
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
   if (selection !== null) env.TURTLE_SELECTION = JSON.stringify(selection)
