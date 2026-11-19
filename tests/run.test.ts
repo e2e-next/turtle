@@ -17,7 +17,14 @@ import { test } from 'node:test'
 import { type CaseSync, sync } from '../src/case/sync.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
-import { type Launch, type RunInfo, type RunOptions, run, turtleGit } from '../src/run.ts'
+import {
+  type Launch,
+  type RunInfo,
+  type RunOptions,
+  run,
+  type Selection,
+  turtleGit,
+} from '../src/run.ts'
 
 interface Launched {
   args: readonly string[]
@@ -27,10 +34,14 @@ interface Launched {
 
 /** A directory to run turtle in, so that a run's directory goes nowhere else: turtle.config.ts as
  *  defineConfig returns it, as far as turtle run reads it before Playwright starts, its runs in
- *  `runs`, and the files given */
-function project(files: Record<string, string> = {}, runs = 'runs'): string {
+ *  `runs`, turtle's other fields `more`, and the files given */
+function project(
+  files: Record<string, string> = {},
+  runs = 'runs',
+  more: Record<string, unknown> = {},
+): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
-  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, runs), net: false }
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, runs), net: false, ...more }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
@@ -157,6 +168,92 @@ test('--all picks every test', async () => {
   const { args, config } = await launchOf({ all: true })
 
   assert.deepEqual(args, config)
+})
+
+/** The affected map of a turtle.config.ts: globs of the App's paths to tags */
+const AFFECTED = {
+  'feature/cart/**': ['cart'],
+  'feature/gamma/**': ['gamma', 'p1'],
+  'app/src/main/res/**': ['p0'],
+}
+
+/** The one launch of a run with --affected, in a project with the affected map given, and with
+ *  `paths` in its file paths.txt */
+async function affectedLaunch(paths: string, affected: object | undefined = AFFECTED) {
+  const cwd = project({ 'paths.txt': paths }, 'runs', affected === undefined ? {} : { affected })
+  const { launched } = await runFaked({ affected: 'paths.txt' }, { cwd })
+  assert.equal(launched.length, 1)
+  const { args, env } = launched[0]!
+  return { args, cwd, selection: JSON.parse(env.TURTLE_SELECTION!) as Selection }
+}
+
+test('--affected picks the P0 tests and those with the tags its paths come to by the affected map, each tag a whole word; the reporter gets the tags', async () => {
+  const { args, cwd, selection } = await affectedLaunch(
+    'feature/cart/CartView.kt\n\n  feature/gamma/list/GammaList.kt  \r\nfeature/cart/Cart.kt\n',
+  )
+
+  assert.deepEqual(args.slice(0, 4), ['test', '-c', join(cwd, 'turtle.config.ts'), '--grep'])
+  assert.equal(args.length, 5)
+  for (const tag of ['p0', 'cart', 'gamma', 'p1']) {
+    assert.ok(greps(args[4], ` android-emu a.test.ts A-1 Title @${tag}`), tag)
+  }
+  assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title @nav'))
+  assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title @p10'))
+  assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title'))
+  assert.deepEqual(selection, {
+    affected: { tags: ['p0', 'cart', 'gamma', 'p1'], unmatched: [] },
+  })
+})
+
+test('--affected lists the paths that no glob matches; where none matches, or there is no map, it picks the P0 tests alone', async () => {
+  const some = await affectedLaunch('feature/cart/Cart.kt\nbuild.gradle\nREADME.md\n')
+  assert.deepEqual(some.selection.affected, {
+    tags: ['p0', 'cart'],
+    unmatched: ['build.gradle', 'README.md'],
+  })
+
+  for (const affected of [AFFECTED, undefined]) {
+    const { args, selection } = await affectedLaunch('build.gradle\nfeature/cartx/A.kt\n', affected)
+    assert.ok(greps(args[4], ' android-emu a.test.ts A-1 Title @p0'))
+    assert.ok(!greps(args[4], ' android-emu a.test.ts A-1 Title @cart'))
+    assert.deepEqual(selection.affected, {
+      tags: ['p0'],
+      unmatched: ['build.gradle', 'feature/cartx/A.kt'],
+    })
+  }
+})
+
+test('--affected - reads the paths from stdin', async () => {
+  const cwd = project({}, 'runs', { affected: AFFECTED })
+  const launched: Record<string, string>[] = []
+  const launch: Launch = (_args, env) => {
+    launched.push({ ...env })
+    return 0
+  }
+
+  await run({ affected: '-' }, { launch, json: false, cwd, stdin: () => 'feature/gamma/Gamma.kt\n' })
+
+  const selection = JSON.parse(launched[0]!.TURTLE_SELECTION!) as Selection
+  assert.deepEqual(selection.affected.tags, ['p0', 'gamma', 'p1'])
+})
+
+test('--affected of a file that cannot be read is a usage error, and nothing starts', async () => {
+  const launched: unknown[] = []
+  await assert.rejects(
+    () =>
+      run(
+        { affected: 'no-such-paths.txt' },
+        { launch: (...args) => launched.push(args), json: false, cwd: project() },
+      ),
+    { name: 'TurtleError', code: 'USAGE', message: /--affected cannot read no-such-paths\.txt/ },
+  )
+  assert.deepEqual(launched, [])
+})
+
+test('the other selectors hand the reporter no selection', async () => {
+  for (const options of [{ all: true }, { tags: 'p0' }]) {
+    assert.equal((await launchOf(options)).env.TURTLE_SELECTION, undefined)
+  }
 })
 
 test('--project goes to Playwright as it is, and --stop-at-failure stops at the first failure', async () => {
@@ -363,12 +460,18 @@ test('one selector it is: none, or two, is a usage error, and nothing starts', a
     { project: 'android-emu', 'to-step': '2', session: 'S' },
     { case: 'APP-NAV-001', all: true },
     { case: 'APP-NAV-001', tags: 'p0' },
+    { affected: 'paths.txt', all: true },
+    { affected: '-', tags: 'p0' },
   ]
   for (const options of cases) {
     const launched: unknown[] = []
     await assert.rejects(
       () => run(options, { launch: (...args) => launched.push(args), json: false, cwd: project() }),
-      { name: 'TurtleError', code: 'USAGE', message: /--case <id>, --tags a,b or --all/ },
+      {
+        name: 'TurtleError',
+        code: 'USAGE',
+        message: /--case <id>, --tags a,b, --affected <file> or --all/,
+      },
       JSON.stringify(options),
     )
     assert.deepEqual(launched, [])
@@ -446,7 +549,11 @@ const triagedAs = (
 const report =
   (
     cases: CaseEntry[],
-    { errors = [], exitCode }: Partial<Pick<RunRecord, 'errors' | 'exitCode'>> = {},
+    {
+      errors = [],
+      exitCode,
+      selection = null,
+    }: Partial<Pick<RunRecord, 'errors' | 'exitCode' | 'selection'>> = {},
   ) =>
   (runDir: string): RunRecord => {
     const totals = { cases: cases.length, passed: 0, 'passed-by-ai': 0, failed: 0, skipped: 0 }
@@ -464,6 +571,7 @@ const report =
       devices: {},
       turtle: null,
       apps: {},
+      selection,
       tunnel: null,
       cases,
       totals,
@@ -535,7 +643,16 @@ test('run.json says how the run went: a run that passed hands on run.json in bri
     tsBehindMd: ['DEMO-002'],
     errors: [],
     exitCode: 0,
+    selection: null,
   })
+})
+
+test('run.json in brief has how --affected picked the cases: the tags and the paths no glob matched', async () => {
+  const selection = { affected: { tags: ['p0', 'cart'], unmatched: ['README.md'] } }
+
+  const { result } = await runFaked({ all: true }, { report: report([], { selection }) })
+
+  assert.deepEqual((result as { selection: Selection }).selection, selection)
 })
 
 test('a run that failed is ASSERTION_FAILED, naming each case that failed and its step; the hint is where trace.md is, the data run.json in brief', async () => {
@@ -583,6 +700,7 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
     tsBehindMd: [],
     errors: [],
     exitCode: 1,
+    selection: null,
   })
   assert.equal(error.exitCode, 1)
 })

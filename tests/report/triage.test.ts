@@ -1196,6 +1196,7 @@ function runDirectory(
     devices: {},
     turtle: null,
     apps: {},
+    selection: null,
     tunnel: null,
     cases: [entry],
     totals: { cases: 1, passed: 0, 'passed-by-ai': 0, failed: 1, skipped: 0 },

@@ -89,7 +89,7 @@ test('--help lists the commands and the global flags', async () => {
 
   assert.deepEqual([code, err], [0, ''])
   assert.match(out, /^ +agents +\S/m)
-  assert.match(out, /^ +run +.*--case <id> \| --tags a,b \| --all/m)
+  assert.match(out, /^ +run +.*--case <id> \| --tags a,b \| --affected <file\|-> \| --all/m)
   for (const flag of ['--json', '-q', '--help', '--version']) assert.ok(out.includes(flag), flag)
 })
 
@@ -283,6 +283,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       devices: {},
       turtle: null,
       apps: {},
+      selection: null,
       tunnel: null,
       cases: [demo1, demo2],
       totals: { cases: 2, passed: 2 - failed, 'passed-by-ai': 0, failed, skipped: 0 },
@@ -308,6 +309,7 @@ test('run --json, a run that passed: the envelope has run.json in brief', async 
       tsBehindMd: ['DEMO-002'],
       errors: [],
       exitCode: 0,
+      selection: null,
     },
     warnings: [],
   })
@@ -342,6 +344,7 @@ test('run --json, a run that failed: the envelope says which case failed where, 
         tsBehindMd: ['DEMO-002'],
         errors: [],
         exitCode: 1,
+        selection: null,
       },
     },
   })
@@ -362,7 +365,10 @@ test('run without a selector exits 2 and starts nothing', async () => {
   const { code, err, launched } = await cli(['run'])
 
   assert.deepEqual([code, launched], [2, []])
-  assert.match(err, /^USAGE: turtle run takes one of --case <id>, --tags a,b or --all\n/)
+  assert.match(
+    err,
+    /^USAGE: turtle run takes one of --case <id>, --tags a,b, --affected <file> or --all\n/,
+  )
 })
 
 test("a command's flags are its own, and an argument it does not take is a usage error", async () => {

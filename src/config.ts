@@ -58,6 +58,9 @@ export interface TurtleConfig {
   timeouts?: { action?: number; expect?: number; case?: number }
   judge?: JudgeConfig
   executor?: 'none' | ExecutorConfig
+  /** What an App change touches, for turtle run --affected: a glob of the paths in the App's
+   *  repository, as Node's path.matchesGlob reads one, to the tags of the cases it touches */
+  affected?: Record<string, string[]>
 }
 
 /** turtle's own fields. JSON, since that is how Playwright hands metadata to its workers */
@@ -73,6 +76,7 @@ export interface TurtleMetadata {
   judge?: Required<JudgeConfig>
   /** None for 'none', and agent.act is NO_EXECUTOR */
   executor?: Required<ExecutorConfig> & { budget: { actions: number; timeoutMs: number } }
+  affected?: Record<string, string[]>
 }
 
 /** The defaults the spec's approval set (local-ai-core, pending 2) */
@@ -164,6 +168,28 @@ function check(config: TurtleConfig): void {
   if (net !== undefined && net !== false && typeof net?.adminUrl !== 'string') {
     throw invalid('net is { adminUrl, session? } or false')
   }
+  checkAffected(config.affected)
+}
+
+/** The affected map, where there is one: an object of globs, each to a tag at least */
+function checkAffected(affected: unknown): void {
+  if (affected === undefined) return
+  const hint =
+    "affected: { 'feature/cart/**': ['cart'] }: a glob of the App's paths, to the tags of the " +
+    'cases a change there touches'
+  if (typeof affected !== 'object' || affected === null || Array.isArray(affected)) {
+    throw invalid(`affected is an object of globs, not ${JSON.stringify(affected)}`, hint)
+  }
+  for (const [glob, tags] of Object.entries(affected)) {
+    const valid =
+      glob !== '' &&
+      Array.isArray(tags) &&
+      tags.length > 0 &&
+      tags.every((tag) => typeof tag === 'string' && tag !== '')
+    if (!valid) {
+      throw invalid(`affected: '${glob}' maps to ${JSON.stringify(tags)}, not to tags`, hint)
+    }
+  }
 }
 
 /** A command is argv: the program, then its arguments, all of them strings */
@@ -231,6 +257,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
         env: config.executor.env ?? {},
       },
     }),
+    ...(config.affected !== undefined && { affected: config.affected }),
   }
   // test.case reads the md while Playwright collects the tests, before any fixture runs
   process.env.TURTLE_CASES_DIR = cases

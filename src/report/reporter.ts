@@ -25,7 +25,7 @@ import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
 import { redaction } from '../redact.ts'
-import type { RunInfo } from '../run.ts'
+import type { RunInfo, Selection } from '../run.ts'
 import { CASE } from '../test.ts'
 import { seconds, traceMd } from './trace.ts'
 import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
@@ -76,6 +76,9 @@ export interface RunRecord {
   turtle: RunInfo['turtle'] | null
   /** The App of each project, by its version on the device as the run started */
   apps: RunInfo['apps']
+  /** How turtle run picked the cases, where it was --affected: null for the other ways, and
+   *  outside turtle run */
+  selection: Selection | null
   tunnel: { adminUrl: string; session: string | null } | null
   cases: CaseEntry[]
   totals: { cases: number } & Record<CaseResult, number>
@@ -162,6 +165,7 @@ function caseLines({ id, title, project, durationMs, steps, failure, tsBehindMd 
 export default class TurtleReporter implements Reporter {
   readonly #runDir: string | undefined
   readonly #info: RunInfo | undefined
+  readonly #selection: Selection | null
   readonly #out: Writable
   readonly #err: Writable
   #config!: FullConfig
@@ -174,15 +178,24 @@ export default class TurtleReporter implements Reporter {
   readonly #errors: RunError[] = []
 
   /** Playwright gives none of these: the run's directory is the TURTLE_RUN_DIR turtle run sets,
-   *  where there is one, what ran it its TURTLE_RUN_INFO, and the console the process's */
+   *  where there is one, what ran it its TURTLE_RUN_INFO, how it picked the cases its
+   *  TURTLE_SELECTION, and the console the process's */
   constructor({
     runDir = process.env.TURTLE_RUN_DIR,
     info = process.env.TURTLE_RUN_INFO,
+    selection = process.env.TURTLE_SELECTION,
     out = process.stdout,
     err = process.stderr,
-  }: { runDir?: string; info?: string; out?: Writable; err?: Writable } = {}) {
+  }: {
+    runDir?: string
+    info?: string
+    selection?: string
+    out?: Writable
+    err?: Writable
+  } = {}) {
     this.#runDir = runDir
     this.#info = info === undefined ? undefined : (JSON.parse(info) as RunInfo)
+    this.#selection = selection === undefined ? null : (JSON.parse(selection) as Selection)
     this.#out = out
     this.#err = err
   }
@@ -191,6 +204,18 @@ export default class TurtleReporter implements Reporter {
     this.#config = config
     this.#suite = suite
     if (this.#runDir !== undefined) this.#sync = readJson(join(this.#runDir, 'sync.json')) ?? {}
+    const affected = this.#selection?.affected
+    if (affected !== undefined) {
+      const lines = [`--affected runs the cases tagged ${affected.tags.join(', ')}`]
+      const { unmatched } = affected
+      if (unmatched.length > 0) {
+        lines.push(
+          `no glob of affected in turtle.config.ts matches ${count(unmatched.length, 'path')}: ` +
+            unmatched.join(', '),
+        )
+      }
+      this.#out.write(text(lines))
+    }
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
@@ -262,6 +287,7 @@ export default class TurtleReporter implements Reporter {
         devices: this.#devices,
         turtle: this.#info?.turtle ?? null,
         apps: this.#info?.apps ?? {},
+        selection: this.#selection,
         tunnel: net === false ? null : { adminUrl: net.adminUrl, session: net.session ?? null },
         cases,
         totals,

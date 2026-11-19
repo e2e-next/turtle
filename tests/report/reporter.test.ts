@@ -22,7 +22,7 @@ import { CaseEvidence, type CaseRecord, type StepRecord } from '../../src/eviden
 import type { Tier0Failure } from '../../src/expect.ts'
 import setup from '../../src/net-setup.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
-import type { RunInfo } from '../../src/run.ts'
+import type { RunInfo, Selection } from '../../src/run.ts'
 
 const MDS: Record<string, string> = {
   'DEMO-001': `---
@@ -184,7 +184,14 @@ async function report(
     status,
     net,
     info,
-  }: { errors?: TestError[]; status?: FullResult['status']; net?: NetConfig; info?: RunInfo } = {},
+    selection,
+  }: {
+    errors?: TestError[]
+    status?: FullResult['status']
+    net?: NetConfig
+    info?: RunInfo
+    selection?: Selection
+  } = {},
 ) {
   let out = ''
   let err = ''
@@ -198,6 +205,7 @@ async function report(
   const reporter = new TurtleReporter({
     runDir,
     info: info === undefined ? undefined : JSON.stringify(info),
+    selection: selection === undefined ? undefined : JSON.stringify(selection),
     out: sink((text) => (out += text)),
     err: sink((text) => (err += text)),
   })
@@ -273,6 +281,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
     devices: { 'android-emu': { type: 'emulator', platform: 'android', id: 'Pixel_8_API_35' } },
     turtle: null,
     apps: {},
+    selection: null,
     tunnel: { adminUrl: 'http://127.0.0.1:8001', session: 'recorded' },
     cases: [
       {
@@ -328,6 +337,29 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
     exitCode: 1,
     ai: { calls: [], verdicts: 0, act: { live: 0, hit: 0, stale: 0 }, ms: 0 },
   })
+})
+
+test('with --affected, the console first says which tags run and which paths no glob matched, and run.json keeps both', async () => {
+  const { root, runDir } = project()
+  mixedRun(runDir)
+  const selection = {
+    affected: { tags: ['p0', 'cart'], unmatched: ['build.gradle', 'README.md'] },
+  }
+
+  const { out, run } = await report(root, runDir, [[declared('DEMO-001'), outcome('passed')]], {
+    selection,
+  })
+
+  assert.deepEqual(out.split('\n').slice(0, 2), [
+    '--affected runs the cases tagged p0, cart',
+    'no glob of affected in turtle.config.ts matches 2 paths: build.gradle, README.md',
+  ])
+  assert.deepEqual(run!.selection, selection)
+
+  const matched = await report(root, runDir, [[declared('DEMO-001'), outcome('passed')]], {
+    selection: { affected: { tags: ['p0'], unmatched: [] } },
+  })
+  assert.match(matched.out, /^--affected runs the cases tagged p0\nDEMO-001 /)
 })
 
 test('run.json says what ran the run, as turtle run hands it on: turtle by its commit, and the App of each project', async () => {

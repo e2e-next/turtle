@@ -36,6 +36,7 @@ const EVERYTHING: TurtleConfig = {
   timeouts: { action: 3_000, expect: 4_000, case: 120_000 },
   judge: { mode: 'command', command: ['claude', '-p'], env: { ANTHROPIC_API_KEY: null } },
   executor: { name: 'command', command: ['codex', 'exec', '-'], budget: { actions: 8 } },
+  affected: { 'feature/cart/**': ['cart'], 'app/src/main/res/**': ['p0', 'ui'] },
 }
 
 test('each field lands where Playwright or Mobilewright reads it, and turtle keeps its own', () => {
@@ -73,6 +74,7 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
           budget: { actions: 8, timeoutMs: 300_000 },
           env: {},
         },
+        affected: { 'feature/cart/**': ['cart'], 'app/src/main/res/**': ['p0', 'ui'] },
       },
     },
     projects: [
@@ -223,6 +225,31 @@ test('what this version cannot do is CONFIG_INVALID', () => {
       message,
     })
   }
+})
+
+test('affected maps each glob to a tag at least: any other is CONFIG_INVALID, which names the glob and says how to write one', () => {
+  for (const affected of [
+    [],
+    'feature/**',
+    null,
+    { 'feature/cart/**': [] },
+    { 'feature/cart/**': 'cart' },
+    { 'feature/cart/**': ['cart', ''] },
+    { 'feature/cart/**': [1] },
+    { '': ['cart'] },
+  ]) {
+    assert.throws(
+      () => defineConfig({ affected, projects: [PROJECT] } as unknown as TurtleConfig),
+      (error: TurtleError) =>
+        error.code === 'CONFIG_INVALID' &&
+        /^affected/.test(error.message) &&
+        /'feature\/cart\/\*\*': \['cart'\]/.test(error.hint ?? ''),
+      JSON.stringify(affected),
+    )
+  }
+  assert.throws(() => defineConfig({ affected: { 'feature/cart/**': [] }, projects: [PROJECT] }), {
+    message: "affected: 'feature/cart/**' maps to [], not to tags",
+  })
 })
 
 test("a project's locale is a BCP 47 tag, subtags of letters and digits joined by -: any other is CONFIG_INVALID, which names the project and says how to write one", () => {

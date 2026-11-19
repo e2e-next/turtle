@@ -82,6 +82,7 @@ function record(runDir: string, cases: CaseEntry[], more: Partial<RunRecord> = {
     devices: {},
     turtle: null,
     apps: {},
+    selection: null,
     tunnel: null,
     cases,
     totals,

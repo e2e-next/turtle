@@ -3,7 +3,7 @@
 // turtle's reporter reports the run, and its run.json says how the run ends (A§7.7).
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, matchesGlob, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import type { Driver } from './engine/mobilewright.ts'
@@ -18,6 +18,9 @@ export interface RunOptions {
   case?: string
   tags?: string
   all?: boolean
+  /** A file of the paths an App change touched, a line each, or - for stdin: P0 and the cases the
+   *  affected map of turtle.config.ts gives them */
+  affected?: string
   project?: string
   'to-step'?: string
   'stop-at-failure'?: boolean
@@ -33,6 +36,12 @@ export interface RunInfo {
   /** sha and dirty are null where turtle is not in a git checkout, as a package from npm */
   turtle: { version: string; sha: string | null; dirty: boolean | null }
   apps: Record<string, { versionName: string; versionCode: number }>
+}
+
+/** How turtle run picked the cases, which the reporter gets as TURTLE_SELECTION: by --affected,
+ *  the tags its paths came to, p0 first, and the paths that no glob of the affected map matched */
+export interface Selection {
+  affected: { tags: string[]; unmatched: string[] }
 }
 
 const EVIDENCE = ['all', 'failures']
@@ -79,6 +88,44 @@ export const launchPlaywright: Launch = (args, env, stdoutToStderr) => {
 /** text as a pattern that matches it and nothing else */
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** Playwright's --grep for the tests with any of the tags. Playwright greps a line of the project,
+ *  the file, the title and the tags, space separated: a tag is a word of its own there, so that p1
+ *  is not p10 */
+const tagGrep = (tags: readonly string[]): string =>
+  `(?<!\\S)@(?:${tags.map(literal).join('|')})(?!\\S)`
+
+/** --affected's paths: a line each, from the file, or from stdin for -. A blank line is none */
+function affectedPaths(file: string, cwd: string, stdin: () => string): string[] {
+  let text: string
+  try {
+    text = file === '-' ? stdin() : readFileSync(resolve(cwd, file), 'utf8')
+  } catch (error) {
+    throw new TurtleError('USAGE', `--affected cannot read ${file}: ${(error as Error).message}`, {
+      hint: 'git diff --name-only main...HEAD | turtle run --affected - reads the paths from stdin',
+    })
+  }
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+}
+
+/** The tags that the paths come to by the affected map: p0, which --affected always runs, then the
+ *  tags of each glob a path matches. And the paths no glob matches, for a person to map */
+export function affectedTags(
+  paths: readonly string[],
+  map: Record<string, string[]>,
+): Selection['affected'] {
+  const tags = new Set(['p0'])
+  const unmatched: string[] = []
+  for (const path of paths) {
+    const globs = Object.keys(map).filter((glob) => matchesGlob(path, glob))
+    if (globs.length === 0) unmatched.push(path)
+    for (const glob of globs) for (const tag of map[glob]!) tags.add(tag)
+  }
+  return { tags: [...tags], unmatched }
+}
+
 /** A directory of its own for the run's evidence, in `runs`: named for when the run started, in
  *  UTC, so that the names sort as the runs started, whatever the clock changes did. A run that
  *  starts in the same second as one before gets -2, -3 … */
@@ -117,6 +164,8 @@ export interface RunSummary {
   /** Failures outside every case */
   errors: RunError[]
   exitCode: number
+  /** How the cases were picked, where it was --affected */
+  selection: Selection | null
 }
 
 function summary(run: RunRecord): RunSummary {
@@ -142,6 +191,7 @@ function summary(run: RunRecord): RunSummary {
     tsBehindMd: run.cases.filter(({ tsBehindMd }) => tsBehindMd).map(({ id }) => id),
     errors: run.errors,
     exitCode: run.exitCode,
+    selection: run.selection,
   }
 }
 
@@ -176,7 +226,8 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
 
 /** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns run.json in brief: the
  *  run's directory, which the cases write their evidence in, and how they went. A run that fails
- *  throws it as its data. `adb` and `driver` reach the devices, as the CLI's do */
+ *  throws it as its data. `adb` and `driver` reach the devices, as the CLI's do, and `stdin` is
+ *  what --affected - reads */
 export async function run(
   options: RunOptions,
   {
@@ -185,13 +236,28 @@ export async function run(
     cwd,
     adb,
     driver,
-  }: { launch: Launch; json: boolean; cwd: string; adb?: Adb; driver?: () => Driver },
+    stdin = () => readFileSync(0, 'utf8'),
+  }: {
+    launch: Launch
+    json: boolean
+    cwd: string
+    adb?: Adb
+    driver?: () => Driver
+    stdin?: () => string
+  },
 ): Promise<RunSummary | { runDir: string }> {
-  const selected = [options.case !== undefined, options.tags !== undefined, options.all === true]
+  const selected = [
+    options.case !== undefined,
+    options.tags !== undefined,
+    options.affected !== undefined,
+    options.all === true,
+  ]
   if (selected.filter(Boolean).length !== 1) {
-    throw new TurtleError('USAGE', 'turtle run takes one of --case <id>, --tags a,b or --all', {
-      hint: 'turtle run --all runs every case',
-    })
+    throw new TurtleError(
+      'USAGE',
+      'turtle run takes one of --case <id>, --tags a,b, --affected <file> or --all',
+      { hint: 'turtle run --all runs every case' },
+    )
   }
   const toStep = options['to-step']
   if (toStep !== undefined && !/^[1-9]\d*$/.test(toStep)) {
@@ -212,6 +278,8 @@ export async function run(
       hint: 'turtle run --tags p0,nav runs the cases tagged p0 or nav',
     })
   }
+  const paths =
+    options.affected === undefined ? undefined : affectedPaths(options.affected, cwd, stdin)
 
   const args = ['test', '-c', join(cwd, 'turtle.config.ts')]
   if (options.case !== undefined) {
@@ -219,14 +287,16 @@ export async function run(
     // so that APP-NAV-001 is neither APP-NAV-0012 nor the file APP-NAV-001.test.ts
     args.push('--grep', `(?<!\\S)${literal(options.case)}(?!\\S)`)
   }
-  if (tags !== undefined) {
-    // So is a tag, which the line has space separated from the next: p1 is not p10
-    args.push('--grep', `(?<!\\S)@(?:${tags.map(literal).join('|')})(?!\\S)`)
-  }
+  if (tags !== undefined) args.push('--grep', tagGrep(tags))
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
 
   const config = await loadConfig(cwd)
+  let selection: Selection | null = null
+  if (paths !== undefined) {
+    selection = { affected: affectedTags(paths, config.metadata.turtle.affected ?? {}) }
+    args.push('--grep', tagGrep(selection.affected.tags))
+  }
   // As the files are when the run starts: the reporter marks a case whose ts is behind its md, and
   // runs it all the same. sync reads ts with Babel, which only this command waits for
   const { syncStates, unparsedTs } = await import('./case/sync.ts')
@@ -271,6 +341,7 @@ export async function run(
     TURTLE_RUN_INFO: JSON.stringify(info),
   }
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
+  if (selection !== null) env.TURTLE_SELECTION = JSON.stringify(selection)
 
   const exitCode = launch(args, env, json)
   const report = join(runDir, 'run.json')
