@@ -1160,6 +1160,32 @@ test("an App that crashed is APP_CRASHED, however the device or the tunnel faile
   assert.equal(triage(outside, undefined).code, 'DEVICE_NOT_READY')
 })
 
+test("a step that ended with the system's bars alone in its tree, a page that is loading say, is not put down to the App's having removed what was looked for: the triage says the tree has no node of the App's, that it may be loading or not the App, and to look at the screenshot; so does a failure no rule decides (stage 2, G3)", () => {
+  const NAV_BAR = ['framelayout id=navigation_bar_frame (0,2274,1080,126)']
+  const bare = stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...NAV_BAR] })
+  const said =
+    '树里没有 App 的节点（tree.after.txt 只有系统栏）：App 可能还在加载，也可能屏幕上不是 App，看 screenshot.png'
+
+  const found = triage(notFound("getByTestId('tab_delta')"), bare)
+  assert.equal(found.category, 'undecided')
+  assert.equal(found.reason, `getByTestId('tab_delta') 没找到，${said}`)
+  assert.doesNotMatch(found.reason, /删了/)
+
+  const other = triage(
+    { step: 2, code: null, message: 'Error: something else', expect: null },
+    stepDir({ after: STATUS_BAR }),
+  )
+  assert.equal(other.category, 'undecided')
+  assert.ok(other.reason.endsWith(`由作者看证据；${said}`), other.reason)
+
+  // An App's window, however short of the screen, is no bar: the rules go on as ever
+  const page = triage(
+    notFound("getByTestId('tab_delta')"),
+    stepDir({ after: [...STATUS_BAR, 'framelayout id=content (0,74,1080,600)'] }),
+  )
+  assert.doesNotMatch(page.reason, /只有系统栏/)
+})
+
 // turtle triage: a run again, offline
 
 /** A run's directory in `runs`, with run.json and its exit code, and a failure's evidence */

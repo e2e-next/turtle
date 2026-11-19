@@ -283,6 +283,17 @@ function scrimIn(root: ViewNode): ViewNode | undefined {
   return undefined
 }
 
+/** Whether a tree has the system's bars alone, no window besides: each of its windows as wide as
+ *  a bar is and as flat, the status bar, the navigation bar. No App's window is, which tells, where
+ *  the tree text has no package to tell by (stage 2) */
+const barsAlone = ({ roots }: Screen): boolean =>
+  roots.length > 0 && roots.every(({ bounds }) => bounds.height * 6 <= bounds.width)
+
+/** What triage says of a tree with the system's bars alone: the step ended with no App on the
+ *  screen it read, where a page that is loading has none either, and the screenshot tells */
+const BARS_ALONE =
+  '树里没有 App 的节点（tree.after.txt 只有系统栏）：App 可能还在加载，也可能屏幕上不是 App，看 screenshot.png'
+
 function dialogsIn({ roots }: Screen): Dialog[] {
   const width = Math.max(...roots.map(({ bounds }) => bounds.x + bounds.width))
   const dialogs: Dialog[] = []
@@ -701,7 +712,9 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     }
     return verdict(
       'undecided',
-      `${locator} 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断`,
+      after !== undefined && barsAlone(after)
+        ? `${locator} 没找到，${BARS_ALONE}`
+        : `${locator} 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断`,
     )
   }
 
@@ -709,7 +722,9 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   const noScreen =
     stepDir !== undefined && existsSync(stepDir) && after === undefined
       ? '；这一步没有读过屏幕，没有 tree.after.txt'
-      : ''
+      : after !== undefined && barsAlone(after)
+        ? `；${BARS_ALONE}`
+        : ''
   if (tier0?.kind === 'mismatch') {
     const { matcher, expected, actual } = tier0
     const seen = tier0.locator.startsWith('net.')
