@@ -416,6 +416,12 @@ export async function run(
     })
   }
   const record = JSON.parse(readFileSync(report, 'utf8')) as RunRecord
+  // Each case's history, but of a run that did not run its cases through (stage 2)
+  if (toStep === undefined && !options['stop-at-failure']) {
+    const { updateStats } = await import('./stats.ts')
+    const { runs, stats } = config.metadata.turtle
+    updateStats(runs, record, stats?.window)
+  }
   const data = summary(record)
   if (record.exitCode !== 0) throw failed(record, data, cwd)
   return data

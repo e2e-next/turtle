@@ -75,6 +75,8 @@ const doctorModule = () => import('./doctor.ts')
 const deviceModule = () => import('./device.ts')
 /** quarantine, by its command alone: it reads the md of a case it adds */
 const quarantineModule = () => import('./quarantine.ts')
+/** stats, by its command alone */
+const statsModule = () => import('./stats.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -207,6 +209,14 @@ const COMMANDS: readonly Command[] = [
     takesArgs: true,
     run: async (values, { deps, args }) =>
       (await quarantineModule()).quarantine(args, values as { reason?: string }, deps),
+  },
+  {
+    name: 'stats',
+    summary:
+      "each case's history on this machine, from runs/stats.json: when it passed last, how many " +
+      'times in a row it failed since, how often it passed of its last runs, how long it has been ' +
+      'in quarantine; and the stale ones',
+    run: async (_values, { deps }) => (await statsModule()).stats(deps),
   },
   {
     name: 'snapshot',

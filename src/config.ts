@@ -72,6 +72,9 @@ export interface TurtleConfig {
   /** How often a case whose md has the tag flaky runs again after it fails: 1 by default. No other
    *  case runs again (stage 2) */
   retries?: { flaky?: number }
+  /** runs/stats.json and turtle stats (stage 2): how many runs of a case it keeps, 20 by default,
+   *  and after how many days in quarantine, or without a pass, a case is stale, 14 by default */
+  stats?: { window?: number; staleDays?: number }
 }
 
 /** turtle's own fields. JSON, since that is how Playwright hands metadata to its workers */
@@ -88,6 +91,7 @@ export interface TurtleMetadata {
   /** None for 'none', and agent.act is NO_EXECUTOR */
   executor?: Required<ExecutorConfig> & { budget: { actions: number; timeoutMs: number } }
   affected?: Record<string, string[]>
+  stats?: { window?: number; staleDays?: number }
 }
 
 /** How often test.case has a flaky case run again, as defineConfig sets it from retries.flaky */
@@ -190,6 +194,15 @@ function check(config: TurtleConfig): void {
       `retries.flaky is a whole number, 0 or more, not ${JSON.stringify(flaky)}`,
       'retries: { flaky: 1 } runs a case tagged flaky once more after it fails',
     )
+  }
+  for (const field of ['window', 'staleDays'] as const) {
+    const value = config.stats?.[field]
+    if (value !== undefined && !(Number.isInteger(value) && value > 0)) {
+      throw invalid(
+        `stats.${field} is a whole number above 0, not ${JSON.stringify(value)}`,
+        'stats: { window: 20, staleDays: 14 }: the runs a case keeps, and the days to stale',
+      )
+    }
   }
 }
 
@@ -308,6 +321,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
       },
     }),
     ...(config.affected !== undefined && { affected: config.affected }),
+    ...(config.stats !== undefined && { stats: config.stats }),
   }
   // test.case reads the md while Playwright collects the tests, before any fixture runs, and gives
   // a flaky one its retries then

@@ -273,6 +273,24 @@ test('retries.flaky is how often a flaky case runs again, 1 by default, which te
   }
 })
 
+test('stats: window and staleDays as given land in metadata.turtle, each a whole number above 0, else CONFIG_INVALID (stage 2)', () => {
+  const { metadata } = defineConfig({ projects: [PROJECT], stats: { window: 30, staleDays: 7 } })
+  assert.deepEqual(metadata?.turtle.stats, { window: 30, staleDays: 7 })
+  assert.equal(defineConfig({ projects: [PROJECT] }).metadata?.turtle.stats, undefined)
+
+  for (const stats of [{ window: 0 }, { staleDays: -1 }, { window: 2.5 }, { staleDays: '14' }]) {
+    assert.throws(
+      () => defineConfig({ projects: [PROJECT], stats } as unknown as TurtleConfig),
+      {
+        name: 'TurtleError',
+        code: 'CONFIG_INVALID',
+        message: /^stats\.(window|staleDays) is a whole number above 0/,
+      },
+      JSON.stringify(stats),
+    )
+  }
+})
+
 test('affected maps each glob to a tag at least: any other is CONFIG_INVALID, which names the glob and says how to write one', () => {
   for (const affected of [
     [],
