@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 /**
  * The one list of codes, so that a code cannot exist without an exit code. Exit code 3, a timeout,
  * has no row: A§7.7 gives it no error code, and turtle run gives it as a TurtleError's exitCode.
+ * Nor has 6, a run whose failures triage all puts down to the cases themselves (stage 2).
  */
 export const EXIT_CODES = {
   // The case failed

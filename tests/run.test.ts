@@ -792,3 +792,20 @@ test('exit code 3, a case its timeout stopped, has no code of its own (A§7.7): 
     ['ASSERTION_FAILED', '1 of 1 cases failed: DEMO-001 step 2 (timed out)', 3],
   )
 })
+
+test('exit code 6, every failure the case’s own, has no code of its own either: ASSERTION_FAILED, with exit code 6 (stage 2)', async () => {
+  const own = failedAt('DEMO-001', 2, 'STEP_MISMATCH')
+  const cases = [
+    {
+      ...own,
+      failure: { ...own.failure!, triage: { category: 'test', reason: '…', patch: null } },
+    },
+  ] as CaseEntry[]
+
+  const error = await thrown(runFaked({ all: true }, { report: report(cases, { exitCode: 6 }) }))
+
+  assert.deepEqual(
+    [error.code, error.message, error.exitCode],
+    ['ASSERTION_FAILED', '1 of 1 cases failed: DEMO-001 step 2', 6],
+  )
+})

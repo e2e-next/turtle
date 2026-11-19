@@ -15,7 +15,7 @@ import type { ViewNode } from '../../src/engine/types.ts'
 import type { ErrorCode } from '../../src/errors.ts'
 import type { CaseFailure } from '../../src/evidence.ts'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
-import { exitCodeOf, type Triage, triage } from '../../src/report/triage.ts'
+import { type Category, exitCodeOf, type Triage, triage } from '../../src/report/triage.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]) =>
@@ -1257,8 +1257,9 @@ test("turtle triage <run> triages each failure again from the evidence alone: ru
   const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord
   assert.equal(run.cases[0]?.failure?.triage.category, 'test')
   assert.match(run.cases[0]?.failure?.triage.patch ?? '', /name: 'rate-dialog'/)
-  // The run's own record stands: triage does not run it again
-  assert.equal(run.exitCode, 1)
+  // Triage does not run it again, and its exit code follows what triage now makes of it: its one
+  // failure the case's own, 6 (stage 2)
+  assert.equal(run.exitCode, 6)
   const trace = readFileSync(join(runDir, 'trace.md'), 'utf8')
   assert.match(trace, /^- 分类：测试。这一步结束时屏幕上有一个开始时没有/m)
   assert.match(trace, /### 建议补丁\n\n```ts\n\{\n {2}name: 'rate-dialog',/)
@@ -1319,7 +1320,8 @@ test("turtle triage gives run.json the exit code its triage makes: a failure it 
   await cli(['triage', join('runs', 'b')], root)
 
   assert.equal(runJson(down).exitCode, 4)
-  assert.equal(runJson(back).exitCode, 1)
+  // Now the case's own, the one failure: 6 (stage 2)
+  assert.equal(runJson(back).exitCode, 6)
 })
 
 test('turtle triage takes a run, or --last, and not both; a run without run.json, or no run at all, is USAGE', async () => {
@@ -1336,6 +1338,31 @@ test('turtle triage takes a run, or --last, and not both; a run without run.json
   const empty = await cli(['triage', 'runs/empty'], root)
   assert.equal(empty.code, 2)
   assert.match(empty.err, /run\.json/)
+})
+
+test("exit code 6 where every failure is the case's own, triage's test: with the App's or an undecided one it is 1, the environment's 4, a timeout 3; an error outside the cases, or a run Playwright failed with no case failed, is 1 (stage 2)", () => {
+  const as = (category: Category, more: Partial<CaseEntry> = {}): CaseEntry =>
+    ({
+      status: 'failed',
+      failure: { code: 'ASSERTION_FAILED', triage: { category, reason: '', patch: null } },
+      ...more,
+    }) as CaseEntry
+  const passed = { status: 'passed', failure: null } as CaseEntry
+  const environment = as('environment', {
+    failure: {
+      code: 'DEVICE_NOT_READY',
+      triage: { category: 'environment', reason: '', patch: null, code: 'DEVICE_NOT_READY' },
+    } as CaseEntry['failure'],
+  })
+
+  assert.equal(exitCodeOf([as('test'), passed, as('test')], [], 'failed'), 6)
+  assert.equal(exitCodeOf([as('test'), as('undecided')], [], 'failed'), 1)
+  assert.equal(exitCodeOf([as('app'), as('test')], [], 'failed'), 1)
+  assert.equal(exitCodeOf([as('test'), environment], [], 'failed'), 4)
+  assert.equal(exitCodeOf([as('test'), as('test', { status: 'timedOut' })], [], 'failed'), 3)
+  assert.equal(exitCodeOf([as('test')], [{ code: null, message: 'a teardown' }], 'failed'), 1)
+  assert.equal(exitCodeOf([passed], [], 'failed'), 1)
+  assert.equal(exitCodeOf([passed], [], 'passed'), 0)
 })
 
 test("exit code 2 for a case that failed as a judge or an executor could not run, which is the call's: JUDGE_UNAVAILABLE, JUDGE_BUDGET_EXCEEDED, NO_EXECUTOR; 4 comes before it, and it before 3", () => {

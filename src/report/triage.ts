@@ -737,8 +737,9 @@ export const stepDirOf = (runDir: string, dir: string, step: number | null): str
 /** A§7.7, the first that holds: 4 for a failure CI retries, outside every case or one triage gave a
  *  code to, the environment's or an App not responding; 2 for a case that failed as its judge or
  *  its executor could not run, the call's and no failure of the case (local-ai-core, designs 4
- *  and 5); 3 for a case its timeout stopped; 1 for any other failure, a crash among them.
- *  `status` is Playwright's */
+ *  and 5); 3 for a case its timeout stopped; 6 where every failure is the case's own, as triage
+ *  has it, which its maintainer fixes and the App's change does not (stage 2); 1 for any other
+ *  failure, a crash among them, and one triage cannot decide. `status` is Playwright's */
 export function exitCodeOf(
   cases: CaseEntry[],
   errors: RunError[],
@@ -750,7 +751,10 @@ export function exitCodeOf(
   if (cases.some(({ failure }) => exits(failure?.triage.code, 4))) return 4
   if (cases.some(({ failure }) => exits(failure?.code, 2))) return 2
   if (cases.some((entry) => entry.status === 'timedOut')) return 3
-  return status === 'passed' ? 0 : 1
+  if (status === 'passed') return 0
+  const failures = cases.flatMap(({ failure }) => (failure === null ? [] : [failure]))
+  const tests = failures.length > 0 && failures.every(({ triage }) => triage.category === 'test')
+  return tests && errors.length === 0 ? 6 : 1
 }
 
 /** The newest run in `runs` with a run.json: their names sort as they started */
