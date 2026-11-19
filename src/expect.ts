@@ -108,9 +108,10 @@ export interface LocatorAssertions {
    *  of 48 dp say, 1 px short allowed for rounding (iter-3). Android only */
   toHaveSize(size: { minWidth?: number; minHeight?: number }, opts?: MatcherOptions): Promise<void>
   /** The texts of a list's items, in order, from where the list is to its end (stage 2): the list
-   *  is swiped half its height at a time, the items `item` finds read on each screen, and what two
-   *  screens show both counted once. One pass, with no timeout: start it with the list at its top
-   *  and its items in. A failure says where the texts first differ, and an item seen twice */
+   *  is dragged a screen at a time, the last item it shows to near its top, the items `item` finds
+   *  within it read on each screen, and what two screens show both counted once. One pass, with no
+   *  timeout: start it with the list at its top and its items in. A failure says where the texts
+   *  first differ, and an item seen twice */
   toHaveTexts(texts: string[], opts: { item: Locator }): Promise<void>
 }
 
@@ -211,24 +212,70 @@ const SLACK = 1
 
 /** How many swipes toHaveTexts takes at most to reach the end of a list (stage 2) */
 const LIST_SWIPES = 30
-/** How far toHaveTexts swipes a list, as a share of its height: two screens in a row show the
- *  rest both, by which their items are matched up */
+/** How far toHaveTexts swipes a list with no item on its screen, as a share of its height */
 const LIST_SHARE = 0.5
+/** How much of a list's height is left above the last item a screen shows, once a swipe has
+ *  brought it near the top: the swipe goes this much short of it, as a list moves on a little past
+ *  where a drag ends. So the next screen shows it again, by which the two are matched up */
+const LIST_MARGIN = 0.15
+/** The least a swipe goes, as a share of the list's height, an item taller than the list aside */
+const LIST_LEAST = 0.2
+/** The most: the stroke centered on the list stays off its edges, as one that started near its
+ *  bottom moved a list on the emulator not at all, 0.77 of a staggered grid's height say */
+const LIST_MOST = 0.7
+/** How long one swipe takes, in ms: a drag the list follows, where a quicker one flings it past
+ *  what a screen shows, as a staggered grid's did on the emulator */
+const LIST_SWIPE_MS = 1000
+/** How long toHaveTexts waits for a list that a swipe did not move to move after all: one that
+ *  loads its next page as its end shows */
+const LIST_SETTLE_MS = 1000
 /** How far, in px, an item's place may be off from the others' move for it to be the same item */
 const LIST_SLACK = 3
 
-/** An item of a list, as one screen shows it */
+/** An item of a list, as one screen shows it: where its text is, and whether all of it is within
+ *  the list, as one an edge cuts off has its bounds cut too, at the list's top to the top */
 interface ListItem {
   text: string
   y: number
+  whole: boolean
 }
 
-/** The items `item` finds on the screen, top to bottom, by the text the text matchers read */
-async function listItems(item: Locator): Promise<ListItem[]> {
-  return (await item.nodes())
-    .filter((node) => node.isVisible)
-    .map((node) => ({ text: normalize(textOf(node)), y: node.bounds.y }))
+/** A list's screen: its bounds, and the items `item` finds within them, top to bottom, by the
+ *  text the text matchers read, both read in one tree: a list lays out items past what it shows,
+ *  which the tree has too. null when the list matches nothing */
+async function listScreen(
+  list: Locator,
+  item: Locator,
+): Promise<{ box: ViewNode['bounds']; items: ListItem[] } | null> {
+  const [lists, items] = await nodesWith(list, item)
+  const box = (lists.find((node) => node.isVisible) ?? lists[0])?.bounds
+  if (box === undefined) return null
+  const within = items
+    .filter(({ isVisible, bounds: { x, y, width, height } }) => {
+      const [middleX, middleY] = [x + width / 2, y + height / 2]
+      return (
+        isVisible &&
+        middleX >= box.x &&
+        middleX < box.x + box.width &&
+        middleY >= box.y &&
+        middleY < box.y + box.height
+      )
+    })
+    .map((node) => {
+      const { y, height } = node.bounds
+      const whole = y > box.y + LIST_SLACK && y + height < box.y + box.height - LIST_SLACK
+      return { text: normalize(textOf(node)), y, whole }
+    })
     .sort((a, b) => a.y - b.y)
+  return { box, items: within }
+}
+
+/** How far to swipe a list, as a share of its height: its last item on the screen to near its top */
+function listSwipe(box: ViewNode['bounds'], items: ListItem[]): number {
+  const last = items.at(-1)
+  if (last === undefined || box.height <= 0) return LIST_SHARE
+  const share = (last.y - box.y) / box.height - LIST_MARGIN
+  return Math.min(LIST_MOST, Math.max(LIST_LEAST, share))
 }
 
 /** Whether two screens of a list show the same items in the same places: the swipe moved it no
@@ -238,15 +285,16 @@ const sameItems = (seen: ListItem[], next: ListItem[]) =>
   seen.every((one, i) => one.text === next[i]!.text && Math.abs(one.y - next[i]!.y) <= LIST_SLACK)
 
 /** How many items at the top of `next` are the last ones of `seen`: the most whose texts are the
- *  same and that all moved as far. 0 when the screens share none */
+ *  same, and of which those all within the list on both screens moved as far. 0 when the screens
+ *  share none */
 function sharedItems(seen: ListItem[], next: ListItem[]): number {
   for (let k = Math.min(seen.length, next.length); k > 0; k -= 1) {
     const tail = seen.slice(seen.length - k)
-    const moved = tail[0]!.y - next[0]!.y
-    const same = tail.every(
-      (one, i) => one.text === next[i]!.text && Math.abs(one.y - next[i]!.y - moved) <= LIST_SLACK,
+    if (!tail.every((one, i) => one.text === next[i]!.text)) continue
+    const moves = tail.flatMap((one, i) =>
+      one.whole && next[i]!.whole ? [one.y - next[i]!.y] : [],
     )
-    if (same) return k
+    if (moves.every((move) => Math.abs(move - moves[0]!) <= LIST_SLACK)) return k
   }
   return 0
 }
@@ -571,17 +619,27 @@ class Assertions implements LocatorAssertions {
     return judged(code, { soft: this.#soft, runner: this.#runner }, async () => {
       const started = performance.now()
       const read: string[] = []
-      let seen = await listItems(item)
+      const first = await listScreen(this.#locator, item)
+      let box = first?.box
+      let seen = first?.items ?? []
       read.push(...seen.map(({ text }) => text))
-      let why: string | undefined
-      for (let swipes = 0; ; swipes += 1) {
+      let why: string | undefined = first === null ? 'the list matched nothing' : undefined
+      for (let swipes = 0; why === undefined; swipes += 1) {
         if (swipes === LIST_SWIPES) {
           why = `the list did not end in ${LIST_SWIPES} swipes, ${read.length} items read`
           break
         }
-        await this.#locator.swipe('up', { distance: LIST_SHARE })
-        const next = await listItems(item)
-        if (sameItems(seen, next)) break
+        const distance = box === undefined ? LIST_SHARE : listSwipe(box, seen)
+        await this.#locator.swipe('up', { distance, duration: LIST_SWIPE_MS })
+        let screen = await listScreen(this.#locator, item)
+        // Its end, or its next page on the way: once more, a moment later
+        if (sameItems(seen, screen?.items ?? [])) {
+          await sleep(LIST_SETTLE_MS)
+          screen = await listScreen(this.#locator, item)
+          if (sameItems(seen, screen?.items ?? [])) break
+        }
+        box = screen?.box ?? box
+        const next = screen?.items ?? []
         const shared = sharedItems(seen, next)
         if (shared === 0) {
           why = `two screens in a row showed no item both, after ${read.length} items: the order cannot be told`

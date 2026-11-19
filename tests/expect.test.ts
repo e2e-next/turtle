@@ -1002,7 +1002,7 @@ const AG: [string, number][][] = [
   ],
 ]
 
-test('toHaveTexts reads a list to its end, a swipe of half its height at a time, what two screens show both counted once, and holds where the texts are those, in order; it logs what it read (stage 2)', async () => {
+test('toHaveTexts reads a list to its end, a slow swipe of a screen at a time, what two screens show both counted once, and holds where the texts are those, in order; it logs what it read (stage 2)', async () => {
   const { expect, list, name, logged, driver } = await scrolling(...AG)
 
   await expect(list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], { item: name })
@@ -1093,4 +1093,42 @@ test('toHaveTexts fails where it cannot read the list whole: no end in 30 swipes
   ]) {
     await assert.rejects(call, { name: 'TurtleError', code: 'USAGE' })
   }
+})
+
+test('toHaveTexts counts the items within the list as the screen shows it, not those a list lays out past it; it waits a moment where a swipe did not move the list, for a next page that loads, before it takes that for the end (stage 2)', async () => {
+  // Each screen has one more item below the list, which a RecyclerView lays out before it shows
+  const past = AG.map((screen, n): [string, number][] => [...screen, [`past ${n}`, 1400]])
+  const laid = await scrolling(...past)
+  await laid.expect(laid.list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], {
+    item: laid.name,
+  })
+
+  // The second page shows a moment after the swipe that reached the first one's end
+  const paged = await scrolling(AG[0]!)
+  let swiped = 0
+  paged.driver.onSwipe = () => {
+    swiped += 1
+    if (swiped !== 1) return
+    const tree = (items: [string, number][]) =>
+      screenOf(
+        node({
+          type: 'androidx.recyclerview.widget.RecyclerView',
+          identifier: 'com.example:id/list',
+          bounds: { x: 0, y: 0, width: 1080, height: 1000 },
+          children: items.map(([text, y]) =>
+            node({
+              identifier: 'com.example:id/name',
+              text,
+              bounds: { x: 40, y, width: 500, height: 40 },
+            }),
+          ),
+        }),
+      )
+    // Read once as it was, then with the next page in
+    paged.driver.show(tree(AG[0]!), tree(AG[1]!))
+  }
+  const started = performance.now()
+  await paged.expect(paged.list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F'], { item: paged.name })
+  // A moment for the page that came, and one at the end
+  assert.ok(performance.now() - started >= 2_000)
 })
