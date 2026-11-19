@@ -9,7 +9,7 @@ import { agentAct } from './ai/act.ts'
 import { type AiStep, inStep } from './ai/step.ts'
 import { type ParsedCase, readCase } from './case/load.ts'
 import type { SyncState } from './case/sync.ts'
-import type { TurtleMetadata } from './config.ts'
+import { FLAKY_RETRIES, type TurtleMetadata } from './config.ts'
 import {
   adb,
   type App,
@@ -35,7 +35,7 @@ import {
 } from './settings.ts'
 import { type CaseNet, type Net, openNet } from './net.ts'
 import type { PathInfo } from './report/path.ts'
-import type { RunInfo } from './run.ts'
+import { type RunInfo, STOP_AT_FAILURE } from './run.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -76,20 +76,37 @@ export type Declare = (
   body: CaseFunction,
 ) => void
 
+/** How a case whose md has the tag flaky is declared (stage 2): in a group of its own, Playwright's
+ *  describe with no title, which has its retries */
+export interface Flaky {
+  describe: ((body: () => void) => void) & { configure(options: { retries: number }): void }
+  retries: number
+}
+
 /** test.case on Playwright's test(): the md is read as Playwright collects the tests, and `fn` goes
- *  to Playwright as it is, since Playwright reads the fixtures a case takes off its parameters */
+ *  to Playwright as it is, since Playwright reads the fixtures a case takes off its parameters. A
+ *  flaky one runs again after it fails, as `flaky` says; no other does */
 export function declareCase(
   declare: Declare,
   dir: string | undefined,
   id: string,
   fn: CaseFunction,
+  flaky?: Flaky,
 ): void {
   const { title, tags } = readCase(dir, id)
   const details = {
     tag: (tags ?? []).map((tag) => `@${tag}`),
     annotation: { type: CASE, description: id },
   }
-  declare(title === null ? id : `${id} ${title}`, details, fn)
+  const name = title === null ? id : `${id} ${title}`
+  if (flaky === undefined || flaky.retries === 0 || !(tags ?? []).includes('flaky')) {
+    declare(name, details, fn)
+    return
+  }
+  flaky.describe(() => {
+    flaky.describe.configure({ retries: flaky.retries })
+    declare(name, details, fn)
+  })
 }
 
 /** The id test.case recorded on a test */
@@ -281,7 +298,10 @@ const playwright = mobilewright.extend<Fixtures>({
               // the title path starts with the ts, from the project's testDir
               ts: join(testInfo.project.testDir, testInfo.titlePath[0]!),
             })
-      const evidence = new CaseEvidence({ dir: join(runDir, id, project), id, project, md, all })
+      // A retry's evidence beside the first try's, which a failure leaves for triage (stage 2)
+      const retry = testInfo.retry === 0 ? [] : [`retry-${testInfo.retry}`]
+      const dir = join(runDir, id, project, ...retry)
+      const evidence = new CaseEvidence({ dir, id, project, md, all })
       recording = evidence
       await use(evidence)
       recording = undefined
@@ -451,7 +471,11 @@ const playwright = mobilewright.extend<Fixtures>({
 export const test = {
   /** The case whose md is `<id>.md` in the cases directory */
   case(id: string, fn: CaseFunction): void {
+    const retries = process.env[STOP_AT_FAILURE] ? 0 : Number(process.env[FLAKY_RETRIES] ?? 1)
     // Playwright's types have Mobilewright's screen and device, where a case gets the façade
-    declareCase(playwright as unknown as Declare, process.env.TURTLE_CASES_DIR, id, fn)
+    declareCase(playwright as unknown as Declare, process.env.TURTLE_CASES_DIR, id, fn, {
+      describe: playwright.describe as unknown as Flaky['describe'],
+      retries,
+    })
   },
 }

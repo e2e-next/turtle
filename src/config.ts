@@ -69,6 +69,9 @@ export interface TurtleConfig {
   /** What an App change touches, for turtle run --affected: a glob of the paths in the App's
    *  repository, as Node's path.matchesGlob reads one, to the tags of the cases it touches */
   affected?: Record<string, string[]>
+  /** How often a case whose md has the tag flaky runs again after it fails: 1 by default. No other
+   *  case runs again (stage 2) */
+  retries?: { flaky?: number }
 }
 
 /** turtle's own fields. JSON, since that is how Playwright hands metadata to its workers */
@@ -86,6 +89,9 @@ export interface TurtleMetadata {
   executor?: Required<ExecutorConfig> & { budget: { actions: number; timeoutMs: number } }
   affected?: Record<string, string[]>
 }
+
+/** How often test.case has a flaky case run again, as defineConfig sets it from retries.flaky */
+export const FLAKY_RETRIES = 'TURTLE_FLAKY_RETRIES'
 
 /** The defaults the spec's approval set (local-ai-core, pending 2) */
 const JUDGE_TIMEOUT = 120_000
@@ -178,6 +184,13 @@ function check(config: TurtleConfig): void {
   }
   if (net) checkNetDevices(net.devices)
   checkAffected(config.affected)
+  const flaky = config.retries?.flaky
+  if (flaky !== undefined && !(Number.isInteger(flaky) && flaky >= 0)) {
+    throw invalid(
+      `retries.flaky is a whole number, 0 or more, not ${JSON.stringify(flaky)}`,
+      'retries: { flaky: 1 } runs a case tagged flaky once more after it fails',
+    )
+  }
 }
 
 /** net.devices, where there is one: an object of device ids, each to an admin port's URL */
@@ -296,8 +309,10 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     }),
     ...(config.affected !== undefined && { affected: config.affected }),
   }
-  // test.case reads the md while Playwright collects the tests, before any fixture runs
+  // test.case reads the md while Playwright collects the tests, before any fixture runs, and gives
+  // a flaky one its retries then
   process.env.TURTLE_CASES_DIR = cases
+  process.env[FLAKY_RETRIES] = String(config.retries?.flaky ?? 1)
 
   const { timeouts = {} } = config
   const playwright = {

@@ -27,6 +27,10 @@ const CATEGORIES: Record<Category, string> = {
 /** What a case whose ts was translated from an older md is marked with (AC 11) */
 const BEHIND = 'ts 落后于 md'
 
+/** What a case that ran again after it failed is marked with (stage 2): passed then, or not */
+export const retried = ({ result, retries }: CaseEntry): string =>
+  retries === 0 ? '' : result === 'failed' ? `重试 ${retries} 次仍失败` : `重试 ${retries} 次后通过`
+
 /** The screen diff's lines a side: a step that went to another page changes most of a tree */
 const DIFF_LINES = 20
 
@@ -73,16 +77,18 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
     const file = join(dir, 'path.md')
     return existsSync(join(runDir, file)) ? `[path.md](${file.split(sep).join('/')})` : ''
   }
-  const row = ({ id, title, project, result, status, durationMs, tsBehindMd, dir }: CaseEntry) =>
-    [
+  const row = (entry: CaseEntry) => {
+    const { id, title, project, result, status, durationMs, tsBehindMd, dir } = entry
+    return [
       id,
       cell(title ?? ''),
       project,
       `${RESULTS[result]}${status === 'timedOut' ? '（超时）' : ''}`,
       seconds(durationMs),
-      tsBehindMd ? BEHIND : '',
+      [tsBehindMd ? BEHIND : '', retried(entry)].filter((mark) => mark !== '').join('，'),
       path(dir),
     ].join(' | ')
+  }
   return [
     '# turtle run',
     '',

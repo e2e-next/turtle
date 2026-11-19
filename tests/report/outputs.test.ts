@@ -18,6 +18,7 @@ const passed = (id: string, title: string | null): CaseEntry => ({
   interrupts: 0,
   sync: 'synced',
   tsBehindMd: false,
+  retries: 0,
   failure: null,
   dir: `${id}/android-emu`,
 })
@@ -102,6 +103,22 @@ test("pr-comment.md: a | in a sentence stays in its cell; a timeout says so; a c
     /\| DEMO-002（android-emu） \| 合成用例二 \| 失败（超时） \| 第 2 步：选 "A\\\|B" 里的 A \| \[trace\.md\]\(trace\.md#demo-002-合成用例二\) \|/,
   )
   assert.match(comment, /\| DEMO-002（android-phone） .*\(trace\.md#demo-002-合成用例二-1\) \|/)
+})
+
+test('a case that ran again says so: pr-comment.md by its result, junit.xml in its system-out; one that failed still, so does it (stage 2)', () => {
+  const again = { ...passed('DEMO-001', '合成用例一'), retries: 1 }
+  const still = { ...failed('DEMO-002', '合成用例二', 2), retries: 2 }
+
+  const comment = prComment(record([again, still]))
+  assert.match(comment, /\| DEMO-001 \| 合成用例一 \| 通过（重试 1 次） \|/)
+  assert.match(comment, /\| DEMO-002 \| 合成用例二 \| 失败（重试 2 次） \|/)
+
+  const xml = junitXml(record([again, still]))
+  assert.match(
+    xml,
+    /<testcase [^>]*name="DEMO-001 合成用例一"[^>]*>\n {6}<system-out>重试 1 次后通过<\/system-out>\n {4}<\/testcase>/,
+  )
+  assert.match(xml, /<\/failure>\n {6}<system-out>重试 2 次仍失败<\/system-out>\n {4}<\/testcase>/)
 })
 
 test('junit.xml: a testsuite a project, a testcase a case; a failure is its step in the md sentence, what the md expects, and the error; a case that did not run is skipped', () => {

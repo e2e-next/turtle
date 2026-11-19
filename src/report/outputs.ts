@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CaseEntry, RunRecord } from './reporter.ts'
-import { cell, RESULTS, seconds } from './trace.ts'
+import { cell, RESULTS, retried, seconds } from './trace.ts'
 
 /** The results the totals name: passed and failed always, the others where there are some */
 function totalsSaid({ totals }: RunRecord): string {
@@ -44,10 +44,14 @@ export function prComment(run: RunRecord): string {
         : failure.step === null
           ? '不在任何一步里'
           : `第 ${failure.step} 步：${failure.action ?? ''}`
+    const marks = [
+      status === 'timedOut' ? '超时' : '',
+      entry.retries === 0 ? '' : `重试 ${entry.retries} 次`,
+    ].filter((mark) => mark !== '')
     return [
       projects ? `${id}（${project}）` : id,
       title ?? '',
-      `${RESULTS[result]}${status === 'timedOut' ? '（超时）' : ''}`,
+      `${RESULTS[result]}${marks.length === 0 ? '' : `（${marks.join('，')}）`}`,
       where,
       failure === null ? '' : link(entry),
     ]
@@ -81,12 +85,17 @@ const attribute = (text: string) =>
 
 const xmlSeconds = (ms: number) => (ms / 1000).toFixed(3)
 
-/** A case's testcase: what failed is its step, in the md's sentence, and the error */
-function testcase({ id, title, project, file, durationMs, result, failure }: CaseEntry): string {
+/** A case's testcase: what failed is its step, in the md's sentence, and the error. One that ran
+ *  again says so in its system-out (stage 2) */
+function testcase(entry: CaseEntry): string {
+  const { id, title, project, file, durationMs, result, failure } = entry
   const name = title === null ? id : `${id} ${title}`
   const open = `    <testcase classname="${attribute(project)}" name="${attribute(name)}" file="${attribute(file)}" time="${xmlSeconds(durationMs)}"`
+  const out = retried(entry) === '' ? [] : [`      <system-out>${xml(retried(entry))}</system-out>`]
   if (result === 'skipped') return `${open}>\n      <skipped/>\n    </testcase>`
-  if (failure === null) return `${open}/>`
+  if (failure === null) {
+    return out.length === 0 ? `${open}/>` : [`${open}>`, ...out, '    </testcase>'].join('\n')
+  }
   const step =
     failure.step === null ? '不在任何一步里' : `第 ${failure.step} 步：${failure.action ?? ''}`
   const error = failure.code === null ? failure.message : `${failure.code}: ${failure.message}`
@@ -100,6 +109,7 @@ function testcase({ id, title, project, file, durationMs, result, failure }: Cas
   return [
     `${open}>`,
     `      <failure message="${attribute(message)}" type="${attribute(type)}">${xml(body)}</failure>`,
+    ...out,
     '    </testcase>',
   ].join('\n')
 }

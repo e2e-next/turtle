@@ -1187,6 +1187,7 @@ function runDirectory(
     interrupts: 0,
     sync: 'synced',
     tsBehindMd: false,
+    retries: 0,
     failure,
     dir,
   }

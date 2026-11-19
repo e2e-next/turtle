@@ -90,6 +90,32 @@ test('an md without a title or tags gives the id alone, and no tags', () => {
   ])
 })
 
+test("a case whose md has the tag flaky is declared in a group of its own, with retries.flaky's retries; any other, or one with no retries, as ever (stage 2)", () => {
+  const calls: string[] = []
+  const describe = Object.assign(
+    (body: () => void) => {
+      calls.push('describe')
+      body()
+    },
+    { configure: ({ retries }: { retries: number }) => void calls.push(`retries ${retries}`) },
+  )
+  const record = (title: string) => void calls.push(`test ${title}`)
+  const flaky = MD.replace('tags: [demo, p0]', 'tags: [demo, flaky]')
+  const dir = dirWith({ 'DEMO-001.md': flaky, 'DEMO-002.md': MD.replace('DEMO-001', 'DEMO-002') })
+
+  declareCase(record, dir, 'DEMO-001', async () => {}, { describe, retries: 2 })
+  declareCase(record, dir, 'DEMO-002', async () => {}, { describe, retries: 2 })
+  declareCase(record, dir, 'DEMO-001', async () => {}, { describe, retries: 0 })
+
+  assert.deepEqual(calls, [
+    'describe',
+    'retries 2',
+    'test DEMO-001 合成用例',
+    'test DEMO-002 合成用例',
+    'test DEMO-001 合成用例',
+  ])
+})
+
 test('a case without its md is CASE_NOT_FOUND as Playwright collects, and nothing is declared', () => {
   const dir = dirWith({ 'DEMO-001.md': MD })
   const declared: unknown[][] = []

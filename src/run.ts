@@ -9,7 +9,6 @@ import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { RUN_DEVICES } from './net-setup.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
 import { version } from './version.ts'
@@ -46,6 +45,13 @@ export interface RunInfo {
 export interface Selection {
   affected: { tags: string[]; unmatched: string[] }
 }
+
+/** The devices turtle run found for the run, as a JSON array of their ids, which the run's setup
+ *  readies the tunnels of (stage 2) */
+export const RUN_DEVICES = 'TURTLE_DEVICES'
+
+/** --stop-at-failure, for test.case: a flaky case does not run again then (stage 2) */
+export const STOP_AT_FAILURE = 'TURTLE_STOP_AT_FAILURE'
 
 const EVIDENCE = ['all', 'failures']
 
@@ -391,6 +397,8 @@ export async function run(
     ),
   }
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
+  // Playwright's --retries=0 is the project's: a flaky case's own group would run it again
+  if (options['stop-at-failure']) env[STOP_AT_FAILURE] = '1'
   if (selection !== null) env.TURTLE_SELECTION = JSON.stringify(selection)
 
   const exitCode = launch(args, env, json)

@@ -54,10 +54,13 @@ export interface CaseEntry {
   sync: SyncState | null
   /** sync is stale: the ts that ran was translated from an md that has changed since (AC 11) */
   tsBehindMd: boolean
+  /** How often it ran again after it failed: a case whose md has the tag flaky does (stage 2). Its
+   *  entry is of the last try */
+  retries: number
   /** Its first failure, with the md's sentence of the step and what the md expects of it, and
    *  what triage makes of it */
   failure: (CaseFailure & { action: string | null; expect: string | null; triage: Triage }) | null
-  /** Its evidence, from the run's directory */
+  /** Its evidence, from the run's directory: the last try's, retry-k/ beside the first's */
   dir: string
 }
 
@@ -142,9 +145,14 @@ function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
 
 /** A case on the console: a line, then a line for each step it ran, with its error under the step
  *  it failed in */
-function caseLines({ id, title, project, durationMs, steps, failure, tsBehindMd }: CaseEntry) {
+function caseLines(
+  { id, title, project, durationMs, steps, failure, tsBehindMd, retries }: CaseEntry,
+  again: boolean,
+) {
   const head = [title === null ? id : `${id} ${title}`, project, seconds(durationMs)]
   if (tsBehindMd) head.push('ts behind its md')
+  if (retries > 0) head.push(`retry ${retries}`)
+  if (again) head.push('runs again')
   const lines = [head.join('  ')]
   const error = () => {
     const said = failure?.code ? `${failure.code}: ${failure.message}` : (failure?.message ?? '')
@@ -231,7 +239,9 @@ export default class TurtleReporter implements Reporter {
         : [],
     )
     if (device.length > 0) this.#devices[entry.project] ??= Object.fromEntries(device)
-    this.#out.write(text(caseLines(entry)))
+    // A flaky case that failed and has a retry left runs again, which the console says
+    const again = entry.failure !== null && result.retry < test.retries
+    this.#out.write(text(caseLines(entry, again)))
   }
 
   onError(error: TestError): void {
@@ -319,7 +329,8 @@ export default class TurtleReporter implements Reporter {
     const declared = test.annotations.find(({ type }) => type === CASE)?.description
     const id = declared ?? test.title
     const project = test.parent.project()?.name ?? ''
-    const dir = join(id, project)
+    const retries = result?.retry ?? 0
+    const dir = join(id, project, ...(retries === 0 ? [] : [`retry-${retries}`]))
     const record =
       this.#runDir === undefined
         ? undefined
@@ -348,6 +359,7 @@ export default class TurtleReporter implements Reporter {
       interrupts: steps.reduce((n, { interrupts }) => n + interrupts.length, 0),
       sync,
       tsBehindMd: sync === 'stale',
+      retries,
       failure:
         result === undefined || status === 'passed' || status === 'skipped'
           ? null

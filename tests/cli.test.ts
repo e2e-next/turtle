@@ -242,6 +242,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       interrupts: 0,
       sync: 'stale',
       tsBehindMd: true,
+      retries: 0,
       failure:
         how === 'passed'
           ? null
@@ -267,6 +268,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       status: 'passed',
       sync: 'synced',
       tsBehindMd: false,
+      retries: 0,
       failure: null,
       dir: 'DEMO-001/android-emu',
     }

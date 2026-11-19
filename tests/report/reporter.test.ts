@@ -301,6 +301,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
         interrupts: 1,
         sync: 'synced',
         tsBehindMd: false,
+        retries: 0,
         failure: null,
         dir: join('DEMO-001', 'android-emu'),
       },
@@ -317,6 +318,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
         interrupts: 0,
         sync: 'stale',
         tsBehindMd: true,
+        retries: 0,
         failure: {
           step: 2,
           action: '点 "Alpha" 这一行',
@@ -453,6 +455,7 @@ test('a case that left no case.json, as one that fails before turtle has its evi
     interrupts: 0,
     sync: null,
     tsBehindMd: false,
+    retries: 0,
     failure: {
       step: null,
       action: null,
@@ -802,6 +805,64 @@ test("the run's setup that finds no tunnel is exit code 4: Playwright hands its 
   } finally {
     delete process.env.TURTLE_SETUP_FAILURE
   }
+})
+
+test('a flaky case that passes when it runs again: the console says it runs again, then which retry passed; run.json has the last try, its evidence in retry-1/, and how often it ran again; trace.md marks it; the run passes (stage 2)', async () => {
+  const { root, runDir } = project()
+  // The first try's evidence, which failed, and the second's, beside it
+  caseJson(runDir, {
+    id: 'DEMO-001',
+    result: 'failed',
+    steps: [step(1, '点底部导航的 "Home"', { ok: false })],
+    failure: { step: 1, code: 'ASSERTION_FAILED', message: 'got "Away" after 5000 ms' },
+  })
+  const second = join(runDir, 'DEMO-001', 'android-emu', 'retry-1')
+  mkdirSync(second, { recursive: true })
+  const passedRecord: CaseRecord = {
+    id: 'DEMO-001',
+    title: null,
+    tags: [],
+    status: null,
+    lock: {},
+    project: 'android-emu',
+    durationMs: 0,
+    result: 'passed',
+    steps: [step(1, '点底部导航的 "Home"'), step(2, '点 "Alpha" 这一行')],
+  }
+  writeFileSync(join(second, 'case.json'), JSON.stringify(passedRecord))
+  let out = ''
+  const reporter = new TurtleReporter({
+    runDir,
+    out: new Writable({
+      write(chunk, _encoding, callback) {
+        out += String(chunk)
+        callback()
+      },
+    }),
+    err: new Writable({ write: (_chunk, _encoding, callback) => callback() }),
+  })
+  const flaky = { ...declared('DEMO-001'), retries: 1 } as TestCase
+  reporter.onBegin(fullConfig(root), { allTests: () => [flaky] } as unknown as Suite)
+
+  reporter.onTestEnd(flaky, outcome('failed', { retry: 0 }))
+  reporter.onTestEnd(flaky, outcome('passed', { retry: 1 }))
+  await reporter.onEnd({ status: 'passed', startTime: START, duration: 84_210 })
+
+  const lines = out.split('\n')
+  assert.match(lines[0]!, /^DEMO-001 合成用例一 {2}android-emu {2}20\.0 s {2}runs again$/)
+  assert.match(out, /^DEMO-001 合成用例一 {2}android-emu {2}20\.0 s {2}retry 1$/m)
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord
+  const [entry] = run.cases
+  assert.deepEqual(
+    [entry?.result, entry?.retries, entry?.dir],
+    ['passed', 1, join('DEMO-001', 'android-emu', 'retry-1')],
+  )
+  assert.equal(entry?.steps.length, 2)
+  assert.equal(run.exitCode, 0)
+  assert.match(
+    readFileSync(join(runDir, 'trace.md'), 'utf8'),
+    /\| 通过 \| 20\.0 s \| 重试 1 次后通过 \|/,
+  )
 })
 
 test('outside turtle run, with no run directory, the console alone', async () => {

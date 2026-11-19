@@ -266,6 +266,14 @@ test('--project goes to Playwright as it is, and --stop-at-failure stops at the 
   assert.deepEqual(args, [...config, '--project', 'android-emu', '-x', '--retries=0'])
 })
 
+test("--stop-at-failure runs no flaky case again: Playwright's --retries is the project's, so test.case is told on its own (stage 2)", async () => {
+  assert.equal(
+    (await launchOf({ all: true, 'stop-at-failure': true })).env.TURTLE_STOP_AT_FAILURE,
+    '1',
+  )
+  assert.equal((await launchOf({ all: true })).env.TURTLE_STOP_AT_FAILURE, undefined)
+})
+
 test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, the devices it found, and the last step', async () => {
   const { env } = await launchOf({ all: true })
 
@@ -524,6 +532,7 @@ const entry = (id: string, more: Partial<CaseEntry> = {}): CaseEntry => ({
   interrupts: 0,
   sync: 'synced',
   tsBehindMd: false,
+  retries: 0,
   failure: null,
   dir: `${id}/android-emu`,
   ...more,

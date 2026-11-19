@@ -256,6 +256,23 @@ test("net.devices maps a device's id to its own tunnel, each admin port's URL as
   }
 })
 
+test('retries.flaky is how often a flaky case runs again, 1 by default, which test.case reads as Playwright collects; a number not whole or below 0 is CONFIG_INVALID (stage 2)', () => {
+  defineConfig({ projects: [PROJECT] })
+  assert.equal(process.env.TURTLE_FLAKY_RETRIES, '1')
+  defineConfig({ projects: [PROJECT], retries: { flaky: 3 } })
+  assert.equal(process.env.TURTLE_FLAKY_RETRIES, '3')
+  defineConfig({ projects: [PROJECT], retries: { flaky: 0 } })
+  assert.equal(process.env.TURTLE_FLAKY_RETRIES, '0')
+
+  for (const flaky of [-1, 1.5, '2', null]) {
+    assert.throws(
+      () => defineConfig({ projects: [PROJECT], retries: { flaky } } as unknown as TurtleConfig),
+      { name: 'TurtleError', code: 'CONFIG_INVALID', message: /^retries\.flaky is a whole number/ },
+      JSON.stringify(flaky),
+    )
+  }
+})
+
 test('affected maps each glob to a tag at least: any other is CONFIG_INVALID, which names the glob and says how to write one', () => {
   for (const affected of [
     [],
