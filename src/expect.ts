@@ -128,9 +128,10 @@ export interface RequestAssertions {
    *  or one with a word such as cookie or secret anywhere in its name, or such as token or auth
    *  where it ends, x-auth-token but not x-auth-user (redact.ts) */
   toHaveHeader(name: string, value: string | RegExp, opts?: MatcherOptions): Promise<void>
-  /** Query parameters with these values, compared as text; the rest of the query is free */
+  /** Query parameters with these values, compared as text; the rest of the query is free. null is
+   *  a parameter that is not there at all: { cursor: null } (stage 2) */
   toHaveQuery(
-    query: Record<string, string | number | boolean>,
+    query: Record<string, string | number | boolean | null>,
     opts?: MatcherOptions,
   ): Promise<void>
 }
@@ -904,10 +905,18 @@ class RequestMatchers implements RequestAssertions {
     })
   }
 
-  toHaveQuery(query: Record<string, string | number | boolean>, opts?: MatcherOptions) {
+  toHaveQuery(query: Record<string, string | number | boolean | null>, opts?: MatcherOptions) {
     return this.#expect(opts, 'toHaveQuery', [query], literal(query), ({ request }) => {
       const actual = JSON.stringify(request.query)
-      return { pass: hasQuery(request.query, query), actual, shown: escapeInvisible(actual) }
+      // A parameter that should not be there, said by name where it is (stage 2)
+      const there = Object.entries(query)
+        .filter(([name, value]) => value === null && Object.hasOwn(request.query, name))
+        .map(([name]) => name)
+      const shown =
+        there.length === 0
+          ? escapeInvisible(actual)
+          : `${escapeInvisible(actual)}, with ${there.join(' and ')}, which should not be there`
+      return { pass: hasQuery(request.query, query), actual, shown }
     })
   }
 

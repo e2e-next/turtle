@@ -61,8 +61,9 @@ export interface RequestFilter {
   since?: number
   /** Fields of the JSON body, at any depth, compared as toHaveJson compares them */
   body?: Record<string, unknown>
-  /** Query parameters with these values; the rest of the query is free */
-  query?: Record<string, string | number | boolean>
+  /** Query parameters with these values; the rest of the query is free. null is a parameter that
+   *  is not there at all (stage 2) */
+  query?: Record<string, string | number | boolean | null>
 }
 
 export interface WaitOptions {
@@ -369,7 +370,9 @@ export function matchesPartly(expected: unknown, actual: unknown): boolean {
 
 /** Whether a query has these parameters, a value as text, which is how the log keeps them */
 export const hasQuery = (query: Record<string, string>, wanted: RequestFilter['query'] = {}) =>
-  Object.entries(wanted).every(([name, value]) => query[name] === String(value))
+  Object.entries(wanted).every(([name, value]) =>
+    value === null ? !Object.hasOwn(query, name) : query[name] === String(value),
+  )
 
 const usage = (message: string) => new TurtleError('USAGE', message)
 

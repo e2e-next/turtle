@@ -968,6 +968,31 @@ test('toHaveQuery: query parameters with these values, the rest free', async () 
   await net.restore()
 })
 
+test('null in a query is a parameter that is not there at all: toHaveQuery holds on a request without it, fails on one with it, saying so, and .not as ever; requests({ query }) counts those without it (stage 2)', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('GET', '/list_two?tab=all')
+  const first = net.request(LIKES)
+  await expect(first).toHaveQuery({ tab: 'all', cursor: null })
+  await expect(first).not.toHaveQuery({ tab: null })
+  await send('GET', '/list_two?tab=all&cursor=')
+  const second = net.request(LIKES)
+
+  // An empty cursor is a cursor: it is there
+  await assert.rejects(expect(second).toHaveQuery({ cursor: null }), (error: unknown) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.match(
+      error.message,
+      /toHaveQuery\(\{ cursor: null \}\): got \{"tab":"all","cursor":""\}, with cursor, which should not be there after \d+ ms$/,
+    )
+    return true
+  })
+  await expect(second).not.toHaveQuery({ cursor: null })
+  await expect(net.requests({ key: LIKES, query: { cursor: null } })).toHaveLength(1)
+  await expect(net.requests({ key: LIKES, query: { tab: 'all' } })).toHaveLength(2)
+  await net.restore()
+})
+
 test('toHaveLength and toHaveCount: how many requests match, since the step began', async () => {
   const net = await seeded()
   const { expect } = matchers()
