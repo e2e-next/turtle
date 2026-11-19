@@ -10,7 +10,7 @@ import { type Adb, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { type Health, tunnelHealth } from './net.ts'
+import { type Health, tunnelFor, tunnelHealth } from './net.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -71,13 +71,16 @@ export async function device(
       hint: "net: { adminUrl: 'http://127.0.0.1:8000' } names tunnel's admin port",
     })
   }
-  const health = await tunnelHealth(net.adminUrl)
   const hint = 'mobilecli devices lists the devices it sees'
   const listed = await listDevices('android', driver?.()).catch((error) => {
     const said = `mobilecli cannot list the devices: ${(error as Error).message}`
     throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
   })
-  const serial = await serialOf(adb, deviceOf(listed, project).id)
+  const { id } = deviceOf(listed, project)
+  // The device's own tunnel, where net.devices gives it one (stage 2)
+  const adminUrl = tunnelFor(net, id)
+  const health = await tunnelHealth(adminUrl)
+  const serial = await serialOf(adb, id)
   const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
 
   // tunnel's already where doctor would say so: its port, at 10.0.2.2 or this machine's address
@@ -90,7 +93,7 @@ export async function device(
   if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
 
   // adb pushes a file, which lives no longer than the push
-  const pem = Buffer.from(await (await fetch(`${net.adminUrl}/ca.pem`)).arrayBuffer())
+  const pem = Buffer.from(await (await fetch(`${adminUrl}/ca.pem`)).arrayBuffer())
   const dir = mkdtempSync(join(tmpdir(), 'turtle-ca-'))
   try {
     writeFileSync(join(dir, 'tunnel-ca.pem'), pem)

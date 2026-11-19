@@ -14,7 +14,7 @@ import { setLogSink, startTunnel } from 'tunnel-use'
 import { defineConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
-import { type CaseNet, openNet, prepareTunnel, restoreRules } from '../src/net.ts'
+import { type CaseNet, openNet, prepareTunnel, restoreRules, tunnelFor } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 
 setLogSink(() => {})
@@ -85,7 +85,11 @@ async function rules(): Promise<Record<string, Record<string, unknown>>> {
 /** A case's net on the tunnel, in a project with these files, its scenario applied when it has one */
 async function caseNet(files: Record<string, string> = {}, network: string | null = null) {
   const root = project(files)
-  const net = await openNet({ adminUrl }, network, { id: 'DEMO-001', root })
+  const net = await openNet({ adminUrl }, network, {
+    id: 'DEMO-001',
+    root,
+    device: 'Pixel_8_API_35',
+  })
   assert.ok(net)
   return net
 }
@@ -265,9 +269,16 @@ test('a case on top of a rule set by the session leaves it as the session set it
 })
 
 test('openNet: without a tunnel or a scenario there is no net; a scenario without a tunnel is CONFIG_INVALID', async () => {
-  assert.equal(await openNet(false, null, { id: 'DEMO-001', root: project() }), undefined)
+  assert.equal(
+    await openNet(false, null, { id: 'DEMO-001', root: project(), device: 'Pixel_8_API_35' }),
+    undefined,
+  )
   await assert.rejects(
-    openNet(false, 'scenarios/list-two.json', { id: 'DEMO-001', root: project() }),
+    openNet(false, 'scenarios/list-two.json', {
+      id: 'DEMO-001',
+      root: project(),
+      device: 'Pixel_8_API_35',
+    }),
     (error: unknown) =>
       failsWith('CONFIG_INVALID')(error) &&
       /DEMO-001\.md/.test(String(error)) &&
@@ -284,7 +295,11 @@ test('a tunnel that does not answer is TUNNEL_UNREACHABLE, naming where turtle l
   const nowhere = await closedUrl()
 
   await assert.rejects(
-    openNet({ adminUrl: nowhere }, null, { id: 'DEMO-001', root: project() }),
+    openNet({ adminUrl: nowhere }, null, {
+      id: 'DEMO-001',
+      root: project(),
+      device: 'Pixel_8_API_35',
+    }),
     failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }),
   )
   await assert.rejects(prepareTunnel({ adminUrl: nowhere }), failsWith('TUNNEL_UNREACHABLE'))
@@ -329,7 +344,7 @@ test('a 404 is nothing only for a seq gone from the log and a rule deleted alrea
   const url = `${adminUrl}/__admin__`
 
   await assert.rejects(
-    openNet({ adminUrl: url }, null, { id: 'DEMO-001', root: project() }),
+    openNet({ adminUrl: url }, null, { id: 'DEMO-001', root: project(), device: 'Pixel_8_API_35' }),
     notTunnelAt(url),
   )
   const net = await caseNet()
@@ -378,6 +393,63 @@ test("the run's setup sets replay and the session turtle.config.ts names, and wi
     setup({ metadata: { turtle: { net: { adminUrl: await closedUrl() } } } }),
     failsWith('TUNNEL_UNREACHABLE'),
   )
+})
+
+test('tunnelFor: a device net.devices names goes through its own tunnel, any other through adminUrl', () => {
+  const net = { adminUrl, devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' } }
+
+  assert.equal(tunnelFor(net, 'Pixel_8_API_35_2'), 'http://127.0.0.1:8002')
+  assert.equal(tunnelFor(net, 'Pixel_8_API_35'), adminUrl)
+  assert.equal(tunnelFor({ adminUrl }, 'Pixel_8_API_35_2'), adminUrl)
+})
+
+test("a case's net is on its device's tunnel: the scenario's rules and the reset go there, and the other tunnel is left as it was", async () => {
+  const second = await startTunnel({ proxyHost: '127.0.0.1' })
+  after(() => second.stop())
+  const net = { adminUrl, devices: { Pixel_8_API_35_2: second.adminUrl } }
+  const scenario = { mocks: [{ key: LIKES, mode: 'json', json_response: { tabs: [] } }] }
+  const root = project({ 'scenarios/seed.json': json(scenario) })
+
+  const own = await openNet(net, 'scenarios/seed.json', {
+    id: 'DEMO-001',
+    root,
+    device: 'Pixel_8_API_35_2',
+  })
+
+  assert.equal(own?.adminUrl, second.adminUrl)
+  assert.deepEqual(
+    (await second.listRules()).map(({ key }) => key),
+    [LIKES],
+  )
+  assert.deepEqual(await rules(), {})
+  await own?.restore()
+  assert.deepEqual(await second.listRules(), [])
+})
+
+test("the run's setup sets replay and the session on every tunnel turtle.config.ts names, and one that does not answer is TUNNEL_UNREACHABLE", async () => {
+  const second = await startTunnel({ proxyHost: '127.0.0.1' })
+  after(() => second.stop())
+  await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
+  await second.setConfig({ default_mode: 'passthrough', session: 'default' })
+
+  await setup({
+    metadata: {
+      turtle: {
+        net: { adminUrl, session: 'recorded', devices: { Pixel_8_API_35_2: second.adminUrl } },
+      },
+    },
+  })
+
+  for (const each of [tunnel, second]) {
+    const { default_mode, session } = await each.getConfig()
+    assert.deepEqual([default_mode, session], ['replay', 'recorded'])
+  }
+  const nowhere = await closedUrl()
+  await assert.rejects(
+    setup({ metadata: { turtle: { net: { adminUrl, devices: { Pixel_8_API_35_2: nowhere } } } } }),
+    failsWith('TUNNEL_UNREACHABLE', { adminUrl: nowhere }),
+  )
+  await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
 })
 
 test('requests() counts what a wildcard key matches, from the start of the step', async () => {
@@ -478,7 +550,11 @@ test("redaction() keeps tunnel's answer to GET /config, not a failure to get one
   await new Promise((resolve) => server.once('listening', resolve))
   after(() => server.close())
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const net = await openNet({ adminUrl: url }, null, { id: 'DEMO-001', root: project() })
+  const net = await openNet({ adminUrl: url }, null, {
+    id: 'DEMO-001',
+    root: project(),
+    device: 'Pixel_8_API_35',
+  })
 
   await assert.rejects(net!.redaction(), failsWith('TUNNEL_UNREACHABLE'))
   const redact = await net!.redaction()

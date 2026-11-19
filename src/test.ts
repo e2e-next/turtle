@@ -316,13 +316,17 @@ const playwright = mobilewright.extend<Fixtures>({
     { auto: true },
   ],
   net: [
-    async ({ evidence }, use, testInfo) => {
+    async ({ device, evidence }, use, testInfo) => {
       const id = caseIdOf(testInfo.annotations)
       const { network } = readCase(process.env.TURTLE_CASES_DIR, id)
       // network: is relative to turtle.config.ts
       const root = dirname(testInfo.config.configFile!)
       const { net: config } = testInfo.config.metadata.turtle
-      const net = await outsideSteps(evidence, () => openNet(config, network, { id, root }))
+      // On the tunnel of the device the pool gave this case: each has its own (stage 2)
+      const on = wrap({ device }).device.info().id
+      const net = await outsideSteps(evidence, () =>
+        openNet(config, network, { id, root, device: on }),
+      )
       await use(net)
       // After a failure too: Playwright tears the fixtures down whatever the case did
       await outsideSteps(evidence, async () => net?.restore())

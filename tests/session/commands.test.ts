@@ -660,6 +660,33 @@ test("session open --case applies the scenario of the case's md before the App s
   await tunnel.deleteRule(MINE)
 })
 
+test("a session is on its device's own tunnel, where net.devices gives it one: the scenario goes there, the session keeps it for its network matchers, and close puts its rules back there; the other tunnel is left as it was (stage 2)", async () => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  after(() => own.stop())
+  const net = { adminUrl: tunnel.adminUrl, devices: { Pixel_8_API_35: own.adminUrl } }
+  const cwd = project(net)
+  write(cwd, LIKES_SCENARIO)
+  const on = phone()
+
+  const { code, data } = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
+
+  assert.equal(code, 0)
+  assert.deepEqual(
+    (await own.listRules()).map(({ key }) => key),
+    [LIKES],
+  )
+  assert.deepEqual(await tunnel.listRules(), [])
+  assert.equal(sessionFile(cwd, data.sessionId).network?.adminUrl, own.adminUrl)
+  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  assert.deepEqual(await own.listRules(), [])
+
+  // Without a scenario, the session still reads its device's tunnel
+  write(cwd, { 'cases/DEMO-001.md': md('DEMO-001') })
+  const plain = await json(cwd, on, 'session', 'open', '--case', 'DEMO-001')
+  assert.equal(sessionFile(cwd, plain.data.sessionId).network?.adminUrl, own.adminUrl)
+  await json(cwd, on, 'session', 'close')
+})
+
 test('session open --case says what it applied; session close says it put it back', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
   write(cwd, LIKES_SCENARIO)

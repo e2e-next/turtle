@@ -21,7 +21,15 @@ export interface ProjectConfig {
   locale?: string
 }
 
-export type NetConfig = { adminUrl: string; session?: string } | false
+export type NetConfig =
+  | {
+      adminUrl: string
+      session?: string
+      /** The tunnel of each device that has one of its own, by mobilecli's id of the device: an
+       *  emulator's AVD name, a phone's serial. A device not here goes through adminUrl's */
+      devices?: Record<string, string>
+    }
+  | false
 
 /** Who judges expect.ai (A§4.5): a headless command, `claude -p` or `codex exec`, run by the
  *  command backend (src/ai/command.ts). file and api are names kept for later versions */
@@ -168,7 +176,24 @@ function check(config: TurtleConfig): void {
   if (net !== undefined && net !== false && typeof net?.adminUrl !== 'string') {
     throw invalid('net is { adminUrl, session? } or false')
   }
+  if (net) checkNetDevices(net.devices)
   checkAffected(config.affected)
+}
+
+/** net.devices, where there is one: an object of device ids, each to an admin port's URL */
+function checkNetDevices(devices: unknown): void {
+  if (devices === undefined) return
+  const hint =
+    "net.devices: { 'Pixel_8_API_35_2': 'http://127.0.0.1:8002' }: mobilecli's id of a device, " +
+    'as turtle doctor prints it, to the admin port of its own tunnel'
+  if (typeof devices !== 'object' || devices === null || Array.isArray(devices)) {
+    throw invalid(`net.devices is an object of devices, not ${JSON.stringify(devices)}`, hint)
+  }
+  for (const [id, url] of Object.entries(devices)) {
+    if (id === '' || typeof url !== 'string' || url === '') {
+      throw invalid(`net.devices: '${id}' maps to ${JSON.stringify(url)}, not to a tunnel`, hint)
+    }
+  }
 }
 
 /** The affected map, where there is one: an object of globs, each to a tag at least */
@@ -214,9 +239,21 @@ function positive(field: string, name: string, value: unknown): void {
 }
 
 /** The admin port's URL as turtle adds each path to it: tunnel's README writes it with /__admin__,
- *  which turtle adds itself, and a / at its end would make each path start with two */
+ *  which turtle adds itself, and a / at its end would make each path start with two. A device's
+ *  own tunnel's as well */
 function adminPort(net: NetConfig): NetConfig {
-  return net && { ...net, adminUrl: net.adminUrl.replace(/(?:\/__admin__)?\/*$/, '') }
+  const port = (url: string) => url.replace(/(?:\/__admin__)?\/*$/, '')
+  return (
+    net && {
+      ...net,
+      adminUrl: port(net.adminUrl),
+      ...(net.devices !== undefined && {
+        devices: Object.fromEntries(
+          Object.entries(net.devices).map(([id, url]) => [id, port(url)]),
+        ),
+      }),
+    }
+  )
 }
 
 export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {

@@ -36,6 +36,9 @@ export interface CaseEntry {
   /** The md's */
   title: string | null
   project: string
+  /** The device it ran on, by mobilecli's id, as Mobilewright's fixture annotates the test: null
+   *  for one that got none (stage 2) */
+  device: string | null
   /** Its ts, from the directory of turtle.config.ts */
   file: string
   result: CaseResult
@@ -326,6 +329,7 @@ export default class TurtleReporter implements Reporter {
       id,
       title: test.title.startsWith(`${id} `) ? test.title.slice(id.length + 1) : null,
       project,
+      device: result?.annotations.find(({ type }) => type === 'device.id')?.description ?? null,
       file: relative(this.#root, fileOf(test, this.#config.rootDir)),
       // A case an expect.ai held in passed by AI, as its case.json says
       result:

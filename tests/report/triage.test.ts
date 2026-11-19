@@ -1177,6 +1177,7 @@ function runDirectory(
     id: 'DEMO-002',
     title: '合成用例二',
     project: 'android-emu',
+    device: 'Pixel_8_API_35',
     file: 'tests/DEMO-002.test.ts',
     result: 'failed',
     status: 'failed',

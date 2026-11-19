@@ -259,6 +259,18 @@ export async function tunnelSessions(adminUrl: string): Promise<Record<string, n
   return (await call<{ sessions: Record<string, number> }>(adminUrl, 'GET', '/sessions')).sessions
 }
 
+/** The admin port of the tunnel a device's requests go through: its own in net.devices, else
+ *  adminUrl's. The one place the table is read: a case's net, a session's, the run's setup and
+ *  doctor go by it (stage 2) */
+export function tunnelFor(net: Exclude<NetConfig, false>, device: string): string {
+  return net.devices?.[device] ?? net.adminUrl
+}
+
+/** Every tunnel turtle.config.ts names, each once: adminUrl's, then the devices' own */
+export function tunnelsOf(net: Exclude<NetConfig, false>): string[] {
+  return [...new Set([net.adminUrl, ...Object.values(net.devices ?? {})])]
+}
+
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session
  *  turtle.config.ts names. Its health first, which says whether it is a tunnel that answers */
 export async function prepareTunnel({
@@ -582,15 +594,15 @@ export class CaseNet implements Net {
   }
 }
 
-/** The net of a case, or of a session opened on one: on the tunnel turtle.config.ts names, with
- *  the scenario `network` names applied, and tunnel's state cleared with or without one, as tunnel
- *  asks of each case: else the case before's script state and sequence replay's place answer this
- *  one's requests. Without a tunnel and a scenario there is none; a scenario without a tunnel is
- *  CONFIG_INVALID */
+/** The net of a case, or of a session opened on one: on the tunnel turtle.config.ts names for its
+ *  device, with the scenario `network` names applied, and tunnel's state cleared with or without
+ *  one, as tunnel asks of each case: else the case before's script state and sequence replay's
+ *  place answer this one's requests. Without a tunnel and a scenario there is none; a scenario
+ *  without a tunnel is CONFIG_INVALID */
 export async function openNet(
   config: NetConfig,
   network: string | null,
-  { id, root }: { id: string; root: string },
+  { id, root, device }: { id: string; root: string; device: string },
 ): Promise<CaseNet | undefined> {
   if (config === false) {
     if (network === null) return undefined
@@ -602,9 +614,10 @@ export async function openNet(
       },
     )
   }
-  const net = new CaseNet(config.adminUrl, root, await lastSeq(config.adminUrl))
+  const adminUrl = tunnelFor(config, device)
+  const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl))
   // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)
-  else await call(config.adminUrl, 'POST', '/state/reset')
+  else await call(adminUrl, 'POST', '/state/reset')
   return net
 }

@@ -22,9 +22,9 @@ import {
 import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
-import { type Health, tunnelHealth, tunnelSessions } from './net.ts'
+import { type Health, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
 import { serverState } from './session/mobilecli.ts'
-import { deviceOf } from './session/ops.ts'
+import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
 import { animationsOff, SETTINGS } from './settings.ts'
 import { compareVersions, readSkill, skillPlaces } from './skill.ts'
@@ -447,10 +447,11 @@ export async function doctor(
       return ok(online.length === 0 ? 'no device online' : `online: ${online.join(', ')}`)
     }),
   )
-  // The devices of the projects, by their serials: what the checks of a device look at
-  const serials = new Set<string>()
+  // The devices of the projects, by their serials, each to its id, which names its tunnel: what
+  // the checks of a device look at. Every device a project's cases may run on (stage 2)
+  const serials = new Map<string, string>()
   for (const project of config?.projects ?? []) {
-    let serial: string | undefined
+    const found: string[] = []
     checks.push(
       await check('device', async () => {
         const hint = 'mobilecli devices lists the devices it sees'
@@ -458,26 +459,33 @@ export async function doctor(
           const said = `mobilecli cannot list the devices: ${(error as Error).message}`
           throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
         })
-        const device = deviceOf(listed, project)
-        if (device.platform !== 'android') return ok(`${project.name}: ${device.id}`)
-        serial = await serialOf(adb, device.id)
-        serials.add(serial)
-        const adbs = serial === device.id ? '' : `, adb's ${serial}`
-        return ok(`${project.name}: ${device.id}${adbs}`)
+        // None online says so
+        deviceOf(listed, project)
+        const said: string[] = []
+        for (const device of devicesOf(listed, project)) {
+          if (device.platform !== 'android') {
+            said.push(device.id)
+            continue
+          }
+          const serial = await serialOf(adb, device.id)
+          serials.set(serial, device.id)
+          found.push(serial)
+          said.push(serial === device.id ? device.id : `${device.id}, adb's ${serial}`)
+        }
+        return ok(`${project.name}: ${said.join('; ')}`)
       }),
     )
-    // Where the device is online: one that is not, the device's own check says so
-    const online = serial
-    if (online !== undefined) checks.push(await check('app', () => app(adb, online, project)))
+    // Where a device is online: none, the device check says so
     const locale = config?.metadata.turtle.projects[project.name]?.locale
-    if (online !== undefined && locale !== undefined) {
-      checks.push(
-        await check('locale', () =>
-          language(adb, online, project.name, locale, project.use.bundleId),
-        ),
-      )
-    }
-    if (online !== undefined) {
+    for (const online of found) {
+      checks.push(await check('app', () => app(adb, online, project)))
+      if (locale !== undefined) {
+        checks.push(
+          await check('locale', () =>
+            language(adb, online, project.name, locale, project.use.bundleId),
+          ),
+        )
+      }
       checks.push(await check('animations', () => animations(adb, online, cwd)))
     }
   }
@@ -490,7 +498,7 @@ export async function doctor(
     ),
   )
   checks.push(await check('server', () => server(cwd, deps.serverPort)))
-  for (const serial of serials) {
+  for (const serial of serials.keys()) {
     checks.push(
       await check('uiautomation', async () => {
         const { others, mobilecli } = await occupancy(adb, serial)
@@ -504,20 +512,28 @@ export async function doctor(
   }
   const net = config?.metadata.turtle.net
   if (net) {
-    let health: Health | undefined
-    checks.push(
-      await check('tunnel', async () => {
-        health = await tunnelHealth(net.adminUrl)
-        return ok(`tunnel ${health.version} at ${net.adminUrl}`)
-      }),
-    )
-    if (health !== undefined) {
-      const tunnel = health
-      checks.push(await check('recordings', () => recordings(net.adminUrl, net.session, tunnel)))
-      for (const serial of serials) {
-        checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
-        checks.push(await check('ca', () => ca(adb, serial, tunnel)))
+    // Each tunnel the config names, and each device against its own (stage 2)
+    const healths = new Map<string, Health>()
+    for (const adminUrl of tunnelsOf(net)) {
+      let health: Health | undefined
+      checks.push(
+        await check('tunnel', async () => {
+          health = await tunnelHealth(adminUrl)
+          return ok(`tunnel ${health.version} at ${adminUrl}`)
+        }),
+      )
+      if (health !== undefined) {
+        const tunnel = health
+        healths.set(adminUrl, tunnel)
+        checks.push(await check('recordings', () => recordings(adminUrl, net.session, tunnel)))
       }
+    }
+    for (const [serial, id] of serials) {
+      // A tunnel that does not answer: its own check says so
+      const tunnel = healths.get(tunnelFor(net, id))
+      if (tunnel === undefined) continue
+      checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
+      checks.push(await check('ca', () => ca(adb, serial, tunnel)))
     }
   }
 
@@ -541,14 +557,15 @@ export async function doctor(
  *  written in, is DEVICE_NOT_READY, which says so. The run would fail on each later, with an error
  *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
  *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
- *  the checks: what else is wrong with a device, the run says as it does. Resolves with the serial
- *  of each Android project's device that adb could read */
+ *  the checks: what else is wrong with a device, the run says as it does. Each device a project's
+ *  cases may run on is checked (stage 2). Resolves with the serials of each Android project's
+ *  devices that adb could read */
 export async function assertDevicesReady(
   config: LoadedConfig,
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
-): Promise<Record<string, string>> {
-  const serials: Record<string, string> = {}
+): Promise<Record<string, string[]>> {
+  const serials: Record<string, string[]> = {}
   const projects = config.projects.filter(
     ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
   )
@@ -568,7 +585,8 @@ export async function assertDevicesReady(
   })
   const online = (each: LoadedConfig['projects'][number]) => {
     try {
-      return deviceOf(listed, each)
+      // None online is what this says
+      deviceOf(listed, each)
     } catch (error) {
       const { message, data } = error as TurtleError
       throw new TurtleError('DEVICE_NOT_READY', message, {
@@ -576,39 +594,43 @@ export async function assertDevicesReady(
         data,
       })
     }
+    return devicesOf(listed, each)
   }
   const held = async (id: string) => {
     const serial = await serialOf(adb, id)
     return { serial, others: (await occupancy(adb, serial)).others }
   }
   for (const each of projects) {
-    // adb that fails here fails the run as well, which says so itself
-    const found = await held(online(each).id).catch(() => undefined)
-    if (found === undefined) continue
-    const { serial, others } = found
-    serials[each.name] = serial
-    if (others.length > 0) {
-      const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
-      throw new TurtleError(
-        'DEVICE_NOT_READY',
-        `${holds}, which turtle drives the device through`,
-        {
-          hint: `${STOP}. turtle doctor checks the rest`,
-          data: { project: each.name, serial, others },
-        },
-      )
+    serials[each.name] = []
+    for (const { id } of online(each)) {
+      // adb that fails here fails the run as well, which says so itself
+      const found = await held(id).catch(() => undefined)
+      if (found === undefined) continue
+      const { serial, others } = found
+      serials[each.name]!.push(serial)
+      if (others.length > 0) {
+        const holds = `${others.join(', ')} holds UiAutomation on ${serial}`
+        throw new TurtleError(
+          'DEVICE_NOT_READY',
+          `${holds}, which turtle drives the device through`,
+          {
+            hint: `${STOP}. turtle doctor checks the rest`,
+            data: { project: each.name, serial, others },
+          },
+        )
+      }
+      const { locale } = config.metadata.turtle.projects[each.name] ?? {}
+      if (locale === undefined) continue
+      // Here as well: adb that fails leaves the run to say so. A language turtle cannot read,
+      // which doctor says, stops nothing either
+      const { bundleId } = each.use
+      const { tag: device, of } = await languageOf(adb, serial, bundleId).catch(() => ({
+        tag: '',
+        of: 'system' as const,
+      }))
+      if (device !== '')
+        checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
     }
-    const { locale } = config.metadata.turtle.projects[each.name] ?? {}
-    if (locale === undefined) continue
-    // Here as well: adb that fails leaves the run to say so. A language turtle cannot read, which
-    // doctor says, stops nothing either
-    const { bundleId } = each.use
-    const { tag: device, of } = await languageOf(adb, serial, bundleId).catch(() => ({
-      tag: '',
-      of: 'system' as const,
-    }))
-    if (device !== '')
-      checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
   }
   return serials
 }

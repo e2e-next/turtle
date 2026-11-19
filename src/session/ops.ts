@@ -65,6 +65,7 @@ import {
   NetRequests,
   openNet,
   restoreRules,
+  tunnelFor,
 } from '../net.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
@@ -418,22 +419,30 @@ export function projectOf({ projects }: LoadedConfig, name: string | undefined):
   return project
 }
 
+/** Every device online that the project's device describes, each of which Mobilewright's pool may
+ *  give a case of the project, as listed (stage 2) */
+export function devicesOf(listed: ListedDevice[], { use }: Project): DeviceSpec[] {
+  return listed
+    .filter(
+      (device) =>
+        device.state === 'online' &&
+        (use.deviceType === undefined || device.type === use.deviceType) &&
+        (use.deviceId === undefined || device.id === use.deviceId) &&
+        (use.deviceName === undefined || use.deviceName.test(device.name)),
+    )
+    .map(({ id, platform, type }) => ({ id, platform, type }))
+}
+
 /** The first device online that the project's device describes, as Mobilewright picks one */
-export function deviceOf(listed: ListedDevice[], { name, use }: Project): DeviceSpec {
-  const found = listed.find(
-    (device) =>
-      device.state === 'online' &&
-      (use.deviceType === undefined || device.type === use.deviceType) &&
-      (use.deviceId === undefined || device.id === use.deviceId) &&
-      (use.deviceName === undefined || use.deviceName.test(device.name)),
-  )
+export function deviceOf(listed: ListedDevice[], project: Project): DeviceSpec {
+  const [found] = devicesOf(listed, project)
   if (found === undefined) {
-    throw new TurtleError('DEVICE_NOT_READY', `no device of project ${name} is online`, {
+    throw new TurtleError('DEVICE_NOT_READY', `no device of project ${project.name} is online`, {
       hint: 'mobilecli devices lists the devices online: start the one the project names',
       data: { devices: listed },
     })
   }
-  return { id: found.id, platform: found.platform, type: found.type }
+  return found
 }
 
 /** The settings an intent or a case asks for, or CONFIG_INVALID for ones turtle does not know */
@@ -532,14 +541,20 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     snapshot: params.snapshot === undefined && !params.attach && read?.snapshot != null,
     settings: read?.settings != null,
   }
+  // The device before the network: the session's tunnel is the one its device has (stage 2)
+  const device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
   const net =
     scenario === null
       ? undefined
-      : await openNet(turtle.net, scenario, { id: params.case ?? scenario, root: deps.cwd })
+      : await openNet(turtle.net, scenario, {
+          id: params.case ?? scenario,
+          root: deps.cwd,
+          device: device.id,
+        })
   // Where the session's network matchers start reading tunnel's log: before the App starts, so
   // that what it sends as it starts counts. With no scenario, read without touching tunnel's state;
   // a tunnel that does not answer leaves the session none, which a network matcher says
-  const tunnel = turtle.net
+  const tunnel = turtle.net === false ? false : tunnelFor(turtle.net, device.id)
   const network: Session['network'] = net
     ? {
         adminUrl: net.adminUrl,
@@ -551,9 +566,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       }
     : tunnel === false
       ? null
-      : await lastSeq(tunnel.adminUrl).then(
+      : await lastSeq(tunnel).then(
           (since) => ({
-            adminUrl: tunnel.adminUrl,
+            adminUrl: tunnel,
             scenario: null,
             touched: {},
             since,
@@ -567,13 +582,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     launchActivity: turtle.projects[project.name]?.launchActivity,
     snapshots: turtle.snapshots,
   }
-  let device: DeviceSpec
   let serial: string | null
   let appVersion: Session['appVersion'] = null
   let time: DeviceTime | null = null
   let setting: Session['settings']
   try {
-    device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
     // Before anything starts: on a device in another language, the translation would find the md
     // and the screen disagree at its first step

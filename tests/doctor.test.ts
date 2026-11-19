@@ -25,9 +25,9 @@ import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
-import { run } from '../src/run.ts'
+import { type RunInfo, run } from '../src/run.ts'
 import { createSession } from '../src/session/state.ts'
-import { avdName, devices } from './support/fake-adb.ts'
+import { avdName, devices, dumpsys } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 
 setLogSink(() => {})
@@ -121,6 +121,24 @@ function adbOf(answers: Record<string, string | Buffer | Error> = {}): Adb {
     }
     return typeof answer === 'string' ? Buffer.from(answer) : answer
   }
+}
+
+/** A second emulator of the project, beside the Pixel (stage 2) */
+const OTHER = 'emulator-5556'
+const PIXEL_2: DeviceInfo = { ...PIXEL, id: 'Pixel_8_API_35_2', name: 'Pixel 8 API 35 2' }
+
+/** adb as on the healthy phone, with the second emulator beside it as healthy, save for `answers` */
+function adbOfTwo(answers: Record<string, string | Buffer | Error> = {}): Adb {
+  return adbOf({
+    devices: devices(`${SERIAL} device`, `${OTHER} device`),
+    [`-s ${OTHER} emu avd name`]: avdName('Pixel_8_API_35_2'),
+    ...Object.fromEntries(
+      Object.entries(HEALTHY)
+        .filter(([line]) => line.startsWith(`-s ${SERIAL} shell`))
+        .map(([line, answer]) => [line.replace(SERIAL, OTHER), answer]),
+    ),
+    ...answers,
+  })
 }
 
 /** mobilecli's devices: the Pixel, or those given */
@@ -595,6 +613,52 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
   }
 })
 
+test('two devices of the project, each with a tunnel of its own: every device and every tunnel has its checks, and a proxy pointed at the other tunnel is the line of that device (stage 2)', async () => {
+  const second = await startTunnel({ proxyHost: '127.0.0.1' })
+  after(() => second.stop())
+  await second.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
+  const net = { adminUrl, session: 'clean', devices: { Pixel_8_API_35_2: second.adminUrl } }
+  const both = (proxy: number) =>
+    adbOfTwo({ [`-s ${OTHER} shell settings get global http_proxy`]: `10.0.2.2:${proxy}\n` })
+  const two = { driver: driverOf([PIXEL, PIXEL_2]) }
+
+  const right = await examine(deps(project(net), { ...two, adb: both(second.proxyPort) }))
+
+  assert.equal(right.verdict, 'ready')
+  assert.match(
+    row(right, 'device').detail,
+    /android-emu: Pixel_8_API_35, adb's emulator-5554; Pixel_8_API_35_2, adb's emulator-5556/,
+  )
+  const lines = (name: string, examined: Examined) =>
+    examined.checks.filter((check) => check.name === name).map(({ detail }) => detail)
+  assert.deepEqual(
+    lines('tunnel', right).map((detail) => detail.replace(/^tunnel \S+ at /, '')),
+    [adminUrl, second.adminUrl],
+  )
+  assert.equal(lines('recordings', right).length, 2)
+  assert.equal(lines('app', right).length, 2)
+  assert.equal(lines('uiautomation', right).length, 2)
+  assert.deepEqual(
+    lines('proxy', right).map((detail) => detail.split(':')[0]),
+    [SERIAL, OTHER],
+  )
+
+  // The second device's proxy on the first device's tunnel
+  const wrong = await examine(deps(project(net), { ...two, adb: both(tunnel.proxyPort) }))
+
+  assert.equal(wrong.verdict, 'degraded')
+  const proxies = wrong.checks.filter((check) => check.name === 'proxy')
+  assert.deepEqual(
+    proxies.map(({ status }) => status),
+    ['ok', 'degraded'],
+  )
+  assert.equal(
+    proxies[1]!.detail,
+    `${OTHER}'s proxy is 10.0.2.2:${tunnel.proxyPort}, and tunnel's is port ${second.proxyPort}`,
+  )
+  assert.match(proxies[1]!.fix!, new RegExp(`http_proxy 10\\.0\\.2\\.2:${second.proxyPort}`))
+})
+
 test("a device with no proxy for the whole device is checked by the proxy of the network it is on, which a phone's Wi-Fi network has (iter-3)", async () => {
   const dumped = readFileSync(
     new URL('./fixtures/dumpsys-connectivity.txt', import.meta.url),
@@ -712,6 +776,80 @@ test("turtle run checks the project's device before it starts anything: another 
 
   await run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() })
   assert.equal(launched.length, 1)
+})
+
+test('turtle run --workers n takes n devices of the project at once: with fewer online, USAGE before anything starts, which says how many there are; with as many, Playwright gets --workers n (stage 2)', async () => {
+  const launched: (readonly string[])[] = []
+  const launch = (args: readonly string[]) => {
+    launched.push(args)
+    return 0
+  }
+  const cwd = project(false)
+
+  await assert.rejects(
+    run(
+      { all: true, workers: '2' },
+      { launch, json: false, cwd, adb: adbOf(), driver: driverOf() },
+    ),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'USAGE')
+      assert.equal(
+        error.message,
+        '--workers 2 runs 2 devices at once, and project android-emu has 1 online: emulator-5554',
+      )
+      assert.match(error.hint ?? '', /--workers 1/)
+      return true
+    },
+  )
+  assert.equal(launched.length, 0)
+
+  await run(
+    { all: true, workers: '2' },
+    { launch, json: false, cwd, adb: adbOfTwo(), driver: driverOf([PIXEL, PIXEL_2]) },
+  )
+  assert.deepEqual(launched[0]!.slice(-2), ['--workers', '2'])
+})
+
+test("turtle run checks every device of the project before it starts anything: another tool on the second one's UiAutomation is DEVICE_NOT_READY too, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
+  const infos: string[] = []
+  const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+    infos.push(env.TURTLE_RUN_INFO!)
+    return 0
+  }
+  const cwd = project(false)
+  const two = { launch, json: false, cwd, driver: driverOf([PIXEL, PIXEL_2]) }
+  const app = (serial: string, name: string, code: number) => ({
+    [`-s ${serial} shell dumpsys package com.example.app`]: dumpsys(name, code),
+  })
+
+  await assert.rejects(
+    run(
+      { all: true },
+      { ...two, adb: adbOfTwo({ [`-s ${OTHER} shell dumpsys activity processes`]: AGENT_DEVICE }) },
+    ),
+    (error) => error instanceof TurtleError && /emulator-5556/.test(error.message),
+  )
+  const older = adbOfTwo({
+    ...app(SERIAL, '2.12.0', 1140),
+    ...app(OTHER, '2.11.0', 1100),
+  })
+  await assert.rejects(run({ all: true }, { ...two, adb: older }), (error) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(
+      error.message,
+      'the devices of project android-emu have different Apps: emulator-5554 2.12.0 (1140), emulator-5556 2.11.0 (1100)',
+    )
+    return true
+  })
+  assert.deepEqual(infos, [])
+
+  const same = adbOfTwo({ ...app(SERIAL, '2.12.0', 1140), ...app(OTHER, '2.12.0', 1140) })
+  await run({ all: true }, { ...two, adb: same })
+  assert.deepEqual((JSON.parse(infos[0]!) as RunInfo).apps, {
+    'android-emu': { versionName: '2.12.0', versionCode: 1140 },
+  })
 })
 
 test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {

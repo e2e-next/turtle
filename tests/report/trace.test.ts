@@ -27,6 +27,7 @@ const passed = (id: string, title: string): CaseEntry => ({
   id,
   title,
   project: 'android-emu',
+  device: 'Pixel_8_API_35',
   file: `tests/${id}.test.ts`,
   result: 'passed',
   status: 'passed',

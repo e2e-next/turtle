@@ -227,6 +227,35 @@ test('what this version cannot do is CONFIG_INVALID', () => {
   }
 })
 
+test("net.devices maps a device's id to its own tunnel, each admin port's URL as adminUrl's: any other is CONFIG_INVALID, which says how to write one (stage 2)", () => {
+  const { metadata } = defineConfig({
+    net: {
+      adminUrl: 'http://127.0.0.1:8001/',
+      devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002/__admin__/' },
+    },
+    projects: [PROJECT],
+  })
+  assert.deepEqual(metadata?.turtle.net, {
+    adminUrl: 'http://127.0.0.1:8001',
+    devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' },
+  })
+
+  for (const devices of [[], 'Pixel_8_API_35_2', null, { Pixel_8_API_35_2: 8002 }, { '': 'x' }]) {
+    assert.throws(
+      () =>
+        defineConfig({
+          net: { adminUrl: 'http://127.0.0.1:8001', devices },
+          projects: [PROJECT],
+        } as unknown as TurtleConfig),
+      (error: TurtleError) =>
+        error.code === 'CONFIG_INVALID' &&
+        /^net\.devices/.test(error.message) &&
+        /'Pixel_8_API_35_2': 'http:\/\/127\.0\.0\.1:8002'/.test(error.hint ?? ''),
+      JSON.stringify(devices),
+    )
+  }
+})
+
 test('affected maps each glob to a tag at least: any other is CONFIG_INVALID, which names the glob and says how to write one', () => {
   for (const affected of [
     [],

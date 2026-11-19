@@ -1,9 +1,10 @@
 // The run's half of net (A§4.6): Playwright's globalSetup, after Mobilewright's device pool, when
-// turtle.config.ts names a tunnel. It connects to the tunnel, which has to be running already, and
-// sets it to answer from the recordings of the config's session; the cases do the rest.
+// turtle.config.ts names a tunnel. It connects to each tunnel the config names, which has to be
+// running already, and sets it to answer from the recordings of the config's session; the cases do
+// the rest.
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
-import { prepareTunnel } from './net.ts'
+import { prepareTunnel, tunnelsOf } from './net.ts'
 
 /** Where a failure of this setup leaves its code and hint, as JSON: Playwright hands its reporters
  *  the error as text alone, and turtle's reporter, in this process too, reads them here, for the
@@ -17,7 +18,7 @@ export default async function setup(config: {
   const { net } = config.metadata.turtle
   if (net === false) return
   try {
-    await prepareTunnel(net)
+    for (const adminUrl of tunnelsOf(net)) await prepareTunnel({ adminUrl, session: net.session })
   } catch (error) {
     if (error instanceof TurtleError) {
       const { code, message, hint } = error

@@ -478,6 +478,25 @@ test('one selector it is: none, or two, is a usage error, and nothing starts', a
   }
 })
 
+test('--workers takes a number of devices, which goes to Playwright as it is; anything else is USAGE, and nothing starts', async () => {
+  const { args, config } = await launchOf({ all: true, workers: '2' })
+  assert.deepEqual(args, [...config, '--workers', '2'])
+
+  for (const workers of ['0', 'two', '-1', '1.5', '']) {
+    const launched: unknown[] = []
+    await assert.rejects(
+      () =>
+        run(
+          { all: true, workers },
+          { launch: (...args) => launched.push(args), json: false, cwd: project() },
+        ),
+      { name: 'TurtleError', code: 'USAGE', message: /--workers takes a number of devices/ },
+      workers,
+    )
+    assert.deepEqual(launched, [])
+  }
+})
+
 test('--to-step takes a step number', async () => {
   for (const step of ['0', 'two', '-1', '1.5']) {
     await assert.rejects(() => runFaked({ all: true, 'to-step': step }), {
@@ -493,6 +512,7 @@ const entry = (id: string, more: Partial<CaseEntry> = {}): CaseEntry => ({
   id,
   title: `合成用例 ${id}`,
   project: 'android-emu',
+  device: 'Pixel_8_API_35',
   file: `tests/${id}.test.ts`,
   result: 'passed',
   status: 'passed',

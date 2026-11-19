@@ -22,6 +22,8 @@ export interface RunOptions {
    *  affected map of turtle.config.ts gives them */
   affected?: string
   project?: string
+  /** How many devices the cases run on at once, a worker each: 1 by default */
+  workers?: string
   'to-step'?: string
   'stop-at-failure'?: boolean
   /** -s: the session whose transcript gets the run */
@@ -263,6 +265,12 @@ export async function run(
   if (toStep !== undefined && !/^[1-9]\d*$/.test(toStep)) {
     throw new TurtleError('USAGE', `--to-step takes a step number, not ${toStep}`)
   }
+  const workers = options.workers
+  if (workers !== undefined && !/^[1-9]\d*$/.test(workers)) {
+    throw new TurtleError('USAGE', `--workers takes a number of devices, not ${workers}`, {
+      hint: 'turtle run --all --workers 2 runs the cases on two devices at once',
+    })
+  }
   const evidence = options.evidence ?? 'all'
   if (!EVIDENCE.includes(evidence)) {
     throw new TurtleError('USAGE', `--evidence takes all or failures, not ${evidence}`, {
@@ -290,6 +298,8 @@ export async function run(
   if (tags !== undefined) args.push('--grep', tagGrep(tags))
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
+  // Mobilewright's pool takes a device for each worker Playwright runs
+  if (workers !== undefined) args.push('--workers', workers)
 
   const config = await loadConfig(cwd)
   let selection: Selection | null = null
@@ -323,11 +333,43 @@ export async function run(
   // language than the cases, fails the run later, with an error that says none of it
   const { assertDevicesReady } = await import('./doctor.ts')
   const serials = await assertDevicesReady(config, options.project, { adb, driver })
+  // Each worker takes a device of its own: more workers than devices only wait for one
+  for (const [name, found] of Object.entries(serials)) {
+    if (workers === undefined || Number(workers) <= found.length) continue
+    throw new TurtleError(
+      'USAGE',
+      `--workers ${workers} runs ${workers} devices at once, and project ${name} has ` +
+        `${found.length} online: ${found.join(', ')}`,
+      {
+        hint: `Start more of the devices the project names, or run with --workers ${found.length}`,
+        data: { project: name, devices: found },
+      },
+    )
+  }
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
-  for (const [name, serial] of Object.entries(serials)) {
+  for (const [name, found] of Object.entries(serials)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
-    // adb that fails here fails the run as well, which says so itself
-    const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
+    const apps = new Map<string, RunInfo['apps'][string]>()
+    for (const serial of found) {
+      // adb that fails here fails the run as well, which says so itself
+      const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
+      if (app !== undefined) apps.set(serial, app)
+    }
+    // run.json has one App a project: its devices have to have the same (stage 2)
+    const said = (app: RunInfo['apps'][string]) =>
+      app.versionName === '' ? 'none' : `${app.versionName} (${app.versionCode})`
+    if (new Set([...apps.values()].map(said)).size > 1) {
+      throw new TurtleError(
+        'DEVICE_NOT_READY',
+        `the devices of project ${name} have different Apps: ` +
+          [...apps].map(([serial, app]) => `${serial} ${said(app)}`).join(', '),
+        {
+          hint: 'Install the same build on each of them: a run reports one App a project',
+          data: { project: name, apps: Object.fromEntries(apps) },
+        },
+      )
+    }
+    const [app] = apps.values()
     if (app !== undefined) info.apps[name] = app
   }
 
