@@ -27,6 +27,9 @@ const CATEGORIES: Record<Category, string> = {
 /** What a case whose ts was translated from an older md is marked with (AC 11) */
 const BEHIND = 'ts 落后于 md'
 
+/** What a case in quarantine is marked with (stage 2): its failure counts in no exit code */
+export const QUARANTINED = '隔离中'
+
 /** What a case that ran again after it failed is marked with (stage 2): passed then, or not */
 export const retried = ({ result, retries }: CaseEntry): string =>
   retries === 0 ? '' : result === 'failed' ? `重试 ${retries} 次仍失败` : `重试 ${retries} 次后通过`
@@ -85,7 +88,9 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
       project,
       `${RESULTS[result]}${status === 'timedOut' ? '（超时）' : ''}`,
       seconds(durationMs),
-      [tsBehindMd ? BEHIND : '', retried(entry)].filter((mark) => mark !== '').join('，'),
+      [tsBehindMd ? BEHIND : '', retried(entry), entry.quarantined ? QUARANTINED : '']
+        .filter((mark) => mark !== '')
+        .join('，'),
       path(dir),
     ].join(' | ')
   }
@@ -191,6 +196,12 @@ function section(entry: CaseEntry, runDir: string): string[] {
     '',
     `project：${entry.project}，ts：\`${entry.file}\``,
     ...(entry.tsBehindMd ? ['', behind] : []),
+    ...(entry.quarantined
+      ? [
+          '',
+          `**${QUARANTINED}**（${entry.quarantined.since} 起）：${entry.quarantined.reason}。这条失败不算进退出码`,
+        ]
+      : []),
     '',
     `- 步骤：${step === null ? '不在任何一步里' : `${step}. ${failure.action ?? ''}`}`,
     `- md 期望：${failure.expect ?? '无'}`,

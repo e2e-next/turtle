@@ -533,6 +533,7 @@ const entry = (id: string, more: Partial<CaseEntry> = {}): CaseEntry => ({
   sync: 'synced',
   tsBehindMd: false,
   retries: 0,
+  quarantined: null,
   failure: null,
   dir: `${id}/android-emu`,
   ...more,
@@ -718,6 +719,7 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
         category: 'undecided',
         timedOut: false,
         message: 'DEMO-002 went wrong',
+        quarantined: false,
       },
       {
         id: 'DEMO-003',
@@ -727,6 +729,7 @@ test('a run that failed is ASSERTION_FAILED, naming each case that failed and it
         category: 'undecided',
         timedOut: false,
         message: 'DEMO-003 went wrong',
+        quarantined: false,
       },
     ],
     tsBehindMd: [],

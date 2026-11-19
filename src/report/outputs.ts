@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CaseEntry, RunRecord } from './reporter.ts'
-import { cell, RESULTS, retried, seconds } from './trace.ts'
+import { cell, QUARANTINED, RESULTS, retried, seconds } from './trace.ts'
 
 /** The results the totals name: passed and failed always, the others where there are some */
 function totalsSaid({ totals }: RunRecord): string {
@@ -47,6 +47,7 @@ export function prComment(run: RunRecord): string {
     const marks = [
       status === 'timedOut' ? '超时' : '',
       entry.retries === 0 ? '' : `重试 ${entry.retries} 次`,
+      entry.quarantined ? QUARANTINED : '',
     ].filter((mark) => mark !== '')
     return [
       projects ? `${id}（${project}）` : id,
@@ -86,7 +87,8 @@ const attribute = (text: string) =>
 const xmlSeconds = (ms: number) => (ms / 1000).toFixed(3)
 
 /** A case's testcase: what failed is its step, in the md's sentence, and the error. One that ran
- *  again says so in its system-out (stage 2) */
+ *  again says so in its system-out; a failure in quarantine is skipped, as it fails no CI, with
+ *  why and where it failed (stage 2) */
 function testcase(entry: CaseEntry): string {
   const { id, title, project, file, durationMs, result, failure } = entry
   const name = title === null ? id : `${id} ${title}`
@@ -106,6 +108,15 @@ function testcase(entry: CaseEntry): string {
   ].join('\n')
   const message = `${step}：${error.split('\n')[0]}`
   const type = failure.code ?? 'failure'
+  if (entry.quarantined) {
+    const why = `${QUARANTINED}（${entry.quarantined.since} 起）：${entry.quarantined.reason}`
+    return [
+      `${open}>`,
+      `      <skipped message="${attribute(`${why}；${message}`)}"/>`,
+      ...out,
+      '    </testcase>',
+    ].join('\n')
+  }
   return [
     `${open}>`,
     `      <failure message="${attribute(message)}" type="${attribute(type)}">${xml(body)}</failure>`,
@@ -116,10 +127,12 @@ function testcase(entry: CaseEntry): string {
 
 /** junit.xml: a testsuite a project, a testcase a case */
 export function junitXml(run: RunRecord): string {
+  // A failure in quarantine is skipped, as its testcase says
+  const held = ({ result, quarantined }: CaseEntry) => result === 'failed' && !!quarantined
   const count = (cases: CaseEntry[]) => ({
     tests: cases.length,
-    failures: cases.filter(({ result }) => result === 'failed').length,
-    skipped: cases.filter(({ result }) => result === 'skipped').length,
+    failures: cases.filter((entry) => entry.result === 'failed' && !held(entry)).length,
+    skipped: cases.filter((entry) => entry.result === 'skipped' || held(entry)).length,
   })
   const counted = ({ tests, failures, skipped }: ReturnType<typeof count>) =>
     `tests="${tests}" failures="${failures}" skipped="${skipped}"`

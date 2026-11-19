@@ -243,6 +243,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       sync: 'stale',
       tsBehindMd: true,
       retries: 0,
+      quarantined: null,
       failure:
         how === 'passed'
           ? null
@@ -269,6 +270,7 @@ function runOf(how: 'passed' | 'failed' | 'timedOut') {
       sync: 'synced',
       tsBehindMd: false,
       retries: 0,
+      quarantined: null,
       failure: null,
       dir: 'DEMO-001/android-emu',
     }
@@ -342,6 +344,7 @@ test('run --json, a run that failed: the envelope says which case failed where, 
             category: 'undecided',
             timedOut: false,
             message: 'got "Beta" after 5000 ms',
+            quarantined: false,
           },
         ],
         tsBehindMd: ['DEMO-002'],

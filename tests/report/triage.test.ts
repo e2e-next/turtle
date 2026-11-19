@@ -1188,6 +1188,7 @@ function runDirectory(
     sync: 'synced',
     tsBehindMd: false,
     retries: 0,
+    quarantined: null,
     failure,
     dir,
   }
@@ -1368,6 +1369,39 @@ test("exit code 6 where every failure is the case's own, triage's test: with the
   assert.equal(exitCodeOf([as('test')], [{ code: null, message: 'a teardown' }], 'failed'), 1)
   assert.equal(exitCodeOf([passed], [], 'failed'), 1)
   assert.equal(exitCodeOf([passed], [], 'passed'), 0)
+})
+
+test("a case in quarantine counts in no exit code: failures all in quarantine are 0, whatever Playwright's status, and the others are as ever; an error outside every case counts still; a run.json from before stage 2 has none in quarantine (stage 2)", () => {
+  const as = (category: Category, more: Partial<CaseEntry> = {}): CaseEntry =>
+    ({
+      status: 'failed',
+      quarantined: null,
+      failure: { code: 'ASSERTION_FAILED', triage: { category, reason: '', patch: null } },
+      ...more,
+    }) as CaseEntry
+  const held = { quarantined: { reason: 'redone', since: '2026-11-19' } }
+  const passed = { status: 'passed', failure: null, quarantined: null } as unknown as CaseEntry
+  const environment = as('environment', {
+    ...held,
+    failure: {
+      code: 'DEVICE_NOT_READY',
+      triage: { category: 'environment', reason: '', patch: null, code: 'DEVICE_NOT_READY' },
+    } as CaseEntry['failure'],
+  })
+
+  assert.equal(exitCodeOf([as('app', held), passed], [], 'failed'), 0)
+  assert.equal(
+    exitCodeOf([environment, as('app', { ...held, status: 'timedOut' })], [], 'failed'),
+    0,
+  )
+  assert.equal(exitCodeOf([as('app', held), as('test')], [], 'failed'), 6)
+  assert.equal(exitCodeOf([as('test', held), as('undecided')], [], 'failed'), 1)
+  const outside = { code: 'TUNNEL_UNREACHABLE' as const, message: 'no tunnel' }
+  assert.equal(exitCodeOf([as('app', held)], [outside], 'failed'), 4)
+  assert.equal(exitCodeOf([as('app', held)], [{ code: null, message: 'a teardown' }], 'failed'), 1)
+  assert.equal(exitCodeOf([as('app', held)], [], 'interrupted'), 1)
+  const old = { ...as('app'), quarantined: undefined } as unknown as CaseEntry
+  assert.equal(exitCodeOf([old], [], 'failed'), 1)
 })
 
 test("exit code 2 for a case that failed as a judge or an executor could not run, which is the call's: JUDGE_UNAVAILABLE, JUDGE_BUDGET_EXCEEDED, NO_EXECUTOR; 4 comes before it, and it before 3", () => {

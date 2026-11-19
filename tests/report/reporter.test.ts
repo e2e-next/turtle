@@ -302,6 +302,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
         sync: 'synced',
         tsBehindMd: false,
         retries: 0,
+        quarantined: null,
         failure: null,
         dir: join('DEMO-001', 'android-emu'),
       },
@@ -319,6 +320,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
         sync: 'stale',
         tsBehindMd: true,
         retries: 0,
+        quarantined: null,
         failure: {
           step: 2,
           action: '点 "Alpha" 这一行',
@@ -456,6 +458,7 @@ test('a case that left no case.json, as one that fails before turtle has its evi
     sync: null,
     tsBehindMd: false,
     retries: 0,
+    quarantined: null,
     failure: {
       step: null,
       action: null,
@@ -862,6 +865,37 @@ test('a flaky case that passes when it runs again: the console says it runs agai
   assert.match(
     readFileSync(join(runDir, 'trace.md'), 'utf8'),
     /\| 通过 \| 20\.0 s \| 重试 1 次后通过 \|/,
+  )
+})
+
+test('a case quarantine.json has, as the run starts, is marked so: on the console, in run.json and in trace.md; its failure alone fails no run, and the summary counts it (stage 2)', async () => {
+  const { root, runDir } = project()
+  mixedRun(runDir)
+  const reason = { reason: 'the detail page is redone', since: '2026-11-19' }
+  writeFileSync(join(root, 'quarantine.json'), JSON.stringify({ 'DEMO-002': reason }))
+
+  const { out, run, trace } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('passed')],
+    [declared('DEMO-002'), outcome('failed')],
+  ])
+
+  assert.deepEqual(
+    run?.cases.map(({ id, quarantined }) => [id, quarantined]),
+    [
+      ['DEMO-001', null],
+      ['DEMO-002', reason],
+    ],
+  )
+  assert.equal(run?.exitCode, 0)
+  assert.match(out, /^DEMO-002 合成用例二 {2}android-emu {2}20\.0 s {2}quarantined$/m)
+  assert.match(out, /^2 cases, 1 passed, 1 failed \(1 quarantined\), /m)
+  assert.match(
+    trace ?? '',
+    /\| DEMO-002 \| 合成用例二 \| android-emu \| 失败 \| 20\.0 s \| 隔离中 \|/,
+  )
+  assert.match(
+    trace ?? '',
+    /\*\*隔离中\*\*（2026-11-19 起）：the detail page is redone。这条失败不算进退出码/,
   )
 })
 

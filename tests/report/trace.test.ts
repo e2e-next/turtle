@@ -37,6 +37,7 @@ const passed = (id: string, title: string): CaseEntry => ({
   sync: 'synced',
   tsBehindMd: false,
   retries: 0,
+  quarantined: null,
   failure: null,
   dir: `${id}/android-emu`,
 })

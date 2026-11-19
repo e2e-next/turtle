@@ -19,6 +19,7 @@ const passed = (id: string, title: string | null): CaseEntry => ({
   sync: 'synced',
   tsBehindMd: false,
   retries: 0,
+  quarantined: null,
   failure: null,
   dir: `${id}/android-emu`,
 })
@@ -119,6 +120,21 @@ test('a case that ran again says so: pr-comment.md by its result, junit.xml in i
     /<testcase [^>]*name="DEMO-001 合成用例一"[^>]*>\n {6}<system-out>重试 1 次后通过<\/system-out>\n {4}<\/testcase>/,
   )
   assert.match(xml, /<\/failure>\n {6}<system-out>重试 2 次仍失败<\/system-out>\n {4}<\/testcase>/)
+})
+
+test('a failure in quarantine: pr-comment.md marks it; junit.xml skips it, with why and where it failed, and counts it skipped (stage 2)', () => {
+  const quarantined = { reason: 'the list is redone', since: '2026-11-19' }
+  const held = { ...failed('DEMO-002', '合成用例二', 2), quarantined }
+  const run = record([passed('DEMO-001', '合成用例一'), held])
+
+  assert.match(prComment(run), /\| DEMO-002 \| 合成用例二 \| 失败（隔离中） \| 第 2 步：/)
+  const xml = junitXml(run)
+  assert.match(xml, /<testsuites name="turtle run" tests="2" failures="0" skipped="1" /)
+  assert.match(
+    xml,
+    /<skipped message="隔离中（2026-11-19 起）：the list is redone；第 2 步：点 &#34;Alpha&#34; 这一行：ASSERTION_FAILED: got &#34;Beta&#34; after 5000 ms"\/>/,
+  )
+  assert.doesNotMatch(xml, /<failure /)
 })
 
 test('junit.xml: a testsuite a project, a testcase a case; a failure is its step in the md sentence, what the md expects, and the error; a case that did not run is skipped', () => {

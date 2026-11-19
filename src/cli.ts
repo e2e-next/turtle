@@ -73,6 +73,8 @@ const triageModule = () => import('./report/triage.ts')
 const doctorModule = () => import('./doctor.ts')
 /** device, by its command alone: it finds the device through Mobilewright's driver as well */
 const deviceModule = () => import('./device.ts')
+/** quarantine, by its command alone: it reads the md of a case it adds */
+const quarantineModule = () => import('./quarantine.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -195,6 +197,16 @@ const COMMANDS: readonly Command[] = [
     takesArgs: true,
     run: async (values, { deps, args }) =>
       (await triageModule()).triageRun(args, values as { last?: boolean }, deps),
+  },
+  {
+    name: 'quarantine',
+    summary:
+      'add <id> --reason "…" | rm <id> | list: the cases whose failures count in no exit code, ' +
+      'in quarantine.json',
+    options: { reason: { type: 'string' } },
+    takesArgs: true,
+    run: async (values, { deps, args }) =>
+      (await quarantineModule()).quarantine(args, values as { reason?: string }, deps),
   },
   {
     name: 'snapshot',

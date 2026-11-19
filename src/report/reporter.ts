@@ -24,6 +24,7 @@ import { deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
+import { type Quarantined, readQuarantine } from '../quarantine.ts'
 import { redaction } from '../redact.ts'
 import type { RunInfo, Selection } from '../run.ts'
 import { CASE } from '../test.ts'
@@ -57,6 +58,9 @@ export interface CaseEntry {
   /** How often it ran again after it failed: a case whose md has the tag flaky does (stage 2). Its
    *  entry is of the last try */
   retries: number
+  /** Where quarantine.json has the case, as the run started: its failure counts in no exit code
+   *  (stage 2) */
+  quarantined: Quarantined | null
   /** Its first failure, with the md's sentence of the step and what the md expects of it, and
    *  what triage makes of it */
   failure: (CaseFailure & { action: string | null; expect: string | null; triage: Triage }) | null
@@ -146,11 +150,12 @@ function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
 /** A case on the console: a line, then a line for each step it ran, with its error under the step
  *  it failed in */
 function caseLines(
-  { id, title, project, durationMs, steps, failure, tsBehindMd, retries }: CaseEntry,
+  { id, title, project, durationMs, steps, failure, tsBehindMd, retries, quarantined }: CaseEntry,
   again: boolean,
 ) {
   const head = [title === null ? id : `${id} ${title}`, project, seconds(durationMs)]
   if (tsBehindMd) head.push('ts behind its md')
+  if (quarantined !== null) head.push('quarantined')
   if (retries > 0) head.push(`retry ${retries}`)
   if (again) head.push('runs again')
   const lines = [head.join('  ')]
@@ -184,6 +189,8 @@ export default class TurtleReporter implements Reporter {
   #suite!: Suite
   /** Each case's, by id, as turtle run found them before the run */
   #sync: Record<string, SyncState> = {}
+  /** quarantine.json, as the run started */
+  #quarantine: Record<string, Quarantined> = {}
   /** By the test's id */
   readonly #entries = new Map<string, CaseEntry>()
   readonly #devices: RunRecord['devices'] = {}
@@ -216,6 +223,7 @@ export default class TurtleReporter implements Reporter {
     this.#config = config
     this.#suite = suite
     if (this.#runDir !== undefined) this.#sync = readJson(join(this.#runDir, 'sync.json')) ?? {}
+    this.#quarantine = readQuarantine(this.#root)
     const affected = this.#selection?.affected
     if (affected !== undefined) {
       const lines = [`--affected runs the cases tagged ${affected.tags.join(', ')}`]
@@ -274,10 +282,16 @@ export default class TurtleReporter implements Reporter {
     for (const { result } of cases) totals[result] += 1
     const exitCode = exitCodeOf(cases, this.#errors, status)
 
+    // A failure in quarantine counts in no exit code: the summary says how many there are
+    const held = cases.filter(
+      ({ failure, quarantined }) => failure !== null && quarantined !== null,
+    )
     const summary = [
       count(cases.length, 'case'),
       `${totals.passed} passed`,
-      `${totals.failed} failed`,
+      held.length === 0
+        ? `${totals.failed} failed`
+        : `${totals.failed} failed (${held.length} quarantined)`,
     ]
     for (const result of ['skipped', 'passed-by-ai'] as const) {
       if (totals[result] > 0) summary.push(`${totals[result]} ${result}`)
@@ -360,6 +374,7 @@ export default class TurtleReporter implements Reporter {
       sync,
       tsBehindMd: sync === 'stale',
       retries,
+      quarantined: this.#quarantine[id] ?? null,
       failure:
         result === undefined || status === 'passed' || status === 'skipped'
           ? null

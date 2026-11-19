@@ -167,6 +167,8 @@ export interface RunSummary {
     category: Category
     timedOut: boolean
     message: string
+    /** In quarantine: it counts in no exit code (stage 2) */
+    quarantined: boolean
   }[]
   /** The cases whose ts is behind their md (AC 11) */
   tsBehindMd: string[]
@@ -182,7 +184,7 @@ function summary(run: RunRecord): RunSummary {
     runDir: run.runDir,
     trace: join(run.runDir, 'trace.md'),
     totals: run.totals,
-    failures: run.cases.flatMap(({ id, project, status, failure }) =>
+    failures: run.cases.flatMap(({ id, project, status, failure, quarantined }) =>
       failure === null
         ? []
         : [
@@ -194,6 +196,7 @@ function summary(run: RunRecord): RunSummary {
               category: failure.triage.category,
               timedOut: status === 'timedOut',
               message: failure.message,
+              quarantined: !!quarantined,
             },
           ],
     ),
@@ -210,8 +213,9 @@ function summary(run: RunRecord): RunSummary {
  *  a case that timed out, has no code (A§7.7) */
 function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
   const where = data.failures.map(
-    ({ id, step, timedOut }) =>
-      `${id} ${step === null ? 'outside its steps' : `step ${step}`}${timedOut ? ' (timed out)' : ''}`,
+    ({ id, step, timedOut, quarantined }) =>
+      `${id} ${step === null ? 'outside its steps' : `step ${step}`}${timedOut ? ' (timed out)' : ''}` +
+      (quarantined ? ' (quarantined)' : ''),
   )
   const [error] = run.errors
   const message =

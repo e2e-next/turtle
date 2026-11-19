@@ -740,7 +740,9 @@ export const stepDirOf = (runDir: string, dir: string, step: number | null): str
  *  its executor could not run, the call's and no failure of the case (local-ai-core, designs 4
  *  and 5); 3 for a case its timeout stopped; 6 where every failure is the case's own, as triage
  *  has it, which its maintainer fixes and the App's change does not (stage 2); 1 for any other
- *  failure, a crash among them, and one triage cannot decide. `status` is Playwright's */
+ *  failure, a crash among them, and one triage cannot decide. A case in quarantine counts in none
+ *  of it (stage 2): a run whose failures are all in quarantine is 0, whatever Playwright's
+ *  `status` says, and the errors outside every case count as ever */
 export function exitCodeOf(
   cases: CaseEntry[],
   errors: RunError[],
@@ -748,12 +750,18 @@ export function exitCodeOf(
 ): number {
   const exits = (code: ErrorCode | null | undefined, exit: number) =>
     code !== null && code !== undefined && EXIT_CODES[code] === exit
+  // A run.json from before stage 2 has no quarantined at all
+  const counted = cases.filter(({ quarantined }) => !quarantined)
   if (errors.some(({ code }) => exits(code, 4))) return 4
-  if (cases.some(({ failure }) => exits(failure?.triage.code, 4))) return 4
-  if (cases.some(({ failure }) => exits(failure?.code, 2))) return 2
-  if (cases.some((entry) => entry.status === 'timedOut')) return 3
-  if (status === 'passed') return 0
-  const failures = cases.flatMap(({ failure }) => (failure === null ? [] : [failure]))
+  if (counted.some(({ failure }) => exits(failure?.triage.code, 4))) return 4
+  if (counted.some(({ failure }) => exits(failure?.code, 2))) return 2
+  if (counted.some((entry) => entry.status === 'timedOut')) return 3
+  const failures = counted.flatMap(({ failure }) => (failure === null ? [] : [failure]))
+  // Playwright's status, a failure in quarantine aside: errors outside every case, or a run it
+  // stopped, as a global timeout does
+  const held = cases.some(({ failure, quarantined }) => failure !== null && quarantined)
+  const passed = status === 'passed' || (held && status === 'failed' && errors.length === 0)
+  if (failures.length === 0 && passed) return 0
   const tests = failures.length > 0 && failures.every(({ triage }) => triage.category === 'test')
   return tests && errors.length === 0 ? 6 : 1
 }
