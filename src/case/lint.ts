@@ -75,14 +75,18 @@ const VAGUE = /正常|正确|成功|\b(?:works|correct|success|ok)\b/gi
  *  double quotes, curly single ones, or CJK brackets. Not in ', which is as often an apostrophe */
 const QUOTED = /"[^"]*"|“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』/g
 
-/** A value a step records for the steps after it, by a name in braces: 记为 {A}, and in English
- *  (as {A}), in brackets, as "the same as {A}" uses one (stage 2) */
-const RECORD = /(?:记为\s*|[(（]\s*as\s+)\{([^{}\s"'“”]+)\}/g
+/** A value's name: a letter or _ first, then letters, digits and _. Not the JSON a step expects of
+ *  a request, {"cursor": null}, nor {tab:all}, nor a pattern's {6} or {1,3} */
+const NAME = String.raw`[\p{L}_][\p{L}\p{N}_]*`
 
-/** A name in braces, which a later step uses as the value recorded: not a brace and a quote, which
- *  starts the JSON a step expects of a request, say, nor one after a /, a path's parameter, as in
- *  PUT /items/{id} */
-const BRACED = /(?<!\/)\{(?!\s*["'“”])([^{}\s"'“”]+)\}/g
+/** A value a step records for the steps after it, by a name in braces: 记为 {A} or 记作 {A}, and in
+ *  English (as {A}), in brackets, as "the same as {A}" uses one (stage 2) */
+const RECORD = new RegExp(String.raw`(?:记[为作]\s*|[(（]\s*as\s+)\{(${NAME})\}`, 'giu')
+
+/** A name in braces, which a later step uses as the value recorded: not one after a /, a path's
+ *  parameter as in PUT /items/{id}, nor after a =, a query's as in ?cursor={cursor}. Quoted text
+ *  is the App's, and its braces none either */
+const BRACED = new RegExp(String.raw`(?<![/=])\{(${NAME})\}`, 'gu')
 
 /** Vague words and nothing else: no quote, and no other word or number. An expect that has more
  *  says something to check, however vaguely */
@@ -297,7 +301,8 @@ export function lintCase(
         if (first !== undefined) error('values', line, say.recordedTwice(name!, first, i + 1))
         else recorded.set(name!, i + 1)
       }
-      for (const { 1: name, index } of text.matchAll(BRACED)) {
+      const unquoted = text.replace(QUOTED, (quoted) => ' '.repeat(quoted.length))
+      for (const { 1: name, index } of unquoted.matchAll(BRACED)) {
         if (!records.has(index)) uses.push({ name: name!, step: i + 1, line })
       }
     }

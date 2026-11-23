@@ -1309,6 +1309,15 @@ function otherOf(
   )
 }
 
+/** texts' --item: the id each item's text has, id=testID, as a ref or a text finds one item alone
+ *  (final review) */
+function itemOf(given: string, screen: Screen): Locator {
+  if (given.startsWith('id=') && given.length > 3) return screen.getByTestId(given.slice(3))
+  throw usage(
+    `expect texts takes --item as id=testID, the id each item's text has, not ${given}: a ref or a text finds one item alone`,
+  )
+}
+
 /** texts' value: the items' texts in order, a JSON array of strings (stage 2) */
 function textsOf(given: string): string[] {
   let texts: unknown
@@ -1602,7 +1611,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (layout)
         values[0] = otherOf(String(args.expected), args.matcher!, screen, deps.cwd, session.id)
       // A list's item, the one option of texts (stage 2)
-      if (texts) values.push({ item: otherOf(args.item!, 'texts', screen, deps.cwd, session.id) })
+      if (texts) values.push({ item: itemOf(args.item!, screen) })
       const matchers = outsideRun(locator) as unknown as Record<
         string,
         (...values: unknown[]) => Promise<void>

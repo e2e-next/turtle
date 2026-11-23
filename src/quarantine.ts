@@ -29,8 +29,8 @@ export function readQuarantine(root: string): Record<string, Quarantined> {
   const file = join(root, FILE)
   if (!existsSync(file)) return {}
   const hint =
-    `${FILE} is { "<id>": { "reason": "…", "since": "2026-11-19" } }: fix it, a merge's ` +
-    'conflict say, or turtle quarantine rm and add again'
+    `${FILE} is { "<id>": { "reason": "…", "since": "2026-11-19" } }: fix it by hand, a ` +
+    "merge's conflict say, or delete it and add its cases again, as turtle quarantine reads it first"
   let entries: unknown
   try {
     entries = JSON.parse(readFileSync(file, 'utf8'))

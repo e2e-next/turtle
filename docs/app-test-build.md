@@ -43,9 +43,10 @@ copy, and a place with the layout; an id stays.
 
 - **Views:** an `android:id` on each control a case taps or reads, and on each part of a list's
   item that it reads: the same id in every item, `item_title` say.
-- **Compose:** `Modifier.testTag("…")` on the control, and once at the root of the screen
+- **Compose:** `Modifier.testTag("…")` on the control, and at the root of the screen
   `Modifier.semantics { testTagsAsResourceId = true }`, so that UiAutomator, and turtle, see the
-  tags as resource ids.
+  tags as resource ids. A `Dialog`, a `Popup` and a bottom sheet are windows of their own: their
+  content's root needs it again.
 - A control a case needs with no id is no case turtle writes: the agent that translates the md
   stops and asks for one, rather than find it by its place.
 - **Check:** `turtle observe` marks a control with no id `[needs a testID]`.
@@ -62,6 +63,8 @@ copy, and a place with the layout; an id stays.
 - **Debuggable.** turtle's snapshots save and put back the App's data with `run-as`, which works
   on a debuggable App alone: `isDebuggable = true` in the test build type. A case starts from a
   snapshot, logged in say, and a snapshot saved on one emulator works on another of the same
-  system image and the same build.
+  system image and the same build, unless the App encrypts its session by a key of the device's
+  Android Keystore, EncryptedSharedPreferences or Tink say: no other device can read it, and the
+  App logs in once on each device.
 - **Check:** `turtle doctor` has an `app` line for each device; `turtle snapshot save <name>`
   saves one.

@@ -880,6 +880,17 @@ test('values: a value one step records, 记为 {A}, a later one uses as {A}; a u
   ])
 })
 
+test('values: braces that are no name, {tab:all} or the {6} of a pattern, a query value ={cursor}, and those in quotes, the words of the App, are no use of a value; 记作 {A} records as 记为 {A} does, and (As {A}) as (as {A}) (final review)', () => {
+  const zh = withSteps(ZH, [
+    '记下第一张卡上的名字（记作 {A}）\n请求带 {tab:all}，验证码是 \\d{6}，地址是 /list?cursor={cursor}',
+    '滑到下一张\n名字不再是 {A}，页脚写着 "共 {n} 件"',
+  ])
+  assert.deepEqual(values(zh), [])
+
+  const en = withSteps(EN, ['note the first name (As {A})', 'swipe on\nthe name is no longer {A}'])
+  assert.deepEqual(values(en), [])
+})
+
 test('values in the English template: (as {A}), in brackets, records, where "the same as {A}" uses it; the problems are worded in English (stage 2)', () => {
   const md = withSteps(EN, [
     'note the first name (as {A})\nthe title is the same as {A}',

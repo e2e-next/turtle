@@ -133,7 +133,7 @@ export const TOOLS: readonly Tool[] = [
         item: {
           type: 'string',
           description:
-            "texts: an item's text in the list, by id=testID, text=text or an eN ref of one of them",
+            "texts: the id each item's text in the list has, as id=testID: a ref or a text finds one item alone",
         },
         minWidth: { type: 'number', description: 'size: the least width, in dp' },
         minHeight: { type: 'number', description: 'size: the least height, in dp' },

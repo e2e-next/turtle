@@ -521,6 +521,40 @@ test('after --stop-at-failure stops the run, the cases it did not get to are ski
   assert.equal(run?.exitCode, 1)
 })
 
+test('a case Playwright stopped as the run stopped, the one another worker ran as --stop-at-failure stopped the run, is skipped: the failure that stopped the run alone sets the exit code, 0 for one in quarantine (final review)', async () => {
+  const { root, runDir } = project()
+  caseJson(runDir, {
+    id: 'DEMO-001',
+    result: 'failed',
+    steps: [step(1, '点底部导航的 "Home"', { ok: false })],
+    failure: { step: 1, code: 'ASSERTION_FAILED', message: 'nothing matched after 5000 ms' },
+  })
+  writeFileSync(
+    join(root, 'quarantine.json'),
+    JSON.stringify({ 'DEMO-001': { reason: 'redone', since: '2026-11-19' } }),
+  )
+
+  const { run } = await report(
+    root,
+    runDir,
+    [
+      [declared('DEMO-001'), outcome('failed')],
+      // The other worker's test, which Playwright ends with no error of its own
+      [declared('DEMO-002'), outcome('interrupted')],
+    ],
+    { errors: [{ message: 'Testing stopped early after 1 maximum allowed failures.' }] },
+  )
+
+  assert.deepEqual(
+    run?.cases.map(({ id, result, status }) => [id, result, status]),
+    [
+      ['DEMO-001', 'failed', 'failed'],
+      ['DEMO-002', 'skipped', 'interrupted'],
+    ],
+  )
+  assert.equal(run?.exitCode, 0)
+})
+
 test('the console: each case as it ends, a line for each step in its md sentence, the error under the step that failed, a ts behind its md marked; then a summary in English', async () => {
   const { root, runDir } = project({ 'DEMO-001': 'synced', 'DEMO-002': 'stale' })
   mixedRun(runDir)

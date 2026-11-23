@@ -236,13 +236,14 @@ const LIST_SLACK = 3
  *  the list, as one an edge cuts off has its bounds cut too, at the list's top to the top */
 interface ListItem {
   text: string
+  x: number
   y: number
   whole: boolean
 }
 
-/** A list's screen: its bounds, and the items `item` finds within them, top to bottom, by the
- *  text the text matchers read, both read in one tree: a list lays out items past what it shows,
- *  which the tree has too. null when the list matches nothing */
+/** A list's screen: its bounds, and the items `item` finds within them, top to bottom and left
+ *  first where two are level, by the text the text matchers read, both read in one tree: a list
+ *  lays out items past what it shows, which the tree has too. null when the list matches nothing */
 async function listScreen(
   list: Locator,
   item: Locator,
@@ -262,11 +263,11 @@ async function listScreen(
       )
     })
     .map((node) => {
-      const { y, height } = node.bounds
+      const { x, y, height } = node.bounds
       const whole = y > box.y + LIST_SLACK && y + height < box.y + box.height - LIST_SLACK
-      return { text: normalize(textOf(node)), y, whole }
+      return { text: normalize(textOf(node)), x, y, whole }
     })
-    .sort((a, b) => a.y - b.y)
+    .sort((a, b) => a.y - b.y || a.x - b.x)
   return { box, items: within }
 }
 
@@ -284,19 +285,45 @@ const sameItems = (seen: ListItem[], next: ListItem[]) =>
   seen.length === next.length &&
   seen.every((one, i) => one.text === next[i]!.text && Math.abs(one.y - next[i]!.y) <= LIST_SLACK)
 
-/** How many items at the top of `next` are the last ones of `seen`: the most whose texts are the
- *  same, and of which those all within the list on both screens moved as far. 0 when the screens
- *  share none */
-function sharedItems(seen: ListItem[], next: ListItem[]): number {
-  for (let k = Math.min(seen.length, next.length); k > 0; k -= 1) {
+/** How many items the top edge of a screen cuts off level with each other, first on it: two cards
+ *  of a staggered grid say, that were not level, so their order there is the tree's */
+function cutLevel(items: ListItem[]): number {
+  const [first] = items
+  if (first === undefined || first.whole) return 0
+  const cut = items.findIndex((one) => one.whole || Math.abs(one.y - first.y) > LIST_SLACK)
+  return cut === -1 ? items.length : cut
+}
+
+/** Whether the last items of one screen are the first of the next by their texts: the first
+ *  `level` in any order */
+function sameTexts(tail: ListItem[], head: ListItem[], level: number): boolean {
+  const sorted = (items: ListItem[]) => items.map(({ text }) => text).sort()
+  return (
+    sorted(tail.slice(0, level)).join('\n') === sorted(head.slice(0, level)).join('\n') &&
+    tail.slice(level).every((one, i) => one.text === head[level + i]!.text)
+  )
+}
+
+/** How many items at the top of `next` are the last ones of `seen`: those whose texts are the
+ *  same, and of which those all within the list on both screens moved as far. Those the top edge
+ *  cuts off level were all on `seen`, as a swipe moves a list less than its height. 0 when the
+ *  screens share none; null when they line up more than one way, as a list whose texts repeat
+ *  can: of the ways, those a move of items within the list bears out count first */
+function sharedItems(seen: ListItem[], next: ListItem[]): number | null {
+  const level = cutLevel(next)
+  const ways: { k: number; borne: boolean }[] = []
+  for (let k = Math.min(seen.length, next.length); k >= Math.max(level, 1); k -= 1) {
     const tail = seen.slice(seen.length - k)
-    if (!tail.every((one, i) => one.text === next[i]!.text)) continue
+    if (!sameTexts(tail, next.slice(0, k), level)) continue
     const moves = tail.flatMap((one, i) =>
       one.whole && next[i]!.whole ? [one.y - next[i]!.y] : [],
     )
-    if (moves.every((move) => Math.abs(move - moves[0]!) <= LIST_SLACK)) return k
+    if (moves.every((move) => Math.abs(move - moves[0]!) <= LIST_SLACK))
+      ways.push({ k, borne: moves.length > 0 })
   }
-  return 0
+  const borne = ways.filter(({ borne }) => borne)
+  const [way, other] = borne.length > 0 ? borne : ways
+  return way === undefined ? 0 : other === undefined ? way.k : null
 }
 
 /** Where a list's texts first differ from the ones expected, and an item seen twice */
@@ -309,7 +336,10 @@ function listDiff(expected: string[], got: string[]): string {
       : at >= got.length
         ? `${got.length} items, ${expected.length} expected: item ${at + 1}, ${said(expected[at])}, is not there`
         : `item ${at + 1} is ${said(got[at])}, ${said(expected[at])} expected`
-  const again = got.findIndex((text, n) => got.indexOf(text) !== n)
+  const times = (texts: string[], text: string) => texts.filter((one) => one === text).length
+  const again = got.findIndex(
+    (text, n) => got.indexOf(text) !== n && times(got, text) > times(expected, text),
+  )
   return again === -1
     ? first
     : `${first}; ${said(got[again])} is item ${got.indexOf(got[again]!) + 1} and item ${again + 1}`
@@ -632,15 +662,21 @@ class Assertions implements LocatorAssertions {
         const distance = box === undefined ? LIST_SHARE : listSwipe(box, seen)
         await this.#locator.swipe('up', { distance, duration: LIST_SWIPE_MS })
         let screen = await listScreen(this.#locator, item)
-        // Its end, or its next page on the way: once more, a moment later
+        // Its end, or its next page on the way: a moment later, a swipe more, as a list lays out
+        // the page that came below what it shows
         if (sameItems(seen, screen?.items ?? [])) {
           await sleep(LIST_SETTLE_MS)
+          await this.#locator.swipe('up', { distance, duration: LIST_SWIPE_MS })
           screen = await listScreen(this.#locator, item)
           if (sameItems(seen, screen?.items ?? [])) break
         }
         box = screen?.box ?? box
         const next = screen?.items ?? []
         const shared = sharedItems(seen, next)
+        if (shared === null) {
+          why = `two screens in a row line up more than one way, after ${read.length} items, as items repeat their texts: the order cannot be told; item has to find a text no two items share`
+          break
+        }
         if (shared === 0) {
           why = `two screens in a row showed no item both, after ${read.length} items: the order cannot be told`
           break
@@ -650,7 +686,8 @@ class Assertions implements LocatorAssertions {
       }
       const actual = escapeInvisible(JSON.stringify(read))
       const assertion: Assertion = { matcher, target: list, expected, actual }
-      const equal = read.length === texts.length && read.every((text, n) => text === texts[n])
+      const want = texts.map(normalize)
+      const equal = read.length === want.length && read.every((text, n) => text === want[n])
       if (why === undefined && equal !== this.#negated) return { assertion }
       const what =
         why ??
@@ -658,7 +695,7 @@ class Assertions implements LocatorAssertions {
           ? 'nothing matched'
           : equal
             ? 'got the same items'
-            : listDiff(texts, read))
+            : listDiff(want, read))
       const kind = read.length === 0 ? 'not-found' : 'mismatch'
       const failure = new TurtleError('ASSERTION_FAILED', `${code}: ${what}`, {
         data: {

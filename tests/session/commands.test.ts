@@ -1617,6 +1617,9 @@ test('expect texts <list> \'["A",…]\' --item id=testID reads the list to its e
     ['texts', '--id', 'list', 'A,B', '--item', 'id=name'],
     ['texts', '--id', 'list', '[1,2]', '--item', 'id=name'],
     ['visible', '--id', 'list', '--item', 'id=name'],
+    // An item's ref or text finds that item alone (final review)
+    ['texts', '--id', 'list', '["A"]', '--item', 'e1'],
+    ['texts', '--id', 'list', '["A"]', '--item', 'text=A'],
   ]) {
     assert.equal((await expect(...argv)).error?.code, 'USAGE', argv.join(' '))
   }

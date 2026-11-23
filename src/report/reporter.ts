@@ -364,7 +364,9 @@ export default class TurtleReporter implements Reporter {
           ? record?.result === 'passed-by-ai'
             ? 'passed-by-ai'
             : 'passed'
-          : status === 'skipped'
+          : // A case stopped as the run stopped, by another one's failure under --stop-at-failure, did
+            // not fail (final review)
+            status === 'skipped' || status === 'interrupted'
             ? 'skipped'
             : 'failed',
       status,
@@ -376,7 +378,10 @@ export default class TurtleReporter implements Reporter {
       retries,
       quarantined: this.#quarantine[id] ?? null,
       failure:
-        result === undefined || status === 'passed' || status === 'skipped'
+        result === undefined ||
+        status === 'passed' ||
+        status === 'skipped' ||
+        status === 'interrupted'
           ? null
           : this.#failure(declared, result, record, dir),
       dir,

@@ -1008,8 +1008,8 @@ test('toHaveTexts reads a list to its end, a slow swipe of a screen at a time, w
   await expect(list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], { item: name })
 
   const swipes = driver.calls.filter(([method]) => method === 'swipe')
-  // Two that moved the list, and one that did not: its end
-  assert.equal(swipes.length, 3)
+  // Two that moved the list, and two that did not, a moment apart: its end
+  assert.equal(swipes.length, 4)
   assert.equal(swipes[0]![1], 'up')
   const [checked] = logged
   assert.equal(
@@ -1093,6 +1093,124 @@ test('toHaveTexts fails where it cannot read the list whole: no end in 30 swipes
   ]) {
     await assert.rejects(call, { name: 'TurtleError', code: 'USAGE' })
   }
+})
+
+/** A list's tree, of items at (x, y) and so high, the list 1000 px high: a two-column grid's too */
+const listTree = (items: [string, number, number, number][]) =>
+  screenOf(
+    node({
+      type: 'androidx.recyclerview.widget.RecyclerView',
+      identifier: 'com.example:id/list',
+      bounds: { x: 0, y: 0, width: 1080, height: 1000 },
+      children: items.map(([text, x, y, height]) =>
+        node({ identifier: 'com.example:id/name', text, bounds: { x, y, width: 480, height } }),
+      ),
+    }),
+  )
+
+test('toHaveTexts fails where two screens line up more than one way, as those of a list whose texts repeat do, rather than read it short; a text twice side by side, which the move bears out one way, it reads (final review)', async () => {
+  // Every item says Pending, 200 px apart, and a swipe moves the list 480 px: the screens line up
+  // with any of their items, each a move as even as the others
+  const pending = (top: number): [string, number][] =>
+    [0, 1, 2, 3, 4].map((n): [string, number] => ['Pending', top + n * 200])
+  const same = await scrolling(pending(100), pending(20), pending(140))
+  await assert.rejects(
+    // Read as the first screen alone, five, this held before
+    same.expect(same.list).toHaveTexts(Array<string>(5).fill('Pending'), { item: same.name }),
+    /: two screens in a row line up more than one way, after 5 items, as items repeat their texts: the order cannot be told; item has to find a text no two items share$/,
+  )
+
+  const side = await scrolling(
+    [
+      ['A', 100],
+      ['B', 300],
+      ['B', 500],
+      ['C', 700],
+    ],
+    [
+      ['B', 100],
+      ['C', 300],
+      ['D', 500],
+      ['E', 700],
+    ],
+  )
+  await side.expect(side.list).toHaveTexts(['A', 'B', 'B', 'C', 'D', 'E'], { item: side.name })
+})
+
+test('toHaveTexts reads a staggered grid whose top edge cuts off two cards level with each other, in the order of the tree, where the screen before had one above the other: they are both of the screen before (final review)', async () => {
+  const at = await setup(
+    listTree([
+      ['Card 1', 40, 100, 40],
+      ['Card 2', 560, 160, 40],
+      ['Card 3', 40, 420, 40],
+      ['Card 4', 560, 500, 40],
+      ['Card 5', 560, 830, 40],
+      ['Card 6', 40, 845, 40],
+    ]),
+  )
+  let swiped = 0
+  at.driver.onSwipe = () => {
+    swiped += 1
+    if (swiped > 1) return
+    // 860 px on: Card 5 and Card 6 cut off at the list's top, level, the left one first
+    at.driver.show(
+      listTree([
+        ['Card 6', 40, 0, 25],
+        ['Card 5', 560, 0, 10],
+        ['Card 7', 560, 300, 40],
+        ['Card 8', 40, 420, 40],
+      ]),
+    )
+  }
+  const { expect, screen } = at
+  await expect(screen.getByTestId('list')).toHaveTexts(
+    ['Card 1', 'Card 2', 'Card 3', 'Card 4', 'Card 5', 'Card 6', 'Card 7', 'Card 8'],
+    { item: screen.getByTestId('name') },
+  )
+})
+
+test('toHaveTexts swipes once more, a moment after a swipe that did not move the list, before it takes that for the end: the next page, which comes as the end of the first shows, is laid out below what the list shows (final review)', async () => {
+  const late = await scrolling(AG[0]!)
+  let swiped = 0
+  let come = false
+  const screen = (items: [string, number][]) =>
+    listTree(items.map(([text, y]): [string, number, number, number] => [text, 40, y, 40]))
+  late.driver.onSwipe = () => {
+    swiped += 1
+    // The first swipe meets the first page's end, and the next page comes half a second later
+    if (swiped === 1) setTimeout(() => (come = true), 500)
+    else if (come) late.driver.show(screen(AG[Math.min(swiped - 1, 2)]!))
+  }
+  await late.expect(late.list).toHaveTexts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], {
+    item: late.name,
+  })
+})
+
+test('toHaveTexts takes the texts expected as it reads the items', async () => {
+  const spaced = await scrolling([
+    ['A B', 100],
+    ['C', 300],
+  ])
+  await spaced.expect(spaced.list).toHaveTexts(['A  B', ' C'], { item: spaced.name })
+})
+
+test('toHaveTexts names an item seen twice only where it is seen more often than expected (final review)', async () => {
+  const list: [string, number][] = [
+    ['A', 100],
+    ['B', 300],
+    ['A', 500],
+    ['C', 700],
+  ]
+  const once = await scrolling(list)
+  await assert.rejects(
+    once.expect(once.list).toHaveTexts(['A', 'B', 'A'], { item: once.name }),
+    /: 4 items, 3 expected: item 4 is "C"$/,
+  )
+  const twice = await scrolling(list)
+  await assert.rejects(
+    twice.expect(twice.list).toHaveTexts(['A', 'B', 'C'], { item: twice.name }),
+    /: item 3 is "A", "C" expected; "A" is item 1 and item 3$/,
+  )
 })
 
 test('toHaveTexts counts the items within the list as the screen shows it, not those a list lays out past it; it waits a moment where a swipe did not move the list, for a next page that loads, before it takes that for the end (stage 2)', async () => {

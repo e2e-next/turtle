@@ -100,7 +100,9 @@ test("a quarantine.json that is no JSON, a merge's conflict say, or not of its s
     const fails = (error: unknown) =>
       error instanceof TurtleError &&
       error.code === 'CONFIG_INVALID' &&
-      error.message.includes(join(cwd, 'quarantine.json'))
+      error.message.includes(join(cwd, 'quarantine.json')) &&
+      // Not turtle quarantine rm, which reads it first (final review)
+      /fix it by hand, .*or delete it and add its cases again/.test(error.hint ?? '')
 
     await assert.rejects(quarantine(['list'], {}, { cwd }), fails, content)
     const launched: unknown[] = []

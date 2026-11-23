@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "assets"
+    "assets",
+    "docs/app-test-build.md"
   ],
   "engines": {
     "node": ">=22.18.0"
