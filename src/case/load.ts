@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { isMap, isScalar } from 'yaml'
+import { isMap, isScalar, isSeq } from 'yaml'
 import { TurtleError } from '../errors.ts'
 import { list, map, readFront, text } from './front.ts'
 
@@ -120,10 +120,13 @@ const NO_FIELDS = {
   intent: null,
 }
 
-/** A field that takes one or several: a text as a list of one, a list as it is */
+/** A field that takes one or several: a text as a list of one, a list of texts as it is. A list
+ *  with anything else in it, a list, a map or nothing, is none, for lint to say so (review) */
 function oneOrMore(value: unknown): string[] | null {
   const one = text(value)
-  return one === null ? list(value) : [one]
+  if (one !== null) return [one]
+  const many = list(value)
+  return isSeq(value) && many?.length === value.items.length ? many : null
 }
 
 const isField = (key: unknown): key is Field => FIELDS.includes(key as Field)

@@ -3,7 +3,7 @@
 // turtle's defineConfig returns, written out, since defineConfig would resolve the cases directory
 // against this process's directory.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -929,9 +929,22 @@ test('intent: names behaviors of the intents: one not written ID#n, an intent th
   assert.deepEqual(check('intent: [APP-X-I01#1, APP-X-I01#2]'), [])
   assert.deepEqual(check('intent: APP-X-I01'), [form('APP-X-I01')])
   assert.deepEqual(check('intent: APP-X-I01#2, APP-X-I01#1'), [form('APP-X-I01#2, APP-X-I01#1')])
-  for (const empty of ['intent:', 'intent: []', 'intent: {id: APP-X-I01}']) {
+  for (const empty of [
+    'intent:',
+    'intent: []',
+    'intent: {id: APP-X-I01}',
+    // A list with anything but texts in it is no list of behaviors: nothing of it is dropped (review)
+    'intent: [APP-X-I01#2, [APP-X-I01#9]]',
+    'intent: [APP-X-I01#2, {APP-X-I01: 9}]',
+    'intent: [APP-X-I01#2, ~]',
+    'intent:\n  - APP-X-I01#2\n  - APP-X-I09: 1',
+  ]) {
     assert.deepEqual(check(empty), [form()], empty)
   }
+  assert.deepEqual(check('intent: APP-X-I01#0'), [
+    '8 error intent: APP-X-I01 没有第 0 条预期行为：它有 2 条',
+  ])
+  assert.deepEqual(check('intent: APP-X-I01#02'), [])
   assert.deepEqual(check('intent: [APP-X-I09#1, APP-X-I01#3]'), [
     '8 error intent: 没有意图 APP-X-I09：intents/ 下没有这个 id 的意图',
     '8 error intent: APP-X-I01 没有第 3 条预期行为：它有 2 条',
@@ -1011,4 +1024,54 @@ test('turtle lint gives a coverage the behaviors the cases\' intent: names, with
     without.out,
     /^intents\/list\/coverage\.md:11: warning APP-X-I01#1 没有用例，这里也没有写为什么：起草用例，或者在这张表里写上原因 \[coverage\]$/m,
   )
+})
+
+test("turtle lint reads only the md files that are files when it reads every case and intent: a dangling link, as an editor's lock file, a directory named x.md and an intents that is a file are passed over, where they crashed (review)", async () => {
+  const dir = project({ 'cases/A.md': named('A'), 'intents/x.md/note.txt': 'not an intent' })
+  symlinkSync('nowhere/x.md', join(dir, 'cases/.#B.md'))
+  const file = project({ 'cases/A.md': named('A'), intents: 'not a directory' })
+
+  const one = await turtle(dir, 'lint', 'cases/A.md')
+  const beside = await turtle(file, 'lint', 'cases/A.md')
+
+  assert.deepEqual([one.code, one.err], [0, ''])
+  assert.match(one.out, /^1 file, 0 errors, /m)
+  assert.deepEqual([beside.code, beside.err], [0, ''])
+})
+
+test('a behavior a case names as #02 is #2 for the coverage beside its intent too (review)', async () => {
+  const dir = project({
+    'intents/list/APP-X-I01.md': [
+      '---',
+      'id: APP-X-I01',
+      '---',
+      '## 预期行为',
+      '1. 前卡离开',
+      '2. 计数加一',
+      '',
+    ].join('\n'),
+    'intents/list/coverage.md': [
+      '---',
+      'requirement: list',
+      'sources:',
+      '  - PRD §4',
+      '---',
+      '## 需求条目',
+      '| # | 条目 | 出处 | 意图 |',
+      '| --- | --- | --- | --- |',
+      '| 1 | 跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
+      '',
+      '## 没有用例的行为',
+      '| 行为 | 原因 |',
+      '| --- | --- |',
+      '| APP-X-I01#1 | 待确认 Q1 |',
+      '',
+    ].join('\n'),
+    'cases/A.md': named('A', withFields('intent: APP-X-I01#02')),
+  })
+
+  const { code, out } = await turtle(dir, 'lint', 'intents')
+
+  assert.equal(code, 0)
+  assert.match(out, /^2 files, 0 errors, 0 warnings$/m)
 })

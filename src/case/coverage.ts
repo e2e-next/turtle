@@ -9,7 +9,7 @@
 // word for a decision and names one is a citation, read whole, and any other text that mentions a
 // decision is none (its review). The other sections a person reads, who confirms what, the implicit
 // requirements gone through, who confirmed and what changed since, lint leaves be.
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMap, isScalar, isSeq } from 'yaml'
 import { readFront } from './front.ts'
@@ -117,12 +117,16 @@ function cells(line: string): string[] {
   return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
 }
 
+/** Whether `path` is a file, a link to one included: a dangling link, as an editor's lock file, or a
+ *  directory named x.md is none (review) */
+export const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+
 /** The intents among the md files of `dir`, by id, and how many behaviors each has: those beside a
  *  coverage, or those of the intents directory a case's intent: names (requirement-to-run) */
 export function intentsIn(dir: string): Map<string, number> {
   const found = new Map<string, number>()
   for (const file of readdirSync(dir).sort()) {
-    if (!file.endsWith('.md') || file === 'coverage.md') continue
+    if (!file.endsWith('.md') || file === 'coverage.md' || !isFile(join(dir, file))) continue
     const { intent } = parseIntent(readFileSync(join(dir, file), 'utf8'))
     if (intent !== null) found.set(intent.id, intent.behaviors.length)
   }

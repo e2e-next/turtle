@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { TurtleError } from '../errors.ts'
 import { loadConfig } from '../load-config.ts'
 import { type SettingsProblem, settingsMessage, settingsProblems } from '../settings.ts'
-import { intentsIn, lintCoverage, REF } from './coverage.ts'
+import { intentsIn, isFile, lintCoverage, REF } from './coverage.ts'
 import { parseIntent } from './intent.ts'
 import { networkFile, parseCase } from './load.ts'
 
@@ -444,12 +444,16 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 /** Where the intents are, beside the cases: a directory of the project's root (roadmap §5) */
 const INTENTS = 'intents'
 
+/** Whether `path` is a directory: an intents or a cases that is a file holds nothing (review) */
+const isDirectory = (path: string) =>
+  statSync(path, { throwIfNoEntry: false })?.isDirectory() === true
+
 /** The intents of the intents directory `dir`, at its top and in each requirement's directory in it,
  *  by id, and how many behaviors each has (requirement-to-run): an id two requirements have has the
  *  behaviors of either */
 function behaviorsIn(dir: string): Map<string, number> {
   const found = new Map<string, number>()
-  if (!existsSync(dir)) return found
+  if (!isDirectory(dir)) return found
   const requirements = readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(dir, entry.name))
@@ -462,8 +466,9 @@ function behaviorsIn(dir: string): Map<string, number> {
 /** The behaviors the cases of `dir` name in their intent:, `APP-X-I01#2` (requirement-to-run) */
 function casedIn(dir: string): Set<string> {
   const found = new Set<string>()
-  if (!existsSync(dir)) return found
+  if (!isDirectory(dir)) return found
   for (const file of readdirSync(dir).filter((file) => file.endsWith('.md'))) {
+    if (!isFile(join(dir, file))) continue
     for (const ref of parseCase(readFileSync(join(dir, file), 'utf8')).intent ?? []) {
       const [, id, number] = REF.exec(ref) ?? []
       if (id !== undefined) found.add(`${id}#${Number(number)}`)

@@ -289,6 +289,7 @@ test('"## 没有用例的行为" lists the behaviors no case names, each with wh
         '| APP-X-I09#1 | 不写 |',
         '| APP-X-I01#3 | 不写 |',
         '| 前卡离开 | 不写 |',
+        '| APP-X-I01#0 | 不写 |',
       ]),
     ),
     [
@@ -296,6 +297,7 @@ test('"## 没有用例的行为" lists the behaviors no case names, each with wh
       '23 error: 没有意图 APP-X-I09：这个目录里没有这个 id 的意图',
       '24 error: APP-X-I01 没有第 3 条预期行为：它有 2 条',
       '25 error: "## 没有用例的行为" 里写成了 "前卡离开"：第一格写一条预期行为，ID#n',
+      '26 error: APP-X-I01 没有第 0 条预期行为：它有 2 条',
     ],
   )
   assert.deepEqual(check(withoutCase(['| APP-X-I01#2 | 待确认 Q1 |'])), [missing('APP-X-I02#1')])
