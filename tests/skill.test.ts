@@ -2,9 +2,12 @@
 // source of A§6.12, which a later version cuts at its ## headings into a system prompt, and a
 // summary of the CLI, which it must not drift from as the CLI changes.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
+import { lintCoverage } from '../src/case/coverage.ts'
 import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import { escapeInvisible } from '../src/engine/mobilewright.ts'
@@ -332,4 +335,60 @@ test("the guide has iter-3's: the gestures in a case and in a session, the layou
   }
   assert.match(section('Commands').text.join('\n'), /`label` is the content-desc/)
   assert.ok(writing.includes('APP-X-I01#2；待确认 Q1'))
+})
+
+test("Writing intents has the coverage's sections for the people who confirm it, who confirms what, the decisions, the implicit requirements, the sign-off and the changes, with their rules; and its template is a coverage lint takes (coverage-sections)", () => {
+  const writing = section('Writing intents')
+  const text = writing.text.join(' ').replace(/\s+/g, ' ')
+  const template = writing.code.find((code) => code.includes('## 需求条目'))!
+
+  for (const heading of [
+    '## 要各方确认的',
+    '## 已决定',
+    '## 隐含需求检查',
+    '## 确认记录',
+    '## 变更记录',
+  ]) {
+    assert.ok(text.includes(`\`${heading}\``), heading)
+    assert.ok(template.split('\n').includes(heading), heading)
+  }
+  for (const said of [
+    '`## Decisions`',
+    '`## Implicit requirements`',
+    '`## To confirm`',
+    '`## Sign-off`',
+    '`## Changes`',
+    '`Decision D1`',
+    'the version or the date you read',
+    'says why, and who checks it instead',
+    'A question answered is a decision',
+    'In the same change, write it into the rows and the behaviors it decides',
+    'the intents keep `status: draft` until every role has',
+    'a change goes into the coverage and the intents first',
+  ]) {
+    assert.ok(text.includes(said), said)
+  }
+
+  // Beside the intent it names, the template has no problem; with its decision gone, it has one
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-skill-'))
+  writeFileSync(
+    join(dir, 'APP-X-I01.md'),
+    [
+      '---',
+      'id: APP-X-I01',
+      '---',
+      '## 预期行为',
+      '1. 前卡离开',
+      '2. 不能再跳过',
+      '3. 不会回来',
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(lintCoverage(template, { dir }), [])
+  assert.deepEqual(
+    lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir }).map(
+      ({ message }) => message,
+    ),
+    ['"## 已决定" 里没有 D1'],
+  )
 })

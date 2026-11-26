@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.5.0
+version: 0.5.1
 ---
 
 # turtle
@@ -889,42 +889,98 @@ derive their own tests from it, and QA its regression cases.
    Figma tool, the discussions. **Never the App's code**, and never the App's screens: an
    expectation from either is no requirement.
 2. **List the requirement's items first**, in `intents/<requirement>/coverage.md`: each rule,
-   acceptance criterion, state and error case, one row each, with where it comes from.
-3. **Group them into intents by scenario**, `intents/<requirement>/<id>.md`, each with
+   acceptance criterion, state and error case, one row each, with where it comes from. `sources`
+   says of each document the version or the date you read, so that one that changes later shows.
+3. **Go through what documents leave unsaid**, under `## 隐含需求检查`, a line for each kind in the
+   template below: no data, an action that fails, another way in, a boundary, another language.
+   Each line points to its rows, says why it needs none, or becomes a question. Never guess one
+   into a behavior.
+4. **Group them into intents by scenario**, `intents/<requirement>/<id>.md`, each with
    `status: draft`. A behavior is what a user can see, or what goes over the wire, and says what
    must hold, not how to get there.
-4. **What the documents leave open, or say two ways**, goes under `## 待确认` of the intent or of
-   the coverage, never into a behavior. A row the intents leave out on purpose says why. A row
-   whose behaviors wait on a question all the same says so after them, `APP-X-I01#2；待确认 Q1`:
-   a session on the draft then lists only the questions its behaviors wait on. Once the question
-   is answered, take `；待确认 Q1` out and leave the intent as it is.
-5. `npx turtle lint`, and hand the drafts over with the questions. The person answers them and takes
-   `status: draft` out. Write no md and no ts.
+5. **What the documents leave open, or say two ways**, goes under `## 待确认` of the intent or of
+   the coverage, never into a behavior, with who is to answer it. A row the intents leave out on
+   purpose says why, and who checks it instead. A row whose behaviors wait on a question all the
+   same says so after them, `APP-X-I01#2；待确认 Q1`: a session on the draft then lists only the
+   questions its behaviors wait on.
+6. **A question answered is a decision**: a line under `## 已决定`, `D1` first, with who said it,
+   when and where. In the same change, write it into the rows and the behaviors it decides, put
+   `已决定 D1` in the source of each such row, and take the question and `；待确认 Q1` out. An
+   answer kept in a conversation alone leaves a behavior with no source.
+7. **Say who confirms what**, under `## 要各方确认的`: a line for each role, product, design,
+   development and QA, with the questions it is to answer and the rows it is to look at.
+8. `npx turtle lint`, and hand the drafts over with the questions. Each role confirms under
+   `## 确认记录`, with its name and the date; the intents keep `status: draft` until every role
+   has, and the person takes it out then. Write no md and no ts.
+9. **Once confirmed, a change goes into the coverage and the intents first**, and then into what
+   derives from them, with a line under `## 变更记录`: what changed, why, who agreed, and the
+   cases and tests it reaches.
 
 ```md
 ---
 requirement: <requirement>
 sources:
-  - <the PRD's path or link>
-  - <the design's link>
-  - <the discussion>
+  - <the PRD's path or link>（取用 <版本或日期>）
+  - <the design's link>（取用 <日期> 的版本）
+  - <the discussion>（截至 <日期>）
 ---
+## 要各方确认的
+| 角色 | 要答的问题 | 要看的条目 | 确认了吗 |
+| --- | --- | --- | --- |
+| 产品 | Q1 | 范围；第 2 行不覆盖 | 还没有 |
+| 设计 | Q1 | 第 2 行 | 还没有 |
+| 开发 | — | 每条预期行为要的状态造不造得出来 | 还没有 |
+| QA | — | 每条预期行为能不能判对错 | 还没有 |
+
+## 待确认
+1. Q1 达到上限以后提示什么？PRD §4.4 没写，设计稿没有这个画面。谁来答：产品、设计。
+
+## 已决定
+| # | 日期 | 决定 | 谁说的 | 出处 | 原来的问题 | 落到哪 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 | 11-02 | 每天最多跳过 5 张 | 产品 | 讨论 11-02 | 原 Q2 | 第 4 行；APP-X-I01#2 |
+
 ## 需求条目
 | # | 条目 | 出处 | 意图 |
 | --- | --- | --- | --- |
 | 1 | 免费用户能直接跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#3 |
-| 2 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，走设计走查 |
+| 2 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，由设计走查验 |
 | 3 | 达到上限后的提示 | 讨论 11-02 | 待确认 Q1 |
-| 4 | 达到上限后不能再跳过 | PRD §4.4 | APP-X-I01#2；待确认 Q1 |
+| 4 | 达到上限后不能再跳过，上限是每天 5 张 | PRD §4.4；已决定 D1 | APP-X-I01#2；待确认 Q1 |
 
-## 待确认
-1. Q1 达到上限以后提示什么？
+## 隐含需求检查
+| 类别 | 要问的 | 着落 |
+| --- | --- | --- |
+| 数据状态 | 没有、只有一个、很多或到上限、加载中、加载失败 | 第 … 行 |
+| 操作失败和网络 | 操作没做成、断网、慢、重试 | Q… |
+| 进出和中断 | 每个入口、返回、离开再回来、进后台、冷启动 | 第 … 行 |
+| 时间 | 时区、跨过刷新或过期的时刻、App 一直开着 | 不单列：<原因> |
+| 用户和资格 | 用户类型、账号状态、实验分组和开关、系统权限 | … |
+| 数据在别处变了 | 对方的数据变了、另一台设备处理过、同一数据在别的页面 | … |
+| 内容边界 | 超长、缺字段、缺图、特殊字符 | … |
+| 多语言和格式 | 译文、时间和数字的格式、文案由谁给、窄屏放不下 | … |
+| 无障碍和显示 | 读屏、大字体、减弱动态、深色、横屏和平板 | … |
+| 新老版本 | 旧版本发来的数据、旧版本看到什么、版本门控 | … |
+| 埋点 | 事件和字段；请求里的字段不是埋点 | … |
+| 安全、隐私和付费 | 举报和拉黑的入口、付费墙、不该露出的信息 | … |
+
+## 确认记录
+| 版本 | 角色 | 谁 | 日期 | 备注 |
+| --- | --- | --- | --- | --- |
+| 草稿 1 | 产品 | — | — | 还没有 |
+
+## 变更记录
+| 日期 | 改了什么 | 为什么 | 谁批准 | 影响到的下游 |
+| --- | --- | --- | --- | --- |
 ```
 
-The English headings, `## Requirements` and `## Open questions`, mean the same, as do `Not covered:
-<reason>`, `Open Q1` and `APP-X-I01#2; Open Q1`. Each behavior of each intent belongs to a row: `lint` points out one that
-none names, an expectation of no known source. What a session needs to start from, `network:`,
-`snapshot:` and `settings:`, is no requirement: whoever verifies the intent adds it.
+The English headings mean the same: `## Requirements`, `## Open questions`, `## Decisions`,
+`## Implicit requirements`, `## To confirm`, `## Sign-off` and `## Changes`; as do `Not covered:
+<reason>`, `Open Q1`, `APP-X-I01#2; Open Q1` and `Decision D1`. Each behavior of each intent
+belongs to a row: `lint` points out one that none names, an expectation of no known source, and a
+decision a row's source takes that is not under `## 已决定`. The sections for the people who
+confirm it, it does not check. What a session needs to start from, `network:`, `snapshot:` and
+`settings:`, is no requirement: whoever verifies the intent adds it.
 
 ## Never
 
