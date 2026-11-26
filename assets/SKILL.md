@@ -74,16 +74,16 @@ md, or verifying one intent, has a section of its own.
 Stages 1 and 2 need no device, and a device that is not ready holds neither of them up. Start at
 the first row below that holds, and do nothing again whose files are there: drafted twice, intents
 and cases come out otherwise each time, and a ts that changes with them tests no regression. The
-same table picks up work that stopped half way.
+same table picks up work that stopped half way. A batch of a person's own test cases has no
+requirement, and the first two rows do not hold for it.
 
 | What the files show | Start at |
 | --- | --- |
-| The person gave test cases, not a requirement | 3 for those in `cases/` already; the others written as mds first (Writing a case md), all but one whose `source` an md names |
 | No `intents/<requirement>/` | 1 |
 | A document the person gives is newer than the version `sources` names | 1, a change as step 9 of Writing intents says, not a new start |
-| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists | 2, for such behaviors alone |
-| An md of the batch whose `reviewed:` is empty | checkpoint 2 |
-| `sync --check` says a case of the batch is `draft`, `unlocked` or `stale` | 3, for those cases alone |
+| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists, or a test case of the person's that no md's `source` names | 2, for those alone |
+| An md of the batch whose `reviewed:` is empty; one with no such line, a person's own, needs no review | checkpoint 2 |
+| `sync --check` says a case of the batch is `draft`, `unlocked`, `stale` or `invalid` | 3, for those cases alone |
 | Every case of the batch is `synced` | 4 |
 
 **Two checkpoints**, where you stop and hand over what you have:
@@ -115,7 +115,9 @@ case), and report its result before you go on. Each comes to one of four:
 | `没测成`, not tested | its start cannot be made, a control it needs has no testID, or a question it waits on is open | no failure: say what is missing |
 | `环境`, environment | the device, the tunnel or its recordings | stop, as above |
 
-A failure of the ts's own, a locator say, is none of these: fix it and run again.
+A failure of the ts's own, a locator say, is none of these: fix it and run again. Whatever the
+result, close the case's session before the next one opens: `session close` puts the tunnel's rules
+back.
 
 **The run.** With every case translated, `npx turtle run --tags <requirement>` runs them all in
 one go, each from its own start with no session around it: that run is the one the summary
@@ -285,7 +287,7 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
   it did: a state, or the request it sent. `sync --check` warns of one without. Where nothing in the
   step can be checked, check its effect where it shows, in the next step's request say, and say so
   in your report. Report the element under `needs a testID` all the same.
-- **Never to cover the md and the screen disagreeing**: stop and report it, as below.
+- **Never to cover the md and the screen disagreeing**: assert what the md says and go on, as below.
 - **The first run is slow**: an `agent.act` the cache does not have runs live, tens of seconds, and
   each `expect.ai` asks the judge on every run, 10 to 40 s. Once its step passes, a live
   `agent.act` settles in `act-cache/<id>.json`, which the next run replays in under a second:
@@ -737,7 +739,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 |---|---|---|---|
 | `AMBIGUOUS_LOCATOR` | 1 | A locator matched more than one visible element, for an action or a one-element matcher. `data` has the locator and the count | Narrow it (Locators). Never add `first()` just to get past it |
 | `STALE_REF` | 2 | The ref is not one of the last observe's, or with `--scope` it matches nothing now | Observe again and use the new refs |
-| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: stop and report |
+| `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: the md stands, as in Translating a case |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
@@ -754,7 +756,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
 | `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
-| `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: stop and report, as for any assertion. The question was not the md's: make it the md's |
+| `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: the md stands, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
 | `JUDGE_BUDGET_EXCEEDED` | 2 | The judge's command took longer than `judge.timeoutMs` and was stopped | Report it: a slow machine, or a model under load. Not the case's |
@@ -1085,11 +1087,6 @@ sources:
 | 埋点 | 事件和字段；请求里的字段不是埋点 | … |
 | 安全、隐私和付费 | 举报和拉黑的入口、付费墙、不该露出的信息 | … |
 
-## 没有用例的行为
-| 行为 | 原因 |
-| --- | --- |
-| APP-X-I01#2 | 待确认 Q1 |
-
 ## 确认记录
 | 角色 | 谁 | 日期 |
 | --- | --- | --- |
@@ -1241,10 +1238,17 @@ which checks one of their behaviors or several.
   `待确认 Q1` or what keeps it from a case; so is one the person strikes out when they review the
   cases. Add that section once the cases are drafted, with no row if none is needed: `lint` then
   warns of a behavior that has neither a case nor a row.
+
+  ```md
+  ## 没有用例的行为
+  | 行为 | 原因 |
+  | --- | --- |
+  | APP-X-I01#2 | 待确认 Q1 |
+  ```
 - Translating it, an action it lists under `## 待确认` is a guess, which the App settles: take the
   question out, and where the App reaches the same place another way, write the App's way into the
-  step. If the md was reviewed, empty its `reviewed:` then, so that the person reviews that line
-  again, and report the action before and after. Every other action, and every expectation, stays
+  step. A step you change in a reviewed md empties its `reviewed:`, so that the person reviews that
+  line again; report the action before and after. Every other action, and every expectation, stays
   as the md says: a step the documents spell out that the App does otherwise is the md and the
   screen disagreeing.
 

@@ -411,11 +411,9 @@ test("Writing intents has the coverage's sections for the people who confirm it,
       '',
     ].join('\n'),
   )
-  // Its behaviors 1 and 3 have cases, and 2 a row under 没有用例的行为 (requirement-to-run)
-  const cased = new Set(['APP-X-I01#1', 'APP-X-I01#3'])
-  assert.deepEqual(lintCoverage(template, { dir, cased }), [])
+  assert.deepEqual(lintCoverage(template, { dir }), [])
   assert.deepEqual(
-    lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir, cased }).map(
+    lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir }).map(
       ({ message }) => message,
     ),
     ['"## 已决定" 里没有 D1：每个决定是那张表里的一行，第一格写 D1'],
@@ -444,7 +442,7 @@ test("who writes a case md: a person, or you, drafting it from intents or writin
     '`reviewed`, empty till the person who reviews it',
     'none of the three is part of the lock',
     '`## 没有用例的行为`',
-    'empty its `reviewed:`',
+    'A step you change in a reviewed md empties its `reviewed:`',
     "**Writing from a person's test cases**",
     'Add no step and no expectation of your own',
   ]) {
@@ -473,12 +471,11 @@ test("who writes a case md: a person, or you, drafting it from intents or writin
   )
 })
 
-test('the coverage template lists the behaviors without a case, a section lint takes once the cases are drafted: beside its cases it has no problem, and a row of a behavior that is not there is an error (requirement-to-run)', () => {
+test('the behaviors without a case are a section a coverage gets once the cases are drafted: the template of Writing intents has none, so that it lints clean at the first checkpoint, and Writing a case md has its table, which lint takes after the template (requirement-to-run, review)', () => {
   const template = section('Writing intents').code.find((code) => code.includes('## 需求条目'))!
-  const lines = template.split('\n')
+  const table = section('Writing a case md').code.find((code) => code.includes('| 行为 | 原因 |'))!
 
-  assert.ok(lines.includes('## 没有用例的行为'))
-  assert.ok(lines.includes('| 行为 | 原因 |'))
+  assert.ok(!template.split('\n').includes('## 没有用例的行为'))
   assert.ok(prose('Writing intents').includes('`## Behaviors without a case`'))
   assert.match(
     GUIDE,
@@ -499,12 +496,16 @@ test('the coverage template lists the behaviors without a case, a section lint t
       '',
     ].join('\n'),
   )
+  // The block is indented in its item of the list
+  const lines = table.split('\n').map((line) => line.trim())
+  const coverage = `${template}\n\n${lines.join('\n')}\n`
   const cased = new Set(['APP-X-I01#1', 'APP-X-I01#3'])
   const row = '| APP-X-I01#2 | 待确认 Q1 |'
+  assert.ok(lines.includes('## 没有用例的行为'))
   assert.ok(lines.includes(row))
-  assert.deepEqual(lintCoverage(template, { dir, cased }), [])
+  assert.deepEqual(lintCoverage(coverage, { dir, cased }), [])
   assert.deepEqual(
-    lintCoverage(template.replace(row, `${row}\n| APP-X-I01#4 | 不写 |`), { dir, cased }).map(
+    lintCoverage(coverage.replace(row, `${row}\n| APP-X-I01#4 | 不写 |`), { dir, cased }).map(
       ({ message }) => message,
     ),
     ['APP-X-I01 没有第 4 条预期行为：它有 3 条'],
@@ -526,12 +527,11 @@ test('Testing an App starts from what the files show, stops at two checkpoints, 
     assert.ok(tables.includes(stage), stage)
   }
   for (const start of [
-    '| The person gave test cases, not a requirement |',
     '| No `intents/<requirement>/` | 1 |',
     '| A document the person gives is newer than the version `sources` names |',
-    "| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists |",
-    '| An md of the batch whose `reviewed:` is empty | checkpoint 2 |',
-    '| `sync --check` says a case of the batch is `draft`, `unlocked` or `stale` |',
+    "| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists, or a test case of the person's that no md's `source` names | 2, for those alone |",
+    "| An md of the batch whose `reviewed:` is empty; one with no such line, a person's own, needs no review | checkpoint 2 |",
+    '| `sync --check` says a case of the batch is `draft`, `unlocked`, `stale` or `invalid` |',
     '| Every case of the batch is `synced` | 4 |',
   ]) {
     assert.ok(tables.includes(start), start)
@@ -547,6 +547,8 @@ test('Testing an App starts from what the files show, stops at two checkpoints, 
     'Stages 1 and 2 need no device, and a device that is not ready holds neither of them up.',
     'From stage 3 on, whatever they said, stop when the environment fails',
     'npx turtle run --tags <requirement>',
+    "A batch of a person's own test cases has no requirement, and the first two rows do not hold for it.",
+    "Whatever the result, close the case's session before the next one opens",
     '**Testing or verifying**',
   ]) {
     assert.ok(text.includes(said), said)
@@ -570,4 +572,21 @@ test('Testing an App starts from what the files show, stops at two checkpoints, 
   )
   assert.ok(prose('Writing a case md').includes('or Testing an App comes to it'))
   assert.match(GUIDE, /^description: Test an App with turtle against a requirement's documents/m)
+})
+
+test('where the md and the screen disagree, the guide says one thing everywhere: the md stands and the walk goes on, in AI steps and in the Errors table as in Translating a case (review)', () => {
+  for (const stale of [
+    /Never to cover the md and the screen disagreeing\*\*: stop and report/,
+    /The screen contradicts the md: stop and report/,
+    /The screen is not what the md says: stop and report/,
+  ]) {
+    assert.doesNotMatch(GUIDE, stale)
+  }
+  assert.match(
+    prose('Translating a case'),
+    /\*\*Never to cover the md and the screen disagreeing\*\*: assert what the md says and go on, as below\./,
+  )
+  const errors = section('Errors').text.join('\n')
+  assert.match(errors, /The screen contradicts the md: the md stands, as in Translating a case/)
+  assert.match(errors, /The screen is not what the md says: the md stands, as for any assertion/)
 })
