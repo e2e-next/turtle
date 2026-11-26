@@ -71,9 +71,10 @@ md, or verifying one intent, has a section of its own.
 | 4 the run | `runs/<time>/` | `npx turtle run --tags <requirement>` |
 | 5 the summary | `runs/<time>/summary.md` | below |
 
-Start at the first row below that holds, and do nothing again whose files are there: drafted
-twice, intents and cases come out otherwise each time, and a ts that changes with them tests no
-regression. The same table picks up work that stopped half way.
+Stages 1 and 2 need no device, and a device that is not ready holds neither of them up. Start at
+the first row below that holds, and do nothing again whose files are there: drafted twice, intents
+and cases come out otherwise each time, and a ts that changes with them tests no regression. The
+same table picks up work that stopped half way.
 
 | What the files show | Start at |
 | --- | --- |
@@ -99,9 +100,9 @@ A checkpoint is not the roles' sign-off of the intents, which can take days: go 
 The intents keep `status: draft`, a behavior that waits on a question gets no case, and the
 summary says first that it rests on drafts, with how many questions are open. Where the person
 said not to stop, print what you would hand over at each checkpoint and go on: the mds keep an
-empty `reviewed:`, and the summary lists them. Whatever they said, stop when the environment
-fails: `doctor` says blocked, a session will not open, or a case fails for the environment
-(Triage), and again on a second try. Every case after it would fail the same way.
+empty `reviewed:`, and the summary lists them. From stage 3 on, whatever they said, stop when the
+environment fails: `doctor` says blocked, a session will not open, or a case fails for the
+environment (Triage), and again on a second try. Every case after it would fail the same way.
 
 **One case at a time**, the intent's `priority` first, then by id: translate it (Translating a
 case), and report its result before you go on. Each comes to one of four:
