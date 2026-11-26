@@ -18,6 +18,7 @@ const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8
 /** The sections of A§6.12, in order */
 const SECTIONS = [
   'What turtle is',
+  'Testing an App',
   'Translating a case',
   'Locators',
   'Assertions',
@@ -508,4 +509,63 @@ test('the coverage template lists the behaviors without a case, a section lint t
     ),
     ['APP-X-I01 没有第 4 条预期行为：它有 3 条'],
   )
+})
+
+test('Testing an App starts from what the files show, stops at two checkpoints, gives each case one of four results, runs them all by their tag and writes summary.md; testing or verifying goes by what the person has, not their words; and the sections it goes through point to it (requirement-to-run)', () => {
+  const testing = section('Testing an App')
+  const text = prose('Testing an App')
+  const tables = testing.text.filter((line) => line.startsWith('| ')).join('\n')
+
+  for (const stage of [
+    '| 1 the requirement |',
+    '| 2 the cases |',
+    '| 3 translating |',
+    '| 4 the run |',
+    '| 5 the summary |',
+  ]) {
+    assert.ok(tables.includes(stage), stage)
+  }
+  for (const start of [
+    '| The person gave test cases, not a requirement |',
+    '| No `intents/<requirement>/` | 1 |',
+    '| A document the person gives is newer than the version `sources` names |',
+    "| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists |",
+    '| An md of the batch whose `reviewed:` is empty | checkpoint 2 |',
+    '| `sync --check` says a case of the batch is `draft`, `unlocked` or `stale` |',
+    '| Every case of the batch is `synced` | 4 |',
+  ]) {
+    assert.ok(tables.includes(start), start)
+  }
+  for (const said of [
+    '**The files decide where to start, not the words.**',
+    '**The intents are written**',
+    '**The cases are drafted**',
+    'Open no session before it.',
+    "A checkpoint is not the roles' sign-off of the intents",
+    'Where the person said not to stop',
+    'stop when the environment fails',
+    'npx turtle run --tags <requirement>',
+    '**Testing or verifying**',
+  ]) {
+    assert.ok(text.includes(said), said)
+  }
+  for (const result of ['`通过`', '`不符合`', '`待定`', '`没测成`', '`环境`']) {
+    assert.ok(tables.includes(result), result)
+  }
+  const summary = testing.code.find((code) => code.includes('## 按需求条目'))!
+  for (const line of [
+    '依据：intents/<需求>/coverage.md，意图是草稿，待确认 2 个',
+    'run：runs/<time>/trace.md',
+    '| # | 条目 | 结果 | 用例 | 说明 |',
+    '## 要人看的',
+    '- 写了、没跑过的步骤：APP-X-002 第 4 到 6 步',
+  ]) {
+    assert.ok(summary.split('\n').includes(line), line)
+  }
+
+  assert.ok(
+    prose('Writing intents').includes('the cases come after the first checkpoint (Testing an App)'),
+  )
+  assert.ok(prose('Writing a case md').includes('or Testing an App comes to it'))
+  assert.match(GUIDE, /^description: Test an App with turtle against a requirement's documents/m)
 })

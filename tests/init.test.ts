@@ -151,7 +151,10 @@ test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line
   assert.equal(skill, template('SKILL.md'))
   const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skill) ?? []
   assert.match(front ?? '', /^name: turtle$/m)
-  assert.match(front ?? '', /^description: .*cases\/<id>\.md.*verify an intent.*write the intents/m)
+  assert.match(
+    front ?? '',
+    /^description: Test an App with turtle against .*cases\/<id>\.md.*verify an intent.*write the intents/m,
+  )
   assert.match(front ?? '', /^version: \d+\.\d+\.\d+$/m)
   // A pointer, not a copy of the guide (spec, revision 7)
   assert.equal(body?.trim(), 'Run `npx turtle agents` first, and follow the guide it prints.')

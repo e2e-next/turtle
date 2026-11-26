@@ -1,7 +1,7 @@
 ---
 name: turtle
-description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.5.2
+description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
+version: 0.6.0
 ---
 
 # turtle
@@ -53,6 +53,108 @@ Three rules hold everywhere:
    to get a run green, and never reach for `expect.ai()` or `agent.act()` to get past one.
 3. **No sleeps.** Actions and `expect` wait by themselves; a case has no `setTimeout`, no polling
    loop, no fixed waits.
+
+## Testing an App
+
+When the person asks you to test the App against a requirement, its documents or a list of its
+items, or against test cases of their own, take it from wherever its files have got to, through to
+a run and a summary. The cases of that requirement, or the person's, are the batch. Translating one
+md, or verifying one intent, has a section of its own.
+
+**The files decide where to start, not the words.** Each stage leaves files behind:
+
+| Stage | What it leaves | How |
+| --- | --- | --- |
+| 1 the requirement | `intents/<requirement>/coverage.md` and its intents | Writing intents |
+| 2 the cases | `cases/<id>.md`, each naming its behaviors in `intent:` | Writing a case md |
+| 3 translating | `tests/<id>.test.ts` and its lock | Translating a case |
+| 4 the run | `runs/<time>/` | `npx turtle run --tags <requirement>` |
+| 5 the summary | `runs/<time>/summary.md` | below |
+
+Start at the first row below that holds, and do nothing again whose files are there: drafted
+twice, intents and cases come out otherwise each time, and a ts that changes with them tests no
+regression. The same table picks up work that stopped half way.
+
+| What the files show | Start at |
+| --- | --- |
+| The person gave test cases, not a requirement | 3 for those in `cases/` already; the others written as mds first (Writing a case md), all but one whose `source` an md names |
+| No `intents/<requirement>/` | 1 |
+| A document the person gives is newer than the version `sources` names | 1, a change as step 9 of Writing intents says, not a new start |
+| A behavior that no case's `intent:` names and no row under `## 没有用例的行为` lists | 2, for such behaviors alone |
+| An md of the batch whose `reviewed:` is empty | checkpoint 2 |
+| `sync --check` says a case of the batch is `draft`, `unlocked` or `stale` | 3, for those cases alone |
+| Every case of the batch is `synced` | 4 |
+
+**Two checkpoints**, where you stop and hand over what you have:
+
+1. **The intents are written**: what Writing intents hands over, the coverage, the drafts and the
+   questions; and that drafting the cases comes next. A person who wants a verdict on this build
+   and no cases says so here, and you verify the intents instead (Verifying an intent).
+2. **The cases are drafted**: each md and what it comes from; the questions the mds leave; the
+   order you will translate them in, and the start each needs, a snapshot and a scenario, and
+   whether it is there; the behaviors without a case, and why. The person reviews the mds, and an
+   md they approve takes their name and the date in its `reviewed:`. Open no session before it.
+
+A checkpoint is not the roles' sign-off of the intents, which can take days: go on from drafts.
+The intents keep `status: draft`, a behavior that waits on a question gets no case, and the
+summary says first that it rests on drafts, with how many questions are open. Where the person
+said not to stop, print what you would hand over at each checkpoint and go on: the mds keep an
+empty `reviewed:`, and the summary lists them. Whatever they said, stop when the environment
+fails: `doctor` says blocked, a session will not open, or a case fails for the environment
+(Triage), and again on a second try. Every case after it would fail the same way.
+
+**One case at a time**, the intent's `priority` first, then by id: translate it (Translating a
+case), and report its result before you go on. Each comes to one of four:
+
+| Result | What it is | What you do |
+| --- | --- | --- |
+| `通过`, passed | its run passed | `sync --accept` |
+| `不符合`, fails, or `待定`, undecided | the App does not do what the md says; or the md and the screen disagree, for the author to decide | the assertions as the md says them, and no lock; note the step it stops at, and go on to the next case |
+| `没测成`, not tested | its start cannot be made, a control it needs has no testID, or a question it waits on is open | no failure: say what is missing |
+| `环境`, environment | the device, the tunnel or its recordings | stop, as above |
+
+A failure of the ts's own, a locator say, is none of these: fix it and run again.
+
+**The run.** With every case translated, `npx turtle run --tags <requirement>` runs them all in
+one go, each from its own start with no session around it: that run is the one the summary
+reports. Write `summary.md` beside its `trace.md`, as a review is written (Reviewing a run). An
+item of the requirement passes when every behavior that covers it has a case that passed;
+otherwise it takes the worst of them, and the note names each.
+
+```md
+# <需求>：<App 版本 (build)>，<日期>
+
+依据：intents/<需求>/coverage.md，意图是草稿，待确认 2 个
+run：runs/<time>/trace.md
+
+## 按需求条目
+| # | 条目 | 结果 | 用例 | 说明 |
+| --- | --- | --- | --- | --- |
+| 1 | 免费用户能直接跳过前卡 | 通过 | APP-X-001, APP-X-003 | |
+| 4 | 达到上限后不能再跳过 | 不符合 | APP-X-002 第 3 步 | md 说"…"，屏幕显示"…" |
+| 3 | 达到上限后的提示 | 没测成 | — | 待确认 Q1 |
+| 2 | 卡片的模糊效果 | 不覆盖 | — | 纯视觉，由设计走查验 |
+
+## 要人看的
+- 没审过的 md：…
+- 审过以后改了动作的 md：APP-X-003 第 2 步，"…" 改成 "…"
+- 写了、没跑过的步骤：APP-X-002 第 4 到 6 步
+- 你写的场景：…
+- 要 testID 的控件、登记表不认识的弹窗：…
+```
+
+A batch of a person's test cases has no items: its table goes by case,
+`| 用例 | 原用例 | 结果 | 说明 |`, and its tag is the name the person gave it.
+
+**Testing or verifying** is not in the words either, as "测" and "验收" can mean the same: it is in
+what the person has, and whether runnable cases are to be left behind.
+
+| The person has | You |
+| --- | --- |
+| no requirement, only "see whether anything is wrong" | explore: a session and its findings (Verifying an intent) |
+| test cases | the stages above, a developer who accepts a feature included |
+| a requirement whose behaviors have cases | run them, stage 4 |
+| a requirement with no cases yet | the stages above; verify its intents in their place only where the person wants a verdict on this build and no cases |
 
 ## Translating a case
 
@@ -927,7 +1029,8 @@ derive their own tests from it, and QA its regression cases.
    person, or you on their word, adds a row under `## 确认记录`: the role, who and when. A change
    that reaches what a role confirmed takes that role's confirmation again, a new row. The intents
    keep `status: draft` until every role has confirmed, and the person takes it out then. Write no
-   md and no ts.
+   md and no ts: where you are testing the App, the cases come after the first checkpoint (Testing
+   an App).
 9. **Once confirmed, a change goes into the coverage and the intents first**, with a row under
    `## 变更记录`: what changed, why, who agreed, and the cases and tests it reaches. Those you
    change only when the person asks, as for any case md.
@@ -1030,10 +1133,10 @@ people who confirm it, it does not check. What a session needs to start from, `n
 
 ## Writing a case md
 
-Write or tidy an md only when a person asks for it. The natural language belongs in
-`cases/<id>.md`, not only in a conversation; and its expectations come from the author, **never from
-what the screen shows**. Ask when the author's words leave one open. `npx turtle lint` checks what
-you wrote.
+Write or tidy an md only when a person asks for it, or Testing an App comes to it. The natural
+language belongs in `cases/<id>.md`, not only in a conversation; and its expectations come from the
+author, **never from what the screen shows**. Ask when the author's words leave one open.
+`npx turtle lint` checks what you wrote.
 
 Both templates mean the same, and one md may mix their headings:
 
