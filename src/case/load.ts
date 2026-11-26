@@ -8,7 +8,16 @@ import { isMap, isScalar } from 'yaml'
 import { TurtleError } from '../errors.ts'
 import { list, map, readFront, text } from './front.ts'
 
-const FIELDS = ['id', 'title', 'tags', 'devices', 'network', 'status', 'settings'] as const
+const FIELDS = [
+  'id',
+  'title',
+  'tags',
+  'devices',
+  'network',
+  'status',
+  'settings',
+  'intent',
+] as const
 type Field = (typeof FIELDS)[number]
 type Section = 'preconditions' | 'steps' | 'networkExpectations' | 'openQuestions'
 
@@ -36,6 +45,9 @@ export interface ParsedCase {
   status: string | null
   /** The device settings the case asks for, as written: a map, which lint checks (iter-1) */
   settings: unknown
+  /** The behaviors of the intents it comes from, `APP-X-I01#2`, as written: one as text, several as
+   *  a list, which lint checks; no part of the lock (requirement-to-run) */
+  intent: string[] | null
   language: TemplateLanguage | null
   /** The text under the heading, null when there is no heading */
   preconditions: string | null
@@ -105,6 +117,13 @@ const NO_FIELDS = {
   network: null,
   status: null,
   settings: null,
+  intent: null,
+}
+
+/** A field that takes one or several: a text as a list of one, a list as it is */
+function oneOrMore(value: unknown): string[] | null {
+  const one = text(value)
+  return one === null ? list(value) : [one]
 }
 
 const isField = (key: unknown): key is Field => FIELDS.includes(key as Field)
@@ -158,6 +177,7 @@ function readFrontMatter(source: string[]): FrontMatter {
     network: text(doc.get('network')),
     status: text(doc.get('status')),
     settings: map(doc.get('settings')),
+    intent: oneOrMore(doc.get('intent')),
     lines,
     end,
     problem: null,

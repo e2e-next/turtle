@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { TurtleError } from '../errors.ts'
 import { loadConfig } from '../load-config.ts'
 import { type SettingsProblem, settingsMessage, settingsProblems } from '../settings.ts'
-import { lintCoverage } from './coverage.ts'
+import { intentsIn, lintCoverage, REF } from './coverage.ts'
 import { parseIntent } from './intent.ts'
 import { networkFile, parseCase } from './load.ts'
 
@@ -45,6 +45,9 @@ export interface LintContext {
   withoutLocale: readonly string[]
   /** The directory of turtle.config.ts */
   root: string
+  /** The intents of the intents directory, by id, and how many behaviors each has: what a case's
+   *  intent: names (requirement-to-run). None without that directory */
+  intents?: ReadonlyMap<string, number>
 }
 
 /** What each front matter field holds: load.ts reads a field of another kind as missing */
@@ -132,6 +135,10 @@ interface Messages {
   settings(problem: SettingsProblem): string
   openQuestions(count: number): string
   intent(problem: string): string
+  /** A case's intent: that is no ID#n, the text it says, or no text at all */
+  intentForm(given: string | null): string
+  noIntent(id: string): string
+  noBehavior(id: string, n: number, count: number): string
   status(status: string): string
   /** A value used where no step records it, or only a later one does */
   unrecorded(name: string, step: number, recordedIn: number | undefined): string
@@ -166,6 +173,11 @@ const ZH: Messages = {
   openQuestions: (count) =>
     `不是草稿，"## 待确认" 下还有 ${count} 个问题：答完写进正文后删掉，或者标上 status: draft`,
   intent: (problem) => `意图读不出来：${problem}`,
+  intentForm: (given) =>
+    `intent ${given === null ? '' : `写成了 "${given}"：`}要写成 ID#n，比如 APP-X-I01#2；` +
+    '出自几条行为的，写成列表 [APP-X-I01#2, APP-X-I02#1]',
+  noIntent: (id) => `没有意图 ${id}：intents/ 下没有这个 id 的意图`,
+  noBehavior: (id, n, count) => `${id} 没有第 ${n} 条预期行为：它有 ${count} 条`,
   status: (status) => `status 只能写 draft，或者不写，不能是 ${status}`,
   unrecorded: (name, step, recordedIn) =>
     recordedIn === undefined
@@ -210,6 +222,11 @@ const EN: Messages = {
     `not a draft, and ${count === 1 ? '1 question remains' : `${count} questions remain`} under ` +
     '"## Open questions": answer them into the md and take them out, or mark it status: draft',
   intent: (problem) => `the intent does not parse: ${problem}`,
+  intentForm: (given) =>
+    `intent ${given === null ? 'takes' : `says "${given}": write`} ID#n, as APP-X-I01#2, ` +
+    'and a list for several, [APP-X-I01#2, APP-X-I02#1]',
+  noIntent: (id) => `no intent ${id}: intents/ has no intent of that id`,
+  noBehavior: (id, n, count) => `${id} has no behavior ${n}: it has ${count}`,
   status: (status) => `status takes draft, or nothing, not ${status}`,
   unrecorded: (name, step, recordedIn) =>
     recordedIn === undefined
@@ -222,7 +239,7 @@ const EN: Messages = {
 /** The problems of one md, in the order of their lines */
 export function lintCase(
   markdown: string,
-  { name, projects, withoutLocale, root }: LintContext,
+  { name, projects, withoutLocale, root, intents = new Map() }: LintContext,
 ): Problem[] {
   const md = parseCase(markdown)
   // Without a steps heading there is no template to follow: Chinese is the default one
@@ -267,6 +284,21 @@ export function lintCase(
   if (md.settings !== null) {
     for (const problem of settingsProblems(md.settings)) {
       error('settings', md.lines.settings!, say.settings(problem))
+    }
+  }
+  // The behaviors it comes from are there (requirement-to-run)
+  const at = md.lines.intent
+  if (at !== undefined) {
+    const refs = md.intent ?? []
+    if (refs.length === 0) error('intent', at, say.intentForm(null))
+    for (const ref of refs) {
+      const [, id, number] = REF.exec(ref) ?? []
+      const count = id === undefined ? undefined : intents.get(id)
+      if (id === undefined) error('intent', at, say.intentForm(ref))
+      else if (count === undefined) error('intent', at, say.noIntent(id))
+      else if (Number(number) < 1 || Number(number) > count) {
+        error('intent', at, say.noBehavior(id, Number(number), count))
+      }
     }
   }
   // Questions a draft keeps for its author: a case past its draft has them answered (iter-1)
@@ -412,6 +444,21 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 /** Where the intents are, beside the cases: a directory of the project's root (roadmap §5) */
 const INTENTS = 'intents'
 
+/** The intents of the intents directory `dir`, at its top and in each requirement's directory in it,
+ *  by id, and how many behaviors each has (requirement-to-run): an id two requirements have has the
+ *  behaviors of either */
+function behaviorsIn(dir: string): Map<string, number> {
+  const found = new Map<string, number>()
+  if (!existsSync(dir)) return found
+  const requirements = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(dir, entry.name))
+  for (const each of [dir, ...requirements]) {
+    for (const [id, count] of intentsIn(each)) found.set(id, Math.max(count, found.get(id) ?? 0))
+  }
+  return found
+}
+
 /** Whether a path is the intents directory or in it */
 function isIntents(cwd: string, path: string): boolean {
   const inside = relative(join(cwd, INTENTS), path)
@@ -432,13 +479,15 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
     paths.length > 0
       ? paths.map((path) => resolve(cwd, path))
       : [config.metadata.turtle.cases, ...(existsSync(intents) ? [intents] : [])]
+  // What a case's intent: names, whichever files lint checks
+  const behaviors = behaviorsIn(intents)
   const files = mdFiles(targets, cwd).map((path) => {
     const markdown = readFileSync(path, 'utf8')
     const name = basename(path, '.md')
     return {
       file: relative(cwd, path),
       problems: !isIntents(cwd, path)
-        ? lintCase(markdown, { name, projects, withoutLocale, root: cwd })
+        ? lintCase(markdown, { name, projects, withoutLocale, root: cwd, intents: behaviors })
         : name === 'coverage'
           ? lintCoverage(markdown, { dir: dirname(path) })
           : lintIntent(markdown, { name, root: cwd }),

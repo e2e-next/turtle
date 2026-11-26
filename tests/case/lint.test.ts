@@ -906,3 +906,70 @@ test('values in the English template: (as {A}), in brackets, records, where "the
     ],
   )
 })
+
+/** The zh fixture, or another md, with these lines after its status: */
+const withFields = (lines: string, md = ZH) =>
+  edit('status: draft\n', `status: draft\n${lines}\n`, md)
+
+test('intent: names behaviors of the intents: one not written ID#n, an intent that is not there and a behavior it does not have are errors at the field, in the words of the template; source: and an empty reviewed: are none (requirement-to-run)', () => {
+  const intents = new Map([['APP-X-I01', 2]])
+  const check = (lines: string, md = ZH) =>
+    lintCase(withFields(lines, md), {
+      name: 'DEMO-001',
+      projects: PROJECTS,
+      withoutLocale: [],
+      root: ROOT,
+      intents,
+    }).map(({ line, level, rule, message }) => `${line} ${level} ${rule}: ${message}`)
+  const form = (given?: string) =>
+    `8 error intent: intent ${given === undefined ? '' : `写成了 "${given}"：`}要写成 ID#n，` +
+    '比如 APP-X-I01#2；出自几条行为的，写成列表 [APP-X-I01#2, APP-X-I02#1]'
+
+  assert.deepEqual(check('intent: APP-X-I01#2\nsource: QA 用例表第 12 行\nreviewed:'), [])
+  assert.deepEqual(check('intent: [APP-X-I01#1, APP-X-I01#2]'), [])
+  assert.deepEqual(check('intent: APP-X-I01'), [form('APP-X-I01')])
+  assert.deepEqual(check('intent: APP-X-I01#2, APP-X-I01#1'), [form('APP-X-I01#2, APP-X-I01#1')])
+  for (const empty of ['intent:', 'intent: []', 'intent: {id: APP-X-I01}']) {
+    assert.deepEqual(check(empty), [form()], empty)
+  }
+  assert.deepEqual(check('intent: [APP-X-I09#1, APP-X-I01#3]'), [
+    '8 error intent: 没有意图 APP-X-I09：intents/ 下没有这个 id 的意图',
+    '8 error intent: APP-X-I01 没有第 3 条预期行为：它有 2 条',
+  ])
+  assert.deepEqual(check('intent: [APP-X-I01, APP-X-I09#1, APP-X-I01#3]', EN), [
+    '8 error intent: intent says "APP-X-I01": write ID#n, as APP-X-I01#2, and a list for several, [APP-X-I01#2, APP-X-I02#1]',
+    '8 error intent: no intent APP-X-I09: intents/ has no intent of that id',
+    '8 error intent: APP-X-I01 has no behavior 3: it has 2',
+  ])
+})
+
+test("turtle lint reads the intents of the intents directory, at its top and in a requirement's directory, for the intent: of each case, with paths or without; of an id two requirements have, a behavior either has is there (requirement-to-run)", async () => {
+  const intent = (id: string, count: number) =>
+    [
+      '---',
+      `id: ${id}`,
+      '---',
+      '## 预期行为',
+      ...Array.from({ length: count }, (_, i) => `${i + 1}. 行为 ${i + 1}`),
+      '',
+    ].join('\n')
+  const dir = project({
+    'intents/APP-A-I01.md': intent('APP-A-I01', 1),
+    'intents/list/APP-X-I01.md': intent('APP-X-I01', 2),
+    'intents/old/APP-X-I01.md': intent('APP-X-I01', 1),
+    'cases/A.md': named('A', withFields('intent: [APP-A-I01#1, APP-X-I01#2]')),
+    'cases/B.md': named('B', withFields('intent: APP-X-I01#3')),
+  })
+
+  const all = await turtle(dir, 'lint')
+  const one = await turtle(dir, 'lint', 'cases/A.md')
+
+  assert.equal(all.code, 5)
+  assert.match(
+    all.err,
+    /^cases\/B\.md:8: error APP-X-I01 没有第 3 条预期行为：它有 2 条 \[intent\]$/m,
+  )
+  assert.doesNotMatch(all.err, /^cases\/A\.md:\d+: error/m)
+  assert.equal(one.code, 0, one.err)
+  assert.match(one.out, /^1 file, 0 errors, /m)
+})

@@ -382,3 +382,18 @@ test('settings: goes into the lock of the md that has it, and the lock of one wi
     parsed.steps.map(({ hash }) => hash),
   )
 })
+
+test('intent: names the behaviors a case comes from, one as text and several as a list, and is null without it; it, source: and reviewed:, empty or filled, change no hash (requirement-to-run)', () => {
+  const one = parseCase(edit('status: draft\n', 'status: draft\nintent: APP-X-I01#2\n'))
+  const several = parseCase(
+    edit('status: draft\n', 'status: draft\nintent: [APP-X-I01#2, APP-X-I02#1]\n'),
+  )
+
+  assert.deepEqual([one.intent, one.lines.intent], [['APP-X-I01#2'], 8])
+  assert.deepEqual(several.intent, ['APP-X-I01#2', 'APP-X-I02#1'])
+  assert.equal(parseCase(ZH).intent, null)
+  for (const reviewed of ['reviewed:', 'reviewed: QA 2026-11-27']) {
+    const fields = `status: draft\nintent: APP-X-I01#2\nsource: QA 用例表第 12 行\n${reviewed}\n`
+    assert.deepEqual(changedHashes(edit('status: draft\n', fields)), [], reviewed)
+  }
+})

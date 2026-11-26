@@ -32,7 +32,7 @@ const SECTIONS = new Map<string, Section>([
 const HEADING = /^##\s+(.+?)\s*$/
 const LIST_ITEM = /^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$/
 /** `APP-X-I01#2` */
-const REF = /^([^\s#]+)#(\d+)$/
+export const REF = /^([^\s#]+)#(\d+)$/
 const NOT_COVERED = /^(?:不覆盖\s*[:：]|Not covered\s*:)\s*(.*)$/i
 const OPEN = /^(?:待确认|Open)\s+(Q\d+)$/i
 /** After the behaviors that cover a row, the questions they wait on (iter-3): `；待确认 Q3、Q5`,
@@ -98,8 +98,9 @@ function cells(line: string): string[] {
   return inner.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
 }
 
-/** The behaviors of each intent beside the coverage, by id, and how many each has */
-function intentsIn(dir: string): Map<string, number> {
+/** The intents among the md files of `dir`, by id, and how many behaviors each has: those beside a
+ *  coverage, or those of the intents directory a case's intent: names (requirement-to-run) */
+export function intentsIn(dir: string): Map<string, number> {
   const found = new Map<string, number>()
   for (const file of readdirSync(dir)) {
     if (!file.endsWith('.md') || file === 'coverage.md') continue
