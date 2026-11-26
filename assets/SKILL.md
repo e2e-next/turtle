@@ -102,8 +102,10 @@ The intents keep `status: draft`, a behavior that waits on a question gets no ca
 summary says first that it rests on drafts, with how many questions are open. Where the person
 said not to stop, print what you would hand over at each checkpoint and go on: the mds keep an
 empty `reviewed:`, and the summary lists them. From stage 3 on, whatever they said, stop when the
-environment fails: `doctor` says blocked, a session will not open, or a case fails for the
-environment (Triage), and again on a second try. Every case after it would fail the same way.
+environment fails: `doctor` says blocked for a project the batch runs on, a session will not open,
+or a case fails for the environment (Triage), and again on a second try. Every case after it would
+fail the same way. A project that is blocked and that the batch does not run on, an emulator the
+person is not using say, stops nothing: name the project in `session open` and `run`.
 
 **One case at a time**, the intent's `priority` first, then by id: translate it (Translating a
 case), and report its result before you go on. Each comes to one of four:
