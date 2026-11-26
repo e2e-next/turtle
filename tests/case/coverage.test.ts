@@ -166,6 +166,10 @@ test('a row whose source cites "已决定 Dn" has that decision under "## 已决
   assert.deepEqual(lint(cited + DECIDED), [])
   assert.deepEqual(lint(cited + '\n## 已决定\n1. D1 处理完后显示空状态（产品，11-02）\n'), [])
   assert.deepEqual(lint(cited), ['11 error: "## 已决定" 里没有 D1'])
+  // Written without the space, as Chinese is, it is the same citation
+  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定D2') + DECIDED), [
+    '11 error: "## 已决定" 里没有 D2',
+  ])
   assert.deepEqual(lint(cited.replace('已决定 D1', '已决定 D1、D3') + DECIDED), [
     '11 error: "## 已决定" 里没有 D3',
   ])

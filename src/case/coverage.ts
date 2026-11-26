@@ -40,8 +40,8 @@ const WAITS = /^(?:待确认|Open)\s+(Q\d+(?:\s*[,，、]\s*Q\d+)*)$/i
 const QUESTION = /^(Q\d+)\b/
 /** A decision's own name, at the start of its table row or of its item: `D1 …` */
 const DECISION = /^(D\d+)\b/
-/** The decisions a row's source takes: `已决定 D1、D3`, `Decision D1, D3` */
-const CITES = /(?:已决定|Decisions?)\s+(D\d+(?:\s*[,，、]\s*D\d+)*)/gi
+/** The decisions a row's source takes: `已决定 D1、D3`, `Decision D1, D3`, with a space or without */
+const CITES = /(?:已决定|Decisions?)\s*(D\d+(?:\s*[,，、]\s*D\d+)*)/gi
 
 const MESSAGES = {
   zh: {
