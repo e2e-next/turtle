@@ -459,6 +459,19 @@ function behaviorsIn(dir: string): Map<string, number> {
   return found
 }
 
+/** The behaviors the cases of `dir` name in their intent:, `APP-X-I01#2` (requirement-to-run) */
+function casedIn(dir: string): Set<string> {
+  const found = new Set<string>()
+  if (!existsSync(dir)) return found
+  for (const file of readdirSync(dir).filter((file) => file.endsWith('.md'))) {
+    for (const ref of parseCase(readFileSync(join(dir, file), 'utf8')).intent ?? []) {
+      const [, id, number] = REF.exec(ref) ?? []
+      if (id !== undefined) found.add(`${id}#${Number(number)}`)
+    }
+  }
+  return found
+}
+
 /** Whether a path is the intents directory or in it */
 function isIntents(cwd: string, path: string): boolean {
   const inside = relative(join(cwd, INTENTS), path)
@@ -479,8 +492,9 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
     paths.length > 0
       ? paths.map((path) => resolve(cwd, path))
       : [config.metadata.turtle.cases, ...(existsSync(intents) ? [intents] : [])]
-  // What a case's intent: names, whichever files lint checks
+  // What a case's intent: names, and what the cases name, whichever files lint checks
   const behaviors = behaviorsIn(intents)
+  const cased = casedIn(config.metadata.turtle.cases)
   const files = mdFiles(targets, cwd).map((path) => {
     const markdown = readFileSync(path, 'utf8')
     const name = basename(path, '.md')
@@ -489,7 +503,7 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
       problems: !isIntents(cwd, path)
         ? lintCase(markdown, { name, projects, withoutLocale, root: cwd, intents: behaviors })
         : name === 'coverage'
-          ? lintCoverage(markdown, { dir: dirname(path) })
+          ? lintCoverage(markdown, { dir: dirname(path), cased })
           : lintIntent(markdown, { name, root: cwd }),
     }
   })

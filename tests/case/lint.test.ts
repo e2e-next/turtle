@@ -973,3 +973,42 @@ test("turtle lint reads the intents of the intents directory, at its top and in 
   assert.equal(one.code, 0, one.err)
   assert.match(one.out, /^1 file, 0 errors, /m)
 })
+
+test('turtle lint gives a coverage the behaviors the cases\' intent: names, with paths or without: one that no case names and its "## 没有用例的行为" does not list is a warning (requirement-to-run)', async () => {
+  const intent = ['---', 'id: APP-X-I01', '---', '## 预期行为', '1. 前卡离开', '2. 计数加一', '']
+  const coverage = [
+    '---',
+    'requirement: list',
+    'sources:',
+    '  - PRD §4',
+    '---',
+    '## 需求条目',
+    '| # | 条目 | 出处 | 意图 |',
+    '| --- | --- | --- | --- |',
+    '| 1 | 跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
+    '',
+    '## 没有用例的行为',
+    '| 行为 | 原因 |',
+    '| --- | --- |',
+    '| APP-X-I01#2 | 不写：纯界面细节 |',
+    '',
+  ]
+  const dir = project({
+    'intents/list/APP-X-I01.md': intent.join('\n'),
+    'intents/list/coverage.md': coverage.join('\n'),
+    'cases/A.md': named('A', withFields('intent: APP-X-I01#1')),
+  })
+
+  const all = await turtle(dir, 'lint')
+  const intents = await turtle(dir, 'lint', 'intents')
+  writeFileSync(join(dir, 'cases/A.md'), named('A'))
+  const without = await turtle(dir, 'lint', 'intents')
+
+  assert.equal(all.code, 0, all.err)
+  assert.doesNotMatch(all.out, /coverage\.md:/)
+  assert.match(intents.out, /^2 files, 0 errors, 0 warnings$/m)
+  assert.match(
+    without.out,
+    /^intents\/list\/coverage\.md:11: warning APP-X-I01#1 没有用例，这里也没有写为什么：起草用例，或者在这张表里写上原因 \[coverage\]$/m,
+  )
+})

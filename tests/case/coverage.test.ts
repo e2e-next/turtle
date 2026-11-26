@@ -258,3 +258,62 @@ test('the tables of the sections for people are no rows of the requirement, and 
   assert.deepEqual(lint(ZH + DECIDED + people), [])
   assert.deepEqual(lint(ZH), [])
 })
+
+/** A coverage with "## 没有用例的行为" after it, or another heading, a table of these rows */
+const withoutCase = (rows: string[], md = ZH, heading = '## 没有用例的行为') =>
+  [md, heading, '| 行为 | 原因 |', '| --- | --- |', ...rows, ''].join('\n')
+
+test('"## 没有用例的行为" lists the behaviors no case names, each with why: a row of no behavior that is there, or with no reason, is an error at it; a behavior no case names and no row lists is a warning at the heading, one naming each; a coverage without the section is not checked for them (requirement-to-run)', () => {
+  const cased = new Set(['APP-X-I01#1'])
+  const check = (md: string) =>
+    lintCoverage(md, { dir: requirement(), cased }).map(
+      ({ line, level, message }) => `${line} ${level}: ${message}`,
+    )
+  const missing = (refs: string) =>
+    `18 warning: ${refs} 没有用例，这里也没有写为什么：起草用例，或者在这张表里写上原因`
+
+  assert.deepEqual(
+    check(
+      withoutCase([
+        '| APP-X-I01#2 | 待确认 Q1 |',
+        '| APP-X-I02#1 | 造不出状态：没有清空过的账号 |',
+      ]),
+    ),
+    [],
+  )
+  assert.deepEqual(
+    check(
+      withoutCase([
+        '| APP-X-I01#2 | 待确认 Q1 |',
+        '| APP-X-I02#1 | |',
+        '| APP-X-I09#1 | 不写 |',
+        '| APP-X-I01#3 | 不写 |',
+        '| 前卡离开 | 不写 |',
+      ]),
+    ),
+    [
+      '22 error: 第二格要写为什么没有用例',
+      '23 error: 没有意图 APP-X-I09：这个目录里没有这个 id 的意图',
+      '24 error: APP-X-I01 没有第 3 条预期行为：它有 2 条',
+      '25 error: "## 没有用例的行为" 里写成了 "前卡离开"：第一格写一条预期行为，ID#n',
+    ],
+  )
+  assert.deepEqual(check(withoutCase(['| APP-X-I01#2 | 待确认 Q1 |'])), [missing('APP-X-I02#1')])
+  assert.deepEqual(check(withoutCase([])), [missing('APP-X-I01#2、APP-X-I02#1')])
+  assert.deepEqual(check(ZH), [])
+
+  const en = ZH.replace('## 需求条目', '## Requirements')
+    .replace('不覆盖：纯视觉，走设计走查', 'Not covered: visual only')
+    .replace('待确认 Q1 |', 'Open Q1 |')
+    .replace('## 待确认', '## Open questions')
+  assert.deepEqual(
+    check(
+      withoutCase(['| APP-X-I02#1 | |', '| ID | Open Q1 |'], en, '## Behaviors without a case'),
+    ),
+    [
+      '18 warning: APP-X-I01#2 has no case, and no row here says why: draft a case, or add a row with the reason',
+      '21 error: the second cell says why it has no case',
+      '22 error: "## Behaviors without a case" says "ID": the first cell is a behavior, ID#n',
+    ],
+  )
+})

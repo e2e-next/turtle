@@ -18,7 +18,7 @@ import type { Problem } from './lint.ts'
 
 type Language = 'zh' | 'en'
 
-type Section = 'rows' | 'questions' | 'decisions'
+type Section = 'rows' | 'questions' | 'decisions' | 'uncased'
 
 const SECTIONS = new Map<string, Section>([
   ['需求条目', 'rows'],
@@ -27,6 +27,8 @@ const SECTIONS = new Map<string, Section>([
   ['Open questions', 'questions'],
   ['已决定', 'decisions'],
   ['Decisions', 'decisions'],
+  ['没有用例的行为', 'uncased'],
+  ['Behaviors without a case', 'uncased'],
 ])
 
 const HEADING = /^##\s+(.+?)\s*$/
@@ -67,6 +69,11 @@ const MESSAGES = {
     citation: (part: string) =>
       `出处里的 "${part}" 读不出来：写成 "已决定 D1" 或 "已决定 D1、D3"，和别的出处用 "；" 隔开`,
     unmapped: (ref: string) => `${ref} 不对应任何需求条目：这条期望出处不明`,
+    uncasedRef: (given: string) =>
+      `"## 没有用例的行为" 里写成了 "${given}"：第一格写一条预期行为，ID#n`,
+    uncasedReason: '第二格要写为什么没有用例',
+    uncased: (refs: readonly string[]) =>
+      `${refs.join('、')} 没有用例，这里也没有写为什么：起草用例，或者在这张表里写上原因`,
   },
   en: {
     frontMatter: (field: string) =>
@@ -89,8 +96,20 @@ const MESSAGES = {
       `the source's "${part}" cannot be read: write "Decision D1" or "Decision D1, D3", apart from the other sources by "; "`,
     unmapped: (ref: string) =>
       `${ref} is no item of the requirement: an expectation of no known source`,
+    uncasedRef: (given: string) =>
+      `"## Behaviors without a case" says "${given}": the first cell is a behavior, ID#n`,
+    uncasedReason: 'the second cell says why it has no case',
+    uncased: (refs: readonly string[]) =>
+      `${refs.join(', ')} ${refs.length === 1 ? 'has' : 'have'} no case, and no row here says ` +
+      'why: draft a case, or add a row with the reason',
   },
 } as const
+
+/** The rows of a table but its header and the line under it: GFM's delimiter row takes one hyphen a
+ *  cell, colons either side (review 3) */
+function bodyOf<Row extends { cells: string[] }>(rows: readonly Row[]): Row[] {
+  return rows.filter(({ cells }) => !cells.every((cell) => /^:?-+:?$/.test(cell))).slice(1)
+}
 
 /** A table row's cells, `\|` kept as text */
 function cells(line: string): string[] {
@@ -102,7 +121,7 @@ function cells(line: string): string[] {
  *  coverage, or those of the intents directory a case's intent: names (requirement-to-run) */
 export function intentsIn(dir: string): Map<string, number> {
   const found = new Map<string, number>()
-  for (const file of readdirSync(dir)) {
+  for (const file of readdirSync(dir).sort()) {
     if (!file.endsWith('.md') || file === 'coverage.md') continue
     const { intent } = parseIntent(readFileSync(join(dir, file), 'utf8'))
     if (intent !== null) found.set(intent.id, intent.behaviors.length)
@@ -160,8 +179,12 @@ export function dependenciesOf(markdown: string): Map<string, string[]> {
   return new Map([...waits].filter(([, questions]) => questions.length > 0))
 }
 
-/** The problems of a coverage.md, whose intents are the md files of `dir`, beside it */
-export function lintCoverage(markdown: string, { dir }: { dir: string }): Problem[] {
+/** The problems of a coverage.md, whose intents are the md files of `dir`, beside it; `cased`, the
+ *  behaviors the cases name in their intent: (requirement-to-run) */
+export function lintCoverage(
+  markdown: string,
+  { dir, cased = new Set() }: { dir: string; cased?: ReadonlySet<string> },
+): Problem[] {
   const source = markdown.split(/\r?\n/)
   const language: Language = /^##\s+(?:需求条目|待确认)\s*$/m.test(markdown) ? 'zh' : 'en'
   const say = MESSAGES[language]
@@ -188,18 +211,21 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
     error(1, say.frontMatter('sources'))
   }
 
-  // The rows, the questions and the decisions
+  // The rows, the questions, the decisions and the behaviors without a case
   const rows: { line: number; cells: string[] }[] = []
+  const uncased: { line: number; cells: string[] }[] = []
   const questions = new Set<string>()
   const decisions = new Set<string>()
   let section: Section | undefined
   let table: number | undefined
+  let without: number | undefined
   for (const [index, line] of source.entries()) {
     if (index < end) continue
     const heading = HEADING.exec(line)?.[1]
     if (heading !== undefined) {
       section = SECTIONS.get(heading)
       if (section === 'rows') table ??= index + 1
+      if (section === 'uncased') without ??= index + 1
       continue
     }
     if (section === 'questions') {
@@ -215,12 +241,14 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
       if (name !== undefined) decisions.add(name.toUpperCase())
       continue
     }
+    if (section === 'uncased') {
+      if (line.trim().startsWith('|')) uncased.push({ line: index + 1, cells: cells(line) })
+      continue
+    }
     if (section !== 'rows' || !line.trim().startsWith('|')) continue
     rows.push({ line: index + 1, cells: cells(line) })
   }
-  // The header and the line under it are no rows
-  // GFM's delimiter row takes one hyphen a cell, colons either side (review 3)
-  const body = rows.filter(({ cells }) => !cells.every((cell) => /^:?-+:?$/.test(cell))).slice(1)
+  const body = bodyOf(rows)
   if (table === undefined || body.length === 0) {
     error(table ?? 1, say.noTable)
     return problems
@@ -284,6 +312,35 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
           message: say.unmapped(`${id}#${n}`),
         })
       }
+    }
+  }
+  // Where it lists the behaviors that have no case (requirement-to-run): each row a behavior that is
+  // there, with why, and every behavior a case names or a row lists
+  if (without !== undefined) {
+    const listed = new Set<string>()
+    for (const { line, cells: row } of bodyOf(uncased)) {
+      const [ref = '', reason = ''] = row
+      const [, id, number] = REF.exec(ref) ?? []
+      const n = Number(number)
+      const count = id === undefined ? undefined : intents.get(id)
+      if (id === undefined) error(line, say.uncasedRef(ref))
+      else if (count === undefined) error(line, say.intent(id))
+      else if (n < 1 || n > count) error(line, say.behavior(id, n, count))
+      else listed.add(`${id}#${n}`)
+      if (reason === '') error(line, say.uncasedReason)
+    }
+    const missing = [...intents].flatMap(([id, count]) =>
+      Array.from({ length: count }, (_, i) => `${id}#${i + 1}`).filter(
+        (ref) => !cased.has(ref) && !listed.has(ref),
+      ),
+    )
+    if (missing.length > 0) {
+      problems.push({
+        line: without,
+        level: 'warning',
+        rule: 'coverage',
+        message: say.uncased(missing),
+      })
     }
   }
   return problems.sort((a, b) => a.line - b.line)
