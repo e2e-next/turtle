@@ -1,2 +1,2 @@
 // Apart from the package entry, which loads Mobilewright: the CLI reads the version from here
-export const version = '0.5.1'
+export const version = '0.5.2'

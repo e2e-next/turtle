@@ -358,16 +358,42 @@ test("Writing intents has the coverage's sections for the people who confirm it,
     '`## To confirm`',
     '`## Sign-off`',
     '`## Changes`',
-    '`Decision D1`',
+    '`PRD §4.4; Decision D1`',
     'the version or the date you read',
-    'says why, and who checks it instead',
+    'or says `不单列：<原因>`',
+    'says why, and who checks it instead where someone does',
     'A question answered is a decision',
-    'In the same change, write it into the rows and the behaviors it decides',
-    'the intents keep `status: draft` until every role has',
+    'in the coverage, wherever the question was',
+    'Only an answer from someone who can decide it counts',
+    'those behaviors hold either way and stay as they are',
+    'apart from the other sources by `；`',
+    "takes that role's confirmation again",
+    'keep `status: draft` until every role has confirmed',
     'a change goes into the coverage and the intents first',
+    'Those you change only when the person asks',
   ]) {
     assert.ok(text.includes(said), said)
   }
+
+  // The template: each section's columns, and a line for each of the twelve kinds
+  const lines = template.split('\n')
+  for (const header of [
+    '| 角色 | 要答的问题 | 要看的条目 |',
+    '| # | 日期 | 决定 | 谁定的 | 出处 | 原来的问题 | 落到哪 |',
+    '| # | 条目 | 出处 | 意图 |',
+    '| 类别 | 要问的 | 着落 |',
+    '| 角色 | 谁 | 日期 |',
+    '| 日期 | 改了什么 | 为什么 | 谁批准 | 影响到的下游 |',
+  ]) {
+    assert.ok(lines.includes(header), header)
+  }
+  const kinds = lines.slice(lines.indexOf('| 类别 | 要问的 | 着落 |') + 2)
+  assert.equal(kinds.indexOf(''), 12)
+  // And the Errors table says what lint holds a coverage's sources to
+  assert.match(
+    GUIDE,
+    /^\| `LINT_FAILED` .*a decision its source cites \(`；已决定 D1`\) that is not under `## 已决定`, or a citation it cannot read/m,
+  )
 
   // Beside the intent it names, the template has no problem; with its decision gone, it has one
   const dir = mkdtempSync(join(tmpdir(), 'turtle-skill-'))
@@ -389,6 +415,6 @@ test("Writing intents has the coverage's sections for the people who confirm it,
     lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir }).map(
       ({ message }) => message,
     ),
-    ['"## 已决定" 里没有 D1'],
+    ['"## 已决定" 里没有 D1：每个决定是那张表里的一行，第一格写 D1'],
   )
 })

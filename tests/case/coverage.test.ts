@@ -160,22 +160,24 @@ const DECIDED = [
   '',
 ].join('\n')
 
+/** What lint says of a decision a row's source cites that is not there */
+const missing = (d: string, line = 11) =>
+  `${line} error: "## 已决定" 里没有 ${d}：每个决定是那张表里的一行，第一格写 ${d}`
+
 test('a row whose source cites "已决定 Dn" has that decision under "## 已决定", a row of its table or an item of its list; one that is not there is an error at the row (coverage-sections)', () => {
   const cited = ZH.replace('| PRD §4.3 |', '| PRD §4.3；已决定 D1 |')
 
   assert.deepEqual(lint(cited + DECIDED), [])
   assert.deepEqual(lint(cited + '\n## 已决定\n1. D1 处理完后显示空状态（产品，11-02）\n'), [])
-  assert.deepEqual(lint(cited), ['11 error: "## 已决定" 里没有 D1'])
+  assert.deepEqual(lint(cited), [missing('D1')])
   // Written without the space, as Chinese is, it is the same citation
-  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定D2') + DECIDED), [
-    '11 error: "## 已决定" 里没有 D2',
-  ])
-  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定 D1、D3') + DECIDED), [
-    '11 error: "## 已决定" 里没有 D3',
-  ])
+  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定D2') + DECIDED), [missing('D2')])
+  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定 D1、D3') + DECIDED), [missing('D3')])
   // Before the rows as well: a person reads what was decided first
   assert.deepEqual(lint(cited.replace('## 需求条目', `${DECIDED.trim()}\n\n## 需求条目`)), [])
 })
+
+const DECISIONS = '\n## Decisions\n| # | Decision |\n| --- | --- |\n| D1 | An empty state |\n'
 
 test('the English "## Decisions" and "Decision Dn" mean the same (coverage-sections)', () => {
   const en = ZH.replace('## 需求条目', '## Requirements')
@@ -184,20 +186,58 @@ test('the English "## Decisions" and "Decision Dn" mean the same (coverage-secti
     .replace('## 待确认', '## Open questions')
     .replace('| PRD §4.3 |', '| PRD §4.3; Decision D1 |')
 
-  assert.deepEqual(
-    lint(en + '\n## Decisions\n| # | Decision |\n| --- | --- |\n| D1 | An empty state |\n'),
-    [],
-  )
-  assert.deepEqual(lint(en), ['11 error: "## Decisions" has no D1'])
+  assert.deepEqual(lint(en + DECISIONS), [])
+  assert.deepEqual(lint(en), [
+    '11 error: "## Decisions" has no D1: each decision is a row of its table, D1 in the first cell',
+  ])
+  assert.deepEqual(lint(en.replace('Decision D1', 'Decisions D1, D3') + DECISIONS), [
+    '11 error: "## Decisions" has no D3: each decision is a row of its table, D3 in the first cell',
+  ])
+  assert.deepEqual(lint(en.replace('Decision D1', 'Decision D1 and D3') + DECISIONS), [
+    `11 error: the source's "Decision D1 and D3" cannot be read: write "Decision D1" or "Decision D1, D3", apart from the other sources by "; "`,
+  ])
+})
+
+// The review of coverage-sections: a citation is a part of the source of its own, read whole
+const cite = (source: string, decided = DECIDED) =>
+  lint(ZH.replace('| PRD §4.3 |', `| ${source} |`) + decided)
+
+test('a source cites decisions in a part of its own, between "；", that begins with 已决定 or Decision: a colon after the word, names in either case, each said once; a part that begins so and cannot be read says how to write it (review)', () => {
+  assert.deepEqual(cite('PRD §4.3；已决定：D1'), [])
+  assert.deepEqual(cite('PRD §4.3；已决定 d1', DECIDED.replace('| D1 |', '| d1 |')), [])
+  assert.deepEqual(cite('PRD §4.3；已决定 D3、D3'), [missing('D3')])
+  for (const bad of [
+    '已决定 D1 和 D3',
+    '已决定（D3）',
+    '已决定 D1/D3',
+    '已决定 D1（产品，11-02）',
+  ]) {
+    assert.deepEqual(cite(`PRD §4.3；${bad}`), [
+      `11 error: 出处里的 "${bad}" 读不出来：写成 "已决定 D1" 或 "已决定 D1、D3"，和别的出处用 "；" 隔开`,
+    ])
+  }
+})
+
+test('a source that only mentions a decision, in a part that does not begin with the word for one, or with no Dn, cites none, as before 0.5.1 (review)', () => {
+  for (const source of [
+    'ADR-7 Decision D2',
+    '讨论 11-02（产品已决定D2方案）',
+    'Design decision D12 in Figma',
+    'Indecision D3',
+    'Decisionmaking D2',
+    'PRD §3；已决定不做分组',
+  ]) {
+    assert.deepEqual(cite(source, ''), [], source)
+  }
 })
 
 test('the tables of the sections for people are no rows of the requirement, and a coverage without those sections lints as before (coverage-sections)', () => {
   const people = [
     '',
     '## 要各方确认的',
-    '| 角色 | 要答的问题 | 要看的条目 | 确认了吗 |',
-    '| --- | --- | --- | --- |',
-    '| 产品 | Q1 | 范围 | 还没有 |',
+    '| 角色 | 要答的问题 | 要看的条目 |',
+    '| --- | --- | --- |',
+    '| 产品 | Q1 | 范围 |',
     '',
     '## 隐含需求检查',
     '| 类别 | 要问的 | 着落 |',
@@ -205,9 +245,9 @@ test('the tables of the sections for people are no rows of the requirement, and 
     '| 数据状态 | 没有、只有一个、很多 | 第 2 行 |',
     '',
     '## 确认记录',
-    '| 版本 | 角色 | 谁 | 日期 | 备注 |',
-    '| --- | --- | --- | --- | --- |',
-    '| 草稿 1 | 产品 | — | — | 还没有 |',
+    '| 角色 | 谁 | 日期 |',
+    '| --- | --- | --- |',
+    '| 产品 | 张三 | 11-27 |',
     '',
     '## 变更记录',
     '| 日期 | 改了什么 | 为什么 | 谁批准 | 影响到的下游 |',

@@ -4,8 +4,10 @@
 // developers and QA alike (future/ai-native-dev.md §4), so lint holds the two to each other: every
 // row has a source and says what covers it, every intent and behavior a row names is there, and a
 // behavior no row names is an expectation of no known source. A question once answered is a
-// decision, under its own heading, and a row that takes one as its source names one that is there
-// (coverage-sections); the other sections a person reads, who confirms what, the implicit
+// decision, a row under its own heading, and a row that takes one as its source names one that is
+// there (coverage-sections): a part of the source of its own, between "；", that begins with the
+// word for a decision and names one is a citation, read whole, and any other text that mentions a
+// decision is none (its review). The other sections a person reads, who confirms what, the implicit
 // requirements gone through, who confirmed and what changed since, lint leaves be.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -38,10 +40,12 @@ const OPEN = /^(?:待确认|Open)\s+(Q\d+)$/i
 const WAITS = /^(?:待确认|Open)\s+(Q\d+(?:\s*[,，、]\s*Q\d+)*)$/i
 /** A question's own name, at the start of its item: `Q1 …` */
 const QUESTION = /^(Q\d+)\b/
-/** A decision's own name, at the start of its table row or of its item: `D1 …` */
-const DECISION = /^(D\d+)\b/
-/** The decisions a row's source takes: `已决定 D1、D3`, `Decision D1, D3`, with a space or without */
-const CITES = /(?:已决定|Decisions?)\s*(D\d+(?:\s*[,，、]\s*D\d+)*)/gi
+/** A decision's own name, in the first cell of its table row or first in its item: `D1 …` */
+const DECISION = /^(D\d+)\b/i
+/** A part of a row's source that begins with the word for a decision and names one: a citation */
+const CITING = /^(?:已决定|decisions?(?![a-z]))(?=.*D\d)/i
+/** A citation whole: `已决定 D1`, `已决定：D1、D3`, `Decision D1, D3`, with a space or without */
+const CITATION = /^(?:已决定|decisions?)\s*[:：]?\s*(D\d+(?:\s*[,，、]\s*D\d+)*)$/i
 
 const MESSAGES = {
   zh: {
@@ -59,7 +63,9 @@ const MESSAGES = {
     behavior: (id: string, n: number, count: number) =>
       `${id} 没有第 ${n} 条预期行为：它有 ${count} 条`,
     question: (q: string) => `"## 待确认" 里没有 ${q}`,
-    decision: (d: string) => `"## 已决定" 里没有 ${d}`,
+    decision: (d: string) => `"## 已决定" 里没有 ${d}：每个决定是那张表里的一行，第一格写 ${d}`,
+    citation: (part: string) =>
+      `出处里的 "${part}" 读不出来：写成 "已决定 D1" 或 "已决定 D1、D3"，和别的出处用 "；" 隔开`,
     unmapped: (ref: string) => `${ref} 不对应任何需求条目：这条期望出处不明`,
   },
   en: {
@@ -77,7 +83,10 @@ const MESSAGES = {
     behavior: (id: string, n: number, count: number) =>
       `${id} has no behavior ${n}: it has ${count}`,
     question: (q: string) => `"## Open questions" has no ${q}`,
-    decision: (d: string) => `"## Decisions" has no ${d}`,
+    decision: (d: string) =>
+      `"## Decisions" has no ${d}: each decision is a row of its table, ${d} in the first cell`,
+    citation: (part: string) =>
+      `the source's "${part}" cannot be read: write "Decision D1" or "Decision D1, D3", apart from the other sources by "; "`,
     unmapped: (ref: string) =>
       `${ref} is no item of the requirement: an expectation of no known source`,
   },
@@ -225,9 +234,15 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
     }
     const [, , from, covers] = row as [string, string, string, string]
     if (from === '') error(line, say.source)
-    // The decisions its source takes are there (coverage-sections)
-    for (const [, names] of from.matchAll(CITES)) {
-      for (const name of names!.split(/[,，、]/).map((d) => d.trim().toUpperCase())) {
+    // The decisions its source cites are there (coverage-sections), each said once (its review)
+    for (const part of from.split(/[;；]/).map((each) => each.trim())) {
+      if (!CITING.test(part)) continue
+      const names = CITATION.exec(part)?.[1]
+      if (names === undefined) {
+        error(line, say.citation(part))
+        continue
+      }
+      for (const name of new Set(names.split(/[,，、]/).map((d) => d.trim().toUpperCase()))) {
         if (!decisions.has(name)) error(line, say.decision(name))
       }
     }

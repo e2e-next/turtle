@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.5.1
+version: 0.5.2
 ---
 
 # turtle
@@ -642,7 +642,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
-| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`). An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there | The author's: stop and report what `lint` printed |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`). An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: stop and report, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
@@ -893,28 +893,37 @@ derive their own tests from it, and QA its regression cases.
    says of each document the version or the date you read, so that one that changes later shows.
 3. **Go through what documents leave unsaid**, under `## 隐含需求检查`, a line for each kind in the
    template below: no data, an action that fails, another way in, a boundary, another language.
-   Each line points to its rows, says why it needs none, or becomes a question. Never guess one
-   into a behavior.
+   Each line points to its rows, becomes a question, or says `不单列：<原因>`, why it needs no row
+   of its own. Never guess one into a behavior.
 4. **Group them into intents by scenario**, `intents/<requirement>/<id>.md`, each with
    `status: draft`. A behavior is what a user can see, or what goes over the wire, and says what
    must hold, not how to get there.
 5. **What the documents leave open, or say two ways**, goes under `## 待确认` of the intent or of
    the coverage, never into a behavior, with who is to answer it. A row the intents leave out on
-   purpose says why, and who checks it instead. A row whose behaviors wait on a question all the
-   same says so after them, `APP-X-I01#2；待确认 Q1`: a session on the draft then lists only the
-   questions its behaviors wait on.
-6. **A question answered is a decision**: a line under `## 已决定`, `D1` first, with who said it,
-   when and where. In the same change, write it into the rows and the behaviors it decides, put
-   `已决定 D1` in the source of each such row, and take the question and `；待确认 Q1` out. An
-   answer kept in a conversation alone leaves a behavior with no source.
+   purpose says why, and who checks it instead where someone does: `不覆盖：纯视觉，由设计走查验`.
+   A row whose behaviors wait on a question all the same says so after them,
+   `APP-X-I01#2；待确认 Q1`: a session on the draft then lists only the questions its behaviors
+   wait on.
+6. **A question answered is a decision**: a row of the table under `## 已决定` in the coverage,
+   wherever the question was, its name in the first cell, with who decided, when and where. Only
+   an answer from someone who can decide it counts: one that settles two documents that disagree
+   takes the word of the owner of the one it overrides, product's for the PRD say. Any other
+   answer is noted under the question, and that owner asked under `## 要各方确认的`. In the same
+   change, take the question out, and `；待确认 Q2` from the rows whose behaviors waited on it:
+   those behaviors hold either way and stay as they are. What the answer decides beyond them goes
+   into rows and behaviors of their own, and the source of each such row cites it, apart from the
+   other sources by `；`: `PRD §4.4；已决定 D1`, several as `已决定 D1、D3`. An answer kept in a
+   conversation alone leaves a behavior with no source.
 7. **Say who confirms what**, under `## 要各方确认的`: a line for each role, product, design,
    development and QA, with the questions it is to answer and the rows it is to look at.
-8. `npx turtle lint`, and hand the drafts over with the questions. Each role confirms under
-   `## 确认记录`, with its name and the date; the intents keep `status: draft` until every role
-   has, and the person takes it out then. Write no md and no ts.
-9. **Once confirmed, a change goes into the coverage and the intents first**, and then into what
-   derives from them, with a line under `## 变更记录`: what changed, why, who agreed, and the
-   cases and tests it reaches.
+8. `npx turtle lint`, and hand the drafts over with the questions. As each role confirms, the
+   person, or you on their word, adds a row under `## 确认记录`: the role, who and when. A change
+   that reaches what a role confirmed takes that role's confirmation again, a new row. The intents
+   keep `status: draft` until every role has confirmed, and the person takes it out then. Write no
+   md and no ts.
+9. **Once confirmed, a change goes into the coverage and the intents first**, with a row under
+   `## 变更记录`: what changed, why, who agreed, and the cases and tests it reaches. Those you
+   change only when the person asks, as for any case md.
 
 ```md
 ---
@@ -925,18 +934,18 @@ sources:
   - <the discussion>（截至 <日期>）
 ---
 ## 要各方确认的
-| 角色 | 要答的问题 | 要看的条目 | 确认了吗 |
-| --- | --- | --- | --- |
-| 产品 | Q1 | 范围；第 2 行不覆盖 | 还没有 |
-| 设计 | Q1 | 第 2 行 | 还没有 |
-| 开发 | — | 每条预期行为要的状态造不造得出来 | 还没有 |
-| QA | — | 每条预期行为能不能判对错 | 还没有 |
+| 角色 | 要答的问题 | 要看的条目 |
+| --- | --- | --- |
+| 产品 | Q1 | 范围；第 2 行不覆盖 |
+| 设计 | Q1 | 第 2 行 |
+| 开发 | — | 每条预期行为要的状态造不造得出来 |
+| QA | — | 每条预期行为能不能判对错 |
 
 ## 待确认
 1. Q1 达到上限以后提示什么？PRD §4.4 没写，设计稿没有这个画面。谁来答：产品、设计。
 
 ## 已决定
-| # | 日期 | 决定 | 谁说的 | 出处 | 原来的问题 | 落到哪 |
+| # | 日期 | 决定 | 谁定的 | 出处 | 原来的问题 | 落到哪 |
 | --- | --- | --- | --- | --- | --- | --- |
 | D1 | 11-02 | 每天最多跳过 5 张 | 产品 | 讨论 11-02 | 原 Q2 | 第 4 行；APP-X-I01#2 |
 
@@ -965,9 +974,8 @@ sources:
 | 安全、隐私和付费 | 举报和拉黑的入口、付费墙、不该露出的信息 | … |
 
 ## 确认记录
-| 版本 | 角色 | 谁 | 日期 | 备注 |
-| --- | --- | --- | --- | --- |
-| 草稿 1 | 产品 | — | — | 还没有 |
+| 角色 | 谁 | 日期 |
+| --- | --- | --- |
 
 ## 变更记录
 | 日期 | 改了什么 | 为什么 | 谁批准 | 影响到的下游 |
@@ -976,10 +984,10 @@ sources:
 
 The English headings mean the same: `## Requirements`, `## Open questions`, `## Decisions`,
 `## Implicit requirements`, `## To confirm`, `## Sign-off` and `## Changes`; as do `Not covered:
-<reason>`, `Open Q1`, `APP-X-I01#2; Open Q1` and `Decision D1`. Each behavior of each intent
-belongs to a row: `lint` points out one that none names, an expectation of no known source, and a
-decision a row's source takes that is not under `## 已决定`. The sections for the people who
-confirm it, it does not check. What a session needs to start from, `network:`, `snapshot:` and
+<reason>`, `Open Q1`, `APP-X-I01#2; Open Q1` and `PRD §4.4; Decision D1`. Each behavior of each
+intent belongs to a row: `lint` points out one that none names, an expectation of no known source;
+a decision a row's source cites that is not a row under `## 已决定`; and a citation it cannot read.
+The sections for the people who confirm it, it does not check. What a session needs to start from, `network:`, `snapshot:` and
 `settings:`, is no requirement: whoever verifies the intent adds it.
 
 ## Never
