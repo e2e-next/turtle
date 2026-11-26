@@ -1230,7 +1230,7 @@ which checks one of their behaviors or several.
   say is none.
 - The documents show where the user is and what must come of it, seldom how they got there. Write
   the likeliest way the design shows, and note it under `## 待确认`, a line naming the step and
-  what it rests on: `Q1 第 1 步怎么进列表：设计稿只画了列表页，按底部导航的 "Delta" 写的`.
+  what it rests on: `Q1 第 1 步怎么进列表：设计稿只画了列表页，按底部导航的 "列表" 写的`.
 - Its front matter: `status: draft`, which comes out once its ts is written; `intent`; `tags`, the
   name of the requirement's directory among them, which a run selects them all by; and an empty
   `reviewed`.
