@@ -3,7 +3,10 @@
 // it beside its intents. The high-level cases are where a requirement that is missed gets missed by
 // developers and QA alike (future/ai-native-dev.md §4), so lint holds the two to each other: every
 // row has a source and says what covers it, every intent and behavior a row names is there, and a
-// behavior no row names is an expectation of no known source.
+// behavior no row names is an expectation of no known source. A question once answered is a
+// decision, under its own heading, and a row that takes one as its source names one that is there
+// (coverage-sections); the other sections a person reads, who confirms what, the implicit
+// requirements gone through, who confirmed and what changed since, lint leaves be.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMap, isScalar, isSeq } from 'yaml'
@@ -13,11 +16,15 @@ import type { Problem } from './lint.ts'
 
 type Language = 'zh' | 'en'
 
-const SECTIONS = new Map<string, 'rows' | 'questions'>([
+type Section = 'rows' | 'questions' | 'decisions'
+
+const SECTIONS = new Map<string, Section>([
   ['需求条目', 'rows'],
   ['Requirements', 'rows'],
   ['待确认', 'questions'],
   ['Open questions', 'questions'],
+  ['已决定', 'decisions'],
+  ['Decisions', 'decisions'],
 ])
 
 const HEADING = /^##\s+(.+?)\s*$/
@@ -31,6 +38,10 @@ const OPEN = /^(?:待确认|Open)\s+(Q\d+)$/i
 const WAITS = /^(?:待确认|Open)\s+(Q\d+(?:\s*[,，、]\s*Q\d+)*)$/i
 /** A question's own name, at the start of its item: `Q1 …` */
 const QUESTION = /^(Q\d+)\b/
+/** A decision's own name, at the start of its table row or of its item: `D1 …` */
+const DECISION = /^(D\d+)\b/
+/** The decisions a row's source takes: `已决定 D1、D3`, `Decision D1, D3` */
+const CITES = /(?:已决定|Decisions?)\s+(D\d+(?:\s*[,，、]\s*D\d+)*)/gi
 
 const MESSAGES = {
   zh: {
@@ -48,6 +59,7 @@ const MESSAGES = {
     behavior: (id: string, n: number, count: number) =>
       `${id} 没有第 ${n} 条预期行为：它有 ${count} 条`,
     question: (q: string) => `"## 待确认" 里没有 ${q}`,
+    decision: (d: string) => `"## 已决定" 里没有 ${d}`,
     unmapped: (ref: string) => `${ref} 不对应任何需求条目：这条期望出处不明`,
   },
   en: {
@@ -65,6 +77,7 @@ const MESSAGES = {
     behavior: (id: string, n: number, count: number) =>
       `${id} has no behavior ${n}: it has ${count}`,
     question: (q: string) => `"## Open questions" has no ${q}`,
+    decision: (d: string) => `"## Decisions" has no ${d}`,
     unmapped: (ref: string) =>
       `${ref} is no item of the requirement: an expectation of no known source`,
   },
@@ -91,7 +104,7 @@ function intentsIn(dir: string): Map<string, number> {
  *  draft intent beside it lists (iter-2). Items under a question, its notes, are not questions */
 export function questionsOf(markdown: string): string[] {
   const questions: string[] = []
-  let section: 'rows' | 'questions' | undefined
+  let section: Section | undefined
   for (const line of markdown.split(/\r?\n/)) {
     const heading = HEADING.exec(line)?.[1]
     if (heading !== undefined) {
@@ -121,7 +134,7 @@ function coveredBy(covers: string): { refs: string[]; waits: string[] } | undefi
  *  (iter-3): a session on a draft lists those its behaviors wait on */
 export function dependenciesOf(markdown: string): Map<string, string[]> {
   const waits = new Map<string, string[]>()
-  let section: 'rows' | 'questions' | undefined
+  let section: Section | undefined
   for (const line of markdown.split(/\r?\n/)) {
     const heading = HEADING.exec(line)?.[1]
     if (heading !== undefined) {
@@ -165,10 +178,11 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
     error(1, say.frontMatter('sources'))
   }
 
-  // The rows and the questions
+  // The rows, the questions and the decisions
   const rows: { line: number; cells: string[] }[] = []
   const questions = new Set<string>()
-  let section: 'rows' | 'questions' | undefined
+  const decisions = new Set<string>()
+  let section: Section | undefined
   let table: number | undefined
   for (const [index, line] of source.entries()) {
     if (index < end) continue
@@ -182,6 +196,13 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
       const item = LIST_ITEM.exec(line)?.[1]
       const name = item === undefined ? undefined : QUESTION.exec(item)?.[1]
       if (name !== undefined) questions.add(name.toUpperCase())
+      continue
+    }
+    if (section === 'decisions') {
+      // A row of its table, or an item of its list
+      const first = line.trim().startsWith('|') ? cells(line)[0] : LIST_ITEM.exec(line)?.[1]
+      const name = first === undefined ? undefined : DECISION.exec(first)?.[1]
+      if (name !== undefined) decisions.add(name.toUpperCase())
       continue
     }
     if (section !== 'rows' || !line.trim().startsWith('|')) continue
@@ -204,6 +225,12 @@ export function lintCoverage(markdown: string, { dir }: { dir: string }): Proble
     }
     const [, , from, covers] = row as [string, string, string, string]
     if (from === '') error(line, say.source)
+    // The decisions its source takes are there (coverage-sections)
+    for (const [, names] of from.matchAll(CITES)) {
+      for (const name of names!.split(/[,，、]/).map((d) => d.trim().toUpperCase())) {
+        if (!decisions.has(name)) error(line, say.decision(name))
+      }
+    }
     const notCovered = NOT_COVERED.exec(covers)
     if (notCovered) {
       if (notCovered[1]!.trim() === '') error(line, say.reason)

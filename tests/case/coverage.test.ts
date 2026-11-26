@@ -148,3 +148,69 @@ test('a row covered by behaviors that wait on questions says so after them, "ID#
   )
   assert.equal(dependenciesOf(ZH).size, 0)
 })
+
+// The sections of a coverage a person reads and confirms (coverage-sections): what was decided,
+// the implicit requirements gone through, who confirmed it and what changed since
+const DECIDED = [
+  '',
+  '## 已决定',
+  '| # | 日期 | 决定 | 谁说的 | 出处 | 原来的问题 | 落到哪 |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| D1 | 11-02 | 处理完后显示空状态 | 产品 | 讨论 11-02 | 原 Q2 | 第 2 行 |',
+  '',
+].join('\n')
+
+test('a row whose source cites "已决定 Dn" has that decision under "## 已决定", a row of its table or an item of its list; one that is not there is an error at the row (coverage-sections)', () => {
+  const cited = ZH.replace('| PRD §4.3 |', '| PRD §4.3；已决定 D1 |')
+
+  assert.deepEqual(lint(cited + DECIDED), [])
+  assert.deepEqual(lint(cited + '\n## 已决定\n1. D1 处理完后显示空状态（产品，11-02）\n'), [])
+  assert.deepEqual(lint(cited), ['11 error: "## 已决定" 里没有 D1'])
+  assert.deepEqual(lint(cited.replace('已决定 D1', '已决定 D1、D3') + DECIDED), [
+    '11 error: "## 已决定" 里没有 D3',
+  ])
+  // Before the rows as well: a person reads what was decided first
+  assert.deepEqual(lint(cited.replace('## 需求条目', `${DECIDED.trim()}\n\n## 需求条目`)), [])
+})
+
+test('the English "## Decisions" and "Decision Dn" mean the same (coverage-sections)', () => {
+  const en = ZH.replace('## 需求条目', '## Requirements')
+    .replace('不覆盖：纯视觉，走设计走查', 'Not covered: visual only')
+    .replace('待确认 Q1 |', 'Open Q1 |')
+    .replace('## 待确认', '## Open questions')
+    .replace('| PRD §4.3 |', '| PRD §4.3; Decision D1 |')
+
+  assert.deepEqual(
+    lint(en + '\n## Decisions\n| # | Decision |\n| --- | --- |\n| D1 | An empty state |\n'),
+    [],
+  )
+  assert.deepEqual(lint(en), ['11 error: "## Decisions" has no D1'])
+})
+
+test('the tables of the sections for people are no rows of the requirement, and a coverage without those sections lints as before (coverage-sections)', () => {
+  const people = [
+    '',
+    '## 要各方确认的',
+    '| 角色 | 要答的问题 | 要看的条目 | 确认了吗 |',
+    '| --- | --- | --- | --- |',
+    '| 产品 | Q1 | 范围 | 还没有 |',
+    '',
+    '## 隐含需求检查',
+    '| 类别 | 要问的 | 着落 |',
+    '| --- | --- | --- |',
+    '| 数据状态 | 没有、只有一个、很多 | 第 2 行 |',
+    '',
+    '## 确认记录',
+    '| 版本 | 角色 | 谁 | 日期 | 备注 |',
+    '| --- | --- | --- | --- | --- |',
+    '| 草稿 1 | 产品 | — | — | 还没有 |',
+    '',
+    '## 变更记录',
+    '| 日期 | 改了什么 | 为什么 | 谁批准 | 影响到的下游 |',
+    '| --- | --- | --- | --- | --- |',
+    '',
+  ].join('\n')
+
+  assert.deepEqual(lint(ZH + DECIDED + people), [])
+  assert.deepEqual(lint(ZH), [])
+})
