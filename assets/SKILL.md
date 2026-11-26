@@ -89,8 +89,9 @@ same table picks up work that stopped half way.
 **Two checkpoints**, where you stop and hand over what you have:
 
 1. **The intents are written**: what Writing intents hands over, the coverage, the drafts and the
-   questions; and that drafting the cases comes next. A person who wants a verdict on this build
-   and no cases says so here, and you verify the intents instead (Verifying an intent).
+   questions; and the two ways on, for the person to choose: drafting the cases, which comes next
+   unless they say otherwise, or a verdict on this build and no cases, where you verify the
+   intents instead (Verifying an intent).
 2. **The cases are drafted**: each md and what it comes from; the questions the mds leave; the
    order you will translate them in, and the start each needs, a snapshot and a scenario, and
    whether it is there; the behaviors without a case, and why. The person reviews the mds, and an

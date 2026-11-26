@@ -539,6 +539,7 @@ test('Testing an App starts from what the files show, stops at two checkpoints, 
   for (const said of [
     '**The files decide where to start, not the words.**',
     '**The intents are written**',
+    'the two ways on, for the person to choose',
     '**The cases are drafted**',
     'Open no session before it.',
     "A checkpoint is not the roles' sign-off of the intents",
