@@ -410,11 +410,102 @@ test("Writing intents has the coverage's sections for the people who confirm it,
       '',
     ].join('\n'),
   )
-  assert.deepEqual(lintCoverage(template, { dir }), [])
+  // Its behaviors 1 and 3 have cases, and 2 a row under 没有用例的行为 (requirement-to-run)
+  const cased = new Set(['APP-X-I01#1', 'APP-X-I01#3'])
+  assert.deepEqual(lintCoverage(template, { dir, cased }), [])
   assert.deepEqual(
-    lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir }).map(
+    lintCoverage(template.replace('| D1 | 11-02 |', '| D2 | 11-02 |'), { dir, cased }).map(
       ({ message }) => message,
     ),
     ['"## 已决定" 里没有 D1：每个决定是那张表里的一行，第一格写 D1'],
+  )
+})
+
+test("who writes a case md: a person, or you, drafting it from intents or writing it from a person's test cases, for a person to review, with intent:, source: and reviewed:; the one change to it is an action it lists as a guess; and where it and the screen disagree, the steps after go on while their actions can be done (requirement-to-run)", () => {
+  const writing = prose('Writing a case md')
+  const translating = prose('Translating a case')
+
+  assert.ok(
+    prose('What turtle is').includes(
+      "or by you, from the intents of a requirement or a person's own test cases, for a person to review",
+    ),
+  )
+  assert.match(
+    GUIDE,
+    /^cases\/<id>\.md {8}the case, a person's or one you drafted for a person to review: the truth$/m,
+  )
+  for (const said of [
+    '**Drafting from an intent.**',
+    'Draft every case before you open a session',
+    "never from the App's screens, never from its code",
+    'note it under `## 待确认`',
+    '`intent`, the behaviors it checks',
+    '`reviewed`, empty till the person who reviews it',
+    'none of the three is part of the lock',
+    '`## 没有用例的行为`',
+    'empty its `reviewed:`',
+    "**Writing from a person's test cases**",
+    'Add no step and no expectation of your own',
+  ]) {
+    assert.ok(writing.includes(said), said)
+  }
+  for (const said of [
+    '**When the md and the screen disagree, the md stands.**',
+    'go on to the steps after it while their actions can still be done',
+    'Stop at the first step whose action cannot be done',
+  ]) {
+    assert.ok(translating.includes(said), said)
+  }
+  assert.ok(
+    section('Translating a case').code.some((block) =>
+      block.includes('steps written, not run: none |'),
+    ),
+  )
+  assert.ok(
+    prose('Never').includes(
+      'never an expectation, and an action only of an md you drafted that lists it as a guess under `## 待确认`',
+    ),
+  )
+  assert.match(
+    GUIDE,
+    /^\| `LINT_FAILED` .*an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents\/` does not have/m,
+  )
+})
+
+test('the coverage template lists the behaviors without a case, a section lint takes once the cases are drafted: beside its cases it has no problem, and a row of a behavior that is not there is an error (requirement-to-run)', () => {
+  const template = section('Writing intents').code.find((code) => code.includes('## 需求条目'))!
+  const lines = template.split('\n')
+
+  assert.ok(lines.includes('## 没有用例的行为'))
+  assert.ok(lines.includes('| 行为 | 原因 |'))
+  assert.ok(prose('Writing intents').includes('`## Behaviors without a case`'))
+  assert.match(
+    GUIDE,
+    /^\| `LINT_FAILED` .*a row under `## 没有用例的行为` whose behavior is not there or that gives no reason/m,
+  )
+
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-skill-'))
+  writeFileSync(
+    join(dir, 'APP-X-I01.md'),
+    [
+      '---',
+      'id: APP-X-I01',
+      '---',
+      '## 预期行为',
+      '1. 前卡离开',
+      '2. 不能再跳过',
+      '3. 不会回来',
+      '',
+    ].join('\n'),
+  )
+  const cased = new Set(['APP-X-I01#1', 'APP-X-I01#3'])
+  const row = '| APP-X-I01#2 | 待确认 Q1 |'
+  assert.ok(lines.includes(row))
+  assert.deepEqual(lintCoverage(template, { dir, cased }), [])
+  assert.deepEqual(
+    lintCoverage(template.replace(row, `${row}\n| APP-X-I01#4 | 不写 |`), { dir, cased }).map(
+      ({ message }) => message,
+    ),
+    ['APP-X-I01 没有第 4 条预期行为：它有 3 条'],
   )
 })

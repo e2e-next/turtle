@@ -11,10 +11,11 @@ of turtle and nothing else: a command it does not name does not exist yet.
 
 ## What turtle is
 
-turtle is an E2E testing tool for mobile Apps, Android in this version. A person, a QA engineer or
-a developer, writes a case in natural language in `cases/<id>.md`. You translate it into code in
-`tests/<id>.test.ts`, working against the App on a live device. `turtle run` then runs that code
-with no model involved, as often as anyone likes.
+turtle is an E2E testing tool for mobile Apps, Android in this version. A case is written in
+natural language in `cases/<id>.md`: by a person, a QA engineer or a developer, or by you, from the
+intents of a requirement or a person's own test cases, for a person to review (Writing a case md).
+You translate it into code in `tests/<id>.test.ts`, working against the App on a live device.
+`turtle run` then runs that code with no model involved, as often as anyone likes.
 
 Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`. Opened in
 another repository, the App's own say, find the cases repository first, the one with
@@ -28,7 +29,7 @@ learn such a thing the hard way, propose to the person a line for that file.
 turtle.config.ts     the config, which is also the Playwright config: the project, its device and App,
                      and the tunnel, the mock server the App's traffic goes through
 interrupts.ts        the App's interrupt registry: dialogs that can turn up anywhere, and what closes them
-cases/<id>.md        the case a person wrote: the truth
+cases/<id>.md        the case, a person's or one you drafted for a person to review: the truth
 tests/<id>.test.ts   the case as code: what you write
 scenarios/           tunnel scenario files, the rules a case runs under: an md names its own with network:
 .turtle/snapshots/   saved App data, such as logged-in.tar, which holds a login: never commit it
@@ -188,12 +189,17 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
   the evidence does not: never give `agent.act` a goal with a password or a token in it. Both need `judge` and `executor` in `turtle.config.ts`, which
   `turtle init --claude` or `--codex` writes.
 
-**When the md and the screen disagree, stop.** The md says one text and the screen shows another;
-the md names an element, a page or a state the screen does not have; or an expectation would hold
-on any screen, such as a bottom tab label that is always there. Do not edit the md, and do not
-write the assertion the screen would pass. Write the assertion as the md states it, leave the case
-failing at that step if it does, and report: the step, the md's words, what the screen shows, and
-what the author has to decide: whether the md is wrong, or the App.
+**When the md and the screen disagree, the md stands.** The md says one text and the screen shows
+another; the md names an element, a page or a state the screen does not have; or an expectation
+would hold on any screen, such as a bottom tab label that is always there. Do not edit the md, and
+do not write the assertion the screen would pass. Write the assertion as the md states it, then
+go on to the steps after it while their actions can still be done, and write them as any other:
+once the App or the md is fixed, the case runs as it is, with no second walk. Stop at the first
+step whose action cannot be done, its element not on the screen say. The run fails at the first
+assertion that does not hold, and the steps after it are written but never run: report them.
+Report each disagreement: the step, the md's words, what the screen shows, and what the author has
+to decide: whether the md is wrong, or the App. An action of an md you drafted that it lists as a
+guess under `## 待确认` is another matter: see Writing a case md.
 
 **Report at the end**, whether or not the run passed, in this form. Fill in every line, with `none`
 where there is nothing to report; when there are several, give each a line of its own under it.
@@ -201,6 +207,7 @@ where there is nothing to report; when there are several, give each a line of it
 ```
 ts: tests/<id>.test.ts
 last run: <the command>: passed | failed at step <n>: <the error>
+steps written, not run: none | <n> to <m>: after step <k>, where the run failed
 lock: written by sync --accept | not written: <why>
 environment and preconditions: none | <the App's own error on the screen, or a precondition that does not hold>
 md and screen disagree: none | step <n>: the md says "<its words>", the screen shows "<what it shows>"
@@ -642,7 +649,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
-| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`). An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read | The author's: stop and report what `lint` printed |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: stop and report, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
@@ -973,6 +980,11 @@ sources:
 | 埋点 | 事件和字段；请求里的字段不是埋点 | … |
 | 安全、隐私和付费 | 举报和拉黑的入口、付费墙、不该露出的信息 | … |
 
+## 没有用例的行为
+| 行为 | 原因 |
+| --- | --- |
+| APP-X-I01#2 | 待确认 Q1 |
+
 ## 确认记录
 | 角色 | 谁 | 日期 |
 | --- | --- | --- |
@@ -983,17 +995,21 @@ sources:
 ```
 
 The English headings mean the same: `## Requirements`, `## Open questions`, `## Decisions`,
-`## Implicit requirements`, `## To confirm`, `## Sign-off` and `## Changes`; as do `Not covered:
-<reason>`, `Open Q1`, `APP-X-I01#2; Open Q1` and `PRD §4.4; Decision D1`. Each behavior of each
-intent belongs to a row: `lint` points out one that none names, an expectation of no known source;
-a decision a row's source cites that is not a row under `## 已决定`; and a citation it cannot read.
-The sections for the people who confirm it, it does not check. What a session needs to start from, `network:`, `snapshot:` and
-`settings:`, is no requirement: whoever verifies the intent adds it.
+`## Implicit requirements`, `## Behaviors without a case`, `## To confirm`, `## Sign-off` and
+`## Changes`; as do `Not covered: <reason>`, `Open Q1`, `APP-X-I01#2; Open Q1` and
+`PRD §4.4; Decision D1`. Each behavior of each intent belongs to a row: `lint` points out one that
+none names, an expectation of no known source; a decision a row's source cites that is not a row
+under `## 已决定`; and a citation it cannot read. `## 没有用例的行为` you write once the cases are
+drafted (Writing a case md): `lint` holds each of its rows to a behavior beside it, with a reason,
+and warns of a behavior that no case's `intent:` names and no row lists. The sections for the
+people who confirm it, it does not check. What a session needs to start from, `network:`,
+`snapshot:` and `settings:`, is no requirement: whoever verifies the intent adds it.
 
 ## Never
 
-- Edit the md to match the screen, or to make a translation easier. The author decides; your
-  questions go in your report.
+- Edit the md to match the screen, or to make a translation easier: never an expectation, and an
+  action only of an md you drafted that lists it as a guess under `## 待确认` (Writing a case md).
+  The author decides; your questions go in your report.
 - Assert what the md does not say, or loosen, drop or skip (`test.skip`, `expect.soft`) an
   assertion the md does say, to get a run green.
 - Change a test so that a change to the App passes. A test changes along with its md.
@@ -1071,7 +1087,12 @@ network: scenarios/cart.scenario.json
   from `turtle.config.ts`; `status: draft` while it has no ts yet; `network`, a scenario file,
   relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel;
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
-  `run` and `session open --case` set before the App starts and put back after.
+  `run` and `session open --case` set before the App starts and put back after. An md you write
+  has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
+  `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case
+  it is written from, as they name it, `QA 用例表第 12 行`; and `reviewed`, empty till the person
+  who reviews it writes their name and the date there, `reviewed: 张三 2026-11-27`. No code reads
+  `source` or `reviewed`, and none of the three is part of the lock.
 - **What the documents leave open** goes under `## 待确认` or `## Open questions`, a question a
   line, in a draft: never guess it into a step or an expectation. Once the author answers, write the
   answer into the md and take the question out; `lint` warns of questions left past the draft.
@@ -1096,6 +1117,38 @@ network: scenarios/cart.scenario.json
   never on a text copied off the screen.
 - A dialog that only turns up sometimes, a promotion or a rating prompt, is not a step: it belongs
   in the interrupt registry.
+
+**Drafting from an intent.** A case you draft from a requirement's intents is a path a user takes,
+which checks one of their behaviors or several.
+
+- Draft every case before you open a session, from the intent and the documents its coverage
+  cites alone: never from the App's screens, never from its code. An expectation is a behavior's
+  words made concrete, a text the documents quote, a count, a state, a request; what they do not
+  say is none.
+- The documents show where the user is and what must come of it, seldom how they got there. Write
+  the likeliest way the design shows, and note it under `## 待确认`, a line naming the step and
+  what it rests on: `Q1 第 1 步怎么进列表：设计稿只画了列表页，按底部导航的 "Delta" 写的`.
+- Its front matter: `status: draft`, which comes out once its ts is written; `intent`; `tags`, the
+  name of the requirement's directory among them, which a run selects them all by; and an empty
+  `reviewed`.
+- A behavior that waits on an open question gets no case yet, nor one that no case can see, what
+  only the server keeps say. Each is a row under `## 没有用例的行为` of the coverage, with why,
+  `待确认 Q1` or what keeps it from a case; so is one the person strikes out when they review the
+  cases. Add that section once the cases are drafted, with no row if none is needed: `lint` then
+  warns of a behavior that has neither a case nor a row.
+- Translating it, an action it lists under `## 待确认` is a guess, which the App settles: take the
+  question out, and where the App reaches the same place another way, write the App's way into the
+  step. If the md was reviewed, empty its `reviewed:` then, so that the person reviews that line
+  again, and report the action before and after. Every other action, and every expectation, stays
+  as the md says: a step the documents spell out that the App does otherwise is the md and the
+  screen disagreeing.
+
+**Writing from a person's test cases**, a sheet or a document of theirs: their case is the truth,
+and its md says what it says in this form. Its front matter is a drafted one's, with `source`
+naming their case in place of `intent`, and the name the person gives the batch as its tag. Add no
+step and no expectation of your own. An expectation that names nothing one can see, "登录成功",
+goes under `## 待确认`, and its step keeps its action alone, with no assertion, until the person
+answers. A case whose md names the same `source` already is not written again.
 
 ## Interrupts
 
