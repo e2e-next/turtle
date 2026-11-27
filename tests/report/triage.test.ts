@@ -469,7 +469,7 @@ const PERMISSION_PROMPT: ViewNode[] = [
 const STEP = '2. 打开 App，点底部的 "Delta"'
 const LAUNCH = "  +0.000s    8.215s  ok      app.launch({ snapshot: 'logged-in' })"
 const TAP = "  +0.000s    0.402s  ok      screen.getByTestId('tab_home').tap()"
-const LIKES =
+const LIST_TWO =
   "  +8.216s   45.003s  failed  expect(screen.getByTestId('tab_delta')).toBeVisible()  ASSERTION_FAILED"
 const READS = 'step 2: 53.221s, 90 reads in 41.002s'
 
@@ -507,11 +507,11 @@ test("a permission prompt in front is a dialog, not the App gone, though its pac
   }
   // A step that launched the App first read no screen before the launch, which replaced the one
   // the step started on: the prompt was up by its first read, and came up in the step
-  assert.deepEqual(triage(prompted, prompts([STEP, LAUNCH, LIKES, READS])), unregistered)
+  assert.deepEqual(triage(prompted, prompts([STEP, LAUNCH, LIST_TWO, READS])), unregistered)
   // A step that read the screen before it launched the App, or did not launch it, started on it
   for (const actions of [
-    [STEP, TAP, LIKES, READS],
-    [STEP, TAP, LAUNCH.replace('+0.000s', '+0.403s'), LIKES, READS],
+    [STEP, TAP, LIST_TWO, READS],
+    [STEP, TAP, LAUNCH.replace('+0.000s', '+0.403s'), LIST_TWO, READS],
   ]) {
     assert.deepEqual(triage(prompted, prompts(actions)), {
       category: 'undecided',

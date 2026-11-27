@@ -40,7 +40,7 @@ const VIEWS: ViewNode[] = JSON.parse(
 // The refs an observe of VIEWS gives (tests/engine/tree.test.ts)
 const TITLE = 'e4' // getByTestId('heading_text'), "Tab two"
 const MESSAGE = 'e9' // getByTestId('message').nth(0): there are two
-const CHATS = 'e26' // getByTestId('tab_three'), at (720,2200) 360 by 128
+const TAB_THREE = 'e26' // getByTestId('tab_three'), at (720,2200) 360 by 128
 
 /** VIEWS under a dialog the registry knows: rate-us, which a tap on "Not now" gets rid of */
 const RATE_US = [
@@ -303,7 +303,7 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
 setLogSink(() => {})
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
-const LIKES = 'GET:api.example.test/list_two'
+const LIST_TWO = 'GET:api.example.test/list_two'
 const MINE = 'GET:api.example.test/mine'
 
 /** Writes the files into the project directory */
@@ -328,10 +328,10 @@ const md = (id: string, network?: string) =>
     '',
   ].join('\n')
 
-const LIKES_SCENARIO = {
+const LIST_SCENARIO = {
   'cases/DEMO-NET.md': md('DEMO-NET', 'scenarios/list-two.scenario.json'),
   'scenarios/list-two.scenario.json': JSON.stringify({
-    mocks: [{ key: LIKES, mode: 'json', json_file: 'list-two.json' }],
+    mocks: [{ key: LIST_TWO, mode: 'json', json_file: 'list-two.json' }],
   }),
   'scenarios/list-two.json': JSON.stringify({ count: 7 }),
 }
@@ -350,7 +350,7 @@ test('session open --intent starts from what the intent says: its scenario appli
     '1. 首页显示 7 个条目',
     '',
   ].join('\n')
-  write(cwd, { ...LIKES_SCENARIO, 'intents/APP-Y-I01.md': intent })
+  write(cwd, { ...LIST_SCENARIO, 'intents/APP-Y-I01.md': intent })
   const tar = join(cwd, '.turtle', 'snapshots', 'logged-in.tar')
   mkdirSync(join(cwd, '.turtle', 'snapshots'), { recursive: true })
   writeFileSync(tar, tarBytes())
@@ -371,29 +371,15 @@ test('session open --intent starts from what the intent says: its scenario appli
     },
   }
 
-  const opened = await turtle(
-    cwd,
-    settled,
-    'session',
-    'open',
-    '--intent',
-    'intents/APP-Y-I01.md',
-  )
+  const opened = await turtle(cwd, settled, 'session', 'open', '--intent', 'intents/APP-Y-I01.md')
   const id = /^session ([0-9a-f]+)/.exec(opened.out)![1]!
-  const rules = (await tunnel.listRules(LIKES))[0]?.json_response
+  const rules = (await tunnel.listRules(LIST_TWO))[0]?.json_response
   const pushed = on.adb.calls.includes(
     `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`,
   )
   const whileOpen = [...set]
   const closed = await turtle(cwd, settled, 'session', 'close')
-  const openedJson = await json(
-    cwd,
-    settled,
-    'session',
-    'open',
-    '--intent',
-    'intents/APP-Y-I01.md',
-  )
+  const openedJson = await json(cwd, settled, 'session', 'open', '--intent', 'intents/APP-Y-I01.md')
   const closedJson = await json(cwd, settled, 'session', 'close')
 
   assert.equal(opened.code, 0, opened.err)
@@ -613,7 +599,7 @@ test('session open says which App the session verifies, its version and when it 
 
 test("session open --case applies the scenario of the case's md before the App starts, and session.json keeps what it changed; session close puts that back", async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   // A person's rule, which no session touches
   await tunnel.setRule({ key: MINE, mode: 'json', json_response: { mine: true } })
   const on = phone()
@@ -629,19 +615,19 @@ test("session open --case applies the scenario of the case's md before the App s
   const { code, data } = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
 
   assert.equal(code, 0)
-  assert.deepEqual(atLaunch.sort(), [LIKES, MINE])
-  assert.deepEqual((await tunnel.listRules(LIKES))[0]?.json_response, { count: 7 })
+  assert.deepEqual(atLaunch.sort(), [LIST_TWO, MINE])
+  assert.deepEqual((await tunnel.listRules(LIST_TWO))[0]?.json_response, { count: 7 })
   const id = data.sessionId
   assert.deepEqual(data.network, {
     scenario: 'scenarios/list-two.scenario.json',
-    rules: [LIKES],
+    rules: [LIST_TWO],
     from: 'case',
   })
   const { since, opened, ...network } = sessionFile(cwd, id).network!
   assert.deepEqual(network, {
     adminUrl: tunnel.adminUrl,
     scenario: 'scenarios/list-two.scenario.json',
-    touched: { [LIKES]: null },
+    touched: { [LIST_TWO]: null },
     initial: 'scenarios/list-two.scenario.json',
   })
   // Where its network matchers start: tunnel's log as the session opened
@@ -652,7 +638,7 @@ test("session open --case applies the scenario of the case's md before the App s
   const closed = await json(cwd, on, 'session', 'close')
 
   assert.equal(closed.code, 0)
-  assert.deepEqual(closed.data.restored, [LIKES])
+  assert.deepEqual(closed.data.restored, [LIST_TWO])
   assert.deepEqual(
     (await tunnel.listRules()).map(({ key }) => key),
     [MINE],
@@ -665,7 +651,7 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
   after(() => own.stop())
   const net = { adminUrl: tunnel.adminUrl, devices: { Pixel_8_API_35: own.adminUrl } }
   const cwd = project(net)
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   const on = phone()
 
   const { code, data } = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
@@ -673,7 +659,7 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
   assert.equal(code, 0)
   assert.deepEqual(
     (await own.listRules()).map(({ key }) => key),
-    [LIKES],
+    [LIST_TWO],
   )
   assert.deepEqual(await tunnel.listRules(), [])
   assert.equal(sessionFile(cwd, data.sessionId).network?.adminUrl, own.adminUrl)
@@ -689,7 +675,7 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
 
 test('session open --case says what it applied; session close says it put it back', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   const on = phone()
 
   const opened = await turtle(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
@@ -733,14 +719,17 @@ test('session open --case of an md without network: opens as ever, and touches n
 
 test('session open --case with network: in the md and no tunnel in turtle.config.ts is CONFIG_INVALID; an md that is not there is CASE_NOT_FOUND; neither opens anything', async () => {
   const cwd = project()
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   const on = phone()
 
   const noTunnel = await json(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
   const noMd = await json(cwd, on, 'session', 'open', '--case', 'DEMO-404')
 
   assert.deepEqual([noTunnel.code, noTunnel.error.code], [2, 'CONFIG_INVALID'])
-  assert.match(noTunnel.error.message, /DEMO-NET\.md has network: scenarios\/list-two\.scenario\.json/)
+  assert.match(
+    noTunnel.error.message,
+    /DEMO-NET\.md has network: scenarios\/list-two\.scenario\.json/,
+  )
   assert.deepEqual([noMd.code, noMd.error.code], [2, 'CASE_NOT_FOUND'])
   assert.deepEqual(on.state.server.ensured, [])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
@@ -748,7 +737,7 @@ test('session open --case with network: in the md and no tunnel in turtle.config
 
 test('session open --scenario applies a scenario file with no md before the App starts, and session close puts its rules back', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   const on = phone()
   let atLaunch: string[] = []
   on.state.broken = (driver) => {
@@ -770,19 +759,19 @@ test('session open --scenario applies a scenario file with no md before the App 
 
   assert.equal(opened.code, 0)
   assert.match(opened.out, /\nnetwork: scenarios\/list-two\.scenario\.json\n$/)
-  assert.deepEqual(atLaunch, [LIKES])
+  assert.deepEqual(atLaunch, [LIST_TWO])
   const id = readdirSync(join(cwd, '.turtle', 'sessions'))[0]!
   assert.deepEqual(transcript(cwd, id)[0]?.args, { scenario: 'scenarios/list-two.scenario.json' })
   const closed = await json(cwd, on, 'session', 'close')
-  assert.deepEqual(closed.data.restored, [LIKES])
+  assert.deepEqual(closed.data.restored, [LIST_TWO])
   assert.deepEqual(await tunnel.listRules(), [])
 })
 
 test('session open takes --case or --scenario, not both; --scenario with no tunnel in turtle.config.ts is CONFIG_INVALID; neither opens anything', async () => {
   const withTunnel = project({ adminUrl: tunnel.adminUrl })
-  write(withTunnel, LIKES_SCENARIO)
+  write(withTunnel, LIST_SCENARIO)
   const noTunnel = project()
-  write(noTunnel, LIKES_SCENARIO)
+  write(noTunnel, LIST_SCENARIO)
   const on = phone()
 
   const both = await json(
@@ -806,7 +795,10 @@ test('session open takes --case or --scenario, not both; --scenario with no tunn
 
   assert.deepEqual([both.code, both.error.code], [2, 'USAGE'])
   assert.deepEqual([without.code, without.error.code], [2, 'CONFIG_INVALID'])
-  assert.match(without.error.message, /--scenario scenarios\/list-two\.scenario\.json takes a tunnel/)
+  assert.match(
+    without.error.message,
+    /--scenario scenarios\/list-two\.scenario\.json takes a tunnel/,
+  )
   assert.deepEqual(on.state.server.ensured, [])
   assert.deepEqual(await tunnel.listRules(), [])
   for (const cwd of [withTunnel, noTunnel]) {
@@ -1126,16 +1118,7 @@ test("a popup alone in the tree is said: observe's popup line, a check that foun
 
   const seen = await json(cwd, on, 'observe')
   const text = await turtle(cwd, on, 'observe', '--full')
-  const missed = await json(
-    cwd,
-    on,
-    'expect',
-    'visible',
-    '--id',
-    'tab_three',
-    '--timeout',
-    '100',
-  )
+  const missed = await json(cwd, on, 'expect', 'visible', '--id', 'tab_three', '--timeout', '100')
   on.state.screen = VIEWS
   const plain = await json(cwd, on, 'observe')
   await json(cwd, on, 'finding', 'the menu hides the list')
@@ -1202,7 +1185,7 @@ test('observe handles the interrupts it finds, says which, and outlines the scre
 
   assert.deepEqual(data.interrupted, ['rate-us'])
   assert.doesNotMatch(data.outline, /Not now/)
-  assert.equal(data.refs[CHATS].code, "getByTestId('tab_three')")
+  assert.equal(data.refs[TAB_THREE].code, "getByTestId('tab_three')")
   assert.deepEqual(transcript(cwd, id).at(-1)?.interrupts, ['rate-us'])
   // Handled, the dialog does not come back on the next call
   assert.deepEqual((await json(cwd, on, 'observe')).data.interrupted, [])
@@ -1280,7 +1263,7 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
   const { cwd, on, id } = await opened()
   const { hash } = (await json(cwd, on, 'observe')).data
 
-  const { code, data } = await json(cwd, on, 'act', 'tap', CHATS)
+  const { code, data } = await json(cwd, on, 'act', 'tap', TAB_THREE)
 
   assert.equal(code, 0)
   assert.deepEqual(data, {
@@ -1293,7 +1276,7 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
   assert.deepEqual(timeless(transcript(cwd, id).at(-1)!), {
     session: id,
     op: 'act',
-    args: { action: 'tap', ref: CHATS },
+    args: { action: 'tap', ref: TAB_THREE },
     ok: true,
     code: null,
     treeHash: hash,
@@ -1305,7 +1288,7 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
     },
   })
   assert.equal(
-    (await turtle(cwd, on, 'act', 'tap', CHATS)).out,
+    (await turtle(cwd, on, 'act', 'tap', TAB_THREE)).out,
     "await screen.getByTestId('tab_three').tap()\n",
   )
 })
@@ -1314,7 +1297,7 @@ test("each call ends with its number, its line in the transcript, which --cite t
   const { cwd, on, id } = await opened()
 
   const seen = await turtle(cwd, on, 'observe')
-  const tapped = await turtle(cwd, on, 'act', 'tap', CHATS)
+  const tapped = await turtle(cwd, on, 'act', 'tap', TAB_THREE)
   const listed = await json(cwd, on, 'observe')
   const failed = await json(cwd, on, 'expect', 'visible', '--text', 'Nobody', '--timeout', '100')
   const closed = await turtle(cwd, on, 'session', 'close')
@@ -1753,14 +1736,11 @@ test('an act whose element has gone is ASSERTION_FAILED, in the envelope as any 
   const clock = setInterval(() => t.mock.timers.tick(1000), 5)
   t.after(() => clearInterval(clock))
 
-  const { code, ok, error } = await json(cwd, on, 'act', 'tap', CHATS)
-  const text = await turtle(cwd, on, 'act', 'tap', CHATS)
+  const { code, ok, error } = await json(cwd, on, 'act', 'tap', TAB_THREE)
+  const text = await turtle(cwd, on, 'act', 'tap', TAB_THREE)
 
   assert.deepEqual([code, ok, error.code], [1, false, 'ASSERTION_FAILED'])
-  assert.equal(
-    error.message,
-    "getByTestId('tab_three').tap(): no matching element after 5000 ms",
-  )
+  assert.equal(error.message, "getByTestId('tab_three').tap(): no matching element after 5000 ms")
   assert.match(error.hint, /observe again/)
   assert.deepEqual([error.data.kind, error.data.action], ['not-found', 'tap'])
   assert.equal(text.code, 1)
@@ -1796,10 +1776,10 @@ test('a ref the last observe did not give is STALE_REF: recorded, and no device 
   const before = on.state.drivers.length
 
   for (const argv of [
-    ['act', 'tap', CHATS],
-    ['expect', 'visible', CHATS],
-    ['observe', '--scope', CHATS],
-    ['screenshot', '--scope', CHATS],
+    ['act', 'tap', TAB_THREE],
+    ['expect', 'visible', TAB_THREE],
+    ['observe', '--scope', TAB_THREE],
+    ['screenshot', '--scope', TAB_THREE],
   ]) {
     const { code, error } = await json(cwd, on, ...argv)
 
@@ -1822,7 +1802,7 @@ test('a ref the last observe did not give is STALE_REF: recorded, and no device 
   // Refs last till the next observe, which replaces them
   await json(cwd, on, 'observe')
   await json(cwd, on, 'observe', '--scope', 'e3')
-  assert.equal((await json(cwd, on, 'act', 'tap', CHATS)).error.code, 'STALE_REF')
+  assert.equal((await json(cwd, on, 'act', 'tap', TAB_THREE)).error.code, 'STALE_REF')
 })
 
 test('a device that stops answering mid-call is DEVICE_NOT_READY, with what the driver said, recorded, and its hint starts a new session', async () => {
@@ -2201,10 +2181,7 @@ test('expect --id and --text locate what no observe has seen, one yet to show an
     await echo('hidden', '--text', 'Nobody here'),
     "await expect(screen.getByText('Nobody here')).toBeHidden()",
   )
-  assert.equal(
-    await echo('hidden', '--text', 'Tab two', '--timeout', '100'),
-    'ASSERTION_FAILED',
-  )
+  assert.equal(await echo('hidden', '--text', 'Tab two', '--timeout', '100'), 'ASSERTION_FAILED')
   assert.equal(
     await echo('text', '--id', 'heading_text', 'Tab two'),
     "await expect(screen.getByTestId('heading_text')).toHaveText('Tab two')",
@@ -2254,7 +2231,7 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
     "await expect(screen.getByTestId('heading_text')).toHaveText('Tab two')",
   )
   assert.equal(
-    await echo('visible', CHATS),
+    await echo('visible', TAB_THREE),
     "await expect(screen.getByTestId('tab_three')).toBeVisible()",
   )
   assert.equal(
@@ -2286,15 +2263,7 @@ test('expect says when a check that passed says less than it seems to: weak, one
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
 
-  const selfText = await turtle(
-    cwd,
-    on,
-    'expect',
-    'text',
-    '--text',
-    'Tab two',
-    'Tab two',
-  )
+  const selfText = await turtle(cwd, on, 'expect', 'text', '--text', 'Tab two', 'Tab two')
   const byId = await turtle(cwd, on, 'expect', 'text', '--id', 'heading_text', 'Tab two')
   const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Tab two', 'Tab')
   const counted = await json(cwd, on, 'expect', 'count', 'e14', '1')
@@ -2307,10 +2276,7 @@ test('expect says when a check that passed says less than it seems to: weak, one
 
   assert.match(selfText.out, /\nweak: it finds the element by the text it checks/)
   assert.doesNotMatch(byId.out, /weak:/)
-  assert.equal(
-    partly.data.code,
-    "await expect(screen.getByText('Tab two')).toContainText('Tab')",
-  )
+  assert.equal(partly.data.code, "await expect(screen.getByText('Tab two')).toContainText('Tab')")
   assert.equal(counted.error.code, 'USAGE')
   assert.match(
     unseen.out,
@@ -2437,7 +2403,7 @@ test('screenshot: the screen, or what a ref holds, to -o or into the session dir
   await json(cwd, on, 'observe')
 
   const named = await json(cwd, on, 'screenshot', '-o', 'shots/a.png')
-  const scoped = await json(cwd, on, 'screenshot', '--scope', CHATS, '-o', join(cwd, 'b.png'))
+  const scoped = await json(cwd, on, 'screenshot', '--scope', TAB_THREE, '-o', join(cwd, 'b.png'))
   const kept = await json(cwd, on, 'screenshot')
 
   assert.equal(named.data.path, join(cwd, 'shots', 'a.png'))
@@ -2605,7 +2571,7 @@ test('a run refused before Playwright starts, as one without a selector is, is r
 test('session report: the time from the first call to the last, the calls by command, whether the first whole run passed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
-  await json(cwd, on, 'act', 'tap', CHATS)
+  await json(cwd, on, 'act', 'tap', TAB_THREE)
   await json(cwd, on, 'act', 'tap', 'e99')
   await runIn(cwd, on, () => 0, 'run', '--all', '-s', id)
   await json(cwd, on, 'session', 'close')
@@ -2691,7 +2657,7 @@ test('a session call, a process of its own as every CLI call is, loads neither B
   // Not session open: it loads turtle.config.ts, and turtle-use with it, once a session
   for (const argv of [
     ['observe'],
-    ['act', 'tap', CHATS],
+    ['act', 'tap', TAB_THREE],
     ['expect', 'visible', TITLE],
     ['screenshot', '-o', join(cwd, 'screen.png')],
     ['session', 'list'],
@@ -2741,12 +2707,12 @@ async function executing(actions: number) {
 test("an executor's session observes, acts and takes screenshots, and nothing else: expect, run and act launch are USAGE, recorded, and reach no device; session close closes it, one left open say", async () => {
   const { cwd, on, id } = await executing(5)
   await json(cwd, on, 'observe', '-s', id)
-  assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', CHATS)).code, 0)
+  assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)).code, 0)
   assert.equal((await json(cwd, on, 'screenshot', '-s', id)).code, 0)
   const drivers = on.state.drivers.length
 
   for (const argv of [
-    ['expect', '-s', id, 'visible', CHATS],
+    ['expect', '-s', id, 'visible', TAB_THREE],
     ['run', '-s', id, '--all'],
     ['act', '-s', id, 'launch'],
   ]) {
@@ -2815,7 +2781,7 @@ test("an observe keeps what another call wrote to session.json while it read the
 test("an executor's act past its budget is ACT_FAILED, budget, and reaches no device; session.json says why it stopped", async () => {
   const { cwd, on, id } = await executing(2)
   await json(cwd, on, 'observe', '-s', id)
-  await json(cwd, on, 'act', '-s', id, 'tap', CHATS)
+  await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)
   await json(cwd, on, 'act', '-s', id, 'swipe', 'up')
   const drivers = on.state.drivers.length
 
@@ -2832,10 +2798,10 @@ test("an executor's same act on the same element a third time in a row is ACT_FA
   await json(cwd, on, 'observe', '-s', id)
   const tap = (ref: string) => json(cwd, on, 'act', '-s', id, 'tap', ref)
 
-  assert.deepEqual([(await tap(CHATS)).code, (await tap(CHATS)).code], [0, 0])
+  assert.deepEqual([(await tap(TAB_THREE)).code, (await tap(TAB_THREE)).code], [0, 0])
   assert.equal((await tap(TITLE)).code, 0)
-  assert.deepEqual([(await tap(CHATS)).code, (await tap(CHATS)).code], [0, 0])
-  const { code, error } = await tap(CHATS)
+  assert.deepEqual([(await tap(TAB_THREE)).code, (await tap(TAB_THREE)).code], [0, 0])
+  const { code, error } = await tap(TAB_THREE)
 
   assert.deepEqual([code, error.code, error.data], [1, 'ACT_FAILED', { reason: 'loop' }])
   assert.equal(sessionFile(cwd, id).executor?.stopped, 'loop')
@@ -2844,7 +2810,7 @@ test("an executor's same act on the same element a third time in a row is ACT_FA
 test('closeExecutor closes the session as turtle does, its transcript ending in a close, with what its guards stopped', async () => {
   const { cwd, on, id } = await executing(1)
   await json(cwd, on, 'observe', '-s', id)
-  await json(cwd, on, 'act', '-s', id, 'tap', CHATS)
+  await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)
   await json(cwd, on, 'act', '-s', id, 'tap', TITLE)
 
   const closed = closeExecutor(cwd, id)
@@ -3526,7 +3492,7 @@ test('turtle note records what came from outside the session in the window, a fi
 
 test("session open --intent on a draft says so, with the questions it leaves open, its own and its coverage.md's, which session.json and the report keep; the report says the scenario is the command line's in place of the intent's (iter-2)", async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
-  write(cwd, LIKES_SCENARIO)
+  write(cwd, LIST_SCENARIO)
   write(cwd, { 'scenarios/other.scenario.json': JSON.stringify({ mocks: [] }) })
   write(cwd, {
     'intents/list-two/APP-Y-I01.md': [
@@ -3549,14 +3515,7 @@ test("session open --intent on a draft says so, with the questions it leaves ope
       '2. Q2 没登录也显示吗',
       '',
     ].join('\n'),
-    'intents/APP-Y-I02.md': [
-      '---',
-      'id: APP-Y-I02',
-      '---',
-      '## 预期行为',
-      '1. 一',
-      '',
-    ].join('\n'),
+    'intents/APP-Y-I02.md': ['---', 'id: APP-Y-I02', '---', '## 预期行为', '1. 一', ''].join('\n'),
   })
   const on = phone()
 
@@ -3657,7 +3616,7 @@ test('finding takes --reason, what was found at length under its title, and --ci
   const { cwd, on, id } = await opened()
 
   await json(cwd, on, 'observe')
-  await json(cwd, on, 'act', 'tap', CHATS)
+  await json(cwd, on, 'act', 'tap', TAB_THREE)
   await json(cwd, on, 'finding', 'the list opens')
   const late = await json(cwd, on, 'finding', 'x', '--cite', '9')
   const cited = await turtle(
@@ -3886,7 +3845,7 @@ test('verdict in a session with no intent, on a behavior the intent has not, wit
 
 test('finding records what an exploration found, with no intent needed; an executor session takes neither finding nor verdict', async () => {
   const { cwd, on, id } = await opened()
-  const found = await turtle(cwd, on, 'finding', 'the badge', 'stays after the chat is read')
+  const found = await turtle(cwd, on, 'finding', 'the badge', 'stays after the row is read')
   const executor = await executing(5)
   const refusedFinding = await json(executor.cwd, executor.on, 'finding', '-s', executor.id, 'x')
   const refusedVerdict = await json(
@@ -3900,13 +3859,10 @@ test('finding records what an exploration found, with no intent needed; an execu
     'x',
   )
 
-  assert.deepEqual(
-    [found.code, found.out],
-    [0, 'finding: the badge stays after the chat is read\n'],
-  )
+  assert.deepEqual([found.code, found.out], [0, 'finding: the badge stays after the row is read\n'])
   assert.deepEqual(
     transcript(cwd, id).flatMap(({ finding }) => (finding ? [finding] : [])),
-    [{ title: 'the badge stays after the chat is read' }],
+    [{ title: 'the badge stays after the row is read' }],
   )
   assert.deepEqual([refusedFinding.code, refusedFinding.error.code], [2, 'USAGE'])
   assert.deepEqual([refusedVerdict.code, refusedVerdict.error.code], [2, 'USAGE'])

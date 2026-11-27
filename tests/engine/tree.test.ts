@@ -182,7 +182,10 @@ test('outline lists what has text, an id or takes a tap, leaves system UI out, a
 test('Views: an id that is unique on the screen is the locator', () => {
   const { refs } = outline(VIEWS)
 
-  assert.deepEqual(refs.e4, { locator: [{ testId: 'heading_text' }], code: "getByTestId('heading_text')" })
+  assert.deepEqual(refs.e4, {
+    locator: [{ testId: 'heading_text' }],
+    code: "getByTestId('heading_text')",
+  })
   assert.deepEqual(refs.e14, { locator: [{ testId: 'button_a' }], code: "getByTestId('button_a')" })
   // The text of a node without an id
   assert.deepEqual(refs.e13, {
@@ -488,10 +491,7 @@ test("a scope outlines its node's subtree, with locators still unique on the who
       '  e4 textview "Tab Two" id=tab_text (481,2295,117,33)',
     ].join('\n'),
   )
-  assert.equal(
-    result.refs.e3?.code,
-    "getByTestId('tab_two').getByTestId('tab_badge')",
-  )
+  assert.equal(result.refs.e3?.code, "getByTestId('tab_two').getByTestId('tab_badge')")
   assert.notEqual(result.hash, outline(VIEWS).hash)
 })
 

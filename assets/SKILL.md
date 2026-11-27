@@ -683,8 +683,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   resource-id, `type` the class and `placeholder` the hint. `expect attribute` of one the element
   does not have fails with the ones it has.
 - **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
-  in outlines, failures and echoed code: `"Tap me\uFE0F"`. They are part of the text, so the md's
-  "Tap me" is part of a longer one there: `toContainText('Tap me')`.
+  in outlines, failures and echoed code, `\uFE0F`. They are part of the text, so the md's words
+  are part of a longer text there: `toContainText`.
 - **`act` and `expect`** print the line of code, and `ambiguous: …` under it when its locator needs
   `nth()`. `expect` waits up to 5 s, as in a case. A check that passed but says less than it seems
   to says so under it, and the report marks it: `weak: …`, a text found by the very text it
@@ -957,9 +957,10 @@ The rules:
 - **A failure that comes and goes**: try the behavior again, from the same state, with `verdict <n>
   … --again` each time, as many times as it takes to say how often. The report gives each try and
   what they come to, "fails (comes and goes: k of n)".
-- **A behavior that names several paths**: take each path as a try of its own, from a fresh state (`turtle scenario` and
-  `act launch`), its verdict `--again` from the second on, and name the path first in each reason.
-  The report then gives each path's result, and a path that fails fails the behavior.
+- **A behavior that names several paths**: take each path as a try of its own, from a fresh
+  state (`turtle scenario` and `act launch`), its verdict `--again` from the second on, and name
+  the path first in each reason. The report then gives each path's result, and a path that fails
+  fails the behavior.
 - **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
   dead was on the screen. That is the environment's or the App's, not what the behavior says: give
   this try `unchecked` and say so, naming `logs.txt` of the session and the logs-anr-*.txt or

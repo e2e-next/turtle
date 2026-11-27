@@ -51,14 +51,14 @@ async function setup(interrupts: Interrupt[], ...trees: ViewNode[][]) {
 }
 
 test('the hook keeps the last tree read from the device, and counts the reads', async () => {
-  const discover = screenOf(node({ text: 'Screen A' }))
-  const { driver, screen, hook } = await setup([], HOME, discover)
+  const screenA = screenOf(node({ text: 'Screen A' }))
+  const { driver, screen, hook } = await setup([], HOME, screenA)
   assert.equal(hook.lastTree, null)
 
   await screen.viewTree()
   await screen.getByText('Screen A').tap()
 
-  assert.equal(hook.lastTree, discover)
+  assert.equal(hook.lastTree, screenA)
   // The tree a strict check hands on to the action is not a second read
   assert.equal(driver.reads, 3)
   assert.equal(hook.dumps, 3)
@@ -202,13 +202,13 @@ test('a handler that fails fails the read, and the next read checks again', asyn
 })
 
 test("the first tree read in a step is kept as the screen the step started on, till the next step; so is the last, which a step that read nothing has none of, rather than the step before's", async () => {
-  const discover = screenOf(node({ text: 'Screen A' }))
-  const { screen, hook } = await setup([], HOME, discover, SHEET)
+  const screenA = screenOf(node({ text: 'Screen A' }))
+  const { screen, hook } = await setup([], HOME, screenA, SHEET)
   assert.equal(hook.firstTree, null)
 
   await screen.viewTree()
   await screen.viewTree()
-  assert.deepEqual([hook.firstTree, hook.lastTree], [HOME, discover])
+  assert.deepEqual([hook.firstTree, hook.lastTree], [HOME, screenA])
 
   hook.resetStep()
   assert.deepEqual([hook.firstTree, hook.lastTree], [null, null])

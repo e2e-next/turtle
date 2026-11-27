@@ -284,11 +284,7 @@ test('an expect that quotes a text with a letter in it, and has no digit, count 
 })
 
 test('「」, 『』 and ‘’ quote as well, and an apostrophe, straight or curly, does not', () => {
-  for (const expect of [
-    '标题是「Tab two」',
-    '标题是『Tab two』',
-    'the title is ‘Tab two’',
-  ]) {
+  for (const expect of ['标题是「Tab two」', '标题是『Tab two』', 'the title is ‘Tab two’']) {
     assert.deepEqual(found(lintAll(expecting(expect))), UI_COPY, expect)
   }
   for (const expect of [

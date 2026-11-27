@@ -25,7 +25,7 @@ await tunnel.setConfig({ default_mode: 'replay' })
 const { adminUrl } = tunnel
 
 const HOST = 'api.example.test'
-const LIKES = `GET:${HOST}/list_two`
+const LIST_TWO = `GET:${HOST}/list_two`
 const ITEMS = `PUT:${HOST}/item/*`
 
 /** A project directory: turtle.config.ts's, with these files in it */
@@ -98,7 +98,7 @@ async function caseNet(files: Record<string, string> = {}, network: string | nul
 async function seeded(): Promise<CaseNet> {
   const scenario = {
     mocks: [
-      { key: LIKES, mode: 'json', json_response: { tabs: [] } },
+      { key: LIST_TWO, mode: 'json', json_response: { tabs: [] } },
       { key: ITEMS, mode: 'json', json_response: {} },
     ],
   }
@@ -130,7 +130,7 @@ async function closedUrl(): Promise<string> {
 test('apply reads json_file and script_file against the scenario file, and sends their content', async () => {
   const scenario = {
     mocks: [
-      { key: LIKES, mode: 'json', json_file: 'list-two.json' },
+      { key: LIST_TWO, mode: 'json', json_file: 'list-two.json' },
       { key: `GET:${HOST}/echo`, mode: 'script', script_file: 'echo.js' },
     ],
   }
@@ -144,9 +144,9 @@ test('apply reads json_file and script_file against the scenario file, and sends
   )
 
   const now = await rules()
-  assert.deepEqual(now[LIKES]?.json_response, { count: 7 })
+  assert.deepEqual(now[LIST_TWO]?.json_response, { count: 7 })
   assert.match(String(now[`GET:${HOST}/echo`]?.script), /function handler/)
-  assert.deepEqual(Object.keys(net.touched).sort(), [`GET:${HOST}/echo`, LIKES])
+  assert.deepEqual(Object.keys(net.touched).sort(), [`GET:${HOST}/echo`, LIST_TWO])
   const answer = await tunnel.check('GET', `http://${HOST}/echo?page=2`)
   assert.deepEqual(JSON.parse(answer.body.toString()), { page: '2' })
 
@@ -193,8 +193,8 @@ test("a case without a scenario starts with tunnel's state cleared as well: a sc
 
 test('a scenario that clears every rule, or sets the run’s mode or session, is USAGE, and changes nothing', async () => {
   for (const scenario of [
-    { replace: true, mocks: [{ key: LIKES, mode: 'json' }] },
-    { config: { default_mode: 'passthrough' }, mocks: [{ key: LIKES, mode: 'json' }] },
+    { replace: true, mocks: [{ key: LIST_TWO, mode: 'json' }] },
+    { config: { default_mode: 'passthrough' }, mocks: [{ key: LIST_TWO, mode: 'json' }] },
   ]) {
     await assert.rejects(caseNet({ 's.json': json(scenario) }, 's.json'), failsWith('USAGE'))
   }
@@ -206,7 +206,7 @@ test('a scenario that clears every rule, or sets the run’s mode or session, is
 
 test('a scenario tunnel refuses is USAGE with what tunnel said, and nothing of it is applied', async () => {
   // json is no field of a rule: json_response is
-  const scenario = { mocks: [{ key: LIKES, mode: 'json', json: { code: 500 } }] }
+  const scenario = { mocks: [{ key: LIST_TWO, mode: 'json', json: { code: 500 } }] }
 
   await assert.rejects(
     caseNet({ 's.json': json(scenario) }, 's.json'),
@@ -219,7 +219,7 @@ test('a scenario tunnel refuses is USAGE with what tunnel said, and nothing of i
 
 test('restore gives a key the case applied over a rule that rule back, whole, and takes away one that had none', async () => {
   await tunnel.setRule({
-    key: LIKES,
+    key: LIST_TWO,
     mode: 'json',
     json_response: { mine: true },
     response_delay: 0.5,
@@ -228,34 +228,34 @@ test('restore gives a key the case applied over a rule that rule back, whole, an
   const before = await rules()
   const scenario = {
     mocks: [
-      { key: LIKES, mode: 'json', json_response: { scenario: true } },
+      { key: LIST_TWO, mode: 'json', json_response: { scenario: true } },
       { key: ITEMS, mode: 'json', json_response: {} },
     ],
   }
   const net = await caseNet({ 's.json': json(scenario) }, 's.json')
 
   const during = await rules()
-  assert.deepEqual(during[LIKES]?.json_response, { scenario: true })
+  assert.deepEqual(during[LIST_TWO]?.json_response, { scenario: true })
   assert.ok(during[ITEMS])
-  assert.deepEqual(net.touched[LIKES], before[LIKES])
+  assert.deepEqual(net.touched[LIST_TWO], before[LIST_TWO])
   assert.equal(net.touched[ITEMS], null)
 
   await net.restore()
   assert.deepEqual(await rules(), before)
-  await restoreRules(adminUrl, { [LIKES]: null, [`GET:${HOST}/other`]: null })
+  await restoreRules(adminUrl, { [LIST_TWO]: null, [`GET:${HOST}/other`]: null })
 })
 
 test('restoreRules takes the rules as a session kept them: a key already gone stays gone', async () => {
-  await tunnel.setRule({ key: LIKES, mode: 'json', json_response: { session: true } })
+  await tunnel.setRule({ key: LIST_TWO, mode: 'json', json_response: { session: true } })
 
-  await restoreRules(adminUrl, { [LIKES]: null, [ITEMS]: null })
+  await restoreRules(adminUrl, { [LIST_TWO]: null, [ITEMS]: null })
 
   assert.deepEqual(await rules(), {})
 })
 
 test('a case on top of a rule set by the session leaves it as the session set it', async () => {
   const files = {
-    's.json': json({ mocks: [{ key: LIKES, mode: 'json', json_response: { n: 7 } }] }),
+    's.json': json({ mocks: [{ key: LIST_TWO, mode: 'json', json_response: { n: 7 } }] }),
   }
   const session = await caseNet(files, 's.json')
   const set = await rules()
@@ -349,7 +349,7 @@ test('a 404 is nothing only for a seq gone from the log and a rule deleted alrea
   )
   const net = await caseNet()
   assert.equal(await net.request(10_000_000).read(), null)
-  await restoreRules(adminUrl, { [LIKES]: null })
+  await restoreRules(adminUrl, { [LIST_TWO]: null })
   await net.restore()
 })
 
@@ -407,7 +407,7 @@ test("a case's net is on its device's tunnel: the scenario's rules and the reset
   const second = await startTunnel({ proxyHost: '127.0.0.1' })
   after(() => second.stop())
   const net = { adminUrl, devices: { Pixel_8_API_35_2: second.adminUrl } }
-  const scenario = { mocks: [{ key: LIKES, mode: 'json', json_response: { tabs: [] } }] }
+  const scenario = { mocks: [{ key: LIST_TWO, mode: 'json', json_response: { tabs: [] } }] }
   const root = project({ 'scenarios/seed.json': json(scenario) })
 
   const own = await openNet(net, 'scenarios/seed.json', {
@@ -419,7 +419,7 @@ test("a case's net is on its device's tunnel: the scenario's rules and the reset
   assert.equal(own?.adminUrl, second.adminUrl)
   assert.deepEqual(
     (await second.listRules()).map(({ key }) => key),
-    [LIKES],
+    [LIST_TWO],
   )
   assert.deepEqual(await rules(), {})
   await own?.restore()
@@ -506,10 +506,10 @@ test('requests() takes fields of the JSON body and of the query, in part', async
   assert.equal(await count({ key: ITEMS, body: { action: '2' } }), 0)
   assert.equal(await count({ key: ITEMS, body: { action: 5 } }), 0)
   // A request without a JSON body has none of its fields
-  assert.equal(await count({ key: LIKES, body: { tab: 'all' } }), 0)
-  assert.equal(await count({ key: LIKES, query: { tab: 'all' } }), 2)
-  assert.equal(await count({ key: LIKES, query: { tab: 'all', cursor: 'page-2', n: 20 } }), 1)
-  assert.equal(await count({ key: LIKES, query: { cursor: 'page-3' } }), 0)
+  assert.equal(await count({ key: LIST_TWO, body: { tab: 'all' } }), 0)
+  assert.equal(await count({ key: LIST_TWO, query: { tab: 'all' } }), 2)
+  assert.equal(await count({ key: LIST_TWO, query: { tab: 'all', cursor: 'page-2', n: 20 } }), 1)
+  assert.equal(await count({ key: LIST_TWO, query: { cursor: 'page-3' } }), 0)
 
   await net.restore()
 })
@@ -524,7 +524,7 @@ test('request(key) is the newest request the key matches since the step began; r
   assert.deepEqual(newest?.request.body, { action: 2 })
   const [first] = await net.requests({ key: ITEMS }).read()
   assert.deepEqual((await net.request(first!).read())?.request.body, { action: 3 })
-  assert.equal((await net.request(LIKES).read())?.response?.status, 200)
+  assert.equal((await net.request(LIST_TWO).read())?.response?.status, 200)
 
   await net.stepStarted()
   assert.equal(await net.request(ITEMS).read(), null)
@@ -539,7 +539,7 @@ test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', a
     headers: { authorization: 'Bearer secret', 'x-app': '10.11' },
   })
 
-  const exchange = await net.request(LIKES).read()
+  const exchange = await net.request(LIST_TWO).read()
 
   assert.equal(exchange?.request.headers.authorization, '[REDACTED]')
   assert.equal(exchange?.request.headers['x-app'], '10.11')
@@ -655,15 +655,15 @@ test('requests({ query }) and toHaveQuery read the same query, redacted: a reque
   const net = await seeded()
   const { expect } = matchers()
   await send('GET', '/list_two?access_token=made-up&tab=all')
-  const likes = net.request(LIKES)
+  const listTwo = net.request(LIST_TWO)
   const count = async (query: Record<string, string>) =>
-    (await net.requests({ key: LIKES, query }).read()).length
+    (await net.requests({ key: LIST_TWO, query }).read()).length
 
   assert.equal(await count({ access_token: '[REDACTED]', tab: 'all' }), 1)
-  await expect(likes).toHaveQuery({ access_token: '[REDACTED]', tab: 'all' })
+  await expect(listTwo).toHaveQuery({ access_token: '[REDACTED]', tab: 'all' })
   assert.equal(await count({ access_token: 'made-up' }), 0)
   await assert.rejects(
-    expect(likes).toHaveQuery({ access_token: 'made-up' }),
+    expect(listTwo).toHaveQuery({ access_token: 'made-up' }),
     failsWith('ASSERTION_FAILED'),
   )
   await net.restore()
@@ -688,20 +688,20 @@ test('a path keeps a name and a colon, which is a route: a JWT or a Bearer token
 
 test('wait resolves with the seqs once the requests have come, and is ASSERTION_FAILED when they do not', async () => {
   const net = await seeded()
-  const waiting = net.wait(LIKES, { count: 2, timeout: 2_000 })
+  const waiting = net.wait(LIST_TWO, { count: 2, timeout: 2_000 })
   await send('GET', '/list_two')
   await send('GET', '/list_two')
 
   const seqs = await waiting
   assert.equal(seqs.length, 2)
-  assert.deepEqual(seqs, await net.requests({ key: LIKES }).read())
+  assert.deepEqual(seqs, await net.requests({ key: LIST_TWO }).read())
 
   await net.stepStarted()
   const started = performance.now()
   await assert.rejects(
-    net.wait(LIKES, { timeout: 100 }),
+    net.wait(LIST_TWO, { timeout: 100 }),
     (error: unknown) =>
-      failsWith('ASSERTION_FAILED', { key: LIKES, seqs: [], wanted: 1 })(error) &&
+      failsWith('ASSERTION_FAILED', { key: LIST_TWO, seqs: [], wanted: 1 })(error) &&
       /^net\.wait\('GET:api\.example\.test\/list_two'\): 0 of 1 requests after 100 ms$/.test(
         (error as Error).message,
       ),
@@ -711,11 +711,11 @@ test('wait resolves with the seqs once the requests have come, and is ASSERTION_
 })
 
 test('fault makes an endpoint go wrong, and restore puts back what it had', async () => {
-  await tunnel.setRule({ key: LIKES, mode: 'json', json_response: { mine: true } })
+  await tunnel.setRule({ key: LIST_TWO, mode: 'json', json_response: { mine: true } })
   const before = await rules()
   const net = await caseNet()
 
-  await net.fault(LIKES, 'status', { status: 503, body: { code: 50300 } })
+  await net.fault(LIST_TWO, 'status', { status: 503, body: { code: 50300 } })
   assert.equal(await send('GET', '/list_two'), 503)
   await net.fault(`GET:${HOST}/feed`, 'close')
   await assert.rejects(send('GET', '/feed'))
@@ -728,12 +728,12 @@ test('fault makes an endpoint go wrong, and restore puts back what it had', asyn
     [0.3, 0.2],
   )
   assert.equal(now[`GET:${HOST}/bad`]?.fault, 'garbage')
-  await assert.rejects(net.fault(LIKES, 'delay'), failsWith('USAGE'))
-  await assert.rejects(net.fault(LIKES, 'status'), failsWith('USAGE'))
+  await assert.rejects(net.fault(LIST_TWO, 'delay'), failsWith('USAGE'))
+  await assert.rejects(net.fault(LIST_TWO, 'status'), failsWith('USAGE'))
 
   await net.restore()
   assert.deepEqual(await rules(), before)
-  await restoreRules(adminUrl, { [LIKES]: null })
+  await restoreRules(adminUrl, { [LIST_TWO]: null })
 })
 
 // ---- The network matchers
@@ -767,16 +767,16 @@ function failure(code: string, expected: Omit<Tier0Failure, 'elapsed'>) {
 test('a request matcher logs the request it read by its seq, passed or failed, as it logs what it expected and read', async () => {
   const net = await seeded()
   const { expect, logged } = matchers()
-  const likes = net.request(LIKES)
+  const listTwo = net.request(LIST_TWO)
   const target = "net.request('GET:api.example.test/list_two')"
 
-  await expect(likes)
+  await expect(listTwo)
     .toHaveStatus(200)
     .catch(() => undefined)
   await send('GET', '/list_two')
-  const [seq] = await net.requests({ key: LIKES }).read()
-  await expect(likes).toHaveStatus(200)
-  await expect(likes)
+  const [seq] = await net.requests({ key: LIST_TWO }).read()
+  await expect(listTwo).toHaveStatus(200)
+  await expect(listTwo)
     .toHaveStatus(500)
     .catch(() => undefined)
 
@@ -794,11 +794,11 @@ test('a request matcher logs the request it read by its seq, passed or failed, a
 test('toHaveStatus: the status the request was answered with', async () => {
   const net = await seeded()
   const { expect } = matchers()
-  const likes = net.request(LIKES)
+  const listTwo = net.request(LIST_TWO)
   const locator = "net.request('GET:api.example.test/list_two')"
 
   await assert.rejects(
-    expect(likes).toHaveStatus(200),
+    expect(listTwo).toHaveStatus(200),
     failure('ASSERTION_FAILED', {
       kind: 'not-found',
       matcher: 'toHaveStatus',
@@ -808,7 +808,7 @@ test('toHaveStatus: the status the request was answered with', async () => {
     }),
   )
   await assert.rejects(
-    expect(likes).not.toHaveStatus(200),
+    expect(listTwo).not.toHaveStatus(200),
     failure('ASSERTION_FAILED', {
       kind: 'not-found',
       matcher: 'not.toHaveStatus',
@@ -818,10 +818,10 @@ test('toHaveStatus: the status the request was answered with', async () => {
     }),
   )
   await send('GET', '/list_two')
-  await expect(likes).toHaveStatus(200)
-  await expect(likes).not.toHaveStatus(500)
+  await expect(listTwo).toHaveStatus(200)
+  await expect(listTwo).not.toHaveStatus(500)
   await assert.rejects(
-    expect(likes).toHaveStatus(500),
+    expect(listTwo).toHaveStatus(500),
     (error: unknown) =>
       failure('ASSERTION_FAILED', {
         kind: 'mismatch',
@@ -833,7 +833,7 @@ test('toHaveStatus: the status the request was answered with', async () => {
       (error as Error).message === `expect(${locator}).toHaveStatus(500): got 200 after 50 ms`,
   )
   await assert.rejects(
-    expect(likes).not.toHaveStatus(200),
+    expect(listTwo).not.toHaveStatus(200),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'not.toHaveStatus',
@@ -879,7 +879,7 @@ test('toHaveJson: the fields of the JSON body the App sent, in part', async () =
   // A request with no JSON body has none of the fields
   await send('GET', '/list_two')
   await assert.rejects(
-    expect(net.request(LIKES)).toHaveJson({ tab: 'all' }),
+    expect(net.request(LIST_TWO)).toHaveJson({ tab: 'all' }),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'toHaveJson',
@@ -897,14 +897,14 @@ test('toHaveHeader: a header the App sent, by its name in any case, after redact
   await send('GET', '/list_two', {
     headers: { 'X-App': '2.11.0', authorization: 'Bearer secret' },
   })
-  const likes = net.request(LIKES)
+  const listTwo = net.request(LIST_TWO)
 
-  await expect(likes).toHaveHeader('x-app', '2.11.0')
-  await expect(likes).toHaveHeader('X-APP', /^2\./)
-  await expect(likes).toHaveHeader('Authorization', '[REDACTED]')
-  await expect(likes).not.toHaveHeader('x-app', '9.0')
+  await expect(listTwo).toHaveHeader('x-app', '2.11.0')
+  await expect(listTwo).toHaveHeader('X-APP', /^2\./)
+  await expect(listTwo).toHaveHeader('Authorization', '[REDACTED]')
+  await expect(listTwo).not.toHaveHeader('x-app', '9.0')
   await assert.rejects(
-    expect(likes).toHaveHeader('authorization', 'Bearer secret'),
+    expect(listTwo).toHaveHeader('authorization', 'Bearer secret'),
     (error: unknown) =>
       failure('ASSERTION_FAILED', {
         kind: 'mismatch',
@@ -915,7 +915,7 @@ test('toHaveHeader: a header the App sent, by its name in any case, after redact
       })(error) && !(error as Error).message.includes('Bearer secret"'),
   )
   await assert.rejects(
-    expect(likes).not.toHaveHeader('x-app', '2.11.0'),
+    expect(listTwo).not.toHaveHeader('x-app', '2.11.0'),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'not.toHaveHeader',
@@ -925,7 +925,7 @@ test('toHaveHeader: a header the App sent, by its name in any case, after redact
     }),
   )
   await assert.rejects(
-    expect(likes).toHaveHeader('x-missing', 'yes'),
+    expect(listTwo).toHaveHeader('x-missing', 'yes'),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'toHaveHeader',
@@ -941,12 +941,12 @@ test('toHaveQuery: query parameters with these values, the rest free', async () 
   const net = await seeded()
   const { expect } = matchers()
   await send('GET', '/list_two?tab=all&cursor=page-2&n=20')
-  const likes = net.request(LIKES)
+  const listTwo = net.request(LIST_TWO)
 
-  await expect(likes).toHaveQuery({ tab: 'all', n: 20 })
-  await expect(likes).not.toHaveQuery({ cursor: 'page-3' })
+  await expect(listTwo).toHaveQuery({ tab: 'all', n: 20 })
+  await expect(listTwo).not.toHaveQuery({ cursor: 'page-3' })
   await assert.rejects(
-    expect(likes).toHaveQuery({ tab: 'mine' }),
+    expect(listTwo).toHaveQuery({ tab: 'mine' }),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'toHaveQuery',
@@ -956,7 +956,7 @@ test('toHaveQuery: query parameters with these values, the rest free', async () 
     }),
   )
   await assert.rejects(
-    expect(likes).not.toHaveQuery({ tab: 'all' }),
+    expect(listTwo).not.toHaveQuery({ tab: 'all' }),
     failure('ASSERTION_FAILED', {
       kind: 'mismatch',
       matcher: 'not.toHaveQuery',
@@ -972,11 +972,11 @@ test('null in a query is a parameter that is not there at all: toHaveQuery holds
   const net = await seeded()
   const { expect } = matchers()
   await send('GET', '/list_two?tab=all')
-  const first = net.request(LIKES)
+  const first = net.request(LIST_TWO)
   await expect(first).toHaveQuery({ tab: 'all', cursor: null })
   await expect(first).not.toHaveQuery({ tab: null })
   await send('GET', '/list_two?tab=all&cursor=')
-  const second = net.request(LIKES)
+  const second = net.request(LIST_TWO)
 
   // An empty cursor is a cursor: it is there
   await assert.rejects(expect(second).toHaveQuery({ cursor: null }), (error: unknown) => {
@@ -988,8 +988,8 @@ test('null in a query is a parameter that is not there at all: toHaveQuery holds
     return true
   })
   await expect(second).not.toHaveQuery({ cursor: null })
-  await expect(net.requests({ key: LIKES, query: { cursor: null } })).toHaveLength(1)
-  await expect(net.requests({ key: LIKES, query: { tab: 'all' } })).toHaveLength(2)
+  await expect(net.requests({ key: LIST_TWO, query: { cursor: null } })).toHaveLength(1)
+  await expect(net.requests({ key: LIST_TWO, query: { tab: 'all' } })).toHaveLength(2)
   await net.restore()
 })
 
@@ -1060,8 +1060,8 @@ test('a network matcher reads the log again until it holds: the request can come
   const net = await seeded()
   const { expect } = matchers()
 
-  const holds = expect(net.request(LIKES)).toHaveStatus(200, { timeout: 2_000 })
-  const counted = expect(net.requests({ key: LIKES })).toHaveLength(1, { timeout: 2_000 })
+  const holds = expect(net.request(LIST_TWO)).toHaveStatus(200, { timeout: 2_000 })
+  const counted = expect(net.requests({ key: LIST_TWO })).toHaveLength(1, { timeout: 2_000 })
   setTimeout(() => void send('GET', '/list_two'), 150)
 
   await holds
@@ -1074,9 +1074,9 @@ test('expect.soft hands a network failure to the runner and goes on', async () =
   const { expect, soft } = matchers()
   await send('GET', '/list_two')
 
-  await expect.soft(net.request(LIKES)).toHaveStatus(500)
-  await expect.soft(net.requests({ key: LIKES })).not.toHaveLength(1)
-  await expect.soft(net.request(LIKES)).toHaveStatus(200)
+  await expect.soft(net.request(LIST_TWO)).toHaveStatus(500)
+  await expect.soft(net.requests({ key: LIST_TWO })).not.toHaveLength(1)
+  await expect.soft(net.request(LIST_TWO)).toHaveStatus(200)
 
   assert.deepEqual(
     soft.map((error) => [error.code, (error.data as Tier0Failure).matcher]),
@@ -1093,14 +1093,19 @@ test('a network matcher logs itself to the step under way as the case writes it,
   const { expect, logged, soft } = matchers()
   await send('GET', '/list_two')
 
-  await expect(net.request(LIKES)).toHaveStatus(200)
-  await expect.soft(net.requests({ key: LIKES })).toHaveLength(2)
+  await expect(net.request(LIST_TWO)).toHaveStatus(200)
+  await expect.soft(net.requests({ key: LIST_TWO })).toHaveLength(2)
 
   assert.deepEqual(
     logged.map(({ code, error, tier0, soft }) => [code, error, tier0, soft]),
     [
-      [`expect(net.request('${LIKES}')).toHaveStatus(200)`, undefined, undefined, undefined],
-      [`expect(net.requests({ key: '${LIKES}' })).toHaveLength(2)`, soft[0], soft[0]!.data, true],
+      [`expect(net.request('${LIST_TWO}')).toHaveStatus(200)`, undefined, undefined, undefined],
+      [
+        `expect(net.requests({ key: '${LIST_TWO}' })).toHaveLength(2)`,
+        soft[0],
+        soft[0]!.data,
+        true,
+      ],
     ],
   )
   assert.ok(logged[1]!.ms >= TIMEOUT)

@@ -231,7 +231,10 @@ test('--affected - reads the paths from stdin', async () => {
     return 0
   }
 
-  await run({ affected: '-' }, { launch, json: false, cwd, stdin: () => 'feature/gamma/Gamma.kt\n' })
+  await run(
+    { affected: '-' },
+    { launch, json: false, cwd, stdin: () => 'feature/gamma/Gamma.kt\n' },
+  )
 
   const selection = JSON.parse(launched[0]!.TURTLE_SELECTION!) as Selection
   assert.deepEqual(selection.affected.tags, ['p0', 'gamma', 'p1'])

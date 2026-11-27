@@ -238,7 +238,9 @@ test("each line of evidence has its call's time, by this machine's clock as the 
     tap,
     line('requests', { requests: { seqs } }),
     line('requests', { requests: { seqs: [7, 8, 9] } }),
-    check("await expect(net.request('GET:/list_two')).toHaveStatus(200)", undefined, { seqs: [1029] }),
+    check("await expect(net.request('GET:/list_two')).toHaveStatus(200)", undefined, {
+      seqs: [1029],
+    }),
     verdict(1, 'holds', 'gone'),
   ]
 

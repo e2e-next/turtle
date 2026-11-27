@@ -176,14 +176,14 @@ test("the awaits of the case's own body outside every step, and not those of a f
 
 test('the net keys written as text, or as a top-level const of text, net! or net', () => {
   const source =
-    ["const LIKES = 'GET:api.example.test/list_two'", "let LATER = 'GET:/later'", ''].join(
+    ["const LIST_TWO = 'GET:api.example.test/list_two'", "let LATER = 'GET:/later'", ''].join(
       '\n',
     ) +
     declare(
       [
         "  const local = 'GET:/local'",
         '  await step(1, async () => {',
-        '    await expect(net!.request(LIKES)).toHaveStatus(200)',
+        '    await expect(net!.request(LIST_TWO)).toHaveStatus(200)',
         "    await net!.wait('POST:/pay')",
         "    await net!.fault('GET:/feed', 'status', { status: 500 })",
         "    await expect(net!.requests({ key: 'PUT:/item/*', body: { a: 1 } })).toHaveLength(1)",
@@ -200,7 +200,7 @@ test('the net keys written as text, or as a top-level const of text, net! or net
     )
 
   assert.deepEqual(bind(source).cases[0]?.keys, [
-    { key: 'GET:api.example.test/list_two', line: lineOf(source, 'request(LIKES)') },
+    { key: 'GET:api.example.test/list_two', line: lineOf(source, 'request(LIST_TWO)') },
     { key: 'POST:/pay', line: lineOf(source, 'POST:/pay') },
     { key: 'GET:/feed', line: lineOf(source, 'GET:/feed') },
     { key: 'PUT:/item/*', line: lineOf(source, 'PUT:/item/*') },

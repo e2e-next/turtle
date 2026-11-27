@@ -316,7 +316,7 @@ test('matches nobody can see do not make a one-element matcher ambiguous: it rea
 test('the text is the text, else the label, else the value, and runs of whitespace are one space', async () => {
   const { expect, screen } = await setup(
     screenOf(
-      node({ identifier: 'com.example:id/title', text: '  Tab \n Two ', label: 'Delta' }),
+      node({ identifier: 'com.example:id/title', text: '  Tab \n Two ', label: 'Tab' }),
       node({ identifier: 'com.example:id/tab', label: 'Tab Three', value: '3' }),
       node({ identifier: 'com.example:id/name', value: 'Ada' }),
       node({ identifier: 'com.example:id/empty' }),
@@ -676,12 +676,7 @@ test('each matcher logs itself to the step under way as the case writes it, with
   assert.deepEqual(
     logged.map(({ code, error, tier0, soft }) => [code, error, tier0, soft]),
     [
-      [
-        "expect(screen.getByTestId('it')).toHaveText('Tab Two')",
-        undefined,
-        undefined,
-        undefined,
-      ],
+      ["expect(screen.getByTestId('it')).toHaveText('Tab Two')", undefined, undefined, undefined],
       ["expect(screen.getByTestId('it')).not.toBeHidden()", undefined, undefined, undefined],
       ["expect(screen.getByTestId('it')).toHaveCount(1)", undefined, undefined, undefined],
     ],
@@ -830,7 +825,7 @@ const PHOTO = node({
   identifier: 'com.example:id/photo',
   bounds: { x: 0, y: 299, width: 540, height: 800 },
 })
-const LIKE = node({
+const BUTTON = node({
   identifier: 'com.example:id/button_a',
   bounds: { x: 541, y: 299, width: 539, height: 800 },
 })
@@ -840,16 +835,16 @@ const BADGE = node({
 })
 
 test('toBeAbove, toBeBelow, toBeLeftOf, toBeRightOf and toBeInside hold on the two bounds as they say, 1 px either way allowed, from one read of both (iter-3)', async () => {
-  const { driver, expect, screen, logged } = await setup(screenOf(HEADER, PHOTO, LIKE, BADGE))
-  const [header, photo, like, badge] = ['header', 'photo', 'like', 'badge'].map((id) =>
+  const { driver, expect, screen, logged } = await setup(screenOf(HEADER, PHOTO, BUTTON, BADGE))
+  const [header, photo, button, badge] = ['header', 'photo', 'button_a', 'badge'].map((id) =>
     screen.getByTestId(id),
   )
 
   await expect(header!).toBeAbove(photo!)
   assert.equal(driver.reads, 1)
   await expect(photo!).toBeBelow(header!)
-  await expect(photo!).toBeLeftOf(like!)
-  await expect(like!).toBeRightOf(photo!)
+  await expect(photo!).toBeLeftOf(button!)
+  await expect(button!).toBeRightOf(photo!)
   await expect(badge!).toBeInside(photo!)
   await expect(photo!).not.toBeAbove(header!)
 
