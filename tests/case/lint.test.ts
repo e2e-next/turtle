@@ -984,7 +984,15 @@ test("turtle lint reads the intents of the intents directory, at its top and in 
 })
 
 test('turtle lint gives a coverage the behaviors the cases\' intent: names, with paths or without: one that no case names and its "## 没有用例的行为" does not list is a warning (requirement-to-run)', async () => {
-  const intent = ['---', 'id: APP-X-I01', '---', '## 预期行为', '1. 前卡离开', '2. 计数加一', '']
+  const intent = [
+    '---',
+    'id: APP-X-I01',
+    '---',
+    '## 预期行为',
+    '1. 那一行移出列表',
+    '2. 计数加一',
+    '',
+  ]
   const coverage = [
     '---',
     'requirement: list',
@@ -994,7 +1002,7 @@ test('turtle lint gives a coverage the behaviors the cases\' intent: names, with
     '## 需求条目',
     '| # | 条目 | 出处 | 意图 |',
     '| --- | --- | --- | --- |',
-    '| 1 | 跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
+    '| 1 | 归档一行 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
     '',
     '## 没有用例的行为',
     '| 行为 | 原因 |',
@@ -1042,7 +1050,7 @@ test('a behavior a case names as #02 is #2 for the coverage beside its intent to
       'id: APP-X-I01',
       '---',
       '## 预期行为',
-      '1. 前卡离开',
+      '1. 那一行移出列表',
       '2. 计数加一',
       '',
     ].join('\n'),
@@ -1055,7 +1063,7 @@ test('a behavior a case names as #02 is #2 for the coverage beside its intent to
       '## 需求条目',
       '| # | 条目 | 出处 | 意图 |',
       '| --- | --- | --- | --- |',
-      '| 1 | 跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
+      '| 1 | 归档一行 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
       '',
       '## 没有用例的行为',
       '| 行为 | 原因 |',

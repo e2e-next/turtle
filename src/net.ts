@@ -86,9 +86,9 @@ export interface FaultOptions {
 
 /** net.request(): one request of the log, read afresh on each read. A key's is the newest it
  *  matches since the step began, so that a matcher waits on the last thing the App sent, as a
- *  screen matcher waits on the screen: of a request sent twice, or of the PUT for a card shown and
- *  then the one for the card liked, the second is the one checked. requests() with a body or query
- *  filter picks out a request by what it holds; a seq names one */
+ *  screen matcher waits on the screen: of a request sent twice, as two taps on + send a PUT of
+ *  quantity 2 and then one of quantity 3, the second is the one checked. requests() with a body or
+ *  query filter picks out a request by what it holds; a seq names one */
 export class NetRequest {
   readonly target: string | number
   readonly read: () => Promise<Exchange | null>

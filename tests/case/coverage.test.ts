@@ -20,7 +20,7 @@ const intent = (id: string, behaviors: string[]) =>
 /** A requirement's directory: two intents, I01 with two behaviors and I02 with one */
 function requirement(): string {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-coverage-'))
-  writeFileSync(join(dir, 'APP-X-I01.md'), intent('APP-X-I01', ['前卡离开', '计数加一']))
+  writeFileSync(join(dir, 'APP-X-I01.md'), intent('APP-X-I01', ['那一行移出列表', '计数加一']))
   writeFileSync(join(dir, 'APP-X-I02.md'), intent('APP-X-I02', ['清空后显示空状态']))
   return dir
 }
@@ -39,13 +39,13 @@ const ZH = [
   '## 需求条目',
   '| # | 条目 | 出处 | 意图 |',
   '| --- | --- | --- | --- |',
-  '| 1 | 在列表里直接跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
+  '| 1 | 在列表里直接归档一行 | PRD §4.2 | APP-X-I01#1, APP-X-I01#2 |',
   '| 2 | 处理完后显示空状态 | PRD §4.3 | APP-X-I02#1 |',
-  '| 3 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，走设计走查 |',
-  '| 4 | 达到上限后的提示 | 讨论 11-02 | 待确认 Q1 |',
+  '| 3 | 行的分隔线样式 | 设计稿「列表」帧 | 不覆盖：纯视觉，走设计走查 |',
+  '| 4 | 归档失败时的提示 | 讨论 11-02 | 待确认 Q1 |',
   '',
   '## 待确认',
-  '1. Q1 达到上限以后提示什么？',
+  '1. Q1 归档失败时提示什么？',
   '',
 ].join('\n')
 
@@ -75,7 +75,7 @@ test('a coverage with no table of rows is an error', () => {
 
 test('a row with fewer than four cells, or no source, is an error at its line', () => {
   assert.deepEqual(
-    lint(ZH.replace('| 3 | 卡片的模糊效果 | 设计稿「卡片」帧 |', '| 3 | 卡片的模糊效果 |')),
+    lint(ZH.replace('| 3 | 行的分隔线样式 | 设计稿「列表」帧 |', '| 3 | 行的分隔线样式 |')),
     ['12 error: 这一行不到四列：| # | 条目 | 出处 | 意图 |'],
   )
   assert.deepEqual(lint(ZH.replace('| PRD §4.3 |', '|  |')), [
@@ -130,7 +130,7 @@ test('a row covered by behaviors that wait on questions says so after them, "ID#
     .replace('不覆盖：纯视觉，走设计走查', 'Not covered: visual only')
     .replace('APP-X-I01#2；待确认 Q1', 'APP-X-I01#2, APP-X-I02#1; Open Q1, Q2')
     .replace('## 待确认', '## Open questions')
-    .replace('1. Q1 达到上限以后提示什么？', '1. Q1 What then?\n2. Q2 And after?')
+    .replace('1. Q1 归档失败时提示什么？', '1. Q1 What then?\n2. Q2 And after?')
 
   assert.deepEqual(lint(waiting), [])
   assert.deepEqual(lint(en), [])
@@ -288,7 +288,7 @@ test('"## 没有用例的行为" lists the behaviors no case names, each with wh
         '| APP-X-I02#1 | |',
         '| APP-X-I09#1 | 不写 |',
         '| APP-X-I01#3 | 不写 |',
-        '| 前卡离开 | 不写 |',
+        '| 那一行移出列表 | 不写 |',
         '| APP-X-I01#0 | 不写 |',
       ]),
     ),
@@ -296,7 +296,7 @@ test('"## 没有用例的行为" lists the behaviors no case names, each with wh
       '22 error: 第二格要写为什么没有用例',
       '23 error: 没有意图 APP-X-I09：这个目录里没有这个 id 的意图',
       '24 error: APP-X-I01 没有第 3 条预期行为：它有 2 条',
-      '25 error: "## 没有用例的行为" 里写成了 "前卡离开"：第一格写一条预期行为，ID#n',
+      '25 error: "## 没有用例的行为" 里写成了 "那一行移出列表"：第一格写一条预期行为，ID#n',
       '26 error: APP-X-I01 没有第 0 条预期行为：它有 2 条',
     ],
   )

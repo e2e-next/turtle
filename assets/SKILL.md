@@ -136,10 +136,10 @@ run：runs/<time>/trace.md
 ## 按需求条目
 | # | 条目 | 结果 | 用例 | 说明 |
 | --- | --- | --- | --- | --- |
-| 1 | 免费用户能直接跳过前卡 | 通过 | APP-X-001, APP-X-003 | |
-| 4 | 达到上限后不能再跳过 | 不符合 | APP-X-002 第 3 步 | md 说"…"，屏幕显示"…" |
-| 3 | 达到上限后的提示 | 没测成 | — | 待确认 Q1 |
-| 2 | 卡片的模糊效果 | 不覆盖 | — | 纯视觉，由设计走查验 |
+| 1 | 满 100 元能用满减券 | 通过 | APP-X-001, APP-X-003 | |
+| 4 | 一单最多用 2 张券 | 不符合 | APP-X-002 第 3 步 | md 说"…"，屏幕显示"…" |
+| 3 | 券用不了时的提示 | 没测成 | — | 待确认 Q1 |
+| 2 | 优惠券的样式 | 不覆盖 | — | 纯视觉，由设计走查验 |
 
 ## 要人看的
 - 没审过的 md：…
@@ -501,9 +501,9 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 - **`net.request(key)` is the newest request the key matches since the step began**, read again
   each time the matcher looks, so the matcher waits for the request as a screen matcher waits for
   the screen. A request the App sent in an earlier step is not it. When one step hits the same
-  endpoint twice, a card shown sends `PUT /item/{id}` with `action: 3` and passing it sends one
-  with `action: 2`, the second is the one `request()` checks; the one wanted by its content is
-  `net.requests({ key: KEY, body: { action: 2 } })`, with `toHaveLength(1)`. `net.request(seq)`
+  endpoint twice, two taps on + send `PUT /cart/items/{id}` with `quantity: 2` and then one with
+  `quantity: 3`, the second is the one `request()` checks; the one wanted by its content is
+  `net.requests({ key: KEY, body: { quantity: 2 } })`, with `toHaveLength(1)`. `net.request(seq)`
   names one by its number.
 - **`net.requests(filter)`** counts the requests since the step began that match `{ key, host,
   body, query, unmatched }`; `{ since: net.since }` counts from the start of the case.
@@ -1059,20 +1059,20 @@ sources:
 | QA | — | 每条预期行为能不能判对错 |
 
 ## 待确认
-1. Q1 达到上限以后提示什么？PRD §4.4 没写，设计稿没有这个画面。谁来答：产品、设计。
+1. Q1 券用不了时提示什么？PRD §4.4 没写，设计稿没有这个画面。谁来答：产品、设计。
 
 ## 已决定
 | # | 日期 | 决定 | 谁定的 | 出处 | 原来的问题 | 落到哪 |
 | --- | --- | --- | --- | --- | --- | --- |
-| D1 | 11-02 | 每天最多跳过 5 张 | 产品 | 讨论 11-02 | 原 Q2 | 第 4 行；APP-X-I01#2 |
+| D1 | 11-02 | 一单最多用 2 张券 | 产品 | 讨论 11-02 | 原 Q2 | 第 4 行；APP-X-I01#2 |
 
 ## 需求条目
 | # | 条目 | 出处 | 意图 |
 | --- | --- | --- | --- |
-| 1 | 免费用户能直接跳过前卡 | PRD §4.2 | APP-X-I01#1, APP-X-I01#3 |
-| 2 | 卡片的模糊效果 | 设计稿「卡片」帧 | 不覆盖：纯视觉，由设计走查验 |
-| 3 | 达到上限后的提示 | 讨论 11-02 | 待确认 Q1 |
-| 4 | 达到上限后不能再跳过，上限是每天 5 张 | PRD §4.4；已决定 D1 | APP-X-I01#2；待确认 Q1 |
+| 1 | 满 100 元能用满减券 | PRD §4.2 | APP-X-I01#1, APP-X-I01#3 |
+| 2 | 优惠券的样式 | 设计稿「优惠券」帧 | 不覆盖：纯视觉，由设计走查验 |
+| 3 | 券用不了时的提示 | 讨论 11-02 | 待确认 Q1 |
+| 4 | 一单最多用 2 张券，第三张用不上 | PRD §4.4；已决定 D1 | APP-X-I01#2；待确认 Q1 |
 
 ## 隐含需求检查
 | 类别 | 要问的 | 着落 |
