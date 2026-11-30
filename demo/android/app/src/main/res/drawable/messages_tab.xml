@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A top tab: the kit's 36 high pill, radius 10. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/pond_grey_100">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/messages_tab_fill" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</ripple>

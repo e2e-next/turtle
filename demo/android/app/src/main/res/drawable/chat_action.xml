@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Call and Information on the header: 40 squares of Primary/Shades at 50 %, radius 12. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/chat_action_fill">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/chat_action_fill" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</ripple>

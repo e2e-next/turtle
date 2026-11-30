@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A chat, the kit's 4.12 Chat - Detail: a Primary page with a faint pattern, Back and Search in
+     white at 70 %, the person's avatar, name, Call and Information; then the white card with the
+     messages and the input with Send. The ids are android:ids, `chat_*`. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/chat_page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/pond_primary">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:alpha="0.03"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/chat_pattern" />
+
+    <LinearLayout
+        android:id="@+id/chat_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- The kit's top bar, 64 high: Back and Search as text, 24 from the edges. -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="64dp">
+
+            <Button
+                android:id="@+id/chat_back"
+                style="@style/Widget.Messages.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="24dp"
+                android:text="@string/chat_back"
+                android:textColor="@color/chat_header_text" />
+
+            <Button
+                android:id="@+id/chat_search"
+                style="@style/Widget.Messages.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="24dp"
+                android:text="@string/chat_search"
+                android:textColor="@color/chat_header_text" />
+        </FrameLayout>
+
+        <!-- The kit's Profile row, 8 under the bar: 48 high, 4 and 24 inside, 12 apart. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/chat_avatar"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@color/pond_primary_300"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Messages.Circle" />
+
+            <TextView
+                android:id="@+id/chat_name"
+                android:fontFamily="@font/inter_semibold"
+                app:fontFamily="@font/inter_semibold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:accessibilityHeading="true"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Chat.Name" />
+
+            <ImageButton
+                android:id="@+id/chat_call"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/chat_action"
+                android:contentDescription="@string/chat_call"
+                android:scaleType="center"
+                android:src="@drawable/ic_call_bold"
+                app:tint="@color/pond_white" />
+
+            <ImageButton
+                android:id="@+id/chat_info"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/chat_action"
+                android:contentDescription="@string/chat_info"
+                android:scaleType="center"
+                android:src="@drawable/ic_info_square_bold"
+                app:tint="@color/pond_white" />
+        </LinearLayout>
+
+        <!-- The card, 11 under the row: 30 above the first message, 24 at the sides, the input 24 under
+             the last message and 24 above the system's bar. -->
+        <LinearLayout
+            android:id="@+id/chat_card"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="11dp"
+            android:layout_weight="1"
+            android:background="@drawable/chat_card"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/chat_messages"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingStart="24dp"
+                    android:paddingTop="30dp"
+                    android:paddingEnd="24dp" />
+
+                <com.google.android.material.progressindicator.CircularProgressIndicator
+                    android:id="@+id/chat_loading"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/common_loading"
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    app:indicatorColor="@color/pond_primary"
+                    app:indicatorSize="32dp"
+                    app:trackColor="@color/pond_primary_container"
+                    app:trackThickness="3dp" />
+
+                <!-- No answer yet: the chat keeps asking every 2 s, and this goes once one comes. -->
+                <TextView
+                    android:id="@+id/chat_error"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:breakStrategy="balanced"
+                    android:gravity="center"
+                    android:maxWidth="298dp"
+                    android:text="@string/common_error_network"
+                    android:textAppearance="@style/TextAppearance.Messages.PictureBody"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/chat_composer"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginStart="24dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="24dp"
+                android:layout_marginBottom="24dp"
+                android:background="@drawable/chat_input"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <EditText
+                    android:id="@+id/chat_input"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="@string/chat_input_hint"
+                    android:imeOptions="actionSend"
+                    android:importantForAutofill="no"
+                    android:inputType="textShortMessage|textCapSentences"
+                    android:maxLines="1"
+                    android:padding="0dp"
+                    android:textAppearance="@style/TextAppearance.Pond.TextLarge"
+                    android:textColorHint="@color/pond_text_tertiary" />
+
+                <!-- Disabled while there is nothing to send (demo/TRAITS.md). -->
+                <Button
+                    android:id="@+id/chat_send"
+                    style="@style/Widget.Messages.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="16dp"
+                    android:enabled="false"
+                    android:text="@string/chat_send"
+                    android:textColor="@color/chat_send_text" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

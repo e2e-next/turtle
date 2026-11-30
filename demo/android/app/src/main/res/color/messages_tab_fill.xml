@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A top tab's pill: Primary when selected, Greyscale/50 otherwise, as the kit's chips. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:color="@color/pond_primary" />
+    <item android:color="@color/pond_surface_muted" />
+</selector>

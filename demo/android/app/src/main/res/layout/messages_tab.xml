@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One top tab: the kit's pill, 36 high with radius 10 and 12 inside, a 20 icon, the text in
+     Caption/Large and the count in the kit's circle, 6 apart. The include gives it its own id. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="wrap_content"
+    android:layout_height="36dp"
+    android:background="@drawable/messages_tab"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp">
+
+    <ImageView
+        android:id="@+id/messages_tab_icon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:duplicateParentState="true"
+        android:importantForAccessibility="yes"
+        app:tint="@color/messages_tab_content" />
+
+    <TextView
+        android:id="@+id/messages_tab_text"
+        android:fontFamily="@font/inter_semibold"
+        app:fontFamily="@font/inter_semibold"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:duplicateParentState="true"
+        android:maxLines="1"
+        android:textAppearance="@style/TextAppearance.Messages.Tab"
+        android:textColor="@color/messages_tab_content" />
+
+    <TextView
+        android:id="@+id/messages_tab_badge"
+        android:fontFamily="@font/inter_medium"
+        app:fontFamily="@font/inter_medium"
+        android:layout_width="wrap_content"
+        android:layout_height="20dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/messages_tab_badge"
+        android:duplicateParentState="true"
+        android:gravity="center"
+        android:minWidth="20dp"
+        android:paddingStart="5dp"
+        android:paddingEnd="5dp"
+        android:textAppearance="@style/TextAppearance.Messages.Badge"
+        android:textColor="@color/messages_tab_badge_text"
+        android:visibility="gone" />
+</LinearLayout>

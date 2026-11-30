@@ -67,6 +67,7 @@ fun PondNavHost() {
                 )
             }
             composable<MainRoute> { MainScreen(nav) }
+            composable<io.github.e2e_next.pond.ui.chat.ChatRoute> { io.github.e2e_next.pond.ui.chat.ChatScreen(nav, it) }
         }
     }
 }

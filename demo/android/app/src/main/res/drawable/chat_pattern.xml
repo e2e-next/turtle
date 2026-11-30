@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pond's own pattern behind a chat's header, where the kit has an image pattern at 3 %: ripples
+     spreading from three drops, in white; the view draws it at the kit's low opacity. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="375dp"
+    android:height="220dp"
+    android:viewportWidth="375"
+    android:viewportHeight="220">
+    <path android:pathData="M22,36a26,26 0,1 0,52,0a26,26 0,1 0,-52,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M-8,36a56,56 0,1 0,112,0a56,56 0,1 0,-112,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M-38,36a86,86 0,1 0,172,0a86,86 0,1 0,-172,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M-68,36a116,116 0,1 0,232,0a116,116 0,1 0,-232,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M292,176a26,26 0,1 0,52,0a26,26 0,1 0,-52,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M262,176a56,56 0,1 0,112,0a56,56 0,1 0,-112,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M232,176a86,86 0,1 0,172,0a86,86 0,1 0,-172,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M202,176a116,116 0,1 0,232,0a116,116 0,1 0,-232,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M172,176a146,146 0,1 0,292,0a146,146 0,1 0,-292,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M322,8a34,34 0,1 0,68,0a34,34 0,1 0,-68,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+    <path android:pathData="M292,8a64,64 0,1 0,128,0a64,64 0,1 0,-128,0Z"
+        android:strokeColor="@color/pond_white"
+        android:strokeWidth="8" />
+</vector>

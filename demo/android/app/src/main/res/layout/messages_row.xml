@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A chat, the kit's Chat row: white, radius 12, 62 high; the 40 avatar 12 in, the name in
+     Body/medium/semibold over the last message in Body/small, the count in the kit's circle over the
+     time on the right, and on an unread chat the kit's white bubble with the message's first words
+     over the avatar's foot. Pond adds Reply at the end. Every row has the same ids. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/messages_row"
+    android:layout_width="match_parent"
+    android:layout_height="62dp"
+    android:layout_marginBottom="12dp"
+    android:background="@drawable/messages_row"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/messages_row_avatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@color/pond_border"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Messages.Circle" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/messages_row_name"
+                android:fontFamily="@font/inter_semibold"
+                app:fontFamily="@font/inter_semibold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Messages.Name" />
+
+            <TextView
+                android:id="@+id/messages_row_preview"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Pond.BodySmall" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:gravity="end"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/messages_row_badge"
+                android:fontFamily="@font/inter_medium"
+                app:fontFamily="@font/inter_medium"
+                android:layout_width="wrap_content"
+                android:layout_height="20dp"
+                android:background="@drawable/messages_badge"
+                android:gravity="center"
+                android:minWidth="20dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:textAppearance="@style/TextAppearance.Messages.Badge" />
+
+            <TextView
+                android:id="@+id/messages_row_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Pond.BodySmall" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/messages_row_reply"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/messages_icon_button"
+            android:contentDescription="@string/messages_reply"
+            android:scaleType="center"
+            android:src="@drawable/ic_send"
+            app:tint="@color/pond_grey_900" />
+    </LinearLayout>
+
+    <!-- On purpose with no id (demo/TRAITS.md): the kit's bubble, 64 by 24 at the row's foot. -->
+    <TextView
+        android:layout_width="64dp"
+        android:layout_height="24dp"
+        android:layout_marginTop="38dp"
+        android:ellipsize="end"
+        android:fontFamily="@font/inter_medium"
+        app:fontFamily="@font/inter_medium"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:textAppearance="@style/TextAppearance.Messages.Bubble"
+        android:visibility="gone" />
+</FrameLayout>
