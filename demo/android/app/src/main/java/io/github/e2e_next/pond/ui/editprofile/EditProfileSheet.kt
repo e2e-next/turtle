@@ -162,7 +162,7 @@ fun EditProfileSheet(session: Int, onDismiss: () -> Unit, onSaved: (Me) -> Unit)
                                 error = if (state.nameMissing) stringResource(R.string.edit_profile_name_missing) else null,
                                 errorTestTag = "edit_profile_name_error",
                             )
-                            ValueRow(stringResource(R.string.edit_profile_username), me.handle, "edit_profile_username")
+                            ValueRow(stringResource(R.string.edit_profile_username), me.handle, testTag = "edit_profile_username")
                             FieldRow(
                                 label = stringResource(R.string.edit_profile_bio),
                                 value = state.bio,
@@ -184,7 +184,7 @@ fun EditProfileSheet(session: Int, onDismiss: () -> Unit, onSaved: (Me) -> Unit)
                         )
                         Spacer(Modifier.height(24.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ValueRow(stringResource(R.string.edit_profile_phone), phoneText(me.phone), "edit_profile_phone")
+                            ValueRow(stringResource(R.string.edit_profile_phone), phoneText(me.phone), testTag = "edit_profile_phone")
                             BirthdayRow(
                                 birthday = state.birthday?.format(BIRTHDAY_FORMAT),
                                 onOpen = { birthdayDialog = true },
@@ -281,9 +281,9 @@ private fun PhotoBlock(state: EditProfileState, serverAvatar: String, onChange: 
         // Change profile photo in the middle, as the kit has it alone; Remove 24 after it.
         Layout(
             content = {
-                TextLink(stringResource(R.string.edit_profile_change_photo), onChange, "edit_profile_change_photo", PondTheme.colors.primaryText)
+                TextLink(stringResource(R.string.edit_profile_change_photo), onChange, testTag = "edit_profile_change_photo", PondTheme.colors.primaryText)
                 if (state.photo != ProfilePhoto.Removed) {
-                    TextLink(stringResource(R.string.edit_profile_remove), onRemove, "edit_profile_remove_photo", PondTheme.colors.error)
+                    TextLink(stringResource(R.string.edit_profile_remove), onRemove, testTag = "edit_profile_remove_photo", PondTheme.colors.error)
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -538,7 +538,7 @@ private fun BirthdayRow(birthday: String?, onOpen: () -> Unit, onRemove: () -> U
                         .testTag("edit_profile_birthday"),
                 )
                 if (birthday != null) {
-                    TextLink(stringResource(R.string.edit_profile_remove), onRemove, "edit_profile_remove_birthday", PondTheme.colors.error)
+                    TextLink(stringResource(R.string.edit_profile_remove), onRemove, testTag = "edit_profile_remove_birthday", PondTheme.colors.error)
                 }
             }
         }

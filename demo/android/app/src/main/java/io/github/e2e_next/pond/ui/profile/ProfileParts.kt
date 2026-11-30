@@ -121,11 +121,11 @@ internal fun ProfileHeader(
         ) {
             // 7 draws its lines in Greyscale/100, 7.2 in Gray.
             val line = if (own) colors.divider else colors.dividerSoft
-            Stat(user.followers, stringResource(R.string.profile_followers), "profile_followers")
+            Stat(user.followers, stringResource(R.string.profile_followers), testTag = "profile_followers")
             StatLine(line)
-            Stat(user.following, stringResource(R.string.profile_following), "profile_following")
+            Stat(user.following, stringResource(R.string.profile_following), testTag = "profile_following")
             StatLine(line)
-            Stat(user.likes, stringResource(R.string.profile_likes), "profile_likes")
+            Stat(user.likes, stringResource(R.string.profile_likes), testTag = "profile_likes")
         }
         if (own) {
             Spacer(Modifier.height(16.dp))
@@ -136,11 +136,11 @@ internal fun ProfileHeader(
             // Following takes Message's fill and its 36.
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.Top) {
                 if (user.followedByMe) {
-                    ProfileButton(stringResource(R.string.profile_following_button), onFollow, "profile_follow", tonal = true, height = 36.dp, sidePadding = 32.dp)
+                    ProfileButton(stringResource(R.string.profile_following_button), onFollow, testTag = "profile_follow", tonal = true, height = 36.dp, sidePadding = 32.dp)
                 } else {
-                    ProfileButton(stringResource(R.string.profile_follow), onFollow, "profile_follow", tonal = false, height = 34.dp, sidePadding = 40.dp)
+                    ProfileButton(stringResource(R.string.profile_follow), onFollow, testTag = "profile_follow", tonal = false, height = 34.dp, sidePadding = 40.dp)
                 }
-                ProfileButton(stringResource(R.string.profile_message), onMessage, "profile_message", tonal = true, height = 36.dp, sidePadding = 32.dp)
+                ProfileButton(stringResource(R.string.profile_message), onMessage, testTag = "profile_message", tonal = true, height = 36.dp, sidePadding = 32.dp)
             }
         }
     }

@@ -22,11 +22,11 @@ enum class Tab(
     @DrawableRes val selectedIcon: Int?,
     val testTag: String,
 ) {
-    Discover(R.string.tab_discover, R.drawable.ic_discovery, R.drawable.ic_discovery_filled, "tab_discover"),
-    Feed(R.string.tab_feed, R.drawable.ic_home, R.drawable.ic_home_filled, "tab_feed"),
-    Messages(R.string.tab_messages, R.drawable.ic_chat, R.drawable.ic_chat_filled, "tab_messages"),
-    Cart(R.string.tab_cart, R.drawable.ic_buy, R.drawable.ic_buy_filled, "tab_cart"),
-    Me(R.string.tab_me, null, null, "tab_me"),
+    Discover(R.string.tab_discover, R.drawable.ic_discovery, R.drawable.ic_discovery_filled, testTag = "tab_discover"),
+    Feed(R.string.tab_feed, R.drawable.ic_home, R.drawable.ic_home_filled, testTag = "tab_feed"),
+    Messages(R.string.tab_messages, R.drawable.ic_chat, R.drawable.ic_chat_filled, testTag = "tab_messages"),
+    Cart(R.string.tab_cart, R.drawable.ic_buy, R.drawable.ic_buy_filled, testTag = "tab_cart"),
+    Me(R.string.tab_me, null, null, testTag = "tab_me"),
 }
 
 /**

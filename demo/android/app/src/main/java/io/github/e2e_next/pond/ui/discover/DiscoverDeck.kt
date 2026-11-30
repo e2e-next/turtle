@@ -327,8 +327,8 @@ private fun CardFace(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 24.dp),
             ) {
-                SideButton(backdrop, painterResource(R.drawable.ic_heart), stringResource(R.string.discover_like), onLike, "discover_card_like")
-                SideButton(backdrop, painterResource(R.drawable.ic_close), stringResource(R.string.discover_skip), onSkip, "discover_card_skip")
+                SideButton(backdrop, painterResource(R.drawable.ic_heart), stringResource(R.string.discover_like), onLike, testTag = "discover_card_like")
+                SideButton(backdrop, painterResource(R.drawable.ic_close), stringResource(R.string.discover_skip), onSkip, testTag = "discover_card_skip")
             }
         }
         if (controls && !burst) {

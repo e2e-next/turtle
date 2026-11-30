@@ -1,0 +1,54 @@
+{
+  "packages": [
+    {
+      "package": "com.android.systemui",
+      "why": "System UI's own windows: the status bar, its clock, signal, battery and notification icons"
+    },
+    {
+      "package": "android",
+      "why": "The framework's ids, such as android:id/content, the root every Activity's and window's content sits in"
+    }
+  ],
+  "ids": [
+    {
+      "id": "action_bar_root",
+      "why": "AppCompat's decor layout (abc_screen_simple) wraps the content of Pond's AppCompatActivity in it, in the App's package"
+    }
+  ],
+  "texts": [
+    {
+      "text": "Android System notification: Certificate authority installed",
+      "why": "The status bar's notification icon, which has no id of its own, for the user CA a tunnel needs (Android's own words)"
+    },
+    {
+      "text": "Close sheet",
+      "why": "Compose UI's label for a ModalBottomSheet's scrim (androidx.compose.ui, close_sheet)"
+    },
+    {
+      "text": "Bottom Sheet",
+      "why": "Compose Material 3's pane title of a ModalBottomSheet (m3c_bottom_sheet_pane_title)"
+    },
+    {
+      "text": "Hangzhou",
+      "why": "Typed into checkout's City when checkout-form.json was captured (SOURCES.md): an invented address, as Pond's own case POND-CHECKOUT-001 types"
+    }
+  ],
+  "patterns": [
+    {
+      "pattern": "[0-9]{1,4}",
+      "why": "A number Pond works out at run time (an unread count, a badge) or one typed when a fixture was captured (the filter sheet's price, 40)"
+    },
+    {
+      "pattern": "[0-9]{3}-[0-9]{4}",
+      "why": "A seed phone's seven digits as Pond writes them (5550101 as 555-0101, SettingsScreen.kt)"
+    },
+    {
+      "pattern": "(January|February|March|April|May|June|July|August|September|October|November|December) [0-9]{1,2}, [0-9]{4}",
+      "why": "A seed birthday (1996-04-12) as the App's locale writes a date"
+    },
+    {
+      "pattern": "Mon|Tue|Wed|Thu|Fri|Sat|Sun",
+      "why": "A Messages row's time for a message from earlier this week: the day, as the App's locale writes it"
+    }
+  ]
+}
