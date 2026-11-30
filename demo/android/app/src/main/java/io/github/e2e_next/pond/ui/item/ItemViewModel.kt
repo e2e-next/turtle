@@ -74,6 +74,25 @@ class ItemViewModel(
         }
     }
 
+    /** The item and the cart read again in place, leaving the last add's result as it is. */
+    private suspend fun refresh() {
+        try {
+            val (item, cart) = coroutineScope {
+                val item = async { api.item(itemId) }
+                val cart = async { api.cart() }
+                item.await() to cart.await()
+            }
+            onCart(cart.count)
+            _state.update {
+                val inCart = cart.items.firstOrNull { line -> line.item.id == itemId }?.quantity ?: 0
+                val available = (item.stock - inCart).coerceAtLeast(0)
+                it.copy(item = item, inCart = inCart, quantity = it.quantity.coerceIn(1, available.coerceAtLeast(1)))
+            }
+        } catch (_: IOException) {
+            // The page keeps what it had; the next add asks the server again.
+        }
+    }
+
     fun less() = _state.update { it.copy(quantity = (it.quantity - 1).coerceAtLeast(1), added = false, addError = null, addFailed = false) }
 
     fun more() = _state.update {
@@ -98,6 +117,9 @@ class ItemViewModel(
                 }
             } catch (e: ApiException) {
                 _state.update { it.copy(adding = false, addError = e.message, addFailed = true) }
+                // Someone else took what was left: read the item and the cart again, so the stock and
+                // Add to cart say what there is now, and the server's text stays.
+                if (e.status == 409) refresh()
             } catch (_: IOException) {
                 _state.update { it.copy(adding = false, addFailed = true) }
             }

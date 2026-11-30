@@ -146,7 +146,7 @@ fun ErrorState(
  * Goldenrod, Greyscale/200 and green sparkles. The circle sits 6 left of the frame's middle, as drawn.
  */
 @Composable
-private fun Illustration(icon: Painter) {
+internal fun Illustration(icon: Painter) {
     val colors = PondTheme.colors
     Box(Modifier.size(width = 190.dp, height = 159.dp)) {
         Box(

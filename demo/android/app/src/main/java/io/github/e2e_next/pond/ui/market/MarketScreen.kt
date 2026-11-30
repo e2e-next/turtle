@@ -1,17 +1,22 @@
 package io.github.e2e_next.pond.ui.market
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,16 +27,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,13 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -57,10 +68,9 @@ import io.github.e2e_next.pond.R
 import io.github.e2e_next.pond.appContainer
 import io.github.e2e_next.pond.data.Item
 import io.github.e2e_next.pond.ui.ItemRoute
-import io.github.e2e_next.pond.ui.components.EmptyState
-import io.github.e2e_next.pond.ui.components.ErrorState
 import io.github.e2e_next.pond.ui.components.LinkButton
-import io.github.e2e_next.pond.ui.components.LoadingState
+import io.github.e2e_next.pond.ui.components.PageEmptyState
+import io.github.e2e_next.pond.ui.components.PageErrorState
 import io.github.e2e_next.pond.ui.components.PondBadge
 import io.github.e2e_next.pond.ui.components.PondChip
 import io.github.e2e_next.pond.ui.components.PondSearchField
@@ -71,13 +81,14 @@ import io.github.e2e_next.pond.ui.theme.PondTheme
 
 /**
  * The market: every stall's items, composed from the kit's Explore pages. 5.1's white top bar with
- * back and the title; under it, still on white as 4.11 Chat's search row, 5. Explore's search field
- * beside 4.11's 48 square (here Filters, with the kit's count when the sheet has filters on) and the
- * topics as the kit's pills, running to the screen's edge; then, on Greyscale/50, the items two to a
- * row as Explore's Live Memories tiles (radius 12, 148 by 190, the dark gradient with the title in
- * white Caption/Large and the price in white at 70 %), 8 apart. Ten a page, the next as the list
- * nears its end. The search keeps to the items whose title holds what is typed, reading the
- * remaining pages while there is a search.
+ * back and the title; under it, still on white and 16 below as 4.11 Chat's search row, 5. Explore's
+ * search field beside 4.11's 48 square (here Filters, with the kit's count when the sheet has filters
+ * on) and the topics as the kit's pills, running to the screen's edge; then, on Greyscale/50, the
+ * items two to a row as Explore's Live Memories tiles (radius 12, 148 by 190, the dark gradient with
+ * the title in one line of white Caption/Large and the price in white at 70 %), 8 apart. Ten a page,
+ * the next as the list nears its end. The search keeps to the items whose title holds what is typed,
+ * reading the remaining pages while there is a search. Empty and failing, the whole page is the
+ * kit's 3.4 Password Changed (PageEmptyState); loading, the tiles before their photos come.
  */
 @Composable
 fun MarketScreen(nav: NavController) {
@@ -109,7 +120,7 @@ fun MarketScreen(nav: NavController) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(PondSpacing.l),
-                modifier = Modifier.padding(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.s),
+                modifier = Modifier.padding(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.l),
             ) {
                 PondSearchField(
                     value = state.query,
@@ -128,9 +139,9 @@ fun MarketScreen(nav: NavController) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.loading -> LoadingState(testTag = "market_loading")
-                state.error -> ErrorState(onRetry = vm::reload, testTag = "market_error", retryTestTag = "market_retry")
-                state.shown.isEmpty() && !state.loadingMore && state.nextCursor == null -> EmptyState(
+                state.loading -> LoadingTiles()
+                state.error -> PageErrorState(onRetry = vm::reload, testTag = "market_error", retryTestTag = "market_retry")
+                state.shown.isEmpty() && !state.loadingMore && state.nextCursor == null -> PageEmptyState(
                     icon = painterResource(R.drawable.ic_bag),
                     title = stringResource(R.string.market_empty_title),
                     message = stringResource(
@@ -141,7 +152,9 @@ fun MarketScreen(nav: NavController) {
                     actionTestTag = "market_clear_filters",
                     testTag = "market_empty",
                 )
-                else -> ItemGrid(state, onMore = vm::loadMore, onOpen = { nav.navigate(ItemRoute(it.id)) })
+                // A new grid for each new list, at its top: one kept from the last list would hold its
+                // place by the first item's key and could start near the end, reading the next page unasked.
+                else -> key(state.reloads) { ItemGrid(state, onMore = vm::loadMore, onOpen = { nav.navigate(ItemRoute(it.id)) }) }
             }
         }
     }
@@ -225,45 +238,91 @@ private fun ItemGrid(state: MarketState, onMore: () -> Unit, onOpen: (Item) -> U
     LaunchedEffect(state.query, state.nextCursor, state.loadingMore) {
         if (state.query.isNotBlank() && state.nextCursor != null && !state.loadingMore && !state.moreFailed) onMore()
     }
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        state = grid,
-        horizontalArrangement = Arrangement.spacedBy(PondSpacing.s),
-        verticalArrangement = Arrangement.spacedBy(PondSpacing.s),
-        contentPadding = PaddingValues(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.xl, bottom = PondSpacing.xl + bottom),
-        modifier = Modifier.fillMaxSize().testTag("market_list"),
-    ) {
-        items(shown, key = { it.id }) { item -> ItemTile(item, onClick = { onOpen(item) }) }
-        if (state.loadingMore || state.moreFailed) {
+    TileGrid(testTag = "market_list", state = grid) { tileHeight ->
+        items(shown, key = { it.id }) { item -> ItemTile(item, tileHeight, onClick = { onOpen(item) }) }
+        if (state.moreFailed) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().height(PondSpacing.controlHeight), contentAlignment = Alignment.Center) {
-                    if (state.moreFailed) {
-                        LinkButton(stringResource(R.string.common_retry), onClick = onMore, testTag = "market_more_retry")
-                    } else {
-                        CircularProgressIndicator(
-                            color = PondTheme.colors.primary,
-                            trackColor = PondTheme.colors.primaryContainer,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(24.dp).testTag("market_loading_more"),
-                        )
-                    }
+                    LinkButton(stringResource(R.string.common_retry), onClick = onMore, testTag = "market_more_retry")
                 }
             }
+        } else if (state.loadingMore) {
+            // The next page's first row, as tiles whose photos have not come yet.
+            items(2) { PlaceholderTile(tileHeight, Modifier.testTag("market_loading_more")) }
         }
     }
 }
 
-/** Explore's Live Memories tile: the photo under the kit's gradient, the title and price over it. */
+/**
+ * Two tiles to a row, 8 apart, between the 24 margins, every tile the same height: the kit's 148:190
+ * of the column's width, worked out once, so that the two tiles of a row end on the same pixel.
+ */
 @Composable
-private fun ItemTile(item: Item, onClick: () -> Unit) {
+private fun TileGrid(
+    testTag: String,
+    modifier: Modifier = Modifier,
+    state: LazyGridState = rememberLazyGridState(),
+    userScrollEnabled: Boolean = true,
+    content: LazyGridScope.(tileHeight: Dp) -> Unit,
+) {
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val tileHeight = (maxWidth - PondSpacing.gutter * 2 - PondSpacing.s) / 2 * (190f / 148f)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = state,
+            userScrollEnabled = userScrollEnabled,
+            horizontalArrangement = Arrangement.spacedBy(PondSpacing.s),
+            verticalArrangement = Arrangement.spacedBy(PondSpacing.s),
+            contentPadding = PaddingValues(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.xl, bottom = PondSpacing.xl + bottom),
+            modifier = Modifier.fillMaxSize().testTag(testTag),
+        ) { content(tileHeight) }
+    }
+}
+
+/**
+ * The first page on its way: the grid's tiles as they are before their photos come, the kit's
+ * Gray at 50 % in the tile's shape, breathing slowly. The kit has no loader; this is its tile, empty.
+ */
+@Composable
+private fun LoadingTiles() {
+    val label = stringResource(R.string.common_loading)
+    TileGrid(
+        testTag = "market_loading",
+        userScrollEnabled = false,
+        modifier = Modifier.semantics { contentDescription = label },
+    ) { tileHeight -> items(6) { PlaceholderTile(tileHeight) } }
+}
+
+@Composable
+private fun PlaceholderTile(height: Dp, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "tile")
+    val alpha by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.5f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "alpha",
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { this.alpha = alpha }
+            .clip(PondTheme.shapes.control)
+            .background(PondTheme.colors.imagePlaceholder),
+    )
+}
+
+/** Explore's Live Memories tile: the photo under the kit's gradient, the title and price over it, each one line. */
+@Composable
+private fun ItemTile(item: Item, height: Dp, onClick: () -> Unit) {
     val colors = PondTheme.colors
     val resources = LocalResources.current
     val price = price(resources, item.price)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(148f / 190f)
+            .height(height)
             .clip(PondTheme.shapes.control)
             .background(colors.imagePlaceholder)
             .clickable(onClick = onClick)
@@ -288,7 +347,7 @@ private fun ItemTile(item: Item, onClick: () -> Unit) {
                 item.title,
                 style = PondTheme.type.captionLarge,
                 color = colors.onPrimary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("market_item_title"),
             )

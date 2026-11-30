@@ -41,6 +41,8 @@ data class MarketState(
     val error: Boolean = false,
     /** The next page failed; scrolling or Try again asks for it again. */
     val moreFailed: Boolean = false,
+    /** How many times the first page has been asked for: each new list starts a new grid. */
+    val reloads: Int = 0,
 ) {
     /** What is shown: the items read so far whose title holds [query]. */
     val shown: List<Item>
@@ -69,7 +71,9 @@ class MarketViewModel(private val api: PondApi) : ViewModel() {
     /** The first page again, with the filters as they are now. */
     fun reload() {
         job?.cancel()
-        _state.update { it.copy(items = emptyList(), nextCursor = null, loading = true, loadingMore = false, error = false, moreFailed = false) }
+        _state.update {
+            it.copy(items = emptyList(), nextCursor = null, loading = true, loadingMore = false, error = false, moreFailed = false, reloads = it.reloads + 1)
+        }
         job = viewModelScope.launch {
             try {
                 val page = fetch(cursor = null)

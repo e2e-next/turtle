@@ -11,7 +11,7 @@
     <string name="market_topic_cycling">Cycling</string>
     <string name="market_topic_coffee">Coffee</string>
     <string name="market_topic_knitting">Knitting</string>
-    <string name="market_price">¥%1$d.%2$02d</string>
+    <string name="market_price">¥%1$,d.%2$02d</string>
     <string name="market_price_sold_out">%1$s · Sold out</string>
     <string name="market_empty_title">Nothing on the stalls</string>
     <string name="market_empty_message">No one is selling what these filters ask for. Try a wider price or another topic.</string>

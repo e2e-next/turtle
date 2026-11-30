@@ -14,4 +14,7 @@
     <string name="item_add">Add to cart</string>
     <string name="item_all_in_cart">All of it is in your cart</string>
     <string name="item_added">Added to your cart</string>
+    <string name="item_more">More</string>
+    <string name="item_copy_link">Copy link</string>
+    <string name="item_link">https://pond.test/items/%1$s</string>
 </resources>

@@ -18,6 +18,6 @@ enum class Topic(val id: String, @StringRes val label: Int) {
     }
 }
 
-/** Money in fen as yuan, "¥128.00". */
+/** Money in fen as yuan, its thousands grouped: "¥128.00", "¥1,800.00". */
 fun price(resources: Resources, fen: Long): String =
     resources.getString(R.string.market_price, fen / 100, (fen % 100).toInt())
