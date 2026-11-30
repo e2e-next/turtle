@@ -8,18 +8,18 @@ status: draft
 ---
 ## Preconditions
 - 账号已登录
-- 提示语：列表里有 "Alpha" 和 "Beta"
+- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"
 
 ## Steps
-1. 点底部导航的 "Home"
-   Expect: 页面标题是 "Home"
-2. 点 "Alpha" 这一行，
-   等详情页打开
-   Expect: 详情页显示 "Alpha"，
-   并且下方有 "Beta"
+1. 点底部导航的 "Messages"
+   Expect: 页面标题是 "Messages"
+2. 点 "Chen Yu" 这一行，
+   等聊天页打开
+   Expect: 聊天页显示 "Chen Yu"，
+   并且下方有 "See you Saturday"
 3. 向上滑动列表
 4. 点左上角的返回按钮
-   Expect: 回到 "Home" 页面，时间是 12:30
+   Expect: 回到 "Messages" 页面，时间是 12:30
 
 ## Network expectations
-- 发出 GET /items/alpha，query 里 tab 等于 "all"
+- 发出 GET /conversations/c01/messages，query 里 after 等于 "m006"

@@ -69,8 +69,14 @@ test('fields the front matter leaves out are null', () => {
 test('sections come back as their text, with the line of each heading', () => {
   const parsed = parseCase(ZH)
 
-  assert.equal(parsed.preconditions, '- 账号已登录\n- 提示语：列表里有 "Alpha" 和 "Beta"')
-  assert.equal(parsed.networkExpectations, '- 发出 GET /items/alpha，query 里 tab 等于 "all"')
+  assert.equal(
+    parsed.preconditions,
+    '- 账号已登录\n- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"',
+  )
+  assert.equal(
+    parsed.networkExpectations,
+    '- 发出 GET /conversations/c01/messages，query 里 after 等于 "m006"',
+  )
   assert.deepEqual(
     [parsed.lines.preconditions, parsed.lines.steps, parsed.lines.networkExpectations],
     [9, 13, 24],
@@ -89,16 +95,16 @@ test('each step keeps its number, its texts and their lines', () => {
   assert.deepEqual(steps, [
     {
       number: 1,
-      action: '点底部导航的 "Home"',
+      action: '点底部导航的 "Messages"',
       actionLine: 14,
-      expect: '页面标题是 "Home"',
+      expect: '页面标题是 "Messages"',
       expectLine: 15,
     },
     {
       number: 2,
-      action: '点 "Alpha" 这一行， 等详情页打开',
+      action: '点 "Chen Yu" 这一行， 等聊天页打开',
       actionLine: 16,
-      expect: '详情页显示 "Alpha"， 并且下方有 "Beta"',
+      expect: '聊天页显示 "Chen Yu"， 并且下方有 "See you Saturday"',
       expectLine: 18,
     },
     { number: 3, action: '向上滑动列表', actionLine: 20, expect: null, expectLine: null },
@@ -106,7 +112,7 @@ test('each step keeps its number, its texts and their lines', () => {
       number: 4,
       action: '点左上角的返回按钮',
       actionLine: 21,
-      expect: '回到 "Home" 页面，时间是 12:30',
+      expect: '回到 "Messages" 页面，时间是 12:30',
       expectLine: 22,
     },
   ])
@@ -185,26 +191,26 @@ test('a hash is sha256 of the normalized fields, a line each, cut to 6 hex digit
   const parsed = parseCase(ZH)
   const sha6 = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 6)
 
-  assert.equal(parsed.steps[0]?.hash, sha6('点底部导航的 "Home"\n页面标题是 "Home"'))
+  assert.equal(parsed.steps[0]?.hash, sha6('点底部导航的 "Messages"\n页面标题是 "Messages"'))
   // A step without an expect has an empty line for it
   assert.equal(parsed.steps[2]?.hash, sha6('向上滑动列表\n'))
   assert.equal(
     parsed.ctxHash,
     sha6(
       'scenarios/demo.scenario.json\n' +
-        '- 账号已登录 - 提示语:列表里有 "Alpha" 和 "Beta"\n' +
-        '- 发出 GET /items/alpha，query 里 tab 等于 "all"',
+        '- 账号已登录 - 提示语:会话列表里有 "Chen Yu" 和 "See you Saturday"\n' +
+        '- 发出 GET /conversations/c01/messages，query 里 after 等于 "m006"',
     ),
   )
 })
 
 test('whitespace and the width of a colon change no hash', () => {
   for (const edited of [
-    edit('   期望：页面标题是 "Home"', '\t期望 :  页面标题是  "Home"  '),
-    edit('点底部导航的 "Home"', '点底部导航的\u3000"Home"'),
-    edit('   等详情页打开', '\u3000\u3000等详情页打开\u3000 '),
+    edit('   期望：页面标题是 "Messages"', '\t期望 :  页面标题是  "Messages"  '),
+    edit('点底部导航的 "Messages"', '点底部导航的\u3000"Messages"'),
+    edit('   等聊天页打开', '\u3000\u3000等聊天页打开\u3000 '),
     edit('时间是 12:30', '时间是 12：30'),
-    edit('- 提示语：列表里有', '- 提示语: 列表里有'),
+    edit('- 提示语：会话列表里有', '- 提示语: 会话列表里有'),
     edit('3. 向上滑动列表\n', '3.   向上滑动列表\n\n'),
     edit('- 账号已登录\n', '-  账号已登录  \n\n'),
     ZH.replaceAll('\n', '\r\n'),
@@ -215,13 +221,13 @@ test('whitespace and the width of a colon change no hash', () => {
 
 test('editing a step changes its hash and no other', () => {
   assert.deepEqual(changedHashes(edit('点左上角的返回按钮', '点右上角的关闭按钮')), ['s4'])
-  assert.deepEqual(changedHashes(edit('页面标题是 "Home"', '页面标题是 "Start"')), ['s1'])
-  assert.deepEqual(changedHashes(edit('   并且下方有 "Beta"\n', '')), ['s2'])
+  assert.deepEqual(changedHashes(edit('页面标题是 "Messages"', '页面标题是 "Start"')), ['s1'])
+  assert.deepEqual(changedHashes(edit('   并且下方有 "See you Saturday"\n', '')), ['s2'])
   assert.deepEqual(changedHashes(edit('3. 向上滑动列表\n', '3. 向上滑动列表\n   期望：到底\n')), [
     's3',
   ])
   // The same words, moved from the action to the expect
-  assert.deepEqual(changedHashes(edit('等详情页打开\n   期望：', '期望：等详情页打开\n   ')), [
+  assert.deepEqual(changedHashes(edit('等聊天页打开\n   期望：', '期望：等聊天页打开\n   ')), [
     's2',
   ])
 })
@@ -244,13 +250,13 @@ test('title, tags, status and devices change no hash', () => {
 })
 
 test('network, the preconditions and the network expectations change only ctx', () => {
-  const moved = '- 提示语：列表里有 "Alpha" 和 "Beta"\n'
+  const moved = '- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"\n'
 
   for (const edited of [
     edit('scenarios/demo.scenario.json', 'scenarios/other.scenario.json'),
     edit('network: scenarios/demo.scenario.json\n', ''),
     edit('- 账号已登录', '- 账号未登录'),
-    edit('tab 等于 "all"', 'tab 等于 "new"'),
+    edit('after 等于 "m006"', 'after 等于 "m005"'),
     // The same words, moved from the end of the preconditions to the network expectations
     edit('## 网络期望\n', `## 网络期望\n${moved}`, edit(moved, '')),
   ]) {

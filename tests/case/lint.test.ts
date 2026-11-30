@@ -56,8 +56,8 @@ const lintAll = (md: string, name = 'DEMO-001', withoutLocale: readonly string[]
 const lint = (md: string, name = 'DEMO-001') =>
   lintAll(md, name).filter(({ rule }) => rule !== 'ui-copy')
 
-/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Home", "Alpha" and "Beta" alone, on its
- *  device android-emu, which names no locale */
+/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Messages", "Chen Yu" and
+ *  "See you Saturday" alone, on its device android-emu, which names no locale */
 const COPY =
   '第 1、2 步的期望只靠引号里的文字，它只在一种界面语言下成立，' +
   '而 project android-emu 没写是哪一种：在 turtle.config.ts 里用 locale 写上'
@@ -156,7 +156,7 @@ test('the preconditions and the steps are required sections, and the network exp
 })
 
 test('steps are numbered 1, 2, 3 and on, each by its place: an error at each step out of place', () => {
-  const typo = lint(edit('2. 点 "Alpha"', '3. 点 "Alpha"'))
+  const typo = lint(edit('2. 点 "Chen Yu"', '3. 点 "Chen Yu"'))
   assert.deepEqual(found(typo), ['16 error step-numbers'])
   assert.deepEqual(messages(typo), ['第 2 步的编号写成了 3：步骤从 1 起连续编号'])
 
@@ -195,12 +195,12 @@ test('the network file is there, relative to the directory of turtle.config.ts',
 
 test('a conjunction in an action is a warning at the step: one step takes one action', () => {
   for (const [action, word] of [
-    ['向上滑动列表，然后点 "Beta"', '然后'],
-    ['向上滑动列表并且点 "Beta"', '并且'],
-    ['向上滑动列表，接着点 "Beta"', '接着'],
-    ['Swipe up the list and then tap "Beta"', 'and then'],
-    ['Swipe up the list, then tap "Beta"', 'then'],
-    ['Swipe up the list. After that, tap "Beta"', 'After that'],
+    ['向上滑动列表，然后点 "See you Saturday"', '然后'],
+    ['向上滑动列表并且点 "See you Saturday"', '并且'],
+    ['向上滑动列表，接着点 "See you Saturday"', '接着'],
+    ['Swipe up the list and then tap "See you Saturday"', 'and then'],
+    ['Swipe up the list, then tap "See you Saturday"', 'then'],
+    ['Swipe up the list. After that, tap "See you Saturday"', 'After that'],
   ]) {
     const problems = lint(edit('3. 向上滑动列表', `3. ${action}`))
 
@@ -208,7 +208,7 @@ test('a conjunction in an action is a warning at the step: one step takes one ac
     assert.deepEqual(messages(problems), [`动作里有"${word}"，像是两个动作：一步只写一个动作`])
   }
   // On the second line of the action: the warning is at the step
-  const wrapped = edit('   等详情页打开', '   然后等详情页打开')
+  const wrapped = edit('   等聊天页打开', '   然后等聊天页打开')
   assert.deepEqual(found(lint(wrapped)), ['16 warning one-action'])
 })
 
@@ -236,7 +236,7 @@ test('an expect of vague words alone is a warning at the expect', () => {
     'correct',
     'ok!',
   ]) {
-    const problems = lint(edit('页面标题是 "Home"', expect))
+    const problems = lint(edit('页面标题是 "Messages"', expect))
 
     assert.deepEqual(found(problems), ['15 warning vague-expect'], expect)
     assert.deepEqual(messages(problems), [`期望只写了"${expect}"：写出要看到的文字、元素或状态`])
@@ -254,7 +254,7 @@ test('an expect with more than vague words is no warning: it says something to c
     '‘OK’',
     '成功 3 次',
   ]) {
-    assert.deepEqual(lint(edit('页面标题是 "Home"', expect)), [], expect)
+    assert.deepEqual(lint(edit('页面标题是 "Messages"', expect)), [], expect)
   }
 })
 
@@ -262,9 +262,9 @@ test('an expect with more than vague words is no warning: it says something to c
  *  `expect` alone, as step 4's expect has a number, 12:30 */
 const expecting = (expect: string) =>
   edit(
-    '页面标题是 "Home"',
+    '页面标题是 "Messages"',
     expect,
-    edit('详情页显示 "Alpha"，\n   并且下方有 "Beta"', '详情页打开'),
+    edit('聊天页显示 "Chen Yu"，\n   并且下方有 "See you Saturday"', '聊天页打开'),
   )
 
 const UI_COPY = ['15 warning ui-copy']
@@ -401,7 +401,7 @@ test('gone, hidden or in the foreground is a state too, and no ui-copy: 消失�
 
 test('ui-copy is one warning a md, at the expect of the first step it names, and it names each', () => {
   // Step 1 expects a number now, and step 4 text alone
-  const md = edit('页面标题是 "Home"', '角标是 7', edit('页面，时间是 12:30', '页面'))
+  const md = edit('页面标题是 "Messages"', '角标是 7', edit('页面，时间是 12:30', '页面'))
   const problems = lintAll(md)
 
   assert.deepEqual(found(problems), ['18 warning ui-copy'])
@@ -418,7 +418,7 @@ test("ui-copy is worded in the template's language, for one step or several", ()
   assert.deepEqual(messages(lintAll(four(EN))), [
     `the expectations of steps 1, 2 and 4 rest ${advice}`,
   ])
-  assert.deepEqual(messages(lintAll(edit('页面标题是 "Home"', '角标是 7', EN))), [
+  assert.deepEqual(messages(lintAll(edit('页面标题是 "Messages"', '角标是 7', EN))), [
     `the expectation of step 2 rests ${advice}`,
   ])
 })
@@ -458,9 +458,9 @@ test('the same problems in each template are the same rules at the same lines, w
       [preconditions, '## Notes'],
       ['[android-emu]', '[android-emu, pixel-9]'],
       ['scenarios/demo.scenario.json', 'scenarios/missing.json'],
-      ['2. 点 "Alpha"', '3. 点 "Alpha"'],
-      ['3. 向上滑动列表', '3. 向上滑动列表，然后点 "Beta"'],
-      ['回到 "Home" 页面，时间是 12:30', '正常'],
+      ['2. 点 "Chen Yu"', '3. 点 "Chen Yu"'],
+      ['3. 向上滑动列表', '3. 向上滑动列表，然后点 "See you Saturday"'],
+      ['回到 "Messages" 页面，时间是 12:30', '正常'],
     ].reduce((source, [from, to]) => edit(from!, to!, source), md)
   const zh = lintAll(broken(ZH, '## 前置'), 'DEMO-002')
   const en = lintAll(broken(EN, '## Preconditions'), 'DEMO-002')
@@ -523,7 +523,7 @@ async function turtle(cwd: string, ...argv: string[]) {
 const named = (id: string, md = ZH) => edit('id: DEMO-001', `id: ${id}`, md)
 
 /** One warning more than the fixture's ui-copy: a conjunction in step 3 */
-const CONJUNCTION = edit('3. 向上滑动列表', '3. 向上滑动列表，然后点 "Beta"')
+const CONJUNCTION = edit('3. 向上滑动列表', '3. 向上滑动列表，然后点 "See you Saturday"')
 const CONJUNCTION_LINE =
   'cases/B.md:20: warning 动作里有"然后"，像是两个动作：一步只写一个动作 [one-action]'
 
@@ -656,7 +656,7 @@ test("turtle lint reads each project's locale in turtle.config.ts: ui-copy only 
 
 test('turtle lint takes files and directories, relative to the directory it runs in', async () => {
   const dir = project({
-    'cases/A.md': named('A', edit('3. 向上滑动列表', '3. 向上滑动列表，然后点 "Beta"')),
+    'cases/A.md': named('A', edit('3. 向上滑动列表', '3. 向上滑动列表，然后点 "See you Saturday"')),
     'cases/B.md': named('B', CONJUNCTION),
     'drafts/D.md': named('D'),
   })
