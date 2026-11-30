@@ -1,0 +1,13 @@
+{
+  "name": "pond-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "doctor": "turtle doctor",
+    "test": "turtle run --all"
+  },
+  "dependencies": {
+    "tunnel-use": "3.0.1",
+    "turtle-use": "file:../.."
+  }
+}
