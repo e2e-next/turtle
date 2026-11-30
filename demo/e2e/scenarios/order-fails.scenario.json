@@ -1,0 +1,11 @@
+{
+  "mocks": [
+    {
+      "key": "POST:api.pond.test/orders",
+      "mode": "json",
+      "status_code": 500,
+      "json_response": { "error": "internal", "message": "Pond had a problem on its side." },
+      "description": "every order fails on the server's side"
+    }
+  ]
+}
