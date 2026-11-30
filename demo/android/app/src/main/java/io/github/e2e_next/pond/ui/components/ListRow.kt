@@ -135,7 +135,8 @@ fun PondMenuRow(
             Text(text, style = PondTheme.type.textLarge, color = if (destructive) colors.error else colors.textPrimary)
         }
         if (divider) {
-            Spacer(Modifier.height(16.dp))
+            // The kit's row is 40 high with its line on the bottom edge, so rows 16 apart are 56 apart.
+            Spacer(Modifier.height(15.dp))
             Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(1.dp).background(colors.divider))
         }
     }

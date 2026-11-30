@@ -75,7 +75,7 @@ fun PondNavHost() {
             }
             composable<MainRoute> { MainScreen(nav) }
             composable<ItemRoute> { ItemStubScreen(it.toRoute<ItemRoute>().id, onBack = { nav.popBackStack() }) }
-            composable<UserRoute> { ProfileScreen(nav, it.toRoute<UserRoute>().id, onBack = { nav.popBackStack() }) }
+            composable<UserRoute> { ProfileScreen(nav, it.toRoute<UserRoute>().id, aboveTabs = true) }
             composable<SettingsRoute> { SettingsStubScreen(onBack = { nav.popBackStack() }) }
         }
     }

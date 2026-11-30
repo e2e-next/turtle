@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="discover_search">Search</string>
-    <string name="discover_placeholder">Makers who love what you love, one card at a time, will be here.</string>
+    <string name="discover_suggested">Suggested for you</string>
+    <string name="discover_no_one">No one by that name.</string>
 </resources>

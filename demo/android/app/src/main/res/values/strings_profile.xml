@@ -31,6 +31,8 @@
     <string name="profile_report_title">Report %1$s?</string>
     <string name="profile_report_text">Pond\'s team will look at this page. They won\'t know it was you.</string>
     <string name="profile_report">Report</string>
+    <string name="profile_reported_title">Thanks for telling us</string>
+    <string name="profile_reported_text">Pond\'s team will look at this page soon.</string>
     <string name="profile_settings_title">Settings</string>
     <string name="profile_settings_placeholder">Notifications and the App\'s settings will be here.</string>
 </resources>

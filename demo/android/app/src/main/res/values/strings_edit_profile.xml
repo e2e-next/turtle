@@ -25,5 +25,7 @@
     <string name="edit_profile_phone">Phone</string>
     <string name="edit_profile_birthday">Birthday</string>
     <string name="edit_profile_birthday_title">Your birthday</string>
+    <string name="edit_profile_birthday_previous">Month before</string>
+    <string name="edit_profile_birthday_next">Month after</string>
     <string name="edit_profile_save">Save</string>
 </resources>

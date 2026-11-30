@@ -98,6 +98,15 @@ test('works and posts of a topic use its work images', () => {
     const owner = users.find((u: any) => u.id === w.user_id);
     assert.ok(owner.interests.includes(workTopic(w.image)), w.id);
   }
+  // A person's grid never shows one photo twice.
+  for (const u of users) {
+    const mine = works.filter((w: any) => w.user_id === u.id).map((w: any) => w.image);
+    assert.equal(new Set(mine).size, mine.length, u.id);
+  }
+});
+
+test('u01 sells something, so the Me page has its stall', () => {
+  assert.ok(items.some((i: any) => i.seller === 'u01'));
 });
 
 test('times are fixed, in November 2026', () => {

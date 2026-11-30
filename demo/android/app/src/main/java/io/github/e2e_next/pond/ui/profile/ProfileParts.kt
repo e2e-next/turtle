@@ -21,10 +21,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -39,8 +41,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import io.github.e2e_next.pond.R
@@ -58,10 +65,12 @@ import io.github.e2e_next.pond.ui.theme.PondTheme
 import io.github.e2e_next.pond.ui.theme.pondShadow
 
 /**
- * The kit's Profile frame: 16 under the top bar the 78 photo, 16, the name in Body/large/semibold
+ * The kit's Profile frame: 16 under the top bar (15 in 7.2) the 78 photo, 16, the name in Body/large/semibold
  * over the handle in Body/small/regular, 4 apart, 16, the counts (Body/large/semibold over
- * Body/small/regular, Greyscale/100 lines 36 high between them, 28 in from a frame 28 in from the
- * page), 16, then the buttons: Edit Profile, or Follow and Message 11 apart.
+ * Body/small/regular, lines 36 high between them, 28 in from a frame 28 in from the page, 8 above and
+ * below), then the buttons: Edit Profile 16 under them (7), or Follow and Message 11 apart and 18 under
+ * them, their tops level (7.2). Each text keeps the height Figma gives its box (22 and 19), so the
+ * stack ends where the kit's does.
  */
 @Composable
 internal fun ProfileHeader(
@@ -75,7 +84,8 @@ internal fun ProfileHeader(
     val colors = PondTheme.colors
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        // 16 under the top bar in 7, 15 in 7.2.
+        modifier = Modifier.fillMaxWidth().padding(top = if (own) 16.dp else 15.dp),
     ) {
         ProfileAvatar(
             photo = photo,
@@ -88,7 +98,7 @@ internal fun ProfileHeader(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 user.name,
-                style = PondTheme.type.bodyLargeSemibold,
+                style = NameStyle(),
                 color = colors.textPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -97,7 +107,7 @@ internal fun ProfileHeader(
             )
             Text(
                 stringResource(R.string.profile_handle, user.handle),
-                style = PondTheme.type.bodySmall,
+                style = LabelStyle(),
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("profile_handle"),
@@ -109,19 +119,24 @@ internal fun ProfileHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(horizontal = 28.dp, vertical = 8.dp),
         ) {
+            // 7 draws its lines in Greyscale/100, 7.2 in Gray.
+            val line = if (own) colors.divider else colors.dividerSoft
             Stat(user.followers, stringResource(R.string.profile_followers), "profile_followers")
-            StatLine()
+            StatLine(line)
             Stat(user.following, stringResource(R.string.profile_following), "profile_following")
-            StatLine()
+            StatLine(line)
             Stat(user.likes, stringResource(R.string.profile_likes), "profile_likes")
         }
-        Spacer(Modifier.height(16.dp))
         if (own) {
+            Spacer(Modifier.height(16.dp))
             SmallButton(text = stringResource(R.string.profile_edit), onClick = onEdit, testTag = "profile_edit", tonal = true)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(18.dp))
+            // Follow is 34 high and Message 36, their tops level as 7.2 draws them; once followed,
+            // Following takes Message's fill and its 36.
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.Top) {
                 if (user.followedByMe) {
-                    ProfileButton(stringResource(R.string.profile_following_button), onFollow, "profile_follow", tonal = true, height = 34.dp, sidePadding = 32.dp)
+                    ProfileButton(stringResource(R.string.profile_following_button), onFollow, "profile_follow", tonal = true, height = 36.dp, sidePadding = 32.dp)
                 } else {
                     ProfileButton(stringResource(R.string.profile_follow), onFollow, "profile_follow", tonal = false, height = 34.dp, sidePadding = 40.dp)
                 }
@@ -131,22 +146,30 @@ internal fun ProfileHeader(
     }
 }
 
+/** Body/large/semibold in the 22 high box Figma gives it. */
+@Composable
+private fun NameStyle(): TextStyle = PondTheme.type.bodyLargeSemibold.copy(lineHeight = 22.sp)
+
+/** Body/small/regular in the 19 high box Figma gives it. */
+@Composable
+private fun LabelStyle(): TextStyle = PondTheme.type.bodySmall.copy(lineHeight = 19.sp)
+
 @Composable
 private fun Stat(count: Int, label: String, testTag: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(count.toString(), style = PondTheme.type.bodyLargeSemibold, color = PondTheme.colors.textPrimary, modifier = Modifier.testTag(testTag))
-        Text(label, style = PondTheme.type.bodySmall, color = PondTheme.colors.textSecondary)
+        Text(count.toString(), style = NameStyle(), color = PondTheme.colors.textPrimary, modifier = Modifier.testTag(testTag))
+        Text(label, style = LabelStyle(), color = PondTheme.colors.textSecondary)
     }
 }
 
 @Composable
-private fun StatLine() {
-    Box(Modifier.width(1.dp).height(36.dp).background(PondTheme.colors.divider))
+private fun StatLine(color: Color) {
+    Box(Modifier.width(1.dp).height(36.dp).background(color))
 }
 
 /**
  * 7.2's two buttons, radius 8: Follow in Primary with white Body/small/semibold, 34 high and 40 in;
- * Message (and Following, once followed) in Primary/50 with Primary Button/Small, 32 in.
+ * Message (and Following, once followed) in Primary/50 with Primary Button/Small, 36 high and 32 in.
  */
 @Composable
 private fun ProfileButton(text: String, onClick: () -> Unit, testTag: String, tonal: Boolean, height: Dp, sidePadding: Dp) {
@@ -344,7 +367,7 @@ private fun WorkTile(work: Work, size: Dp) {
  * Another person's more menu: a Popup, a window of its own that takes the focus, so the page behind
  * leaves the tree while it is up. The kit has no menu of this kind; it is the Profile More sheet's
  * rows (a 20 icon, 16, Body/Large, the Greyscale/100 line) on a white card with radius 20 and the
- * kit's raised shadow, 24 inside, under the more button and level with its right edge.
+ * kit's raised shadow, 24 inside, 8 under the top bar with its right edge on the page's 24 margin.
  */
 @Composable
 internal fun ProfileMenuPopup(
@@ -355,12 +378,22 @@ internal fun ProfileMenuPopup(
     onReport: () -> Unit,
 ) {
     // The card keeps 16 clear round it inside the popup's window, for its shadow. The button it hangs
-    // from takes 48 for touch, 12 past the page's 24 margin, where the card's right edge goes.
+    // from is in the middle of the 64 high top bar.
     val margin = 16.dp
-    val offset = with(LocalDensity.current) { IntOffset((margin - 12.dp).roundToPx(), (48.dp - margin).roundToPx()) }
+    val density = LocalDensity.current
+    val position = remember(density) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+                with(density) {
+                    IntOffset(
+                        windowSize.width - (24.dp - margin).roundToPx() - popupContentSize.width,
+                        anchorBounds.center.y + (32.dp + 8.dp - margin).roundToPx(),
+                    )
+                }
+        }
+    }
     Popup(
-        alignment = Alignment.TopEnd,
-        offset = offset,
+        popupPositionProvider = position,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {

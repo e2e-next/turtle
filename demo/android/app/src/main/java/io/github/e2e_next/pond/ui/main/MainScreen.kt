@@ -7,19 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import io.github.e2e_next.pond.appContainer
 import io.github.e2e_next.pond.ui.components.PondTabBar
-import io.github.e2e_next.pond.ui.components.TabBarItem
 import io.github.e2e_next.pond.ui.components.screenRoot
 import java.io.IOException
 
@@ -30,8 +23,10 @@ import java.io.IOException
 @Composable
 fun MainScreen(nav: NavController) {
     val container = appContainer()
-    var selected by rememberSaveable { mutableIntStateOf(Tab.Discover.ordinal) }
-    var avatar by rememberSaveable { mutableStateOf<String?>(null) }
+    // Kept in MainRoute's saved state, so that the tab bar under a page above the tabs (TabBarAbove.kt) shows the same.
+    val tabs = rememberTabsState(nav) ?: return
+    val selected by tabs.getStateFlow(SELECTED_TAB, Tab.Discover.ordinal).collectAsStateWithLifecycle()
+    val avatar by tabs.getStateFlow<String?>(ME_AVATAR, null).collectAsStateWithLifecycle()
     val cartCount by container.cartCount.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
 
@@ -44,7 +39,7 @@ fun MainScreen(nav: NavController) {
     }
     LaunchedEffect(Unit) {
         try {
-            avatar = container.api.me().avatar
+            tabs[ME_AVATAR] = container.api.me().avatar
         } catch (_: IOException) {
             // The tab keeps the kit's empty grey circle.
         }
@@ -53,22 +48,12 @@ fun MainScreen(nav: NavController) {
     Column(Modifier.fillMaxSize().screenRoot()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val tab = Tab.entries[selected]
-            holder.SaveableStateProvider(tab.name) { TabContent(tab, nav, select = { selected = it.ordinal }) }
+            holder.SaveableStateProvider(tab.name) { TabContent(tab, nav, select = { tabs[SELECTED_TAB] = it.ordinal }) }
         }
         PondTabBar(
-            items = Tab.entries.map {
-                TabBarItem(
-                    label = stringResource(it.label),
-                    testTag = it.testTag,
-                    icon = it.icon?.let { id -> painterResource(id) },
-                    selectedIcon = it.selectedIcon?.let { id -> painterResource(id) },
-                    badge = if (it == Tab.Cart) cartCount else 0,
-                    avatar = it == Tab.Me,
-                    avatarPath = avatar,
-                )
-            },
+            items = tabBarItems(avatar, cartCount),
             selectedIndex = selected,
-            onSelect = { selected = it },
+            onSelect = { tabs[SELECTED_TAB] = it },
         )
     }
 }

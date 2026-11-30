@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +42,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -81,12 +89,13 @@ private val LABEL_WIDTH = 92.dp
 
 /**
  * Edit profile, as the kit's 7.4 ([session] counts the times it has opened): its sheet over the profile, whose top stays 104 under the status
- * bar; the 78 photo with Change profile photo under it in Primary Button/Small (and Pond's Remove
- * beside it), a line, then rows of a label in Greyscale/500 and its value in Greyscale/900, both
- * 14/24, a Greyscale/100 line 12 under each value and the rows 12 apart; Private Information in
- * 16/20 semibold 32 below. Pond's rows: Name, Username, Bio, Interests (chips, up to five), the
- * stall's switch; Phone and Birthday, which opens a date dialog and has its own Remove. Cancel and
- * Save stay at the bottom, the sheet's 48 high buttons.
+ * bar, 24 from the handle to the content and 32 under it; the 78 photo with Change profile photo
+ * centred under it in Primary Button/Small (and Pond's Remove after it), a line, then rows of a label
+ * in Greyscale/500 and its value in Greyscale/900, both 14/24, a Greyscale/100 line 12 under each
+ * value and the rows 12 below it, 48 apart; Private Information in 16/20 semibold 32 below. Pond's
+ * rows: Name, Username, Bio, Interests (chips, up to five), the stall's switch; Phone and Birthday,
+ * which opens a date dialog and has its own Remove. Cancel and Save stay at the bottom, the sheet's
+ * 48 high buttons; what scrolls above them fades out at its edges rather than being cut.
  *
  * The photo is taken with the camera (asking for its permission first) or chosen in the system's
  * Photo Picker, and kept on this phone. The bio's clear button has no id, text or label, on purpose
@@ -113,13 +122,13 @@ fun EditProfileSheet(session: Int, onDismiss: () -> Unit, onSaved: (Me) -> Unit)
     }
 
     // The kit's sheet starts 104 under the status bar; its content takes the rest, less the handle
-    // (21), the sheet's 8 above the navigation bar and its 24 inside at the top and the bottom.
+    // (21), the sheet's 8 above the navigation bar, its 24 inside at the top and 32 at the bottom.
     val density = LocalDensity.current
     val window = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val height = window - WindowInsets.statusBars.asPaddingValues().calculateTopPadding() - 104.dp - 21.dp - 8.dp -
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - 48.dp
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - 56.dp
 
-    PondBottomSheet(onDismissRequest = onDismiss, testTag = "edit_profile", contentTop = 24.dp, contentBottom = 24.dp) {
+    PondBottomSheet(onDismissRequest = onDismiss, testTag = "edit_profile", contentTop = 24.dp, contentBottom = 32.dp) {
         Column(Modifier.height(height)) {
             val me = state.me
             when {
@@ -132,7 +141,8 @@ fun EditProfileSheet(session: Int, onDismiss: () -> Unit, onSaved: (Me) -> Unit)
                     modifier = Modifier.weight(1f),
                 )
                 else -> {
-                    Column(Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState())) {
+                    val scroll = rememberScrollState()
+                    Column(Modifier.weight(1f).imePadding().fadingEdges(scroll).verticalScroll(scroll)) {
                         PhotoBlock(
                             state = state,
                             serverAvatar = me.avatar,
@@ -268,10 +278,23 @@ private fun PhotoBlock(state: EditProfileState, serverAvatar: String, onChange: 
             modifier = Modifier.testTag("edit_profile_photo"),
         )
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            TextLink(stringResource(R.string.edit_profile_change_photo), onChange, "edit_profile_change_photo", PondTheme.colors.primaryText)
-            if (state.photo != ProfilePhoto.Removed) {
-                TextLink(stringResource(R.string.edit_profile_remove), onRemove, "edit_profile_remove_photo", PondTheme.colors.error)
+        // Change profile photo in the middle, as the kit has it alone; Remove 24 after it.
+        Layout(
+            content = {
+                TextLink(stringResource(R.string.edit_profile_change_photo), onChange, "edit_profile_change_photo", PondTheme.colors.primaryText)
+                if (state.photo != ProfilePhoto.Removed) {
+                    TextLink(stringResource(R.string.edit_profile_remove), onRemove, "edit_profile_remove_photo", PondTheme.colors.error)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0)
+            val change = measurables[0].measure(loose)
+            val remove = measurables.getOrNull(1)?.measure(loose)
+            layout(constraints.maxWidth, maxOf(change.height, remove?.height ?: 0)) {
+                val x = (constraints.maxWidth - change.width) / 2
+                change.place(x, 0)
+                remove?.place(x + change.width + 24.dp.roundToPx(), 0)
             }
         }
         if (state.cameraDenied) {
@@ -311,15 +334,34 @@ private fun Label(text: String) {
     Text(text, style = PondTheme.type.textLarge, color = PondTheme.colors.textSecondary, modifier = Modifier.width(LABEL_WIDTH))
 }
 
-/** The value's side of a row: [content], 12, and the Greyscale/100 line under it. */
+/** The value's side of a row: [content], and the Greyscale/100 line 12 under it, on the row's bottom edge as the kit's 36 high rows have it. */
 @Composable
 private fun ValueColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier) {
         Box(Modifier.defaultMinSize(minHeight = 24.dp), contentAlignment = Alignment.CenterStart) { content() }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(11.dp))
         Line()
     }
 }
+
+/** Fades what scrolls out at the top and bottom over 24, where there is more to scroll to. */
+private fun Modifier.fadingEdges(scroll: ScrollState): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val edge = 24.dp.toPx()
+        // Only the mask's alpha counts.
+        if (scroll.value > 0) {
+            drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = 0f, endY = edge), blendMode = BlendMode.DstOut)
+        }
+        if (scroll.value < scroll.maxValue) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = size.height - edge, endY = size.height),
+                topLeft = Offset(0f, size.height - edge),
+                blendMode = BlendMode.DstOut,
+            )
+        }
+    }
 
 /**
  * A row that is a text field: the label and the line are drawn inside the field, so the field's
@@ -491,6 +533,7 @@ private fun BirthdayRow(birthday: String?, onOpen: () -> Unit, onRemove: () -> U
                     color = if (birthday != null) PondTheme.colors.textPrimary else PondTheme.colors.textSecondary,
                     modifier = Modifier
                         .weight(1f)
+                        .clip(PondTheme.shapes.small)
                         .clickable(role = Role.Button, onClick = onOpen)
                         .testTag("edit_profile_birthday"),
                 )
