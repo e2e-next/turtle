@@ -9,7 +9,7 @@ devices: [android-emu]
 
 ## Steps
 1. Start Pond
-   Expect: "Discover" is selected in the bottom bar and the title is "Discover"
+   Expect: "Discover" is selected in the bottom bar and its search field is shown
 2. Tap "Feed" in the bottom bar
    Expect: the logo in the top bar is labelled "Feed" and "Feed" is selected
 3. Tap "Messages" in the bottom bar
@@ -17,4 +17,4 @@ devices: [android-emu]
 4. Tap "Cart" in the bottom bar
    Expect: the title is "Cart", "Cart" is selected, and its badge shows "3"
 5. Tap "Me" in the bottom bar
-   Expect: the title is "Me" and "Me" is selected
+   Expect: the logo in the top bar is labelled "Me" and "Me" is selected

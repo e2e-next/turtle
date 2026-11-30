@@ -57,7 +57,9 @@ import io.github.e2e_next.pond.ui.theme.PondTheme
 /**
  * Sign in with a phone number, then the code sent to it. The phone follows the kit's OTP Verification
  * - Phone Number (4:113), its field and button the kit's Sign In (4:107, 33442:7067); the code
- * follows its Verification Code (32:659). Each button stays disabled until its field is filled, and
+ * follows its Verification Code (32:659). The field has the focus and the keyboard up as each step
+ * opens, as the kit draws them. Each button is the kit's full Primary from the start, as the kit never
+ * draws a faded one: tapped before its field is filled, it says what is missing under the field.
  * ENTER in a field does what its button does. Android's own keyboard stands in for the kit's keypad.
  */
 @Composable
@@ -73,6 +75,10 @@ fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
     val errorText = when (val e = state.error) {
         is LoginError.Server -> e.message
         LoginError.Network -> stringResource(R.string.common_error_network)
+        LoginError.Incomplete -> when (state.step) {
+            LoginStep.Phone -> stringResource(R.string.login_phone_incomplete)
+            LoginStep.Code -> stringResource(R.string.login_code_incomplete)
+        }
         null -> null
     }
 
@@ -106,6 +112,8 @@ fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
 @Composable
 private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel) {
     val colors = PondTheme.colors
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Text(
         stringResource(R.string.login_phone_title),
         style = PondTheme.type.heading2,
@@ -129,6 +137,7 @@ private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel)
         errorTestTag = "login_error",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Go),
         onEnter = vm::requestCode,
+        modifier = Modifier.focusRequester(focus),
         leading = {
             // The kit's country code and the line after it.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -143,7 +152,6 @@ private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel)
         text = stringResource(R.string.login_get_code),
         onClick = vm::requestCode,
         testTag = "login_get_code",
-        enabled = state.canRequestCode || state.busy,
         loading = state.busy,
     )
 }
@@ -202,7 +210,6 @@ private fun CodeStep(state: LoginState, errorText: String?, vm: LoginViewModel) 
         text = stringResource(R.string.login_submit),
         onClick = vm::signIn,
         testTag = "login_submit",
-        enabled = state.canSignIn || state.busy,
         loading = state.busy,
     )
 }

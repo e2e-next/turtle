@@ -30,6 +30,8 @@
     <color name="pond_coral">#FFFF754C</color>
     <color name="pond_de_york">#FF7FBA7A</color>
     <color name="pond_goldenrod">#FFFFCE73</color>
+    <color name="pond_green">#FF4ADE80</color>
+    <color name="pond_slate_500">#FF64748B</color>
 
     <color name="pond_background">@color/pond_white</color>
     <color name="pond_background_muted">@color/pond_grey_50</color>

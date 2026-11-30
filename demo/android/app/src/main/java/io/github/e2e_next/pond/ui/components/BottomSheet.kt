@@ -28,7 +28,7 @@ import io.github.e2e_next.pond.ui.theme.pondShadow
 /**
  * The kit's bottom sheet (Comments, Share, Profile More): a white card floating 8 from the sides and
  * just above Android's navigation bar, every corner at 32, its 56 by 5 Greyscale/100 handle 16 from
- * the top, the content 24 from the sides and 24 from the bottom, over the Greyscale/900 30 % scrim.
+ * the top, the content 24 from the sides and [contentBottom] from the bottom, over the Greyscale/900 30 % scrim.
  * [title] is the kit's Heading 4 at the top (Share). Material 3's modal sheet does the dragging.
  * It is a window of its own: its root sets [screenRoot] unless [exposeTestTags] is false, which only a
  * sheet listed in demo/TRAITS.md does on purpose (the testTags are then invisible to UiAutomator).
@@ -43,6 +43,8 @@ fun PondBottomSheet(
     titleTestTag: String? = null,
     /** From the handle to the content: 16 in the kit's Share, 24 in Comments, 32 in Profile More. */
     contentTop: Dp = 16.dp,
+    /** From the content to the sheet's bottom edge: 24, or 32 in Profile More. */
+    contentBottom: Dp = PondSpacing.xl,
     exposeTestTags: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -69,7 +71,7 @@ fun PondBottomSheet(
             .then(if (exposeTestTags) Modifier.screenRoot() else Modifier)
             .testTag(testTag),
     ) {
-        Column(Modifier.padding(start = PondSpacing.xl, end = PondSpacing.xl, top = contentTop, bottom = PondSpacing.xl)) {
+        Column(Modifier.padding(start = PondSpacing.xl, end = PondSpacing.xl, top = contentTop, bottom = contentBottom)) {
             if (title != null) {
                 Text(
                     title,

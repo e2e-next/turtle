@@ -46,6 +46,12 @@ object PondPalette {
     val DeYork = Color(0xFF7FBA7A)
     val Goldenrod = Color(0xFFFFCE73)
 
+    /** The brighter green the kit draws in its Password Changed picture (a sparkle, the stars in the bubble); not one of its styles. */
+    val Green = Color(0xFF4ADE80)
+
+    /** The kit's other greyscale/500 (lower case), the grey of the text under its pictures. */
+    val Slate500 = Color(0xFF64748B)
+
     /** The kit's shadows are #121212 at a few per cent. */
     val Shadow = Color(0xFF121212)
 }
@@ -90,6 +96,12 @@ data class PondColors(
     /** Hashtags. */
     val link: Color = PondPalette.Blue,
     val success: Color = PondPalette.DeYork,
+    /** The kit's Password Changed picture: its green, its card's screen from Primary/300 to /500, the lines on it, the text under it. */
+    val pictureGreen: Color = PondPalette.Green,
+    val pictureScreenTop: Color = PondPalette.Primary300,
+    val pictureScreenBottom: Color = PondPalette.Primary500,
+    val pictureLine: Color = PondPalette.Primary600,
+    val pictureText: Color = PondPalette.Slate500,
     /** The grey sparkle beside an illustration: Greyscale/200. */
     val ornament: Color = PondPalette.Greyscale200,
     val warning: Color = PondPalette.Goldenrod,

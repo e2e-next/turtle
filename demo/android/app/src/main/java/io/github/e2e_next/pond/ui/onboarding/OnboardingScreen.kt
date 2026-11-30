@@ -92,7 +92,8 @@ fun OnboardingScreen(onDone: () -> Unit) {
                     painterResource(R.drawable.ic_call),
                     contentDescription = null,
                     tint = PondTheme.colors.primary,
-                    modifier = Modifier.size(20.dp),
+                    // The phone's outline is 20 across, as the kit's mark in this tile.
+                    modifier = Modifier.size(23.dp),
                 )
             },
         )
@@ -146,7 +147,13 @@ private val tiles = listOf(
     Tile(229, 268, 98, 39, null),
 )
 
-/** The kit's collage, scaled from its 327 frame to the width there is, photos cropped to their tiles. */
+/** The gaps between the collage's columns (7 or 8, as the kit draws them), which keep their size. */
+private val columnGaps = listOf(62 to 70, 107 to 115, 222 to 229)
+
+/**
+ * The kit's collage at the width there is: its rows keep their heights and the gaps theirs, only the
+ * tiles get wider, so the frame is 307 high on any phone. Photos are cropped to their tiles.
+ */
 @Composable
 private fun Collage(modifier: Modifier) {
     val api = appContainer().api
@@ -175,17 +182,21 @@ private fun Collage(modifier: Modifier) {
             }
         },
     ) { measurables, constraints ->
-        val scale = constraints.maxWidth.toFloat() / FRAME_WIDTH
-        val px = { v: Int -> (v * scale).toInt() }
+        // An x of the kit's frame to px: the stretches between gaps grow by the same factor, the gaps stay.
+        val gapsWidth = columnGaps.sumOf { (a, b) -> b - a }
+        val stretch = (constraints.maxWidth / density - gapsWidth) / (FRAME_WIDTH - gapsWidth)
+        val x = { v: Int ->
+            val inGaps = columnGaps.sumOf { (a, b) -> (v.coerceIn(a, b) - a) }
+            ((v - inGaps) * stretch + inGaps).dp.roundToPx()
+        }
+        val y = { v: Int -> v.dp.roundToPx() }
         val placeables = measurables.mapIndexed { i, m ->
             val t = tiles[i]
             // Each tile ends where the next begins, so rounding never opens or closes a gap.
-            val w = px(t.x + t.w) - px(t.x)
-            val h = px(t.y + t.h) - px(t.y)
-            m.measure(Constraints.fixed(w, h))
+            m.measure(Constraints.fixed(x(t.x + t.w) - x(t.x), y(t.y + t.h) - y(t.y)))
         }
-        layout(constraints.maxWidth, px(FRAME_HEIGHT)) {
-            placeables.forEachIndexed { i, p -> p.place(px(tiles[i].x), px(tiles[i].y)) }
+        layout(constraints.maxWidth, y(FRAME_HEIGHT)) {
+            placeables.forEachIndexed { i, p -> p.place(x(tiles[i].x), y(tiles[i].y)) }
         }
     }
 }

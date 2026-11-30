@@ -5,8 +5,10 @@
     <string name="login_phone_prefix">+1</string>
     <string name="login_phone_placeholder">Phone number</string>
     <string name="login_get_code">Send Code</string>
+    <string name="login_phone_incomplete">Enter your phone number, 7 digits or more.</string>
     <string name="login_code_title">Enter verification code</string>
     <string name="login_code_subtitle">Please enter the verification code we sent to your phone</string>
     <string name="login_resend">Resend code</string>
     <string name="login_submit">Verify</string>
+    <string name="login_code_incomplete">Enter all 6 digits of the code.</string>
 </resources>

@@ -160,7 +160,8 @@ fun PondSearchField(
 
 /**
  * The kit's verification code: one 52 box per digit, radius 12, Greyscale/50 with a Greyscale/100
- * border; the box being typed into has a Primary border and a Primary caret. Digits in Heading 3.
+ * border; the box being typed into has a Primary border and the kit's caret, its Poppins SemiBold 24
+ * "|" in Primary (3 by 22.5). Digits in Heading 3.
  * Boxes are 52 wide and 16 apart, closer together when [length] of them do not fit.
  * One text field under them takes the typing, so [testTag] is a single field to type into.
  */
@@ -213,7 +214,7 @@ fun PondCodeField(
                         if (digit != null) {
                             Text(digit.toString(), style = PondTheme.type.heading3, color = colors.textPrimary, textAlign = TextAlign.Center)
                         } else if (current) {
-                            Box(Modifier.size(width = 2.dp, height = 24.dp).background(colors.primary))
+                            Box(Modifier.size(width = 3.dp, height = 22.5.dp).background(colors.primary))
                         }
                     }
                 }

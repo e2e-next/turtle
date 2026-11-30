@@ -5,7 +5,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -24,7 +26,11 @@ val Tinos = FontFamily(Font(R.font.tinos_bold, FontWeight.Bold))
 // Figma puts a line's text in the middle of its line height, with nothing trimmed.
 private val FigmaLines = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.None)
 
-/** [lineHeight] in sp when above 4, else as a multiple of the size, as the kit gives it. */
+/**
+ * [lineHeight] in sp when above 4, else as a multiple of the size, as the kit gives it. Glyphs sit at
+ * their exact widths and heights, as Figma draws them, not snapped to whole pixels by the font's
+ * hinting (TextMotion.Static), which set the kit's text about 2 % narrower and its capitals shorter.
+ */
 private fun style(size: Int, weight: FontWeight, lineHeight: Float, letterSpacing: Float = 0f, family: FontFamily = Inter) =
     TextStyle(
         fontFamily = family,
@@ -33,6 +39,7 @@ private fun style(size: Int, weight: FontWeight, lineHeight: Float, letterSpacin
         lineHeight = if (lineHeight > 4f) lineHeight.sp else lineHeight.em,
         letterSpacing = if (letterSpacing == 0f) TextUnit.Unspecified else letterSpacing.sp,
         lineHeightStyle = FigmaLines,
+        textMotion = TextMotion.Animated,
     )
 
 /**
@@ -61,6 +68,14 @@ data class PondTypography(
     val bodySmall: TextStyle = style(12, FontWeight.Normal, 1.6f, 0.1f),
     val bodySmallMedium: TextStyle = style(12, FontWeight.Medium, 1.6f, 0.1f),
     val bodySmallSemibold: TextStyle = style(12, FontWeight.SemiBold, 1.6f, 0.1f),
+
+    /**
+     * The text under the kit's pictures (Password Changed): its SF Pro Display 14/19.6 with 0.3
+     * spacing, set in Inter, its lines balanced so that none ends on a word alone, as the kit's do.
+     */
+    val pictureBody: TextStyle = style(14, FontWeight.Normal, 19.6f, 0.3f).copy(
+        lineBreak = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Normal, LineBreak.WordBreak.Default),
+    ),
 
     /** Body/Large, /Medium, /Small: Inter Regular 14/24, 13/20, 12/16 (fields, captions, times). */
     val textLarge: TextStyle = style(14, FontWeight.Normal, 24f),

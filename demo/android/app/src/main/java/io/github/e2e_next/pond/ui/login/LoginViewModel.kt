@@ -17,10 +17,14 @@ import kotlinx.coroutines.launch
 
 enum class LoginStep { Phone, Code }
 
-/** What went wrong: the server's own text (already in the App's language), or no answer at all. */
+/**
+ * What went wrong: the server's own text (already in the App's language), no answer at all, or the
+ * button tapped before its field was filled.
+ */
 sealed interface LoginError {
     data class Server(val message: String) : LoginError
     data object Network : LoginError
+    data object Incomplete : LoginError
 }
 
 data class LoginState(
@@ -59,7 +63,11 @@ class LoginViewModel(private val api: PondApi, private val store: SessionStore) 
 
     fun requestCode() {
         val s = _state.value
-        if (!s.canRequestCode) return
+        if (s.busy) return
+        if (!s.canRequestCode) {
+            _state.update { it.copy(error = LoginError.Incomplete) }
+            return
+        }
         run {
             api.requestCode(s.phoneDigits)
             _state.update { it.copy(step = LoginStep.Code, code = "") }
@@ -69,7 +77,11 @@ class LoginViewModel(private val api: PondApi, private val store: SessionStore) 
 
     fun signIn() {
         val s = _state.value
-        if (!s.canSignIn) return
+        if (s.busy) return
+        if (!s.canSignIn) {
+            _state.update { it.copy(error = LoginError.Incomplete) }
+            return
+        }
         run {
             val result = api.login(s.phoneDigits, s.code)
             store.save(Session(result.accessToken, result.user.id))

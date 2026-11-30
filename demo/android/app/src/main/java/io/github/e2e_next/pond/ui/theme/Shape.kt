@@ -41,6 +41,9 @@ object PondShadows {
 
     /** A card lifted off its circle in an illustration. */
     val raised = PondShadow(DpOffset(2.dp, 10.dp), 20.dp, 0.dp, PondPalette.Primary900.copy(alpha = 0.08f))
+
+    /** The speech bubble over an illustration's card, cast up and to the left. */
+    val callout = PondShadow(DpOffset((-4).dp, (-4).dp), 14.dp, 0.dp, PondPalette.Primary900.copy(alpha = 0.12f))
 }
 
 /** The kit's spacing, in dp from its pt one to one. */

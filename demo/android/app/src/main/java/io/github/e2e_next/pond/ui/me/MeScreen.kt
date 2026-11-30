@@ -20,14 +20,15 @@ import io.github.e2e_next.pond.ui.components.EmptyState
 import io.github.e2e_next.pond.ui.components.PondBottomSheet
 import io.github.e2e_next.pond.ui.components.PondIconButton
 import io.github.e2e_next.pond.ui.components.PondMenuRow
-import io.github.e2e_next.pond.ui.components.PondTopBar
+import io.github.e2e_next.pond.ui.components.PondLogoTopBar
 import io.github.e2e_next.pond.ui.components.screenRoot
 import io.github.e2e_next.pond.ui.theme.PondTheme
 import kotlinx.coroutines.launch
 
 /**
- * The Me tab. For now its top bar, a note that the profile is on its way, and the kit's menu (its
- * Profile More sheet) behind the menu button, with Sign out.
+ * The Me tab, on the kit's Profile: its top bar with a new post on the left, the logo in the middle
+ * (labelled "Me") and the menu on the right. For now a note that the profile is on its way, and the
+ * kit's menu (its Profile More sheet) behind the menu button, with Sign out.
  */
 @Composable
 fun MeScreen(nav: NavController) {
@@ -35,14 +36,27 @@ fun MeScreen(nav: NavController) {
     val scope = rememberCoroutineScope()
     var menu by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(PondTheme.colors.background).screenRoot()) {
-        PondTopBar(title = stringResource(R.string.me_title), titleTestTag = "me_title") {
-            PondIconButton(
-                icon = painterResource(R.drawable.ic_menu),
-                contentDescription = stringResource(R.string.me_menu),
-                onClick = { menu = true },
-                testTag = "me_menu",
-            )
-        }
+        PondLogoTopBar(
+            logoLabel = stringResource(R.string.me_title),
+            logoTestTag = "me_title",
+            start = {
+                PondIconButton(
+                    icon = painterResource(R.drawable.ic_camera),
+                    contentDescription = stringResource(R.string.me_new_post),
+                    // The composer is a page still to come.
+                    onClick = {},
+                    testTag = "me_new_post",
+                )
+            },
+            end = {
+                PondIconButton(
+                    icon = painterResource(R.drawable.ic_menu),
+                    contentDescription = stringResource(R.string.me_menu),
+                    onClick = { menu = true },
+                    testTag = "me_menu",
+                )
+            },
+        )
         EmptyState(
             icon = painterResource(R.drawable.ic_user),
             title = stringResource(R.string.common_coming_soon),
@@ -52,7 +66,7 @@ fun MeScreen(nav: NavController) {
         )
     }
     if (menu) {
-        PondBottomSheet(onDismissRequest = { menu = false }, testTag = "me_menu_sheet", contentTop = 32.dp) {
+        PondBottomSheet(onDismissRequest = { menu = false }, testTag = "me_menu_sheet", contentTop = 32.dp, contentBottom = 32.dp) {
             PondMenuRow(
                 icon = painterResource(R.drawable.ic_logout),
                 text = stringResource(R.string.me_sign_out),

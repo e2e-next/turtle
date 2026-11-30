@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pond's logo: a drop and the ripples it makes. -->
+<!-- Pond's logo: a drop and the ripples it makes. The outer ripple's edge touches the box, so a logo
+     set at the kit's App Logo size is that big on screen. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="32dp"
     android:height="32dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
-    <path
-        android:pathData="M3.5,24a20.5,20.5 0,1 1,41,0a20.5,20.5 0,1 1,-41,0z"
-        android:strokeWidth="3"
-        android:strokeColor="@color/pond_primary_200" />
-    <path
-        android:pathData="M10.5,24a13.5,13.5 0,1 1,27,0a13.5,13.5 0,1 1,-27,0z"
-        android:strokeWidth="3.5"
-        android:strokeColor="@color/pond_primary_400" />
-    <path
-        android:pathData="M17.5,24a6.5,6.5 0,1 1,13,0a6.5,6.5 0,1 1,-13,0z"
-        android:fillColor="@color/pond_primary_500" />
+    android:viewportWidth="44"
+    android:viewportHeight="44">
+    <group android:translateX="-2" android:translateY="-2">
+        <path
+            android:pathData="M3.5,24a20.5,20.5 0,1 1,41,0a20.5,20.5 0,1 1,-41,0z"
+            android:strokeWidth="3"
+            android:strokeColor="@color/pond_primary_200" />
+        <path
+            android:pathData="M10.5,24a13.5,13.5 0,1 1,27,0a13.5,13.5 0,1 1,-27,0z"
+            android:strokeWidth="3.5"
+            android:strokeColor="@color/pond_primary_400" />
+        <path
+            android:pathData="M17.5,24a6.5,6.5 0,1 1,13,0a6.5,6.5 0,1 1,-13,0z"
+            android:fillColor="@color/pond_primary_500" />
+    </group>
 </vector>
