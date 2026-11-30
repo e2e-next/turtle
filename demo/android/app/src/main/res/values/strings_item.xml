@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="item_tag">#%1$s</string>
+    <string name="item_photo_count">%1$d/%2$d</string>
+    <string name="item_photo">Photo %1$d of %2$d</string>
+    <plurals name="item_stock">
+        <item quantity="one">%d left</item>
+        <item quantity="other">%d in stock</item>
+    </plurals>
+    <string name="item_sold_out">Sold out</string>
+    <string name="item_in_cart">%d in your cart</string>
+    <string name="item_quantity_less">Fewer</string>
+    <string name="item_quantity_more">More</string>
+    <string name="item_add">Add to cart</string>
+    <string name="item_all_in_cart">All of it is in your cart</string>
+    <string name="item_added">Added to your cart</string>
+</resources>

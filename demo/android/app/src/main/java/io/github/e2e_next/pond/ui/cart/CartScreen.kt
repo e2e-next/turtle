@@ -9,6 +9,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import io.github.e2e_next.pond.R
+import io.github.e2e_next.pond.ui.MarketRoute
 import io.github.e2e_next.pond.ui.components.EmptyState
 import io.github.e2e_next.pond.ui.components.PondTopBar
 import io.github.e2e_next.pond.ui.components.screenRoot
@@ -24,6 +25,9 @@ fun CartScreen(nav: NavController) {
             title = stringResource(R.string.common_coming_soon),
             message = stringResource(R.string.cart_placeholder),
             testTag = "cart_placeholder",
+            actionText = stringResource(R.string.market_start_shopping),
+            onAction = { nav.navigate(MarketRoute) },
+            actionTestTag = "cart_start_shopping",
             modifier = Modifier.weight(1f),
         )
     }

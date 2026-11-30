@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="market_title">Market</string>
+    <string name="market_start_shopping">Start shopping</string>
+    <string name="market_search">Search the market</string>
+    <string name="market_filters">Filters</string>
+    <string name="market_all">All</string>
+    <string name="market_topic_film">Film</string>
+    <string name="market_topic_pottery">Pottery</string>
+    <string name="market_topic_succulents">Succulents</string>
+    <string name="market_topic_cycling">Cycling</string>
+    <string name="market_topic_coffee">Coffee</string>
+    <string name="market_topic_knitting">Knitting</string>
+    <string name="market_price">¥%1$d.%2$02d</string>
+    <string name="market_price_sold_out">%1$s · Sold out</string>
+    <string name="market_empty_title">Nothing on the stalls</string>
+    <string name="market_empty_message">No one is selling what these filters ask for. Try a wider price or another topic.</string>
+    <string name="market_search_empty_message">No item on the stalls has that in its name. Try another word.</string>
+    <string name="market_clear_filters">Clear filters</string>
+    <string name="market_filter_topic">Topic</string>
+    <string name="market_filter_price">Max price</string>
+    <string name="market_filter_price_prefix">Up to ¥</string>
+    <string name="market_filter_price_any">Any</string>
+    <string name="market_filter_in_stock">In stock only</string>
+    <string name="market_filter_clear">Clear</string>
+    <string name="market_filter_reset">Reset</string>
+    <string name="market_filter_apply">Show items</string>
+</resources>
