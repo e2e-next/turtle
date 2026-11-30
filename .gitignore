@@ -3,3 +3,16 @@ spike-e2e/
 pilot/
 node_modules/
 dist/
+
+# demo/: Pond, turtle's demo App
+demo/android/.gradle/
+demo/android/build/
+demo/android/app/build/
+demo/android/local.properties
+demo/android/.idea/
+demo/android/.kotlin/
+demo/server/node_modules/
+demo/e2e/node_modules/
+demo/e2e/.turtle/
+demo/e2e/.tunnel/
+demo/e2e/runs/
