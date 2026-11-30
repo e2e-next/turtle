@@ -36,6 +36,7 @@ import kotlinx.serialization.Serializable
 @Serializable object MainRoute
 @Serializable data class ItemRoute(val id: String)
 @Serializable object MarketRoute
+@Serializable data class CheckoutRoute(val total: Long, val count: Int)
 
 /** How long the splash stays at least, once a launch: long enough to be seen, short enough not to wait on. */
 private const val SPLASH_MILLIS = 800L
@@ -74,6 +75,7 @@ fun PondNavHost() {
             composable<MainRoute> { MainScreen(nav) }
             composable<ItemRoute> { ItemScreen(nav, it.toRoute<ItemRoute>().id) }
             composable<MarketRoute> { MarketScreen(nav) }
+            composable<CheckoutRoute> { io.github.e2e_next.pond.ui.checkout.CheckoutScreen(nav, it.toRoute<CheckoutRoute>()) }
             composable<io.github.e2e_next.pond.ui.chat.ChatRoute> { io.github.e2e_next.pond.ui.chat.ChatScreen(nav, it) }
         }
     }

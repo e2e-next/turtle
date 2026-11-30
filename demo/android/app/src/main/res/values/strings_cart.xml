@@ -1,5 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="cart_title">Cart</string>
-    <string name="cart_placeholder">The things you pick from other people\'s stalls will be here.</string>
+    <plurals name="cart_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <string name="cart_quantity_less">One fewer</string>
+    <string name="cart_quantity_more">One more</string>
+    <string name="cart_remove">Remove</string>
+    <string name="cart_remove_title">Remove this item?</string>
+    <string name="cart_remove_text">%s will leave your cart. You can add it again from the market.</string>
+    <string name="cart_remove_keep">Keep it</string>
+    <string name="cart_coupons">Coupons</string>
+    <string name="cart_coupon_placeholder">Coupon code</string>
+    <string name="cart_coupon_apply">Apply</string>
+    <string name="cart_coupon_missing">Type a coupon code first.</string>
+    <string name="cart_coupon_use">Use</string>
+    <string name="cart_coupon_remove">Remove</string>
+    <string name="cart_summary">Summary</string>
+    <string name="cart_subtotal">Subtotal</string>
+    <string name="cart_discount">Discount</string>
+    <string name="cart_discount_value">−%s</string>
+    <string name="cart_total">Total</string>
+    <string name="cart_checkout">Checkout</string>
+    <string name="cart_empty_title">Your cart is empty</string>
+    <string name="cart_empty_message">Things you pick from other people\'s stalls wait here until you check out.</string>
+    <string name="cart_start_shopping">Start shopping</string>
 </resources>

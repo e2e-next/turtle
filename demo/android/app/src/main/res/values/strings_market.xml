@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="market_title">Market</string>
-    <string name="market_start_shopping">Start shopping</string>
     <string name="market_search">Search the market</string>
     <string name="market_filters">Filters</string>
     <string name="market_all">All</string>
