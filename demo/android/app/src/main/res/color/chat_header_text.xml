@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- White at 70 %: Back and Search over a chat's Primary header, as the kit has them. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/pond_white" android:alpha="0.7" />
+</selector>

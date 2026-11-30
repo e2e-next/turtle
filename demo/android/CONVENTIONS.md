@@ -15,7 +15,7 @@ What every page of the App keeps to, so that pages written at different times re
 - The kit's frames, read from the Figma file, are a design pack kept outside the repository (each frame at 2x and its layer tree with positions, fills, radii, shadows and text styles, and the kit's colour and text styles); it is not copied in. `../design/screens/` holds Pond's own screenshots.
 - Light only: Pond shows light even when the system is dark. There is no dark colour scheme and no `values-night/`.
 - Colours, type and shapes come only from `PondTheme` (Compose) and `colors.xml` / `themes.xml` (Views, `Theme.Material3.Light`). No colour literal outside `ui/theme/` and `res/values*/colors.xml`.
-- Inter, bundled in `res/font/`, for every text; Tinos Bold only for Pond's name on the splash and onboarding, as the kit sets its own. Chinese, later, in the system font.
+- Inter, bundled in `res/font/`, for every text; Tinos Bold only for Pond's name on the splash and onboarding, as the kit sets its own; Poppins SemiBold where the kit sets Poppins (a chat's name). Chinese, later, in the system font.
 - Sizes in dp from the kit's pt one to one; content stretches with the screen's width rather than assuming 375, with the kit's side margins (24).
 - Android's own status bar, gesture navigation and back, and Android's keyboard where the kit draws a keypad: no iOS status bar or home indicator. Everything else as the kit draws it.
 - Photos are Pond's own, from the server's `/images` (`../server/API.md`), never the kit's; texts are Pond's own, in the kit's tone and lengths.

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kit's Primary/Shades at 50 %: the Call and Information squares on a chat's Primary header. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/pond_primary_shades" android:alpha="0.5" />
+</selector>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A top tab's icon and text: white on the selected Primary pill, Greyscale/500 on the others. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:color="@color/pond_on_primary" />
+    <item android:color="@color/pond_text_secondary" />
+</selector>

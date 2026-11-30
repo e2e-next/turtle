@@ -56,4 +56,5 @@ fun MainScreen(nav: NavController) {
             onSelect = { tabs[SELECTED_TAB] = it },
         )
     }
+    io.github.e2e_next.pond.ui.prompts.GlobalPrompts(nav)
 }

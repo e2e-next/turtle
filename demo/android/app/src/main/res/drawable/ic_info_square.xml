@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconly 2 "Info Square" (Curved), from react-iconly 2.2.10: demo/design/SOURCES.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+    <group android:translateX="2.75" android:translateY="2.75">
+        <group android:translateX="18.5" android:translateY="18.5" android:rotation="180">
+            <path android:pathData="M0,9.25C0,2.313,2.313,0,9.25,0S18.5,2.313,18.5,9.25,16.187,18.5,9.25,18.5,0,16.187,0,9.25Z"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <group android:translateX="9.75" android:translateY="13.145" android:rotation="180">
+            <path android:pathData="M.5,0V3.895"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <group android:translateX="9.75" android:translateY="6.25" android:rotation="180">
+            <path android:pathData="M.5.5H.5"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+    </group>
+</vector>

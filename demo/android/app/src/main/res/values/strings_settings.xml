@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_avatar">Your photo</string>
+    <string name="settings_name">Name</string>
+    <string name="settings_handle">Username</string>
+    <string name="settings_bio">Bio</string>
+    <string name="settings_private">Private information</string>
+    <string name="settings_phone">Phone</string>
+    <string name="settings_birthday">Birthday</string>
+    <string name="settings_none">-</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notify_likes">Likes on your works</string>
+    <string name="settings_notify_comments">Comments</string>
+    <string name="settings_notify_messages">Messages</string>
+    <string name="settings_notify_orders">Orders from your stall</string>
+    <string name="settings_notify_error">Your change didn\'t go through. Try again in a moment.</string>
+    <string name="settings_developer">Developer</string>
+    <string name="settings_dev_crash">Crash Pond</string>
+    <string name="settings_dev_freeze">Freeze for 10 seconds</string>
+    <string name="settings_dev_browser">Open example.com</string>
+    <string name="settings_about">About Pond</string>
+    <string name="settings_version">Version %s</string>
+    <string name="settings_about_text">Pond is a place to share what you make, meet people who love the same things and sell from a stall of your own.</string>
+    <string name="settings_error_server">Pond had a problem on its side, not your connection. Try again in a moment.</string>
+    <string name="settings_sign_out">Sign out</string>
+</resources>

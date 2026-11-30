@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Iconly 2 "Ticket" (Curved), from react-iconly 2.2.10: demo/design/SOURCES.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?attr/colorControlNormal">
+    <group android:translateX="12.884" android:translateY="3.6">
+        <path android:pathData="M.475,0V2.655"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="12.884" android:translateY="17.544">
+        <path android:pathData="M.475,0V2.22"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="12.884" android:translateY="9.255">
+        <path android:pathData="M.475,5.289V0"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:translateX="2.5" android:translateY="3.5">
+        <path android:pathData="M19,10.55a2.051,2.051,0,0,1,0-4.1C19,1.7,19,0,9.5,0S0,1.7,0,6.449a2.051,2.051,0,0,1,0,4.1C0,15.3,0,17,9.5,17S19,15.3,19,10.55Z"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

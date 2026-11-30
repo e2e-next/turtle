@@ -5,6 +5,7 @@
     <!-- Edit profile takes a new photo; a phone without a camera still installs Pond. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".PondApp"

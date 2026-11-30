@@ -317,8 +317,8 @@
   {
     "id": "i16",
     "title": {
-      "zh": "前后灯套装",
-      "en": "Front and rear light set"
+      "zh": "藤编车筐",
+      "en": "Wicker bike basket"
     },
     "price": 12900,
     "image": "item-16.webp",
@@ -327,8 +327,8 @@
       "work-31.webp"
     ],
     "description": {
-      "zh": "USB 充电，前灯 400 流明，尾灯有闪烁模式。",
-      "en": "USB rechargeable. 400-lumen front light, rear light with a flashing mode."
+      "zh": "手工柳条编织，皮带固定，适配大多数车把。",
+      "en": "Hand-woven willow with leather straps. Fits most handlebars."
     },
     "stock": 0,
     "topic": "cycling",
@@ -443,8 +443,8 @@
   {
     "id": "i22",
     "title": {
-      "zh": "手织羊毛袜",
-      "en": "Hand-knitted wool socks"
+      "zh": "铁锈色麻花棉线披肩",
+      "en": "Cable-knit cotton wrap, rust"
     },
     "price": 9900,
     "image": "item-22.webp",
@@ -453,8 +453,8 @@
       "work-42.webp"
     ],
     "description": {
-      "zh": "美利奴羊毛混纺，38 码，耐磨的加固袜跟。",
-      "en": "Merino blend, size 38, with a reinforced heel."
+      "zh": "柔软棉线，麻花和镂空花样，180 × 50 厘米。",
+      "en": "Soft cotton in cable and lace panels, 180 by 50 cm."
     },
     "stock": 2,
     "topic": "knitting",

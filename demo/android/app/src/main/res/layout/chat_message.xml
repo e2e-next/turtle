@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One message, as the kit lays them out: the other person's on the left after their 32 avatar
+     (shown at the foot of a run), Primary at 5 %, the time at the right; one's own on the right in
+     Greyscale/50, the time at the left. The text is Body/medium, 16 inside; the time Inter 12/16 in
+     Greyscale/400, level with the bubble's middle. Every message has the same ids. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/chat_message"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/chat_message_avatar"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="start|bottom"
+        android:background="@color/pond_border"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Messages.Circle" />
+
+    <TextView
+        android:id="@+id/chat_message_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:padding="16dp"
+        android:textAppearance="@style/TextAppearance.Pond.BodyMedium"
+        android:textIsSelectable="false" />
+
+    <TextView
+        android:id="@+id/chat_message_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:maxLines="1"
+        android:textAppearance="@style/TextAppearance.Chat.Time" />
+</FrameLayout>

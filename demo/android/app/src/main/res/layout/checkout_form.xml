@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Checkout's address form, five EditTexts 12 apart, inside the Compose page. City and Postcode have no
+android:id on purpose (demo/TRAITS.md): turtle finds them by their hint or their place. The form itself
+is focusable, with nothing drawn for it, so that the focus waits on it while the order is on its way.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:defaultFocusHighlightEnabled="false"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:orientation="vertical">
+
+    <EditText
+        android:id="@+id/checkout_name"
+        style="@style/Widget.Checkout.Field"
+        android:hint="@string/checkout_name"
+        android:imeOptions="actionNext"
+        android:inputType="textPersonName|textCapWords" />
+
+    <EditText
+        android:id="@+id/checkout_phone"
+        style="@style/Widget.Checkout.Field"
+        android:layout_marginTop="12dp"
+        android:hint="@string/checkout_phone"
+        android:imeOptions="actionNext"
+        android:inputType="phone" />
+
+    <EditText
+        android:id="@+id/checkout_line1"
+        style="@style/Widget.Checkout.Field"
+        android:layout_marginTop="12dp"
+        android:hint="@string/checkout_line1"
+        android:imeOptions="actionNext"
+        android:inputType="textPostalAddress|textCapWords" />
+
+    <EditText
+        style="@style/Widget.Checkout.Field"
+        android:layout_marginTop="12dp"
+        android:hint="@string/checkout_city"
+        android:imeOptions="actionNext"
+        android:inputType="textPostalAddress|textCapWords" />
+
+    <EditText
+        style="@style/Widget.Checkout.Field"
+        android:layout_marginTop="12dp"
+        android:hint="@string/checkout_postcode"
+        android:imeOptions="actionDone"
+        android:inputType="number" />
+</LinearLayout>

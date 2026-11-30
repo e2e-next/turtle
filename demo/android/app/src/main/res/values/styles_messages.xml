@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kit's text styles the Messages and Chat pages (Views) need beyond themes.xml. -->
+<resources>
+    <!-- Inter's weights by their own files. A layout sets the file on the view as well: the theme's
+         android:fontFamily wins over a text appearance's, which drew SemiBold and Medium as Regular. -->
+    <!-- A chat's name: Body/medium/semibold, 14/22.4, 0.2 apart. -->
+    <style name="TextAppearance.Messages.Name" parent="TextAppearance.Pond.BodyMedium.Semibold">
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
+    </style>
+    <!-- A top tab's text: Caption/Large, SemiBold 13/18. -->
+    <style name="TextAppearance.Messages.Tab" parent="TextAppearance.Pond.Caption">
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="fontFamily">@font/inter_semibold</item>
+    </style>
+    <!-- A count in the kit's circle: Inter Medium 12/16, white. -->
+    <style name="TextAppearance.Messages.Badge" parent="TextAppearance.Pond">
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="fontFamily">@font/inter_medium</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="lineHeight">16sp</item>
+        <item name="android:textColor">@color/pond_on_badge</item>
+    </style>
+    <!-- The bubble under an unread chat's avatar: Inter Medium 10/16, Greyscale/900. -->
+    <style name="TextAppearance.Messages.Bubble" parent="TextAppearance.Pond">
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="fontFamily">@font/inter_medium</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:textFontWeight">500</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+    <!-- The text under the kit's Password Changed picture: 14/19.6, 0.3 apart, its grey. -->
+    <style name="TextAppearance.Messages.PictureBody" parent="TextAppearance.Pond">
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">19.6sp</item>
+        <item name="android:letterSpacing">0.0214</item>
+        <item name="android:textColor">@color/pond_slate_500</item>
+    </style>
+    <!-- The name on a chat's Primary header: the kit's Heading/H4, Poppins SemiBold 18/24, white. -->
+    <style name="TextAppearance.Chat.Name" parent="TextAppearance.Pond">
+        <item name="android:fontFamily">@font/poppins_semibold</item>
+        <item name="fontFamily">@font/poppins_semibold</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="lineHeight">24sp</item>
+        <item name="android:textColor">@color/pond_white</item>
+    </style>
+    <!-- A message's time: Inter 12/16, Greyscale/400. -->
+    <style name="TextAppearance.Chat.Time" parent="TextAppearance.Pond">
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+        <item name="android:textColor">@color/pond_text_tertiary</item>
+    </style>
+
+    <!-- A button that is only its text (Send, Back, Search): no fill, no insets, no caps. -->
+    <style name="Widget.Messages.TextButton" parent="Widget.Material3.Button.TextButton">
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textAppearance">@style/TextAppearance.Pond.Button</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="rippleColor">@android:color/transparent</item>
+    </style>
+
+    <style name="ShapeAppearance.Messages.Circle" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kit's count: a 20 circle in Primary; a pill past one digit. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/pond_badge" />
+    <corners android:radius="10dp" />
+</shape>

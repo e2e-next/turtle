@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="checkout_title">Delivery address</string>
+    <plurals name="checkout_subtitle">
+        <item quantity="one">%1$d item, %2$s in all. Tell the seller where to send it.</item>
+        <item quantity="other">%1$d items, %2$s in all. Tell the sellers where to send them.</item>
+    </plurals>
+    <string name="checkout_name">Full name</string>
+    <string name="checkout_phone">Phone number</string>
+    <string name="checkout_line1">Street and house number</string>
+    <string name="checkout_city">City</string>
+    <string name="checkout_postcode">Postcode</string>
+    <string name="checkout_submit">Place order</string>
+    <string name="checkout_placing">Placing your order…</string>
+    <string name="checkout_stock_title">Not enough in stock</string>
+    <string name="checkout_back_to_cart">Back to cart</string>
+    <string name="checkout_failed_title">Your order didn\'t go through</string>
+    <string name="checkout_failed_server">Pond had a problem on its side. Your cart is as it was, so you can try again.</string>
+    <string name="checkout_done_title">Great! your order is in</string>
+    <string name="checkout_done_message">Order %1$s, %2$s, is with the sellers now. They will write to you in Messages.</string>
+    <string name="checkout_done">Done</string>
+</resources>

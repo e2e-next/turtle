@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_back">Back</string>
+    <string name="chat_search">Search</string>
+    <string name="chat_call">Call</string>
+    <string name="chat_info">Information</string>
+    <string name="chat_input_hint">Type your message ...</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_send_failed">Your message didn\'t go. Check your connection and send it again.</string>
+    <string name="chat_info_text">\@%1$s on Pond. Your chat stays between the two of you.</string>
+    <string name="chat_call_text">Calls are coming to Pond. Until then, a message reaches them.</string>
+    <string name="chat_search_text">Searching a chat is coming to Pond soon.</string>
+</resources>
