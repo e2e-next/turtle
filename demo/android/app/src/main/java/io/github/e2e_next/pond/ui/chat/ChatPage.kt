@@ -2,6 +2,7 @@ package io.github.e2e_next.pond.ui.chat
 
 import android.content.Context
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -69,16 +70,19 @@ class ChatPage(
         root.findViewById<View>(R.id.chat_call).setOnClickListener { onCall() }
         root.findViewById<View>(R.id.chat_info).setOnClickListener { onInfo() }
         input.doAfterTextChanged { updateSend() }
-        input.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEND) {
-                sendTyped()
+        // The keyboard's Send, and a hardware ENTER (as adb and turtle press it), send what is typed.
+        input.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER
+            if (action == EditorInfo.IME_ACTION_SEND || enter) {
+                if (event?.action != KeyEvent.ACTION_UP) sendTyped()
                 true
             } else {
                 false
             }
         }
         send.setOnClickListener { sendTyped() }
-        list.layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
+        // The first message 30 under the card's top, as the kit has it; a long chat opens at its end.
+        list.layoutManager = LinearLayoutManager(context)
         list.adapter = adapter
         list.itemAnimator = null
         // When the keyboard takes room, keep the last message in sight.

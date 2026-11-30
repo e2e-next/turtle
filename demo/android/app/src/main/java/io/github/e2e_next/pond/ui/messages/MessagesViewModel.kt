@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-enum class MessagesTab { All, Unread }
+/** The top tabs: every chat, the ones with something unread, and the ones whose last message is theirs. */
+enum class MessagesTab { All, Unread, ToReply }
 
 /**
  * The Messages tab: the conversations as the server last gave them ([conversations] is null until the
@@ -24,14 +25,20 @@ data class MessagesState(
     val tab: MessagesTab = MessagesTab.All,
     val query: String = "",
 ) {
-    /** The chats with something unread, for the Unread tab's count. */
-    val unreadChats: Int get() = conversations.orEmpty().count { it.unread > 0 }
+    /** How many chats [tab] holds, for its count. */
+    fun count(tab: MessagesTab): Int = conversations.orEmpty().count { it.isIn(tab) }
 
     /** What the list shows: the tab's chats whose name has the search in it. */
     val shown: List<Conversation>
         get() = conversations.orEmpty()
-            .filter { tab == MessagesTab.All || it.unread > 0 }
+            .filter { it.isIn(tab) }
             .filter { query.isBlank() || it.peer.name.contains(query.trim(), ignoreCase = true) }
+
+    private fun Conversation.isIn(tab: MessagesTab): Boolean = when (tab) {
+        MessagesTab.All -> true
+        MessagesTab.Unread -> unread > 0
+        MessagesTab.ToReply -> lastMessage.fromUserId == peer.id
+    }
 }
 
 class MessagesViewModel(private val api: PondApi) : ViewModel() {

@@ -6,6 +6,7 @@
     <string name="messages_search">Search</string>
     <string name="messages_tab_all">All</string>
     <string name="messages_tab_unread">Unread</string>
+    <string name="messages_tab_to_reply">To reply</string>
     <string name="messages_reply">Reply</string>
     <!-- A row's time: a message from yesterday, and one from earlier this week (the day) or before (the date). -->
     <string name="messages_yesterday">Yesterday</string>
@@ -13,9 +14,11 @@
     <string name="messages_empty_all">When you write to a maker or a buyer, your chats show up here.</string>
     <string name="messages_empty_unread_title">All caught up</string>
     <string name="messages_empty_unread">You have read every message. New ones show up here first.</string>
+    <string name="messages_empty_to_reply_title">Nothing to answer</string>
+    <string name="messages_empty_to_reply">You have the last word in every chat. When someone writes back, it shows up here.</string>
     <string name="messages_empty_search_title">No chats found</string>
     <string name="messages_empty_search">No one you chat with goes by that name. Try another one.</string>
     <string name="messages_help_title">Your messages</string>
-    <string name="messages_help_text">All has every chat, the latest first. Unread keeps the ones with something new, and the count on a chat says how many. Tap a chat to open it, or the paper plane to reply at once.</string>
+    <string name="messages_help_text">All has every chat, the latest first. Unread keeps the ones with something new, and the count on a chat says how many. To reply keeps the ones where they wrote last. Tap a chat to open it, or the paper plane to reply at once.</string>
     <string name="messages_help_ok">Got it</string>
 </resources>

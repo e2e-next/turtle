@@ -2,7 +2,8 @@
 <!-- A chat, the kit's Chat row: white, radius 12, 62 high; the 40 avatar 12 in, the name in
      Body/medium/semibold over the last message in Body/small, the count in the kit's circle over the
      time on the right, and on an unread chat the kit's white bubble with the message's first words
-     over the avatar's foot. Pond adds Reply at the end. Every row has the same ids. -->
+     over the avatar's foot; a read chat has no count and no time, as the kit draws it. Pond adds Reply at
+     the end. Every row has the same ids. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/messages_row"
@@ -30,10 +31,13 @@
             android:scaleType="centerCrop"
             app:shapeAppearanceOverlay="@style/ShapeAppearance.Messages.Circle" />
 
+        <!-- Its place from the top is set per row: 10 on an unread chat, 9 on a read one, as the kit has them. -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_gravity="top"
             android:layout_marginStart="12dp"
+            android:layout_marginTop="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 

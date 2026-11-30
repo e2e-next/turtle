@@ -6,6 +6,7 @@ import io.github.e2e_next.pond.data.Message
 import io.github.e2e_next.pond.data.PondApi
 import io.github.e2e_next.pond.data.SessionStore
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 
 /**
@@ -29,6 +31,12 @@ data class ChatState(
 
 /** How often an open chat asks for new messages. */
 private const val POLL_MILLIS = 2_000L
+
+/**
+ * How long one read may take before the chat says it cannot reach Pond and asks again: offline, a
+ * request can hang for the client's whole timeout, and the chat would show only its spinner till then.
+ */
+private const val READ_LIMIT_MILLIS = 4_000L
 
 class ChatViewModel(
     private val api: PondApi,
@@ -56,13 +64,15 @@ class ChatViewModel(
                 try {
                     val last = _state.value.messages?.lastOrNull()?.id
                     if (_state.value.messages == null || last == null) {
-                        val all = api.messages(conversationId)
+                        val all = withTimeout(READ_LIMIT_MILLIS) { api.messages(conversationId) }
                         _state.update { it.copy(messages = all, failed = false) }
                     } else {
-                        val newer = api.messages(conversationId, after = last)
+                        val newer = withTimeout(READ_LIMIT_MILLIS) { api.messages(conversationId, after = last) }
                         if (newer.isNotEmpty()) _state.update { it.copy(messages = merge(it.messages, newer)) }
                     }
                 } catch (_: IOException) {
+                    _state.update { it.copy(failed = it.messages == null) }
+                } catch (_: TimeoutCancellationException) {
                     _state.update { it.copy(failed = it.messages == null) }
                 }
                 delay(POLL_MILLIS)

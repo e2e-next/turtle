@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -24,6 +25,7 @@ import io.github.e2e_next.pond.R
 import io.github.e2e_next.pond.container
 import io.github.e2e_next.pond.data.Conversation
 import io.github.e2e_next.pond.ui.components.EmptyPictureView
+import kotlin.math.roundToInt
 
 /**
  * The Messages tab in Android Views (res/layout/messages_page.xml), so that turtle meets a View tree
@@ -43,11 +45,12 @@ class MessagesPage(
     private val search: EditText = root.findViewById(R.id.messages_search)
     private val tabAll: View = root.findViewById(R.id.messages_tab_all)
     private val tabUnread: View = root.findViewById(R.id.messages_tab_unread)
+    private val tabToReply: View = root.findViewById(R.id.messages_tab_to_reply)
     private val list: RecyclerView = root.findViewById(R.id.messages_list)
     private val empty: LinearLayout = root.findViewById(R.id.messages_empty)
     private val emptyPicture: EmptyPictureView = root.findViewById(R.id.messages_empty_picture)
     private val emptyTitle: TextView = root.findViewById(R.id.messages_empty_title)
-    private val emptyText: TextView = empty.getChildAt(2) as TextView
+    private val emptyText: TextView = empty.getChildAt(3) as TextView
     private val retry: View = root.findViewById(R.id.messages_retry)
     private val loading: View = root.findViewById(R.id.messages_loading)
     private val adapter = ConversationAdapter()
@@ -80,8 +83,9 @@ class MessagesPage(
                 false
             }
         }
-        setUpTab(tabAll, R.drawable.ic_chat, R.string.messages_tab_all) { onTab(MessagesTab.All) }
-        setUpTab(tabUnread, R.drawable.ic_message, R.string.messages_tab_unread) { onTab(MessagesTab.Unread) }
+        setUpTab(tabAll, R.string.messages_tab_all) { onTab(MessagesTab.All) }
+        setUpTab(tabUnread, R.string.messages_tab_unread) { onTab(MessagesTab.Unread) }
+        setUpTab(tabToReply, R.string.messages_tab_to_reply) { onTab(MessagesTab.ToReply) }
         retry.setOnClickListener { onRetry() }
         list.layoutManager = LinearLayoutManager(context)
         list.adapter = adapter
@@ -98,12 +102,10 @@ class MessagesPage(
             searchShown = state.query
             search.setText(state.query)
         }
-        tabAll.isSelected = state.tab == MessagesTab.All
-        tabUnread.isSelected = state.tab == MessagesTab.Unread
-        // Only Unread has a count: the chats with something new.
-        val badge = tabUnread.findViewById<TextView>(R.id.messages_tab_badge)
-        badge.isVisible = state.unreadChats > 0
-        badge.text = count(state.unreadChats)
+        // Each tab counts its chats; a tab with none has no count.
+        renderTab(tabAll, state.tab == MessagesTab.All, R.drawable.ic_chat, R.drawable.ic_chat_bold, state.count(MessagesTab.All))
+        renderTab(tabUnread, state.tab == MessagesTab.Unread, R.drawable.ic_message, R.drawable.ic_message_bold, state.count(MessagesTab.Unread))
+        renderTab(tabToReply, state.tab == MessagesTab.ToReply, R.drawable.ic_send, R.drawable.ic_send_bold, state.count(MessagesTab.ToReply))
 
         val conversations = state.conversations
         val shown = state.shown
@@ -120,6 +122,7 @@ class MessagesPage(
             state.failed -> showEmpty(R.drawable.ic_wifi_off, R.string.common_error_title, R.string.common_error_network)
             state.query.isNotBlank() -> showEmpty(R.drawable.ic_search, R.string.messages_empty_search_title, R.string.messages_empty_search)
             state.tab == MessagesTab.Unread -> showEmpty(R.drawable.ic_message, R.string.messages_empty_unread_title, R.string.messages_empty_unread)
+            state.tab == MessagesTab.ToReply -> showEmpty(R.drawable.ic_send, R.string.messages_empty_to_reply_title, R.string.messages_empty_to_reply)
             else -> showEmpty(R.drawable.ic_chat, R.string.messages_empty_all_title, R.string.messages_empty_all)
         }
     }
@@ -135,10 +138,18 @@ class MessagesPage(
         emptyText.setText(text)
     }
 
-    private fun setUpTab(tab: View, icon: Int, text: Int, onClick: () -> Unit) {
-        tab.findViewById<ImageView>(R.id.messages_tab_icon).setImageResource(icon)
+    private fun setUpTab(tab: View, text: Int, onClick: () -> Unit) {
         tab.findViewById<TextView>(R.id.messages_tab_text).setText(text)
         tab.setOnClickListener { onClick() }
+    }
+
+    /** A selected tab is the kit's selected pill: Primary, its icon the filled one (the kit's Love-Fill). */
+    private fun renderTab(tab: View, selected: Boolean, icon: Int, selectedIcon: Int, chats: Int) {
+        tab.isSelected = selected
+        tab.findViewById<ImageView>(R.id.messages_tab_icon).setImageResource(if (selected) selectedIcon else icon)
+        val badge = tab.findViewById<TextView>(R.id.messages_tab_badge)
+        badge.isVisible = chats > 0
+        badge.text = count(chats)
     }
 
     private inner class ConversationAdapter : ListAdapter<Conversation, RowHolder>(Diff) {
@@ -156,6 +167,7 @@ class MessagesPage(
         private val time: TextView = view.findViewById(R.id.messages_row_time)
         private val reply: View = view.findViewById(R.id.messages_row_reply)
         private val bubble: TextView = (view as ViewGroup).getChildAt(1) as TextView
+        private val text: View = name.parent as View
 
         init {
             bubble.background = PreviewBubbleDrawable(view.context)
@@ -163,6 +175,7 @@ class MessagesPage(
 
         fun bind(conversation: Conversation) {
             val context = itemView.context
+            val dp = context.resources.displayMetrics.density
             val api = context.container.api
             avatar.setImageDrawable(null)
             SingletonImageLoader.get(context).enqueue(
@@ -172,9 +185,18 @@ class MessagesPage(
             preview.text = conversation.lastMessage.text
             time.text = MessageTimes.list(context, conversation.lastMessage.sentAt)
             val unread = conversation.unread > 0
-            // Kept in its place when there is no count, so the time stays at the foot.
-            badge.visibility = if (unread) View.VISIBLE else View.INVISIBLE
+            // As the kit draws a read chat: no count and no time, its name 9 under the top and right over
+            // its message; an unread one's name 10 under the top, 2 over its message.
+            (badge.parent as View).isVisible = unread
+            badge.isVisible = unread
             badge.text = count(conversation.unread)
+            time.isVisible = unread
+            text.updateLayoutParams<LinearLayout.LayoutParams> {
+                topMargin = ((if (unread) 10 else 9) * dp).roundToInt()
+            }
+            preview.updateLayoutParams<LinearLayout.LayoutParams> {
+                topMargin = ((if (unread) 2 else 0) * dp).roundToInt()
+            }
             bubble.isVisible = unread
             bubble.text = conversation.lastMessage.text
             itemView.setOnClickListener { onOpen(conversation, false) }

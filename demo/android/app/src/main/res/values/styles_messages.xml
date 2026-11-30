@@ -37,10 +37,10 @@
         <item name="android:letterSpacing">0.0214</item>
         <item name="android:textColor">@color/pond_slate_500</item>
     </style>
-    <!-- The name on a chat's Primary header: SemiBold 18/24, white (the kit's Poppins, in Inter). -->
+    <!-- The name on a chat's Primary header: the kit's Heading/H4, Poppins SemiBold 18/24, white. -->
     <style name="TextAppearance.Chat.Name" parent="TextAppearance.Pond">
-        <item name="android:fontFamily">@font/inter_semibold</item>
-        <item name="fontFamily">@font/inter_semibold</item>
+        <item name="android:fontFamily">@font/poppins_semibold</item>
+        <item name="fontFamily">@font/poppins_semibold</item>
         <item name="android:textSize">18sp</item>
         <item name="android:textFontWeight">600</item>
         <item name="lineHeight">24sp</item>
