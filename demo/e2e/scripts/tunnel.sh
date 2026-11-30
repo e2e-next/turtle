@@ -19,10 +19,12 @@ server=${POND_SERVER:-http://127.0.0.1:8787}
 tunnel() { npx --no-install tunnel --base "$base" "$@"; }
 
 if [ "$mode" = stop ]; then
-  tunnel stop
+  # the tunnel serving this admin port
+  lsof -ti "tcp:$admin" -sTCP:LISTEN | xargs kill 2>/dev/null || true
   exit 0
 fi
-if ! tunnel status >/dev/null 2>&1; then
+# tunnel status looks for a pid file in ./.tunnel, not .tunnel/<device>: ask the admin port instead
+if ! curl -sf "$base/__admin__/health" >/dev/null; then
   tunnel serve --admin-port "$admin" --proxy-port "$proxy" --config-dir ".tunnel/$device" --background
 fi
 tunnel ssl add api.pond.test >/dev/null

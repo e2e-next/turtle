@@ -19,5 +19,13 @@ export default defineConfig({
       bundleId: 'io.github.e2e_next.pond',
       locale: 'en',
     },
+    // Device b, for the cases on two devices: the second emulator, through its own tunnel
+    {
+      name: 'android-emu-b',
+      platform: 'android',
+      device: { type: 'emulator', name: /^Pixel 8 API 35 B$/ },
+      bundleId: 'io.github.e2e_next.pond',
+      locale: 'en',
+    },
   ],
 })
