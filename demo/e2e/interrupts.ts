@@ -4,15 +4,25 @@
 import type { Interrupt } from 'turtle-use'
 
 export const interrupts: Interrupt[] = [
-  // {
-  //   name: 'rate-us',
-  //   when: (s) => s.getByTestId('rate_us_dialog'),
-  //   handle: (_, s) => s.getByText('Not now').tap(),
-  // },
-  // Android's permission prompt: enable it when the App asks for a permission as it starts
-  // {
-  //   name: 'permission-prompt',
-  //   when: (s) => s.getByTestId('permission_deny_button'),
-  //   handle: (deny) => deny.tap(),
-  // },
+  // GET /prompts answers rate_us: true (a scenario turns it on): Pond asks on each cold start and
+  // after signing in, and Not now closes it
+  {
+    name: 'rate-us',
+    when: (s) => s.getByTestId('rate_us_dialog'),
+    handle: (_, s) => s.getByTestId('rate_us_later').tap(),
+  },
+  // GET /prompts answers a promo (a scenario sets one): a bottom sheet over the tabs, which BACK
+  // closes
+  {
+    name: 'promo',
+    when: (s) => s.getByTestId('promo_sheet'),
+    handle: (_, s) => s.pressButton('BACK'),
+  },
+  // Android 13 and up: Pond asks for the notification permission on the first arrival at the tabs
+  // after signing in; a cold start from a signed-in snapshot does not ask
+  {
+    name: 'notifications-permission',
+    when: (s) => s.getByText('Allow Pond to send you notifications?'),
+    handle: (_, s) => s.getByTestId('permission_deny_button').tap(),
+  },
 ]
