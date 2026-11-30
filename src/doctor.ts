@@ -1,9 +1,9 @@
 // turtle doctor (spec, CLI): whether turtle can work here, check by check. Each is ok; degraded,
 // which works with a cost or a gap; or blocked, which does not work; and says what to do about it.
 // doctor changes nothing: it stops no process and touches no setting or certificate. A device that
-// is off is a check that says so, and the checks that need no device go on. turtle run makes two of
-// them before it starts: whether another tool holds UiAutomation on the device, and whether the
-// device's language is the one the cases are written in.
+// is off is a check that says so, and the checks that need no device go on. turtle run makes three
+// of them before it starts: whether another tool holds UiAutomation on the device, whether its
+// screen is on and unlocked, and whether the device's language is the one the cases are written in.
 import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
@@ -12,12 +12,16 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   type Adb,
+  assertScreenReady,
   adb as realAdb,
   checkLocale,
   languageOf,
   networkProxy,
   onlineSerials,
+  screenOf,
+  screenProblem,
   serialOf,
+  WAKE_UNLOCK,
 } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
@@ -355,6 +359,20 @@ async function animations(adb: Adb, serial: string, cwd: string): Promise<Found>
   )
 }
 
+/** The device's screen is on and unlocked: off or locked, no App comes to the foreground, and
+ *  session open and run fail. One turtle cannot read stops nothing */
+async function screen(adb: Adb, serial: string): Promise<Found> {
+  const found = await screenOf(adb, serial)
+  if (found === undefined) {
+    return degraded(
+      `${serial}: turtle could not read whether its screen is on and unlocked`,
+      `make sure it is: off or locked, session open and run fail as the App does not come to the foreground`,
+    )
+  }
+  const problem = screenProblem(serial, found)
+  return problem === undefined ? ok(`${serial}: on and unlocked`) : blocked(problem, WAKE_UNLOCK)
+}
+
 /** The device's proxy is tunnel's: the emulator's way to this machine, or this machine on the
  *  network, and tunnel's proxy port */
 async function proxy(adb: Adb, serial: string, { proxy: tunnel }: Health): Promise<Found> {
@@ -487,6 +505,7 @@ export async function doctor(
         )
       }
       checks.push(await check('animations', () => animations(adb, online, cwd)))
+      checks.push(await check('screen', () => screen(adb, online)))
     }
   }
   checks.push(
@@ -554,10 +573,12 @@ export async function doctor(
 }
 
 /** Before turtle run starts anything: a device of the run's projects that is not online, that
- *  another tool holds UiAutomation on, or whose language is not the one the project's cases are
- *  written in, is DEVICE_NOT_READY, which says so. The run would fail on each later, with an error
- *  that names none of them: for no device, once Mobilewright's wait for one is over; for the other
- *  tool, after the App's cold start; for the language, at the first text a case asserts. These are
+ *  another tool holds UiAutomation on, whose screen is off or locked, or whose language is not the
+ *  one the project's cases are written in, is DEVICE_NOT_READY, which says so. The run would fail
+ *  on each later, with an error that names none of them: for no device, once Mobilewright's wait
+ *  for one is over; for the other tool, after the App's cold start; for the language, at the first
+ *  text a case asserts. The screen each case's launch names, and the run stops before the first
+ *  case all the same. These are
  *  the checks: what else is wrong with a device, the run says as it does. They are the checks of
  *  the devices the run takes, `workers` of each project's, the first ones listed, as Mobilewright's
  *  pool gives them: a device beside them that is not ready stops nothing (stage 2). Fewer online
@@ -637,6 +658,7 @@ export async function assertDevicesReady(
           },
         )
       }
+      await assertScreenReady(adb, serial)
       const { locale } = config.metadata.turtle.projects[each.name] ?? {}
       if (locale === undefined) continue
       // Here as well: adb that fails leaves the run to say so. A language turtle cannot read,

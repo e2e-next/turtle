@@ -677,22 +677,28 @@ export function wrapApp(
             'app.launch() takes { snapshot } or { resume: true }, not both: a snapshot is put back with the App stopped',
           )
         }
+        // Read once, for the snapshot and the wait in front
+        const serial =
+          info(device).platform === 'android' ? await android.serialOf(adb, device.id) : undefined
+        // A screen off or locked says so now, before the data is put back, not 30 s after the
+        // launch as an App that did not come to the front
+        if (serial !== undefined) await android.assertScreenReady(adb, serial)
         if (opts.snapshot !== undefined) {
-          const serial = await serialFor('app.launch({ snapshot })')
-          const warning = await android.restoreSnapshot(adb, serial, bundleId, files(opts.snapshot))
+          const at = serial ?? (await serialFor('app.launch({ snapshot })'))
+          const warning = await android.restoreSnapshot(adb, at, bundleId, files(opts.snapshot))
           // Playwright shows what a test writes to stderr with the test
           if (warning !== undefined) console.warn(warning)
         }
         // Resumed, the App is left running: the launch brings its task back to the front, as a tap
         // of its icon does (iter-3)
         if (opts.resume !== true) await terminate()
-        if (info(device).platform !== 'android') {
+        if (serial === undefined) {
           return device.launchApp(bundleId, { activity: launchActivity })
         }
         // Mobilewright's own wait ends at the first foreground mobilecli cannot read, and goes on
         // as if the App were in front
         await device.launchApp(bundleId, { activity: launchActivity, noWaitAfter: true })
-        await android.waitInFront(adb, await android.serialOf(adb, device.id), bundleId)
+        await android.waitInFront(adb, serial, bundleId)
       }),
     terminate: () => logged('terminate', [], terminate),
     deeplink: (url) => logged('deeplink', [url], () => device.openUrl(url)),

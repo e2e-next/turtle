@@ -27,7 +27,7 @@ import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { type RunInfo, run } from '../src/run.ts'
 import { createSession } from '../src/session/state.ts'
-import { avdName, devices, dumpsys } from './support/fake-adb.ts'
+import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 
 setLogSink(() => {})
@@ -106,6 +106,7 @@ const HEALTHY: Record<string, string | Buffer | Error> = {
   [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
   [`-s ${SERIAL} shell dumpsys notification`]: CA_NOTIFIED,
   [`-s ${SERIAL} shell pm list packages com.example.app`]: 'package:com.example.app\n',
+  [`-s ${SERIAL} shell ${SCREEN_READ}`]: screenState(),
   // The image's language: no person picked one, so persist.sys.locale is empty
   [`-s ${SERIAL} shell getprop ro.product.locale`]: 'en-US\n',
 }
@@ -275,6 +276,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['device', 'ok'],
     ['app', 'ok'],
     ['animations', 'ok'],
+    ['screen', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
     ['uiautomation', 'ok'],
@@ -577,6 +579,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
       'device',
       'app',
       'animations',
+      'screen',
       'mobilecli',
       'server',
       'uiautomation',
@@ -768,6 +771,47 @@ test('turtle doctor on the command line: the table, the verdict, and the code of
   assert.equal(out, '')
   assert.match(err, /^blocked +config +no turtle\.config\.ts/)
   assert.match(err, /\nblocked: config\nCONFIG_INVALID: /)
+})
+
+test('a screen off or locked is blocked, DEVICE_NOT_READY, which says which and that a person wakes and unlocks it; one turtle cannot read is degraded', async () => {
+  const SCREEN = `-s ${SERIAL} shell ${SCREEN_READ}`
+  for (const [said, what] of [
+    [screenState('Dozing', true), 'off and locked'],
+    [screenState('Asleep'), 'off'],
+    [screenState('Awake', true), 'locked'],
+  ] as const) {
+    const examined = await examine(deps(project(), { adb: adbOf({ [SCREEN]: said }) }))
+    assert.equal(examined.error?.code, 'DEVICE_NOT_READY')
+    assert.equal(row(examined, 'screen').status, 'blocked')
+    assert.match(row(examined, 'screen').detail, new RegExp(`^${SERIAL}'s screen is ${what} \\(`))
+    assert.match(row(examined, 'screen').fix ?? '', /turtle neither wakes nor unlocks a device/)
+  }
+
+  const unread = await examine(deps(project(), { adb: adbOf({ [SCREEN]: '' }) }))
+  assert.equal(row(unread, 'screen').status, 'degraded')
+  assert.match(row(unread, 'screen').detail, /could not read whether its screen is on and unlocked/)
+})
+
+test("turtle run checks the screen of the project's device before it starts anything: off or locked is DEVICE_NOT_READY, which says so", async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const cwd = project(false)
+  const off = adbOf({ [`-s ${SERIAL} shell ${SCREEN_READ}`]: screenState('Dozing', true) })
+
+  await assert.rejects(
+    run({ all: true }, { launch, json: false, cwd, adb: off, driver: driverOf() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.match(error.message, /^emulator-5554's screen is off and locked/)
+      assert.match(error.hint ?? '', /power button and unlock it/)
+      return true
+    },
+  )
+  assert.deepEqual(launched, [])
 })
 
 test("turtle run checks the project's device before it starts anything: another tool on UiAutomation is DEVICE_NOT_READY, which names it", async () => {

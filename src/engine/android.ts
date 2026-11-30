@@ -132,6 +132,58 @@ export async function waitInFront(
   )
 }
 
+/** Whether the device's screen is on, by the power manager's wakefulness, and whether its lock
+ *  screen shows, by the activity manager's keyguard: `Awake` and false on a device in use. A
+ *  screen off is Asleep, Dozing as an always-on display is, or Dreaming as a screensaver is. Seen
+ *  on Android 17 (API 37), a phone in use and one off and locked */
+export interface Screen {
+  wakefulness: string
+  locked: boolean
+}
+
+/** The first line has its name, the next its number, which is not read */
+const WAKEFULNESS = /mWakefulness=(\w+)/
+/** API 37 writes isKeyguardShowing=, mKeyguardShowing= and KeyguardShowing=, the same each: the
+ *  first is read */
+const KEYGUARD = /KeyguardShowing=(true|false)/
+
+/** The screen as the device says it. Undefined when it cannot be read, which stops nothing */
+export async function screenOf(adb: Adb, serial: string): Promise<Screen | undefined> {
+  // One call: the dumps are tens of kB, the lines tens of bytes. true, as grep finding none fails
+  const read =
+    'dumpsys power | grep mWakefulness=; dumpsys activity activities | grep KeyguardShowing=; true'
+  const said = String(await adb(['-s', serial, 'shell', read]).catch(() => ''))
+  const wakefulness = WAKEFULNESS.exec(said)?.[1]
+  const keyguard = KEYGUARD.exec(said)?.[1]
+  if (wakefulness === undefined || keyguard === undefined) return undefined
+  return { wakefulness, locked: keyguard === 'true' }
+}
+
+/** What to do about a screen off or locked: a person does it */
+export const WAKE_UNLOCK =
+  'press its power button and unlock it: turtle neither wakes nor unlocks a device. Developer ' +
+  'options > Stay awake keeps the screen on while the device charges'
+
+/** What is wrong with the screen, for a message: undefined when it is on and unlocked */
+export function screenProblem(serial: string, { wakefulness, locked }: Screen): string | undefined {
+  const off = wakefulness !== 'Awake'
+  if (!off && !locked) return undefined
+  const what = off && locked ? 'off and locked' : off ? 'off' : 'locked'
+  return `${serial}'s screen is ${what} (wakefulness ${wakefulness}, lock screen ${locked ? 'showing' : 'not showing'}): no App comes to the foreground`
+}
+
+/** A screen off or locked is DEVICE_NOT_READY, which says so: the App launched would not come to
+ *  the foreground, and the wait for it would end 30 s later naming no cause */
+export async function assertScreenReady(adb: Adb, serial: string): Promise<void> {
+  const screen = await screenOf(adb, serial)
+  const problem = screen && screenProblem(serial, screen)
+  if (problem === undefined) return
+  throw new TurtleError('DEVICE_NOT_READY', problem, {
+    hint: `On ${serial}, ${WAKE_UNLOCK}`,
+    data: { serial, ...screen },
+  })
+}
+
 /** The device's language, a BCP 47 tag: the one a person picked, which the system keeps in
  *  persist.sys.locale, else the image's own, which is the language till someone picks one */
 export async function deviceLocale(adb: Adb, serial: string): Promise<string> {

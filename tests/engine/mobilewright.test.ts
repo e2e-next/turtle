@@ -23,7 +23,16 @@ import {
 } from '../../src/engine/mobilewright.ts'
 import type { Locator, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { avdName, devices, dumpsys, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
+import {
+  avdName,
+  devices,
+  dumpsys,
+  fakeAdb,
+  SCREEN_READ,
+  screenState,
+  tarBytes,
+  topResumed,
+} from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
 
 const LIKE = node({
@@ -926,6 +935,8 @@ const PKG = 'com.example.app'
 /** The read of the activity in front, which the wait for the App launched makes on Android */
 const FRONT =
   '-s emulator-5554 shell dumpsys activity activities | grep -e topResumedActivity= -e mResumedActivity:'
+/** The read of the screen, which a launch on Android makes first */
+const SCREEN = `-s emulator-5554 shell ${SCREEN_READ}`
 
 /** The App on a fake device of the platform, with a fake adb whose calls land in the driver's
  *  calls, so that their order with the driver's shows. The App is in front, once launched. The
@@ -937,6 +948,7 @@ async function appOn(platform: 'android' | 'ios', answers: Record<string, string
   const fake = fakeAdb({
     devices: devices('emulator-5554 device'),
     [FRONT]: topResumed(`${PKG}/.Login`),
+    [SCREEN]: screenState(),
     ...answers,
   })
   const adb: Adb = (args) => {
@@ -954,9 +966,10 @@ test("app.launch() stops the App first, then starts it with its launch activity;
   await app.launch()
 
   assert.deepEqual(driver.calls, [
+    ['adb', 'devices'],
+    ['adb', SCREEN],
     ['terminateApp', PKG],
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
-    ['adb', 'devices'],
     ['adb', FRONT],
   ])
 })
@@ -971,13 +984,43 @@ test('app.launch({ resume: true }) does not stop the App: it brings it back to t
   )
 
   assert.deepEqual(driver.calls, [
-    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['adb', 'devices'],
+    ['adb', SCREEN],
+    ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['adb', FRONT],
   ])
   assert.ok(both instanceof TurtleError)
   assert.equal(both.code, 'USAGE')
   assert.match(both.message, /not both: a snapshot is put back with the App stopped$/)
+})
+
+test('app.launch() on a screen off or locked is DEVICE_NOT_READY, which says so, at once: it puts back no snapshot, and stops and starts nothing; one it cannot read stops nothing', async () => {
+  for (const [said, what] of [
+    [screenState('Dozing', true), 'off and locked'],
+    [screenState('Asleep'), 'off'],
+    [screenState('Awake', true), 'locked'],
+  ] as const) {
+    const { driver, app, snapshots } = await appOn('android', { [SCREEN]: said })
+    writeFileSync(join(snapshots, 'logged-in.tar'), tarBytes())
+
+    const error = await app.launch({ snapshot: 'logged-in' }).then(
+      () => assert.fail('it launched'),
+      (error: unknown) => error,
+    )
+
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.match(error.message, new RegExp(`^emulator-5554's screen is ${what} \\(`))
+    assert.match(error.hint ?? '', /power button and unlock it: turtle neither wakes nor unlocks/)
+    assert.deepEqual(driver.calls, [
+      ['adb', 'devices'],
+      ['adb', SCREEN],
+    ])
+  }
+
+  const { driver, app } = await appOn('android', { [SCREEN]: '' })
+  await app.launch()
+  assert.deepEqual(driver.calls.at(-1), ['adb', FRONT])
 })
 
 test('on iOS, app.launch() leaves the wait for the App in front to Mobilewright, and reads nothing through adb', async () => {
@@ -1031,6 +1074,7 @@ test('app.launch({ snapshot }) puts the snapshot in place of the App data on the
 
   assert.deepEqual(driver.calls, [
     ['adb', 'devices'],
+    ['adb', SCREEN],
     ['adb', `-s emulator-5554 push ${tar} /data/local/tmp/turtle-snapshot.tar`],
     ['adb', `-s emulator-5554 shell am force-stop ${PKG}`],
     [
@@ -1044,7 +1088,6 @@ test('app.launch({ snapshot }) puts the snapshot in place of the App data on the
     ['adb', '-s emulator-5554 shell rm /data/local/tmp/turtle-snapshot.tar'],
     ['terminateApp', PKG],
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
-    ['adb', 'devices'],
     ['adb', FRONT],
   ])
 })
@@ -1065,8 +1108,8 @@ test('app.launch({ snapshot }) of another version of the App says so, and starts
   assert.equal(warn.mock.callCount(), 1)
   assert.match(String(warn.mock.calls[0]?.arguments[0]), /2\.10\.0 \(1000\).*2\.11\.0 \(1130\)/)
   assert.deepEqual(driver.calls.slice(-3), [
+    ['terminateApp', PKG],
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
-    ['adb', 'devices'],
     ['adb', FRONT],
   ])
 })
@@ -1167,6 +1210,7 @@ test('connect() reaches the device by its mobilecli id and type, and hands on th
     devices: devices('emulator-5554 device'),
     '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
     [FRONT]: topResumed(`${PKG}/.Login`),
+    [SCREEN]: screenState(),
   })
 
   const { screen, device, hook, app, disconnect } = await connect(
@@ -1189,8 +1233,8 @@ test('connect() reaches the device by its mobilecli id and type, and hands on th
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['disconnect'],
   ])
-  // The App's wait, through the adb given: an emulator, which adb knows by its serial
-  assert.deepEqual(calls, ['devices', '-s emulator-5554 emu avd name', FRONT])
+  // The screen and the App's wait, through the adb given: an emulator, which adb knows by its serial
+  assert.deepEqual(calls, ['devices', '-s emulator-5554 emu avd name', SCREEN, FRONT])
 })
 
 test('listDevices() is what the driver lists for the platform', async () => {
