@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -17,6 +20,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,7 +76,16 @@ fun PondBottomSheet(
             .then(if (exposeTestTags) Modifier.screenRoot() else Modifier)
             .testTag(testTag),
     ) {
-        Column(Modifier.padding(start = PondSpacing.xl, end = PondSpacing.xl, top = contentTop, bottom = contentBottom)) {
+        // However much it holds, the sheet stops 24 under the status bar, as the kit's Comments - Full does.
+        val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val maxHeight = LocalWindowInfo.current.containerSize.height.let { with(LocalDensity.current) { it.toDp() } } -
+            statusBar - 24.dp - SHEET_HANDLE - 8.dp -
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Column(
+            Modifier
+                .heightIn(max = maxHeight)
+                .padding(start = PondSpacing.xl, end = PondSpacing.xl, top = contentTop, bottom = contentBottom),
+        ) {
             if (title != null) {
                 Text(
                     title,
@@ -84,3 +98,6 @@ fun PondBottomSheet(
         }
     }
 }
+
+/** From the sheet's top edge to the bottom of its handle: 16, and the handle's 5. */
+private val SHEET_HANDLE = 21.dp

@@ -1,30 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconly 2 "ArrowUpSquare" (Light), from react-iconly 2.2.10: demo/design/SOURCES.md. -->
+<!-- Iconly 2 "ArrowUpSquare" (Light), from react-iconly 2.2.10: demo/design/SOURCES.md. Its drawing is
+     turned half round about the icon's middle, as the source's translate(22 22) rotate(180) has it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24"
     android:tint="?attr/colorControlNormal">
-    <group android:translateX="22.75" android:translateY="22.75">
-        <path android:pathData="M4.916,18.5h8.669c3.02,0,4.915-2.139,4.915-5.166V5.166C18.5,2.139,16.615,0,13.585,0H4.916C1.886,0,0,2.139,0,5.166v8.168C0,16.361,1.886,18.5,4.916,18.5Z"
-            android:strokeColor="@android:color/white"
-            android:strokeWidth="1.5"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round" />
-    </group>
-    <group android:translateX="31.5" android:translateY="27.914">
-        <path android:pathData="M.5,8.172V0"
-            android:strokeColor="@android:color/white"
-            android:strokeWidth="1.5"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round" />
-    </group>
-    <group android:translateX="28.252" android:translateY="32.322">
-        <path android:pathData="M7.5,0,3.748,3.764,0,0"
-            android:strokeColor="@android:color/white"
-            android:strokeWidth="1.5"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round" />
+    <group android:translateX="22" android:translateY="22" android:rotation="180">
+        <group android:translateX="0.75" android:translateY="0.75">
+            <path android:pathData="M4.916,18.5h8.669c3.02,0,4.915-2.139,4.915-5.166V5.166C18.5,2.139,16.615,0,13.585,0H4.916C1.886,0,0,2.139,0,5.166v8.168C0,16.361,1.886,18.5,4.916,18.5Z"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <group android:translateX="9.5" android:translateY="5.914">
+            <path android:pathData="M.5,8.172V0"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
+        <group android:translateX="6.252" android:translateY="10.322">
+            <path android:pathData="M7.5,0,3.748,3.764,0,0"
+                android:strokeColor="@android:color/white"
+                android:strokeWidth="1.5"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round" />
+        </group>
     </group>
 </vector>

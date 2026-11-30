@@ -15,8 +15,10 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import io.github.e2e_next.pond.appContainer
 import io.github.e2e_next.pond.ui.components.screenRoot
+import io.github.e2e_next.pond.ui.feed.ItemStubScreen
 import io.github.e2e_next.pond.ui.login.LoginScreen
 import io.github.e2e_next.pond.ui.main.MainScreen
 import io.github.e2e_next.pond.ui.onboarding.OnboardingScreen
@@ -31,6 +33,7 @@ import kotlinx.serialization.Serializable
 @Serializable object OnboardingRoute
 @Serializable object LoginRoute
 @Serializable object MainRoute
+@Serializable data class ItemRoute(val id: String)
 
 /** How long the splash stays at least, once a launch: long enough to be seen, short enough not to wait on. */
 private const val SPLASH_MILLIS = 800L
@@ -67,6 +70,7 @@ fun PondNavHost() {
                 )
             }
             composable<MainRoute> { MainScreen(nav) }
+            composable<ItemRoute> { ItemStubScreen(it.toRoute<ItemRoute>().id, onBack = { nav.popBackStack() }) }
         }
     }
 }

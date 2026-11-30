@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawn for Pond after the kit's "Icon / Share-Outline", which none of its icon sets has: a hollow
+     arrow curving up and to the right, 17 by 13 in a 20 frame, its outline 1.5 with round joins. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20"
+    android:tint="?attr/colorControlNormal">
+    <path android:pathData="M11.9,3.75L18,9.1L11.9,14.45V11.4C7.6,11.2 4.7,12.6 2.75,15.25C3.3,9.9 6.5,6.9 11.9,6.65Z"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

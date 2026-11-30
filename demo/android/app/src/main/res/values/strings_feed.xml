@@ -3,5 +3,63 @@
     <string name="feed_title">Feed</string>
     <string name="feed_new_post">New post</string>
     <string name="feed_messages">Messages</string>
-    <string name="feed_placeholder">Posts from the people you follow, and the newest from everyone, will be here.</string>
+
+    <!-- Following / Latest -->
+    <string name="feed_tab_following">Following</string>
+    <string name="feed_tab_latest">Latest</string>
+
+    <!-- The Live Memories row -->
+    <string name="feed_memories">People you follow</string>
+
+    <!-- A post -->
+    <string name="feed_post_more">More</string>
+    <string name="feed_post_like">Like</string>
+    <string name="feed_post_comments">Comments</string>
+    <string name="feed_post_share">Share</string>
+    <string name="feed_post_photo">Photo %1$d of %2$d</string>
+    <string name="feed_caption_more">more</string>
+    <string name="feed_caption_ellipsis">...</string>
+    <string name="feed_tag">#%1$s</string>
+    <string name="feed_price">¥%1$d.%2$02d</string>
+    <string name="feed_post_menu_item">View the item</string>
+
+    <string name="feed_time_now">Just now</string>
+    <plurals name="feed_time_minutes">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="feed_time_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="feed_time_days">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+
+    <!-- The list's own states -->
+    <string name="feed_empty_title">Nothing here yet</string>
+    <string name="feed_empty_following">Follow people who share your hobbies, and their posts will show up here.</string>
+    <string name="feed_empty_latest">No one has posted yet. Check back soon.</string>
+    <string name="feed_more_failed">Couldn\'t load more posts.</string>
+
+    <!-- Comments -->
+    <string name="comments_title">Comments</string>
+    <string name="comments_placeholder">Add a comment</string>
+    <string name="comments_send">Send</string>
+    <string name="comments_emoji">Add 😍</string>
+    <string name="comments_reply">Reply</string>
+    <string name="comments_empty">No comments yet. Be the first to say something.</string>
+    <string name="comments_incomplete">Write something first.</string>
+    <string name="comments_send_failed">Couldn\'t send your comment. Try again.</string>
+
+    <!-- Share -->
+    <string name="share_title">Share</string>
+    <string name="share_search">Search</string>
+    <string name="share_submit">Share</string>
+    <string name="share_none_found">No one by that name.</string>
+    <string name="share_no_one">Start a chat with someone, and you can share posts with them here.</string>
+    <string name="share_incomplete">Choose who to share it with.</string>
+    <string name="share_failed">Couldn\'t share the post. Try again.</string>
+    <string name="share_message">Look at this post by %1$s: “%2$s”</string>
 </resources>
