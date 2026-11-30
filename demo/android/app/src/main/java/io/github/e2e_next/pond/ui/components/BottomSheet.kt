@@ -1,8 +1,7 @@
 package io.github.e2e_next.pond.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,13 +21,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -84,13 +83,16 @@ fun PondBottomSheet(
         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         // Room above the card for its upward shadow, which the sheet's frame would clip; a tap there
-        // is a tap on the scrim.
+        // is a tap on the scrim. A gesture, not clickable(): the scrim ("Close sheet") is already the
+        // control that closes the sheet, so this strip adds no unnamed clickable to the tree.
         Spacer(
             Modifier
                 .fillMaxWidth()
                 .height(SHADOW_ROOM)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismissRequest() }
+                    }
                 },
         )
         // However much it holds, the card stops 24 under the status bar, as the kit's Comments - Full does.
