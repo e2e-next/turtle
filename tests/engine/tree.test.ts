@@ -1,121 +1,251 @@
-// The tree as text, on synthetic trees shaped as mobilecli reports them: a screen of Views, whose
-// nodes have ids, and one of Compose, whose nodes have text and no ids.
+// The tree as text, on screens of Pond, turtle's demo App (demo/), as mobilecli reported them (see
+// tests/fixtures/trees/SOURCES.md): Messages, a screen of Views whose nodes have ids, and Market's
+// filter sheet, one of Compose whose nodes have text and no ids.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { wrap } from '../../src/engine/mobilewright.ts'
 import {
   coveringAt,
+  lineOf,
   type Outline,
   outline,
   popupAlone,
   rebuild,
+  shortId,
   type Suggestion,
   toText,
 } from '../../src/engine/tree.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
-import { fakeDevice, node } from '../support/fake-driver.ts'
+import { fakeDevice } from '../support/fake-driver.ts'
 
 const fixture = (name: string): ViewNode[] =>
   JSON.parse(readFileSync(new URL(`../fixtures/trees/${name}.json`, import.meta.url), 'utf8'))
 
-const VIEWS = fixture('views')
-const COMPOSE = fixture('compose')
-/** Only tab_b has a badge */
-const TAB_BAR = fixture('tab-bar')
-/** Rows of one type, each with an id, and no id inside them in common */
-const INFO_ROWS = fixture('info-rows')
-/** Text fields with a hint: one with an id, one empty, one filled in */
-const FIELDS = fixture('fields')
+/** Messages: the status bar, rows that share their ids, the tabs above the list */
+const VIEWS = fixture('conversations')
+/** Market's filter sheet: no id below the content */
+const COMPOSE = fixture('market-filter')
+/** Me: of the bottom tabs, only tab_cart has a badge */
+const TAB_BAR = fixture('tabs')
+/** Settings: rows of one type, each with an id, and no id inside them in common */
+const INFO_ROWS = fixture('settings-rows')
+/** Checkout's address: text fields with a hint, one with an id, one empty, one filled in */
+const FIELDS = fixture('checkout-form')
+
+/** The first node, in preorder, that `match` picks */
+function find(tree: ViewNode[], match: (node: ViewNode) => boolean): ViewNode | undefined {
+  for (const node of tree) {
+    const found = match(node) ? node : find(node.children, match)
+    if (found) return found
+  }
+  return undefined
+}
+
+/** The node with the id, as getByTestId takes it */
+function byId(tree: ViewNode[], id: string): ViewNode {
+  const found = find(tree, (node) => shortId(node) === id)
+  assert.ok(found, id)
+  return found
+}
+
+/** The App's window: the root after the status bar's */
+const app = (tree: ViewNode[]): ViewNode => {
+  const root = tree.at(-1)
+  assert.ok(root)
+  return root
+}
 
 test('toText is a line a node, numbered in preorder and indented by depth, system UI included', () => {
   assert.equal(
     toText(VIEWS),
     [
-      '#n1 framelayout id=status_bar_container (0,0,1080,74)',
-      '  #n2 textview "9:41" label="9:41 AM" id=clock (42,45,104,29)',
-      '  #n3 imageview label="Android System notification" (167,1,58,73)',
-      '#n4 linearlayout id=action_bar_root (0,0,1080,2400)',
-      '  #n5 framelayout id=content (0,74,1080,2326)',
-      '    #n6 relativelayout id=top_bar (0,74,1080,126)',
-      '      #n7 textview "Tab two" id=heading_text (42,97,338,79)',
-      '      #n8 imageview label="Learn more" id=title_help clickable (380,74,126,126)',
-      '    #n9 recyclerview id=item_list (0,200,1080,600)',
-      '      #n10 linearlayout id=row clickable (0,200,1080,300)',
-      '        #n11 textview "Ada" id=name (42,240,400,60)',
-      '        #n12 button "Message" id=message clickable (780,230,258,120)',
-      '      #n13 linearlayout id=row clickable (0,500,1080,300)',
-      '        #n14 textview "Grace" id=name (42,540,400,60)',
-      '        #n15 button "Message" id=message clickable (780,530,258,120)',
-      '    #n16 textview "Banner text" (42,840,996,60)',
-      '    #n17 imagebutton clickable (42,1000,157,157)',
-      '    #n18 button "Button A" id=button_a clickable (240,1000,300,157)',
-      '    #n19 button "Undo" id=undo disabled clickable (580,1000,300,157)',
-      '    #n20 linearlayout id=empty_view hidden (0,1300,1080,400)',
-      '    #n21 framelayout id=tab_bar (0,2190,1080,147)',
-      '      #n22 viewgroup clickable (0,2191,1080,146)',
-      '        #n23 viewgroup id=tab_one clickable (0,2200,360,128)',
-      '          #n24 imageview id=tab_icon (148,2221,63,63)',
-      '          #n25 textview "1" id=tab_badge (188,2209,50,51)',
-      '          #n26 textview "Tab One" id=tab_text (110,2295,139,33)',
-      '        #n27 viewgroup id=tab_two clickable (360,2200,360,128)',
-      '          #n28 imageview id=tab_icon selected (508,2221,63,63)',
-      '          #n29 textview "7" id=tab_badge (548,2209,50,51)',
-      '          #n30 textview "Tab Two" id=tab_text (481,2295,117,33)',
-      '        #n31 viewgroup id=tab_three clickable (720,2200,360,128)',
-      '          #n32 imageview id=tab_icon (868,2221,63,63)',
-      '          #n33 textview "3" id=tab_badge (908,2209,50,51)',
-      '          #n34 textview "Tab Three" id=tab_text (863,2295,74,33)',
+      '#n1 framelayout id=status_bar_launch_animation_container (0,0,1080,132)',
+      '#n2 framelayout id=container (0,0,1080,132)',
+      '#n3 framelayout id=status_bar_container (0,0,1080,132)',
+      '  #n4 framelayout id=status_bar (0,0,1080,132)',
+      '    #n5 linearlayout id=status_bar_contents (0,0,1027,132)',
+      '      #n6 framelayout id=status_bar_start_side_container (42,1,426,131)',
+      '        #n7 framelayout id=status_bar_start_side_content (42,1,183,131)',
+      '          #n8 linearlayout id=status_bar_start_side_except_heads_up (42,1,183,131)',
+      '            #n9 textview "10:23" label="10:23 PM" id=clock (42,45,125,43)',
+      '            #n10 framelayout id=notification_icon_area (167,1,58,131)',
+      '              #n11 viewgroup id=notificationIcons (167,1,58,131)',
+      '                #n12 imageview label="Android System notification: Certificate authority installed" (167,1,58,131)',
+      '      #n13 view id=cutout_space_view (468,1,122,131)',
+      '      #n14 framelayout id=status_bar_end_side_container (590,1,426,131)',
+      '        #n15 linearlayout id=status_bar_end_side_content (876,1,140,131)',
+      '          #n16 linearlayout id=system_icons (876,37,140,58)',
+      '            #n17 linearlayout id=statusIcons (884,37,101,58)',
+      '              #n18 framelayout id=wifi_combo (884,37,46,58)',
+      '                #n19 linearlayout id=wifi_group (891,37,39,58)',
+      '                  #n20 framelayout id=wifi_combo (891,46,39,39)',
+      '                    #n21 imageview label="Wifi signal full." id=wifi_signal (891,46,39,39)',
+      '              #n22 framelayout label="Phone signal full." id=mobile_combo (930,37,39,58)',
+      '                #n23 linearlayout id=mobile_group (930,37,39,58)',
+      '                  #n24 imageview id=mobile_signal (930,46,39,39)',
+      '            #n25 linearlayout label="Battery 100 percent." id=battery (985,49,20,34)',
+      '#n26 linearlayout id=action_bar_root (0,0,1080,2400)',
+      '  #n27 framelayout id=content (0,0,1080,2400)',
+      '    #n28 linearlayout id=messages_page (0,0,1080,2177)',
+      '      #n29 framelayout id=messages_top_bar (0,132,1080,168)',
+      '        #n30 imagebutton label="Help" clickable (42,163,105,105)',
+      '        #n31 textview "Messages" id=messages_title (422,181,235,69)',
+      '        #n32 imagebutton label="New message" id=messages_new disabled clickable (933,163,105,105)',
+      '      #n33 edittext placeholder="Search" id=messages_search clickable (210,342,597,126)',
+      '      #n34 imagebutton clickable (891,342,126,126)',
+      '      #n35 horizontalscrollview id=messages_tabs (0,531,1080,95)',
+      '        #n36 linearlayout id=messages_tab_all clickable selected (63,531,245,95)',
+      '          #n37 imageview id=messages_tab_icon selected (95,552,53,53)',
+      '          #n38 textview "All" id=messages_tab_text selected (164,553,43,50)',
+      '          #n39 textview "7" id=messages_tab_badge selected (223,552,53,53)',
+      '        #n40 linearlayout id=messages_tab_unread clickable (319,531,323,95)',
+      '          #n41 imageview id=messages_tab_icon (351,552,53,53)',
+      '          #n42 textview "Unread" id=messages_tab_text (420,553,121,50)',
+      '          #n43 textview "3" id=messages_tab_badge (557,552,53,53)',
+      '        #n44 linearlayout id=messages_tab_to_reply clickable (653,531,335,95)',
+      '          #n45 imageview id=messages_tab_icon (685,552,53,53)',
+      '          #n46 textview "To reply" id=messages_tab_text (754,553,133,50)',
+      '          #n47 textview "4" id=messages_tab_badge (903,552,53,53)',
+      '      #n48 linearlayout id=messages_empty (0,626,1080,1551)',
+      '        #n49 view id=messages_empty_picture (291,802,498,417)',
+      '        #n50 textview "No chats yet" id=messages_empty_title (359,1345,361,85)',
+      '        #n51 textview "When you write to a maker or a buyer, your chats show up here." (149,1472,782,104)',
+      '      #n52 recyclerview id=messages_list (0,626,1080,1551)',
+      '        #n53 framelayout id=messages_row clickable (63,658,954,163)',
+      '          #n54 imageview id=messages_row_avatar (95,687,105,105)',
+      '          #n55 textview "Zhao Yifan" id=messages_row_name (232,684,198,55)',
+      '          #n56 textview "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?" id=messages_row_preview (232,744,483,47)',
+      '          #n57 textview "1" id=messages_row_badge (837,684,53,53)',
+      '          #n58 textview "Yesterday" id=messages_row_time (736,748,154,47)',
+      '          #n59 imagebutton label="Reply" id=messages_row_reply clickable (901,687,105,105)',
+      '          #n60 textview "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?" (63,758,168,63)',
+      '        #n61 framelayout id=messages_row clickable (63,853,954,163)',
+      '          #n62 imageview id=messages_row_avatar (95,882,105,105)',
+      '          #n63 textview "Bai Lu" id=messages_row_name (232,879,111,55)',
+      '          #n64 textview "Drop the beans at 196 °C." id=messages_row_preview (232,939,394,47)',
+      '          #n65 textview "3" id=messages_row_badge (837,879,53,53)',
+      '          #n66 textview "Yesterday" id=messages_row_time (736,943,154,47)',
+      '          #n67 imagebutton label="Reply" id=messages_row_reply clickable (901,882,105,105)',
+      '          #n68 textview "Drop the beans at 196 °C." (63,953,168,63)',
+      '        #n69 framelayout id=messages_row clickable (63,1048,954,163)',
+      '          #n70 imageview id=messages_row_avatar (95,1077,105,105)',
+      '          #n71 textview "Chen Yu" id=messages_row_name (232,1072,155,55)',
+      '          #n72 textview "See you Saturday" id=messages_row_preview (232,1127,272,47)',
+      '          #n73 imagebutton label="Reply" id=messages_row_reply clickable (901,1077,105,105)',
+      '        #n74 framelayout id=messages_row clickable (63,1243,954,163)',
+      '          #n75 imageview id=messages_row_avatar (95,1272,105,105)',
+      '          #n76 textview "Song Nuan" id=messages_row_name (232,1269,202,55)',
+      '          #n77 textview "I\'ll cover shipping, but the price stays." id=messages_row_preview (232,1329,584,47)',
+      '          #n78 textview "1" id=messages_row_badge (837,1269,53,53)',
+      '          #n79 textview "Sat" id=messages_row_time (840,1333,50,47)',
+      '          #n80 imagebutton label="Reply" id=messages_row_reply clickable (901,1272,105,105)',
+      '          #n81 textview "I\'ll cover shipping, but the price stays." (63,1343,168,63)',
+      '        #n82 framelayout id=messages_row clickable (63,1438,954,163)',
+      '          #n83 imageview id=messages_row_avatar (95,1467,105,105)',
+      '          #n84 textview "Ajie, who runs a tiny pour-over bar down an old lane in the south of town" id=messages_row_name (232,1462,658,55)',
+      '          #n85 textview "Thanks, Ajie!" id=messages_row_preview (232,1517,200,47)',
+      '          #n86 imagebutton label="Reply" id=messages_row_reply clickable (901,1467,105,105)',
+      '        #n87 framelayout id=messages_row clickable (63,1633,954,163)',
+      '          #n88 imageview id=messages_row_avatar (95,1662,105,105)',
+      '          #n89 textview "Atu" id=messages_row_name (232,1657,64,55)',
+      '          #n90 textview "Wear old clothes. It\'s ashy up there." id=messages_row_preview (232,1712,554,47)',
+      '          #n91 imagebutton label="Reply" id=messages_row_reply clickable (901,1662,105,105)',
+      '        #n92 framelayout id=messages_row clickable (63,1828,954,163)',
+      '          #n93 imageview id=messages_row_avatar (95,1857,105,105)',
+      '          #n94 textview "Xu Nuo" id=messages_row_name (232,1852,136,55)',
+      '          #n95 textview "Yes, 38. Thank you!" id=messages_row_preview (232,1907,304,47)',
+      '          #n96 imagebutton label="Reply" id=messages_row_reply clickable (901,1857,105,105)',
+      '    #n97 view id=tab_discover clickable (21,2177,207,160)',
+      '      #n98 view label="Discover" (21,2177,207,160)',
+      '      #n99 view id=tab_icon (93,2245,63,63)',
+      '    #n100 view id=tab_feed clickable (228,2177,207,160)',
+      '      #n101 view label="Feed" (228,2177,207,160)',
+      '      #n102 view id=tab_icon (300,2245,63,63)',
+      '    #n103 view id=tab_messages selected (435,2177,208,160)',
+      '      #n104 view label="Messages" (435,2177,208,160)',
+      '      #n105 view id=tab_icon (508,2245,63,63)',
+      '    #n106 view id=tab_cart clickable (643,2177,208,160)',
+      '      #n107 view label="Cart" (643,2177,208,160)',
+      '      #n108 view id=tab_icon (716,2245,63,63)',
+      '      #n109 view id=tab_badge (765,2219,27,53)',
+      '        #n110 textview "3" (769,2225,20,42)',
+      '    #n111 view id=tab_me clickable (851,2177,208,160)',
+      '      #n112 view label="Me" (851,2177,208,160)',
+      '      #n113 view id=tab_icon (924,2245,63,63)',
     ].join('\n'),
   )
 })
 
 test('toText leaves out what nobody can see and has nothing in it, and containers with nothing to say', () => {
-  const text = toText(VIEWS)
+  // Messages' empty state behind the list, as a driver that reads visibility would give it:
+  // mobilecli gives none, so Pond's tree has it visible
+  assert.match(toText(VIEWS), /^ {8}#n50 textview "No chats yet" id=messages_empty_title /m)
+  const hidden = structuredClone(VIEWS)
+  const empty = byId(hidden, 'messages_empty')
+  const unseen = (node: ViewNode): void => {
+    node.isVisible = false
+    node.children.forEach(unseen)
+  }
+  unseen(empty)
+  const text = toText(hidden)
 
-  // Invisible leaves, the second inside a hidden container, which its id keeps
-  assert.doesNotMatch(text, /Swipe for more|Nothing here yet/)
-  assert.match(text, /id=empty_view hidden/)
-  // The FrameLayout with no id around the list: what it holds moves up a level, to its place
-  assert.match(text, /^ {4}#n9 recyclerview id=item_list/m)
-  // Compose's containers have nothing but children, and only the content's id is left above them
+  // Invisible leaves, inside a hidden container, which its id keeps
+  assert.doesNotMatch(text, /messages_empty_picture|No chats yet|When you write to a maker/)
+  assert.match(text, /^ {6}#n48 linearlayout id=messages_empty hidden \(/m)
+  assert.match(text, /^ {6}#n49 recyclerview id=messages_list /m)
+  // Compose's containers have nothing but children, the sheet's pane too, and only the content's
+  // id is left above them
   assert.equal(
-    toText(COMPOSE),
+    toText(COMPOSE).split('\n').slice(25).join('\n'),
     [
-      '#n1 framelayout id=content (0,74,1080,2326)',
-      '  #n2 textview "Edit profile" (42,120,600,80)',
-      '  #n3 view clickable (880,110,158,100)',
-      '    #n4 textview "Save" (910,130,98,60)',
-      '  #n5 edittext "Ada" clickable focused (42,300,996,160)',
-      '    #n6 textview "Display name" (84,316,300,40)',
-      '  #n7 switch label="Toggle option" clickable checked (900,520,138,80)',
-      '  #n8 seekbar value="40" (42,640,996,80)',
-      '  #n9 view clickable (42,800,300,120)',
-      '    #n10 textview "Remove" (82,830,220,60)',
-      '  #n11 view clickable (380,800,300,120)',
-      '    #n12 textview "Remove" (420,830,220,60)',
-      '  #n13 view clickable (960,1000,100,100)',
-      '    #n14 imageview (980,1020,60,60)',
+      '#n26 framelayout id=content (0,0,1080,2400)',
+      '  #n27 view label="Close sheet" clickable (0,0,1080,2400)',
+      '  #n28 textview "Filters" (84,1242,807,67)',
+      '  #n29 view clickable (891,1213,126,126)',
+      '  #n30 textview "Topic" (84,1351,802,67)',
+      '  #n31 textview "Clear" clickable (886,1322,126,126)',
+      '  #n32 view clickable (84,1445,133,116)',
+      '    #n33 textview "Film" (116,1484,69,48)',
+      '  #n34 view clickable (238,1445,185,126)',
+      '    #n35 textview "Pottery" (270,1484,121,48)',
+      '  #n36 view clickable (444,1445,249,126)',
+      '    #n37 textview "Succulents" (476,1484,185,48)',
+      '  #n38 view clickable (714,1445,189,126)',
+      '    #n39 textview "Cycling" (746,1484,125,48)',
+      '  #n40 view clickable (84,1561,175,126)',
+      '    #n41 textview "Coffee" (116,1600,111,48)',
+      '  #n42 view clickable (280,1561,193,126)',
+      '    #n43 textview "Knitting" (312,1600,129,48)',
+      '  #n44 textview "Max price" (84,1713,802,67)',
+      '  #n45 textview "Clear" clickable (886,1684,126,126)',
+      '  #n46 edittext "40" clickable focused (84,1822,378,126)',
+      '    #n47 textview "Up to ¥" (126,1854,125,63)',
+      '  #n48 seekbar value="40" (504,1854,492,63)',
+      '  #n49 textview "In stock only" (84,1994,776,67)',
+      '  #n50 switch label="In stock only" clickable checked (860,1990,136,74)',
+      '  #n51 view clickable (84,2127,440,126)',
+      '    #n52 textview "Reset" (252,2161,105,59)',
+      '  #n53 view clickable (556,2127,440,126)',
+      '    #n54 textview "Show items" (669,2161,214,59)',
     ].join('\n'),
   )
 })
 
 test('toText quotes text as JSON does, so that a line stays one line', () => {
-  const [root] = structuredClone(COMPOSE)
-  assert.ok(root)
-  root.text = 'Date for\nsomething "real"'
+  const root = structuredClone(app(COMPOSE))
+  root.text = 'Max price for\nfilm "rolls"'
 
-  assert.match(toText([root]), /^#n1 framelayout "Date for\\nsomething \\"real\\"" id=content /)
+  assert.match(toText([root]), /^#n1 framelayout "Max price for\\nfilm \\"rolls\\"" id=content /)
 })
 
 test('what nobody sees in a text is written as its escape, and a combining accent as it is', () => {
-  const [root] = structuredClone(COMPOSE)
-  assert.ok(root)
-  root.text = 'Tap me\uFE0F'
-  root.label = 'zero\u200Bwidth'
+  const root = structuredClone(app(COMPOSE))
+  root.text = 'Film\uFE0F'
+  root.label = 'In\u200Bstock'
   root.value = 'Cafe\u0301'
 
-  const said = '"Tap me\\uFE0F" label="zero\\u200Bwidth" value="Cafe\u0301" id=content'
+  const said = '"Film\\uFE0F" label="In\\u200Bstock" value="Cafe\u0301" id=content'
   assert.ok(outline([root]).outline.startsWith(`e1 framelayout ${said} `), outline([root]).outline)
   assert.ok(toText([root]).startsWith(`#n1 framelayout ${said} `), toText([root]))
 })
@@ -127,15 +257,6 @@ const codes = ({ refs }: Outline) =>
 const ambiguous = ({ refs }: Outline) =>
   Object.entries(refs).flatMap(([ref, suggestion]) => (suggestion.ambiguous ? [ref] : []))
 
-/** The first node, in preorder, that `match` picks */
-function find(tree: ViewNode[], match: (node: ViewNode) => boolean): ViewNode | undefined {
-  for (const node of tree) {
-    const found = match(node) ? node : find(node.children, match)
-    if (found) return found
-  }
-  return undefined
-}
-
 test('outline lists what has text, an id or takes a tap, leaves system UI out, and refs what it can locate', () => {
   const result = outline(VIEWS)
 
@@ -143,95 +264,213 @@ test('outline lists what has text, an id or takes a tap, leaves system UI out, a
     result.outline,
     [
       'e1 linearlayout id=action_bar_root (0,0,1080,2400)',
-      '  e2 framelayout id=content (0,74,1080,2326)',
-      '    e3 relativelayout id=top_bar (0,74,1080,126)',
-      '      e4 textview "Tab two" id=heading_text (42,97,338,79)',
-      '      e5 imageview label="Learn more" id=title_help clickable (380,74,126,126)',
-      '    e6 recyclerview id=item_list (0,200,1080,600)',
-      '      e7 linearlayout id=row clickable (0,200,1080,300)',
-      '        e8 textview "Ada" id=name (42,240,400,60)',
-      '        e9 button "Message" id=message clickable (780,230,258,120)',
-      '      e10 linearlayout id=row clickable (0,500,1080,300)',
-      '        e11 textview "Grace" id=name (42,540,400,60)',
-      '        e12 button "Message" id=message clickable (780,530,258,120)',
-      '    e13 textview "Banner text" (42,840,996,60)',
-      '    - imagebutton clickable [needs a testID] (42,1000,157,157)',
-      '    e14 button "Button A" id=button_a clickable (240,1000,300,157)',
-      '    e15 button "Undo" id=undo disabled clickable (580,1000,300,157)',
-      '    e16 linearlayout id=empty_view hidden (0,1300,1080,400)',
-      '    e17 framelayout id=tab_bar (0,2190,1080,147)',
-      '      - viewgroup clickable [needs a testID] (0,2191,1080,146)',
-      '        e18 viewgroup id=tab_one clickable (0,2200,360,128)',
-      '          e19 imageview id=tab_icon (148,2221,63,63)',
-      '          e20 textview "1" id=tab_badge (188,2209,50,51)',
-      '          e21 textview "Tab One" id=tab_text (110,2295,139,33)',
-      '        e22 viewgroup id=tab_two clickable (360,2200,360,128)',
-      '          e23 imageview id=tab_icon selected (508,2221,63,63)',
-      '          e24 textview "7" id=tab_badge (548,2209,50,51)',
-      '          e25 textview "Tab Two" id=tab_text (481,2295,117,33)',
-      '        e26 viewgroup id=tab_three clickable (720,2200,360,128)',
-      '          e27 imageview id=tab_icon (868,2221,63,63)',
-      '          e28 textview "3" id=tab_badge (908,2209,50,51)',
-      '          e29 textview "Tab Three" id=tab_text (863,2295,74,33)',
+      '  e2 framelayout id=content (0,0,1080,2400)',
+      '    e3 linearlayout id=messages_page (0,0,1080,2177)',
+      '      e4 framelayout id=messages_top_bar (0,132,1080,168)',
+      '        e5 imagebutton label="Help" clickable (42,163,105,105)',
+      '        e6 textview "Messages" id=messages_title (422,181,235,69)',
+      '        e7 imagebutton label="New message" id=messages_new disabled clickable (933,163,105,105)',
+      '      e8 edittext placeholder="Search" id=messages_search clickable (210,342,597,126)',
+      '      - imagebutton clickable [needs a testID] (891,342,126,126)',
+      '      e9 horizontalscrollview id=messages_tabs (0,531,1080,95)',
+      '        e10 linearlayout id=messages_tab_all clickable selected (63,531,245,95)',
+      '          e11 imageview id=messages_tab_icon selected (95,552,53,53)',
+      '          e12 textview "All" id=messages_tab_text selected (164,553,43,50)',
+      '          e13 textview "7" id=messages_tab_badge selected (223,552,53,53)',
+      '        e14 linearlayout id=messages_tab_unread clickable (319,531,323,95)',
+      '          e15 imageview id=messages_tab_icon (351,552,53,53)',
+      '          e16 textview "Unread" id=messages_tab_text (420,553,121,50)',
+      '          e17 textview "3" id=messages_tab_badge (557,552,53,53)',
+      '        e18 linearlayout id=messages_tab_to_reply clickable (653,531,335,95)',
+      '          e19 imageview id=messages_tab_icon (685,552,53,53)',
+      '          e20 textview "To reply" id=messages_tab_text (754,553,133,50)',
+      '          e21 textview "4" id=messages_tab_badge (903,552,53,53)',
+      '      e22 linearlayout id=messages_empty (0,626,1080,1551)',
+      '        e23 view id=messages_empty_picture (291,802,498,417)',
+      '        e24 textview "No chats yet" id=messages_empty_title (359,1345,361,85)',
+      '        e25 textview "When you write to a maker or a buyer, your chats show up here." (149,1472,782,104)',
+      '      e26 recyclerview id=messages_list (0,626,1080,1551)',
+      '        e27 framelayout id=messages_row clickable (63,658,954,163)',
+      '          e28 imageview id=messages_row_avatar (95,687,105,105)',
+      '          e29 textview "Zhao Yifan" id=messages_row_name (232,684,198,55)',
+      '          e30 textview "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?" id=messages_row_preview (232,744,483,47)',
+      '          e31 textview "1" id=messages_row_badge (837,684,53,53)',
+      '          e32 textview "Yesterday" id=messages_row_time (736,748,154,47)',
+      '          e33 imagebutton label="Reply" id=messages_row_reply clickable (901,687,105,105)',
+      '          e34 textview "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?" (63,758,168,63)',
+      '        e35 framelayout id=messages_row clickable (63,853,954,163)',
+      '          e36 imageview id=messages_row_avatar (95,882,105,105)',
+      '          e37 textview "Bai Lu" id=messages_row_name (232,879,111,55)',
+      '          e38 textview "Drop the beans at 196 °C." id=messages_row_preview (232,939,394,47)',
+      '          e39 textview "3" id=messages_row_badge (837,879,53,53)',
+      '          e40 textview "Yesterday" id=messages_row_time (736,943,154,47)',
+      '          e41 imagebutton label="Reply" id=messages_row_reply clickable (901,882,105,105)',
+      '          e42 textview "Drop the beans at 196 °C." (63,953,168,63)',
+      '        e43 framelayout id=messages_row clickable (63,1048,954,163)',
+      '          e44 imageview id=messages_row_avatar (95,1077,105,105)',
+      '          e45 textview "Chen Yu" id=messages_row_name (232,1072,155,55)',
+      '          e46 textview "See you Saturday" id=messages_row_preview (232,1127,272,47)',
+      '          e47 imagebutton label="Reply" id=messages_row_reply clickable (901,1077,105,105)',
+      '        e48 framelayout id=messages_row clickable (63,1243,954,163)',
+      '          e49 imageview id=messages_row_avatar (95,1272,105,105)',
+      '          e50 textview "Song Nuan" id=messages_row_name (232,1269,202,55)',
+      '          e51 textview "I\'ll cover shipping, but the price stays." id=messages_row_preview (232,1329,584,47)',
+      '          e52 textview "1" id=messages_row_badge (837,1269,53,53)',
+      '          e53 textview "Sat" id=messages_row_time (840,1333,50,47)',
+      '          e54 imagebutton label="Reply" id=messages_row_reply clickable (901,1272,105,105)',
+      '          e55 textview "I\'ll cover shipping, but the price stays." (63,1343,168,63)',
+      '        e56 framelayout id=messages_row clickable (63,1438,954,163)',
+      '          e57 imageview id=messages_row_avatar (95,1467,105,105)',
+      '          e58 textview "Ajie, who runs a tiny pour-over bar down an old lane in the south of town" id=messages_row_name (232,1462,658,55)',
+      '          e59 textview "Thanks, Ajie!" id=messages_row_preview (232,1517,200,47)',
+      '          e60 imagebutton label="Reply" id=messages_row_reply clickable (901,1467,105,105)',
+      '        e61 framelayout id=messages_row clickable (63,1633,954,163)',
+      '          e62 imageview id=messages_row_avatar (95,1662,105,105)',
+      '          e63 textview "Atu" id=messages_row_name (232,1657,64,55)',
+      '          e64 textview "Wear old clothes. It\'s ashy up there." id=messages_row_preview (232,1712,554,47)',
+      '          e65 imagebutton label="Reply" id=messages_row_reply clickable (901,1662,105,105)',
+      '        e66 framelayout id=messages_row clickable (63,1828,954,163)',
+      '          e67 imageview id=messages_row_avatar (95,1857,105,105)',
+      '          e68 textview "Xu Nuo" id=messages_row_name (232,1852,136,55)',
+      '          e69 textview "Yes, 38. Thank you!" id=messages_row_preview (232,1907,304,47)',
+      '          e70 imagebutton label="Reply" id=messages_row_reply clickable (901,1857,105,105)',
+      '    e71 view id=tab_discover clickable (21,2177,207,160)',
+      '      e72 view label="Discover" (21,2177,207,160)',
+      '      e73 view id=tab_icon (93,2245,63,63)',
+      '    e74 view id=tab_feed clickable (228,2177,207,160)',
+      '      e75 view label="Feed" (228,2177,207,160)',
+      '      e76 view id=tab_icon (300,2245,63,63)',
+      '    e77 view id=tab_messages selected (435,2177,208,160)',
+      '      e78 view label="Messages" (435,2177,208,160)',
+      '      e79 view id=tab_icon (508,2245,63,63)',
+      '    e80 view id=tab_cart clickable (643,2177,208,160)',
+      '      e81 view label="Cart" (643,2177,208,160)',
+      '      e82 view id=tab_icon (716,2245,63,63)',
+      '      e83 view id=tab_badge (765,2219,27,53)',
+      '        e84 textview "3" (769,2225,20,42)',
+      '    e85 view id=tab_me clickable (851,2177,208,160)',
+      '      e86 view label="Me" (851,2177,208,160)',
+      '      e87 view id=tab_icon (924,2245,63,63)',
     ].join('\n'),
   )
   // The status bar's whole subtree, the node without an id in it too
-  assert.doesNotMatch(result.outline, /status_bar|clock|9:41|Android System notification/)
+  assert.doesNotMatch(result.outline, /status_bar|clock|10:23|Android System notification/)
 })
 
 test('Views: an id that is unique on the screen is the locator', () => {
   const { refs } = outline(VIEWS)
 
-  assert.deepEqual(refs.e4, {
-    locator: [{ testId: 'heading_text' }],
-    code: "getByTestId('heading_text')",
+  assert.deepEqual(refs.e6, {
+    locator: [{ testId: 'messages_title' }],
+    code: "getByTestId('messages_title')",
   })
-  assert.deepEqual(refs.e14, { locator: [{ testId: 'button_a' }], code: "getByTestId('button_a')" })
+  assert.deepEqual(refs.e8, {
+    locator: [{ testId: 'messages_search' }],
+    code: "getByTestId('messages_search')",
+  })
   // The text of a node without an id
-  assert.deepEqual(refs.e13, {
-    locator: [{ text: 'Banner text' }],
-    code: "getByText('Banner text', { exact: true })",
+  assert.deepEqual(refs.e25, {
+    locator: [{ text: 'When you write to a maker or a buyer, your chats show up here.' }],
+    code: "getByText('When you write to a maker or a buyer, your chats show up here.', { exact: true })",
   })
 })
 
 test('an id repeated under every tab is found from the tab, though the badge text is unique', () => {
   const result = outline(VIEWS)
 
-  assert.deepEqual(result.refs.e24, {
-    locator: [{ testId: 'tab_two' }, { testId: 'tab_badge' }],
-    code: "getByTestId('tab_two').getByTestId('tab_badge')",
+  assert.deepEqual(result.refs.e13, {
+    locator: [{ testId: 'messages_tab_all' }, { testId: 'messages_tab_badge' }],
+    code: "getByTestId('messages_tab_all').getByTestId('messages_tab_badge')",
   })
   assert.deepEqual(codes(result), {
     e1: "getByTestId('action_bar_root')",
     e2: "getByTestId('content')",
-    e3: "getByTestId('top_bar')",
-    e4: "getByTestId('heading_text')",
-    e5: "getByTestId('title_help')",
-    e6: "getByTestId('item_list')",
-    e7: "getByTestId('row').nth(0)",
+    e3: "getByTestId('messages_page')",
+    e4: "getByTestId('messages_top_bar')",
+    e5: "getByRole('button', { name: 'Help' })",
+    e6: "getByTestId('messages_title')",
+    e7: "getByTestId('messages_new')",
+    e8: "getByTestId('messages_search')",
+    e9: "getByTestId('messages_tabs')",
+    e10: "getByTestId('messages_tab_all')",
+    e11: "getByTestId('messages_tab_all').getByTestId('messages_tab_icon')",
+    e12: "getByTestId('messages_tab_all').getByTestId('messages_tab_text')",
+    e13: "getByTestId('messages_tab_all').getByTestId('messages_tab_badge')",
+    e14: "getByTestId('messages_tab_unread')",
+    e15: "getByTestId('messages_tab_unread').getByTestId('messages_tab_icon')",
+    e16: "getByTestId('messages_tab_unread').getByTestId('messages_tab_text')",
+    e17: "getByTestId('messages_tab_unread').getByTestId('messages_tab_badge')",
+    e18: "getByTestId('messages_tab_to_reply')",
+    e19: "getByTestId('messages_tab_to_reply').getByTestId('messages_tab_icon')",
+    e20: "getByTestId('messages_tab_to_reply').getByTestId('messages_tab_text')",
+    e21: "getByTestId('messages_tab_to_reply').getByTestId('messages_tab_badge')",
+    e22: "getByTestId('messages_empty')",
+    e23: "getByTestId('messages_empty_picture')",
+    e24: "getByTestId('messages_empty_title')",
+    e25: "getByText('When you write to a maker or a buyer, your chats show up here.', { exact: true })",
+    e26: "getByTestId('messages_list')",
+    e27: "getByTestId('messages_row').nth(0)",
+    e28: "getByTestId('messages_row_avatar').nth(0)",
     // Under the nearest ancestor whose id is unique: the rows share theirs
-    e8: "getByText('Ada', { exact: true })",
-    e9: "getByTestId('message').nth(0)",
-    e10: "getByTestId('row').nth(1)",
-    e11: "getByText('Grace', { exact: true })",
-    e12: "getByTestId('message').nth(1)",
-    e13: "getByText('Banner text', { exact: true })",
-    e14: "getByTestId('button_a')",
-    e15: "getByTestId('undo')",
-    e16: "getByTestId('empty_view')",
-    e17: "getByTestId('tab_bar')",
-    e18: "getByTestId('tab_one')",
-    e19: "getByTestId('tab_one').getByTestId('tab_icon')",
-    e20: "getByTestId('tab_one').getByTestId('tab_badge')",
-    e21: "getByTestId('tab_one').getByTestId('tab_text')",
-    e22: "getByTestId('tab_two')",
-    e23: "getByTestId('tab_two').getByTestId('tab_icon')",
-    e24: "getByTestId('tab_two').getByTestId('tab_badge')",
-    e25: "getByTestId('tab_two').getByTestId('tab_text')",
-    e26: "getByTestId('tab_three')",
-    e27: "getByTestId('tab_three').getByTestId('tab_icon')",
-    e28: "getByTestId('tab_three').getByTestId('tab_badge')",
-    e29: "getByTestId('tab_three').getByTestId('tab_text')",
+    e29: "getByText('Zhao Yifan', { exact: true })",
+    e30: "getByTestId('messages_row_preview').nth(0)",
+    e31: "getByTestId('messages_row_badge').nth(0)",
+    e32: "getByTestId('messages_row_time').nth(0)",
+    e33: "getByTestId('messages_row_reply').nth(0)",
+    e34: "getByText('Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?', { exact: true }).nth(1)",
+    e35: "getByTestId('messages_row').nth(1)",
+    e36: "getByTestId('messages_row_avatar').nth(1)",
+    e37: "getByText('Bai Lu', { exact: true })",
+    e38: "getByTestId('messages_row_preview').nth(1)",
+    e39: "getByTestId('messages_list').getByText('3', { exact: true })",
+    e40: "getByTestId('messages_row_time').nth(1)",
+    e41: "getByTestId('messages_row_reply').nth(1)",
+    e42: "getByText('Drop the beans at 196 °C.', { exact: true }).nth(1)",
+    e43: "getByTestId('messages_row').nth(2)",
+    e44: "getByTestId('messages_row_avatar').nth(2)",
+    e45: "getByText('Chen Yu', { exact: true })",
+    e46: "getByText('See you Saturday', { exact: true })",
+    e47: "getByTestId('messages_row_reply').nth(2)",
+    e48: "getByTestId('messages_row').nth(3)",
+    e49: "getByTestId('messages_row_avatar').nth(3)",
+    e50: "getByText('Song Nuan', { exact: true })",
+    e51: "getByTestId('messages_row_preview').nth(3)",
+    e52: "getByTestId('messages_row_badge').nth(2)",
+    e53: "getByText('Sat', { exact: true })",
+    e54: "getByTestId('messages_row_reply').nth(3)",
+    e55: "getByText('I\\'ll cover shipping, but the price stays.', { exact: true }).nth(1)",
+    e56: "getByTestId('messages_row').nth(4)",
+    e57: "getByTestId('messages_row_avatar').nth(4)",
+    e58: "getByText('Ajie, who runs a tiny pour-over bar down an old lane in the south of town', { exact: true })",
+    e59: "getByText('Thanks, Ajie!', { exact: true })",
+    e60: "getByTestId('messages_row_reply').nth(4)",
+    e61: "getByTestId('messages_row').nth(5)",
+    e62: "getByTestId('messages_row_avatar').nth(5)",
+    e63: "getByText('Atu', { exact: true })",
+    e64: "getByText('Wear old clothes. It\\'s ashy up there.', { exact: true })",
+    e65: "getByTestId('messages_row_reply').nth(5)",
+    e66: "getByTestId('messages_row').nth(6)",
+    e67: "getByTestId('messages_row_avatar').nth(6)",
+    e68: "getByText('Xu Nuo', { exact: true })",
+    e69: "getByText('Yes, 38. Thank you!', { exact: true })",
+    e70: "getByTestId('messages_row_reply').nth(6)",
+    e71: "getByTestId('tab_discover')",
+    e72: "getByText('Discover', { exact: true })",
+    e73: "getByTestId('tab_discover').getByTestId('tab_icon')",
+    e74: "getByTestId('tab_feed')",
+    e75: "getByText('Feed', { exact: true })",
+    e76: "getByTestId('tab_feed').getByTestId('tab_icon')",
+    e77: "getByTestId('tab_messages')",
+    e78: "getByTestId('tab_messages').getByText('Messages', { exact: true })",
+    e79: "getByTestId('tab_messages').getByTestId('tab_icon')",
+    e80: "getByTestId('tab_cart')",
+    e81: "getByText('Cart', { exact: true })",
+    e82: "getByTestId('tab_cart').getByTestId('tab_icon')",
+    e83: "getByTestId('tab_cart').getByTestId('tab_badge')",
+    e84: "getByTestId('tab_badge').getByText('3', { exact: true })",
+    e85: "getByTestId('tab_me')",
+    e86: "getByText('Me', { exact: true })",
+    e87: "getByTestId('tab_me').getByTestId('tab_icon')",
   })
 })
 
@@ -241,62 +480,158 @@ test('in one of a group of containers of a type, each with an id, a node is foun
   assert.equal(
     result.outline,
     [
-      'e1 framelayout id=content (0,74,1080,2326)',
-      '  e2 relativelayout id=toolbar (0,74,1080,126)',
-      '    e3 textview "Tab Three" id=title (42,97,338,79)',
-      '  e4 textview "Row B" (42,230,300,60)',
-      '  e5 linearlayout id=tabs (0,2200,1080,128)',
-      '    e6 viewgroup id=tab_a clickable (0,2201,360,127)',
-      '      e7 imageview id=icon (148,2221,63,63)',
-      '      e8 textview "Tab One" id=label (110,2295,139,33)',
-      '    e9 viewgroup id=tab_b clickable (360,2201,360,127)',
-      '      e10 imageview id=icon (508,2221,63,63)',
-      '      e11 textview "3" id=badge (548,2209,50,51)',
-      '      e12 textview "Tab Two" id=label (481,2295,117,33)',
-      '    e13 viewgroup id=tab_c clickable (720,2201,360,127)',
-      '      e14 imageview id=icon (868,2221,63,63)',
-      '      e15 textview "Tab Three" id=label (863,2295,74,33)',
+      'e1 linearlayout id=action_bar_root (0,0,1080,2400)',
+      '  e2 framelayout id=content (0,0,1080,2400)',
+      '    e3 view id=profile_list (0,0,1080,2177)',
+      '      e4 view id=profile_avatar (438,342,205,205)',
+      '        e5 imageview label="Profile photo" (438,342,205,205)',
+      '      e6 textview "Zhou Xiaoman" id=profile_name (390,589,301,58)',
+      '      e7 textview "@xiaoman.walks" id=profile_handle (413,658,255,50)',
+      '      e8 textview "328" id=profile_followers (180,771,82,58)',
+      '      e9 textview "Followers" (148,829,145,50)',
+      '      e10 textview "42" id=profile_following (534,771,56,58)',
+      '      e11 textview "Following" (489,829,145,50)',
+      '      e12 textview "2140" id=profile_likes (829,771,103,58)',
+      '      e13 textview "Likes" (841,829,80,50)',
+      '      e14 view id=profile_edit clickable (345,927,391,126)',
+      '        e15 textview "Edit Profile" (450,963,181,53)',
+      '      e16 view id=profile_interests (0,1100,1080,431)',
+      '        e17 view id=profile_interest (63,1100,263,431)',
+      '          e18 textview "🎞\\uFE0F Film" id=profile_interest_name (135,1292,120,48)',
+      '        e19 view id=profile_interest (347,1100,263,431)',
+      '          e20 textview "☕ Coffee" id=profile_interest_name (398,1292,162,48)',
+      '      e21 textview "For sale" id=profile_stall_title (63,1594,160,53)',
+      '      e22 view id=profile_stall_item clickable (63,1690,954,179)',
+      '        e23 textview "Braided cotton camera strap" id=profile_stall_item_title (232,1722,518,59)',
+      '        e24 textview "¥48.00" id=profile_stall_item_price (232,1786,107,51)',
+      '      e25 view label="Outside the old bookshop" id=profile_work (63,1932,629,245)',
+      '      e26 view label="Washing line" id=profile_work (713,1932,304,245)',
+      '    e27 view id=me_new_post clickable (32,154,126,126)',
+      '      e28 view label="New post" (63,185,63,63)',
+      '    e29 imageview label="Me" id=me_title (509,185,63,63)',
+      '    e30 view id=me_menu clickable (923,154,126,126)',
+      '      e31 view label="More" (954,185,63,63)',
+      '    e32 view id=tab_discover clickable (21,2177,207,160)',
+      '      e33 view label="Discover" (21,2177,207,160)',
+      '      e34 view id=tab_icon (93,2245,63,63)',
+      '    e35 view id=tab_feed clickable (228,2177,207,160)',
+      '      e36 view label="Feed" (228,2177,207,160)',
+      '      e37 view id=tab_icon (300,2245,63,63)',
+      '    e38 view id=tab_messages clickable (435,2177,208,160)',
+      '      e39 view label="Messages" (435,2177,208,160)',
+      '      e40 view id=tab_icon (508,2245,63,63)',
+      '    e41 view id=tab_cart clickable (643,2177,208,160)',
+      '      e42 view label="Cart" (643,2177,208,160)',
+      '      e43 view id=tab_icon (716,2245,63,63)',
+      '      e44 view id=tab_badge (765,2219,27,53)',
+      '        e45 textview "3" (769,2225,20,42)',
+      '    e46 view id=tab_me selected (851,2177,208,160)',
+      '      e47 view label="Me" (851,2177,208,160)',
+      '      e48 view id=tab_icon (924,2245,63,63)',
     ].join('\n'),
   )
-  // A bare getByTestId('badge') would be ambiguous as soon as another tab had a count too
-  assert.deepEqual(result.refs.e11, {
-    locator: [{ testId: 'tab_b' }, { testId: 'badge' }],
-    code: "getByTestId('tab_b').getByTestId('badge')",
+  // A bare getByTestId('tab_badge') would be ambiguous as soon as another tab had a count too
+  assert.deepEqual(result.refs.e44, {
+    locator: [{ testId: 'tab_cart' }, { testId: 'tab_badge' }],
+    code: "getByTestId('tab_cart').getByTestId('tab_badge')",
   })
 })
 
 test('a node whose container has no siblings of its type with ids keeps its bare id', () => {
   assert.deepEqual(codes(outline(TAB_BAR)), {
-    e1: "getByTestId('content')",
-    e2: "getByTestId('toolbar')",
-    // The toolbar's one sibling of its type has no id: a group of containers is told apart by ids
-    e3: "getByTestId('title')",
-    e4: "getByText('Row B', { exact: true })",
-    e5: "getByTestId('tabs')",
-    // The tabs are a group, but their container, the tab bar, is not one of a group
-    e6: "getByTestId('tab_a')",
-    e7: "getByTestId('tab_a').getByTestId('icon')",
-    e8: "getByTestId('tab_a').getByTestId('label')",
-    e9: "getByTestId('tab_b')",
-    e10: "getByTestId('tab_b').getByTestId('icon')",
-    e11: "getByTestId('tab_b').getByTestId('badge')",
-    e12: "getByTestId('tab_b').getByTestId('label')",
-    e13: "getByTestId('tab_c')",
-    e14: "getByTestId('tab_c').getByTestId('icon')",
-    e15: "getByTestId('tab_c').getByTestId('label')",
+    e1: "getByTestId('action_bar_root')",
+    e2: "getByTestId('content')",
+    e3: "getByTestId('profile_list')",
+    e4: "getByTestId('profile_avatar')",
+    e5: "getByRole('image', { name: 'Profile photo' })",
+    // The page's siblings of its type with ids, the tabs, hold no id it holds: a group of
+    // containers is one structure repeated
+    e6: "getByTestId('profile_name')",
+    e7: "getByTestId('profile_handle')",
+    e8: "getByTestId('profile_followers')",
+    e9: "getByText('Followers', { exact: true })",
+    e10: "getByTestId('profile_following')",
+    e11: "getByText('Following', { exact: true })",
+    e12: "getByTestId('profile_likes')",
+    e13: "getByText('Likes', { exact: true })",
+    e14: "getByTestId('profile_edit')",
+    e15: "getByText('Edit Profile', { exact: true })",
+    e16: "getByTestId('profile_interests')",
+    e17: "getByTestId('profile_interest').nth(0)",
+    e18: "getByText('🎞\\uFE0F Film', { exact: true })",
+    e19: "getByTestId('profile_interest').nth(1)",
+    e20: "getByText('☕ Coffee', { exact: true })",
+    e21: "getByTestId('profile_stall_title')",
+    e22: "getByTestId('profile_stall_item')",
+    e23: "getByTestId('profile_stall_item_title')",
+    e24: "getByTestId('profile_stall_item_price')",
+    e25: "getByText('Outside the old bookshop', { exact: true })",
+    e26: "getByText('Washing line', { exact: true })",
+    e27: "getByTestId('me_new_post')",
+    e28: "getByText('New post', { exact: true })",
+    e29: "getByTestId('me_title')",
+    e30: "getByTestId('me_menu')",
+    e31: "getByText('More', { exact: true })",
+    // The tabs are a group, but their container, the content, is not one of a group
+    e32: "getByTestId('tab_discover')",
+    e33: "getByText('Discover', { exact: true })",
+    e34: "getByTestId('tab_discover').getByTestId('tab_icon')",
+    e35: "getByTestId('tab_feed')",
+    e36: "getByText('Feed', { exact: true })",
+    e37: "getByTestId('tab_feed').getByTestId('tab_icon')",
+    e38: "getByTestId('tab_messages')",
+    e39: "getByText('Messages', { exact: true })",
+    e40: "getByTestId('tab_messages').getByTestId('tab_icon')",
+    e41: "getByTestId('tab_cart')",
+    e42: "getByText('Cart', { exact: true })",
+    e43: "getByTestId('tab_cart').getByTestId('tab_icon')",
+    e44: "getByTestId('tab_cart').getByTestId('tab_badge')",
+    e45: "getByText('3', { exact: true })",
+    e46: "getByTestId('tab_me')",
+    e47: "getByTestId('tab_me').getByText('Me', { exact: true })",
+    e48: "getByTestId('tab_me').getByTestId('tab_icon')",
   })
 })
 
 test('containers of one type with ids, and no id inside them in common, are no group: what they hold keeps its bare id', () => {
   assert.deepEqual(codes(outline(INFO_ROWS)), {
-    e1: "getByTestId('content')",
-    e2: "getByTestId('details')",
-    e3: "getByTestId('field_one')",
-    e4: "getByTestId('field_one_icon')",
-    e5: "getByTestId('field_one_text')",
-    e6: "getByTestId('field_two')",
-    e7: "getByTestId('field_two_icon')",
-    e8: "getByTestId('field_two_text')",
+    e1: "getByTestId('action_bar_root')",
+    e2: "getByTestId('content')",
+    e3: "getByTestId('settings_back')",
+    e4: "getByText('Back', { exact: true })",
+    e5: "getByTestId('settings_title')",
+    e6: "getByTestId('settings_avatar')",
+    e7: "getByRole('image', { name: 'Your photo' })",
+    e8: "getByTestId('settings_header_name')",
+    e9: "getByTestId('settings_header_handle')",
+    e10: "getByTestId('settings_profile')",
+    e11: "getByTestId('settings_name')",
+    e12: "getByTestId('settings_name_label')",
+    e13: "getByTestId('settings_name_value')",
+    e14: "getByTestId('settings_handle')",
+    e15: "getByTestId('settings_handle_label')",
+    e16: "getByTestId('settings_handle_value')",
+    e17: "getByTestId('settings_bio')",
+    e18: "getByTestId('settings_bio_label')",
+    e19: "getByTestId('settings_bio_value')",
+    e20: "getByTestId('settings_private_title')",
+    e21: "getByTestId('settings_private')",
+    e22: "getByTestId('settings_phone')",
+    e23: "getByTestId('settings_phone_label')",
+    e24: "getByTestId('settings_phone_value')",
+    e25: "getByTestId('settings_birthday')",
+    e26: "getByTestId('settings_birthday_label')",
+    e27: "getByTestId('settings_birthday_value')",
+    e28: "getByTestId('settings_notifications_title')",
+    e29: "getByTestId('settings_notify_likes')",
+    e30: "getByText('Likes on your works', { exact: true })",
+    e31: "getByTestId('settings_notify_comments')",
+    e32: "getByText('Comments', { exact: true })",
+    e33: "getByTestId('settings_notify_messages')",
+    e34: "getByText('Messages', { exact: true })",
+    e35: "getByTestId('settings_notify_orders')",
+    e36: "getByText('Orders from your stall', { exact: true })",
+    e37: "getByTestId('settings_developer_title')",
   })
 })
 
@@ -306,41 +641,73 @@ test('Compose: a control by its role and the name its text gives it, a text by t
   assert.equal(
     result.outline,
     [
-      'e1 framelayout id=content (0,74,1080,2326)',
-      '  e2 textview "Edit profile" (42,120,600,80)',
-      '  e3 view clickable (880,110,158,100)',
-      '    e4 textview "Save" (910,130,98,60)',
-      '  e5 edittext "Ada" clickable focused (42,300,996,160)',
-      '    e6 textview "Display name" (84,316,300,40)',
-      '  e7 switch label="Toggle option" clickable checked (900,520,138,80)',
-      '  e8 seekbar value="40" (42,640,996,80)',
-      '  e9 view clickable (42,800,300,120)',
-      '    e10 textview "Remove" (82,830,220,60)',
-      '  e11 view clickable (380,800,300,120)',
-      '    e12 textview "Remove" (420,830,220,60)',
-      '  - view clickable [needs a testID] (960,1000,100,100)',
+      'e1 framelayout id=content (0,0,1080,2400)',
+      '  e2 view label="Close sheet" clickable (0,0,1080,2400)',
+      '  e3 textview "Filters" (84,1242,807,67)',
+      '  - view clickable [needs a testID] (891,1213,126,126)',
+      '  e4 textview "Topic" (84,1351,802,67)',
+      '  e5 textview "Clear" clickable (886,1322,126,126)',
+      '  e6 view clickable (84,1445,133,116)',
+      '    e7 textview "Film" (116,1484,69,48)',
+      '  e8 view clickable (238,1445,185,126)',
+      '    e9 textview "Pottery" (270,1484,121,48)',
+      '  e10 view clickable (444,1445,249,126)',
+      '    e11 textview "Succulents" (476,1484,185,48)',
+      '  e12 view clickable (714,1445,189,126)',
+      '    e13 textview "Cycling" (746,1484,125,48)',
+      '  e14 view clickable (84,1561,175,126)',
+      '    e15 textview "Coffee" (116,1600,111,48)',
+      '  e16 view clickable (280,1561,193,126)',
+      '    e17 textview "Knitting" (312,1600,129,48)',
+      '  e18 textview "Max price" (84,1713,802,67)',
+      '  e19 textview "Clear" clickable (886,1684,126,126)',
+      '  e20 edittext "40" clickable focused (84,1822,378,126)',
+      '    e21 textview "Up to ¥" (126,1854,125,63)',
+      '  e22 seekbar value="40" (504,1854,492,63)',
+      '  e23 textview "In stock only" (84,1994,776,67)',
+      '  e24 switch label="In stock only" clickable checked (860,1990,136,74)',
+      '  e25 view clickable (84,2127,440,126)',
+      '    e26 textview "Reset" (252,2161,105,59)',
+      '  e27 view clickable (556,2127,440,126)',
+      '    e28 textview "Show items" (669,2161,214,59)',
     ].join('\n'),
   )
   assert.deepEqual(codes(result), {
     e1: "getByTestId('content')",
-    e2: "getByText('Edit profile', { exact: true })",
+    e2: "getByRole('button', { name: 'Close sheet' })",
+    e3: "getByText('Filters', { exact: true })",
+    e4: "getByText('Topic', { exact: true })",
+    e5: "getByText('Clear', { exact: true }).nth(0)",
     // A clickable View is Compose's button, named by the text inside it
-    e3: "getByRole('button', { name: 'Save' })",
-    e4: "getByText('Save', { exact: true })",
+    e6: "getByRole('button', { name: 'Film' })",
+    e7: "getByText('Film', { exact: true })",
+    e8: "getByRole('button', { name: 'Pottery' })",
+    e9: "getByText('Pottery', { exact: true })",
+    e10: "getByRole('button', { name: 'Succulents' })",
+    e11: "getByText('Succulents', { exact: true })",
+    e12: "getByRole('button', { name: 'Cycling' })",
+    e13: "getByText('Cycling', { exact: true })",
+    e14: "getByRole('button', { name: 'Coffee' })",
+    e15: "getByText('Coffee', { exact: true })",
+    e16: "getByRole('button', { name: 'Knitting' })",
+    e17: "getByText('Knitting', { exact: true })",
+    e18: "getByText('Max price', { exact: true })",
+    e19: "getByText('Clear', { exact: true }).nth(1)",
     // A text field without a label is labelled by its children, not by what was typed in it
-    e5: "getByRole('textfield', { name: 'Display name' })",
-    e6: "getByText('Display name', { exact: true })",
-    e7: "getByRole('switch', { name: 'Toggle option' })",
-    // getByText reads the value when there is no text or label
-    e8: "getByText('40', { exact: true })",
-    e9: "getByRole('button', { name: 'Remove' }).nth(0)",
-    e10: "getByText('Remove', { exact: true }).nth(0)",
-    e11: "getByRole('button', { name: 'Remove' }).nth(1)",
-    e12: "getByText('Remove', { exact: true }).nth(1)",
+    e20: "getByRole('textfield', { name: 'Up to ¥' })",
+    e21: "getByText('Up to ¥', { exact: true })",
+    // getByText reads the value when there is no text or label, the field's 40 first
+    e22: "getByText('40', { exact: true }).nth(1)",
+    e23: "getByText('In stock only', { exact: true }).nth(0)",
+    e24: "getByRole('switch', { name: 'In stock only' })",
+    e25: "getByRole('button', { name: 'Reset' })",
+    e26: "getByText('Reset', { exact: true })",
+    e27: "getByRole('button', { name: 'Show items' })",
+    e28: "getByText('Show items', { exact: true })",
   })
-  assert.deepEqual(result.refs.e5, {
-    locator: [{ role: 'textfield', name: 'Display name' }],
-    code: "getByRole('textfield', { name: 'Display name' })",
+  assert.deepEqual(result.refs.e20, {
+    locator: [{ role: 'textfield', name: 'Up to ¥' }],
+    code: "getByRole('textfield', { name: 'Up to ¥' })",
   })
 })
 
@@ -348,38 +715,88 @@ test("a field's hint is in its line, placeholder=, and a field with nothing but 
   assert.equal(
     outline(FIELDS).outline,
     [
-      'e1 framelayout id=content (0,74,1080,2326)',
-      '  e2 edittext placeholder="Your name" id=name_input clickable focused (42,200,996,120)',
-      '  e3 edittext placeholder="Search" (42,400,996,120)',
-      '  e4 edittext "Team Falcon" placeholder="Placeholder text" clickable (42,600,996,120)',
+      'e1 linearlayout id=action_bar_root (0,0,1080,2400)',
+      '  e2 framelayout id=content (0,0,1080,2400)',
+      '    e3 view id=checkout_back clickable (32,154,126,126)',
+      '      e4 view label="Back" (63,185,63,63)',
+      '    e5 textview "Delivery address" id=checkout_title (63,342,520,79)',
+      '    e6 textview "3 items, ¥258.00 in all. Tell the sellers where to send them." id=checkout_subtitle (63,442,954,118)',
+      '    e7 edittext placeholder="Full name" id=checkout_name clickable focused (63,644,954,137)',
+      '    e8 edittext placeholder="Phone number" id=checkout_phone clickable (63,813,954,137)',
+      '    e9 edittext placeholder="Street and house number" id=checkout_line1 clickable (63,982,954,137)',
+      '    e10 edittext "Hangzhou" placeholder="City" clickable (63,1151,954,137)',
+      '    e11 edittext placeholder="Postcode" clickable (63,1320,954,137)',
+      '    e12 view id=checkout_submit disabled clickable (63,2137,954,137)',
+      '      e13 textview "Place order" (435,2176,211,59)',
     ].join('\n'),
   )
-  assert.match(toText(FIELDS), /^ {2}#n3 edittext placeholder="Search" \(/m)
+  assert.match(toText(FIELDS), /^ {4}#n36 edittext placeholder="Postcode" clickable \(/m)
 })
 
 test('a field without an id is found by its hint, which stays as it is once the field is filled in', () => {
   const result = outline(FIELDS)
 
   assert.deepEqual(codes(result), {
-    e1: "getByTestId('content')",
+    e1: "getByTestId('action_bar_root')",
+    e2: "getByTestId('content')",
+    e3: "getByTestId('checkout_back')",
+    e4: "getByText('Back', { exact: true })",
+    e5: "getByTestId('checkout_title')",
+    e6: "getByTestId('checkout_subtitle')",
     // An id comes first, hint or not
-    e2: "getByTestId('name_input')",
-    e3: "getByPlaceholder('Search', { exact: true })",
+    e7: "getByTestId('checkout_name')",
+    e8: "getByTestId('checkout_phone')",
+    e9: "getByTestId('checkout_line1')",
     // Ahead of its role and name: a field with no label is named by its own text, what was typed
-    e4: "getByPlaceholder('Placeholder text', { exact: true })",
+    e10: "getByPlaceholder('City', { exact: true })",
+    e11: "getByPlaceholder('Postcode', { exact: true })",
+    e12: "getByTestId('checkout_submit')",
+    e13: "getByText('Place order', { exact: true })",
   })
-  assert.deepEqual(result.refs.e3, {
-    locator: [{ placeholder: 'Search' }],
-    code: "getByPlaceholder('Search', { exact: true })",
+  assert.deepEqual(result.refs.e11, {
+    locator: [{ placeholder: 'Postcode' }],
+    code: "getByPlaceholder('Postcode', { exact: true })",
   })
 })
 
 test('with no locator that is unique, the first one picks the node with nth() and is ambiguous', () => {
-  assert.deepEqual(ambiguous(outline(VIEWS)), ['e7', 'e9', 'e10', 'e12'])
-  assert.deepEqual(ambiguous(outline(COMPOSE)), ['e9', 'e10', 'e11', 'e12'])
-  assert.deepEqual(outline(VIEWS).refs.e12, {
-    locator: [{ testId: 'message', nth: 1 }],
-    code: "getByTestId('message').nth(1)",
+  assert.deepEqual(ambiguous(outline(VIEWS)), [
+    'e27',
+    'e28',
+    'e30',
+    'e31',
+    'e32',
+    'e33',
+    'e34',
+    'e35',
+    'e36',
+    'e38',
+    'e40',
+    'e41',
+    'e42',
+    'e43',
+    'e44',
+    'e47',
+    'e48',
+    'e49',
+    'e51',
+    'e52',
+    'e54',
+    'e55',
+    'e56',
+    'e57',
+    'e60',
+    'e61',
+    'e62',
+    'e65',
+    'e66',
+    'e67',
+    'e70',
+  ])
+  assert.deepEqual(ambiguous(outline(COMPOSE)), ['e5', 'e19', 'e22', 'e23'])
+  assert.deepEqual(outline(VIEWS).refs.e41, {
+    locator: [{ testId: 'messages_row_reply', nth: 1 }],
+    code: "getByTestId('messages_row_reply').nth(1)",
     ambiguous: true,
   })
 })
@@ -402,27 +819,24 @@ test("each ref, through refs.json and rebuilt on the façade's screen, matches i
     const { device } = await fakeDevice(tree)
     const { screen } = wrap({ device })
     const lines = result.outline.split('\n').flatMap((line) => {
-      const parts = /^ *(e\d+) .* \((\d+),(\d+),(\d+),(\d+)\)$/.exec(line)
+      const parts = /^ *(e\d+) (.* \(\d+,\d+,\d+,\d+\))$/.exec(line)
       return parts ? [parts] : []
     })
-    const boxes = lines.map(([, , ...box]) => box.join(','))
+    const said = lines.map(([, , line]) => line)
     assert.ok(lines.length > 0)
-    // Else a match on another node in the same place would pass
-    assert.equal(new Set(boxes).size, boxes.length)
+    // Else a match on another node that reads the same in the same place would pass: Pond's
+    // screens have nodes in one place, a tab and its label, the content and the sheet's scrim
+    assert.equal(new Set(said).size, said.length)
 
-    for (const [, ref, x, y, width, height] of lines) {
+    for (const [, ref, line] of lines) {
       const suggestion = refs[ref ?? '']
       assert.ok(suggestion, ref)
       const locator = rebuild(screen, suggestion.locator)
       const nodes = await locator.nodes()
 
       assert.equal(nodes.length, 1, `${ref}: ${suggestion.code}`)
-      assert.deepEqual(nodes[0]?.bounds, {
-        x: Number(x),
-        y: Number(y),
-        width: Number(width),
-        height: Number(height),
-      })
+      // Its node: the line toText writes for it is the outline's, its place included
+      assert.equal(lineOf(tree, nodes[0]!)?.line.replace(/^#n\d+ /, ''), line, ref)
       assert.equal(locator.describe(), suggestion.code)
     }
     assert.equal(lines.length, Object.keys(refs).length)
@@ -431,19 +845,21 @@ test("each ref, through refs.json and rebuilt on the façade's screen, matches i
 
 test("for an executor's session, a node with no other locator gets a ref by its place: its type under the nearest ancestor with an id, and nth(); marked as needing a testID still, and matching its node alone once rebuilt", async () => {
   const result = outline(COMPOSE, undefined, { positional: true })
-  const line = result.outline.split('\n').at(-1)!
+  const [line] = result.outline.split('\n').filter((line) => line.includes('by its place'))
 
-  assert.equal(line, '  e13 view clickable [needs a testID, by its place] (960,1000,100,100)')
-  assert.deepEqual(result.refs.e13, {
-    locator: [{ testId: 'content' }, { type: 'android.view.View', nth: 6 }],
-    code: "getByTestId('content').getByType('android.view.View').nth(6)",
+  // The sheet's close icon
+  assert.equal(line, '  e4 view clickable [needs a testID, by its place] (891,1213,126,126)')
+  assert.deepEqual(result.refs.e4, {
+    locator: [{ testId: 'content' }, { type: 'android.view.View', nth: 2 }],
+    code: "getByTestId('content').getByType('android.view.View').nth(2)",
     ambiguous: true,
   })
-  // The ones a coding agent sees keep the refs they had
+  // The ones a coding agent sees keep the locators they had, in their order
   const plain = outline(COMPOSE)
-  for (const [ref, suggestion] of Object.entries(plain.refs)) {
-    assert.deepEqual(result.refs[ref], suggestion, ref)
-  }
+  assert.deepEqual(
+    Object.entries(result.refs).flatMap(([ref, suggestion]) => (ref === 'e4' ? [] : [suggestion])),
+    Object.values(plain.refs),
+  )
   for (const tree of [VIEWS, COMPOSE]) {
     const positional = outline(tree, undefined, { positional: true })
     const { device } = await fakeDevice(tree)
@@ -478,20 +894,22 @@ test('the hash is of what the outline says, not of where things are', () => {
 })
 
 test("a scope outlines its node's subtree, with locators still unique on the whole screen", () => {
-  const tab = find(VIEWS, (node) => node.identifier === 'com.example:id/tab_two')
-  assert.ok(tab)
+  const tab = byId(VIEWS, 'messages_tab_all')
   const result = outline(VIEWS, tab)
 
   assert.equal(
     result.outline,
     [
-      'e1 viewgroup id=tab_two clickable (360,2200,360,128)',
-      '  e2 imageview id=tab_icon selected (508,2221,63,63)',
-      '  e3 textview "7" id=tab_badge (548,2209,50,51)',
-      '  e4 textview "Tab Two" id=tab_text (481,2295,117,33)',
+      'e1 linearlayout id=messages_tab_all clickable selected (63,531,245,95)',
+      '  e2 imageview id=messages_tab_icon selected (95,552,53,53)',
+      '  e3 textview "All" id=messages_tab_text selected (164,553,43,50)',
+      '  e4 textview "7" id=messages_tab_badge selected (223,552,53,53)',
     ].join('\n'),
   )
-  assert.equal(result.refs.e3?.code, "getByTestId('tab_two').getByTestId('tab_badge')")
+  assert.equal(
+    result.refs.e4?.code,
+    "getByTestId('messages_tab_all').getByTestId('messages_tab_badge')",
+  )
   assert.notEqual(result.hash, outline(VIEWS).hash)
 })
 
@@ -504,59 +922,68 @@ test("popupAlone: one window alone in the tree but for the system's bars, under 
     bounds: { x, y, width, height },
     children: [],
   })
-  const BAR = win(0, 0, 1080, 74)
+  const PROFILE_MENU = fixture('profile-menu')
+  /** Pond's status bar: three roots of the system's */
+  const BARS = PROFILE_MENU.slice(0, -1)
   const NAV = win(0, 2274, 1080, 126)
+  assert.equal(BARS.length, 3)
 
-  // As the emulator dumped a settings screen with its overflow menu open: the bars and the menu
-  assert.deepEqual(popupAlone([BAR, BAR, win(569, 268, 500, 294)], SCREEN), {
-    x: 569,
-    y: 268,
-    width: 500,
-    height: 294,
+  // As the emulator dumped a person's page with its overflow menu open: the bars and the menu
+  assert.deepEqual(popupAlone(PROFILE_MENU, SCREEN), { x: 366, y: 279, width: 693, height: 567 })
+  // Discover's first-visit tip, the page behind it left out
+  assert.deepEqual(popupAlone(fixture('discover-tip'), SCREEN), {
+    x: 194,
+    y: 953,
+    width: 693,
+    height: 191,
   })
-  // A bottom sheet's window alone, the App's behind it left out
-  assert.deepEqual(popupAlone([BAR, win(0, 1500, 1080, 900)], SCREEN), {
-    x: 0,
-    y: 1500,
-    width: 1080,
-    height: 900,
+  // A bottom sheet's window alone, the App's behind it left out: Me's menu sheet, were its window
+  // the sheet alone, which Pond's are not
+  const ME_MENU = fixture('me-menu')
+  const sheet = byId(ME_MENU, 'me_menu_sheet')
+  assert.deepEqual(popupAlone([...BARS, sheet], SCREEN), {
+    x: 21,
+    y: 1736,
+    width: 1038,
+    height: 580,
   })
   // Half the screen or more is an App's, whatever it is
-  assert.equal(popupAlone([BAR, win(0, 1200, 1080, 1200)], SCREEN), null)
+  assert.equal(popupAlone([...BARS, win(0, 1200, 1080, 1200)], SCREEN), null)
   // An App's window short of the screen, between a tall status bar and three buttons
   assert.equal(popupAlone([win(0, 0, 1080, 110), win(0, 110, 1080, 2146), NAV], SCREEN), null)
   // Turned on its side, which the screen's size, its natural one, does not say
   assert.equal(popupAlone([win(0, 0, 2400, 63), win(0, 63, 2400, 1017)], SCREEN), null)
   // Two windows: an App's above the keyboard, and two Apps side by side
-  assert.equal(popupAlone([BAR, win(0, 74, 1080, 1300), win(0, 1500, 1080, 900)], SCREEN), null)
-  assert.equal(popupAlone([BAR, win(0, 74, 1080, 1150), win(0, 1250, 1080, 1150)], SCREEN), null)
-  // The same screen with the menu closed: the App's window fills it
-  assert.equal(popupAlone([BAR, BAR, win(0, 0, 1080, 2400)], SCREEN), null)
-  // A dialog whose window fills the screen, and a screen of bars alone
-  assert.equal(popupAlone([win(0, 0, 1080, 2337), win(140, 900, 800, 600)], SCREEN), null)
-  assert.equal(popupAlone([BAR, NAV], SCREEN), null)
+  assert.equal(
+    popupAlone([...BARS, win(0, 132, 1080, 1300), win(0, 1500, 1080, 900)], SCREEN),
+    null,
+  )
+  assert.equal(
+    popupAlone([...BARS, win(0, 132, 1080, 1100), win(0, 1250, 1080, 1150)], SCREEN),
+    null,
+  )
+  // A page with no menu open: the App's window fills the screen
+  assert.equal(popupAlone(fixture('discover-card'), SCREEN), null)
+  // A bottom sheet and a dialog whose windows fill the screen, scrim and all, and a screen of bars
+  // alone
+  assert.equal(popupAlone(ME_MENU, SCREEN), null)
+  assert.equal(popupAlone(fixture('cart-remove-dialog'), SCREEN), null)
+  assert.equal(popupAlone([...BARS, NAV], SCREEN), null)
   // A screen whose size the driver cannot say
-  assert.equal(popupAlone([win(569, 268, 500, 294)], { width: 0, height: 0 }), null)
+  assert.equal(popupAlone(PROFILE_MENU, { width: 0, height: 0 }), null)
 })
 
 test('coveringAt: the deepest clickable child under a point of an element, the element itself left out; none where the point is on what does not take taps (iter-3)', () => {
-  const button = node({
-    text: 'More',
-    bounds: { x: 900, y: 1040, width: 120, height: 80 },
-    raw: { clickable: true },
-  })
-  const label = node({ text: 'Ada', bounds: { x: 40, y: 1040, width: 300, height: 80 } })
-  const card = node({
-    identifier: 'com.example:id/card',
-    bounds: { x: 0, y: 1000, width: 1080, height: 160 },
-    raw: { clickable: true },
-    children: [
-      label,
-      node({ bounds: { x: 860, y: 1000, width: 220, height: 160 }, children: [button] }),
-    ],
-  })
+  // Discover's top card, clickable, with More over its centre
+  const DISCOVER = fixture('discover-card')
+  const card = byId(DISCOVER, 'discover_card')
+  const more = byId(DISCOVER, 'discover_card_more')
+  const centre = { x: 540, y: 1249 }
 
-  assert.equal(coveringAt(card, { x: 950, y: 1080 }), button)
-  assert.equal(coveringAt(card, { x: 100, y: 1080 }), undefined)
-  assert.equal(coveringAt(card, { x: 540, y: 1080 }), undefined)
+  assert.equal(coveringAt(card, centre), more)
+  // From the deck around the card: More, under the card that takes taps too
+  assert.equal(coveringAt(byId(DISCOVER, 'discover_deck'), centre), more)
+  // On the name, a text, and on the card's photo, where nothing in it takes a tap
+  assert.equal(coveringAt(card, { x: 300, y: 1620 }), undefined)
+  assert.equal(coveringAt(card, { x: 540, y: 800 }), undefined)
 })
