@@ -1,0 +1,1463 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>turtle monitor</title>
+    <!--
+      The page of turtle monitor (run-monitor). It draws what the monitor sends and decides nothing:
+      the runs of the directory, and for the run it follows, where each case stands. One file, with
+      nothing loaded from anywhere else: it works with no network. Its words are Chinese, as
+      trace.md's are; a case's are its md's.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --plane: #f2f4f1;
+        --surface: #ffffff;
+        --ink: #18201d;
+        --ink-2: #5b655f;
+        --line: #dce1dd;
+        --wash: #eef1ee;
+        /* A state's colour, which its mark and its word always go with */
+        --pass: #2fb84a;
+        --fail: #b3261e;
+        --live: #1667c7;
+        --wait: #dfe4e0;
+        --skip: #a9b1ac;
+        --live-wash: rgba(22, 103, 199, 0.08);
+        --fail-wash: rgba(179, 38, 30, 0.07);
+        --sans:
+          system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+          'Segoe UI', sans-serif;
+        --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        --bar: 45px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --plane: #0f1412;
+          --surface: #171d1a;
+          --ink: #e9eeeb;
+          --ink-2: #98a39d;
+          --line: #2a322e;
+          --wash: #1e2522;
+          --pass: #2fb84a;
+          --fail: #c9302c;
+          --live: #4b93ea;
+          --wait: #2b332f;
+          --skip: #59635e;
+          --live-wash: rgba(75, 147, 234, 0.14);
+          --fail-wash: rgba(201, 48, 44, 0.16);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--plane);
+        color: var(--ink);
+        font: 13px/1.5 var(--sans);
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--live);
+        outline-offset: -2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        height: var(--bar);
+        padding: 0 20px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+      }
+      .bar h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .bar .where {
+        color: var(--ink-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .bar .pick {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        white-space: nowrap;
+      }
+      .bar select {
+        max-width: 46vw;
+        padding: 3px 6px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+      }
+      .bar label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .notice {
+        margin: 0;
+        padding: 8px 20px;
+        background: var(--fail-wash);
+        border-bottom: 1px solid var(--line);
+      }
+      .empty {
+        max-width: 60ch;
+        margin: 72px auto;
+        padding: 0 20px;
+        font-size: 15px;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.92em;
+      }
+
+      main {
+        max-width: 1320px;
+        margin: 0 auto;
+        padding: 0 20px 32px;
+      }
+
+      /* The run at a glance: how many cases are over, of how many, and how they split */
+      .hero {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0 40px;
+        align-items: end;
+        padding: 28px 0 20px;
+      }
+      .figure {
+        margin: 0;
+        font-size: 56px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+      }
+      .figure-label {
+        margin: 8px 0 0;
+        color: var(--ink-2);
+      }
+      .split {
+        display: flex;
+        gap: 2px;
+        height: 8px;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .split i {
+        min-width: 0;
+        transition: flex-grow 0.2s;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 22px;
+        margin: 10px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .legend li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend b {
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .sw {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+      .passed {
+        background: var(--pass);
+      }
+      /* A pass that rests on a verdict: the pass's colour, hatched */
+      .passed-by-ai {
+        background: repeating-linear-gradient(
+          135deg,
+          var(--pass) 0 3px,
+          color-mix(in srgb, var(--pass) 40%, var(--surface)) 3px 5px
+        );
+      }
+      .failed {
+        background: var(--fail);
+      }
+      .running {
+        background: var(--live);
+      }
+      .pending {
+        background: var(--wait);
+      }
+      .skipped {
+        background: var(--skip);
+      }
+      .said {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 22px;
+        margin: 14px 0 0;
+        color: var(--ink-2);
+      }
+      .said a {
+        color: inherit;
+      }
+      .errors {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        background: var(--fail-wash);
+        border-left: 2px solid var(--fail);
+        white-space: pre-wrap;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+
+      /* A state's mark: its colour and its shape */
+      .st {
+        display: inline-grid;
+        place-items: center;
+        width: 16px;
+        height: 16px;
+        flex: none;
+      }
+      .st svg {
+        width: 12px;
+        height: 12px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .st-passed,
+      .st-passed-by-ai {
+        color: var(--pass);
+      }
+      .st-failed {
+        color: var(--fail);
+      }
+      .st-running {
+        color: var(--live);
+      }
+      .st-pending,
+      .st-skipped {
+        color: var(--skip);
+      }
+      .st-running svg {
+        fill: currentColor;
+        stroke: none;
+        border-radius: 50%;
+        animation: pulse 1.4s ease-out infinite;
+      }
+      @keyframes pulse {
+        from {
+          box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 50%, transparent);
+        }
+        to {
+          box-shadow: 0 0 0 7px transparent;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .st-running svg {
+          animation: none;
+        }
+        .split i {
+          transition: none;
+        }
+      }
+
+      /* What is running now: a line a case, in its step's own sentence */
+      .now {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        margin-bottom: 20px;
+        overflow: hidden;
+      }
+      .nowrow {
+        display: grid;
+        grid-template-columns: 16px auto auto minmax(0, 1fr) auto;
+        gap: 0 12px;
+        align-items: baseline;
+        width: 100%;
+        padding: 10px 14px;
+        border: 0;
+        border-top: 1px solid var(--line);
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      .nowrow:first-child {
+        border-top: 0;
+      }
+      .nowrow .st {
+        align-self: center;
+      }
+      .nowrow .sentence {
+        font-size: 15px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .nowrow .at,
+      .nowrow .on {
+        color: var(--ink-2);
+        white-space: nowrap;
+      }
+      .id {
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .quiet {
+        margin: 0;
+        padding: 10px 14px;
+        color: var(--ink-2);
+      }
+
+      /* Every case on the left, the one looked at on the right */
+      .work {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      .cases {
+        min-width: 0;
+        border-right: 1px solid var(--line);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .head h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .filters {
+        display: flex;
+        gap: 4px;
+        margin-left: auto;
+      }
+      .filters button {
+        padding: 2px 9px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: none;
+        cursor: pointer;
+      }
+      .filters button[aria-pressed='true'] {
+        border-color: var(--line);
+        background: var(--wash);
+        font-weight: 600;
+      }
+      .case {
+        display: grid;
+        grid-template-columns: 16px minmax(0, 1fr) 88px 56px;
+        gap: 0 10px;
+        align-items: start;
+        width: 100%;
+        padding: 9px 14px;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      .case:last-child {
+        border-bottom: 0;
+      }
+      .case:hover {
+        background: var(--wash);
+      }
+      .case[aria-current='true'] {
+        background: var(--wash);
+        box-shadow: inset 2px 0 0 var(--ink);
+      }
+      .case .st {
+        margin-top: 2px;
+      }
+      .case .name {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 8px;
+        align-items: baseline;
+        min-width: 0;
+      }
+      .case .title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tag {
+        padding: 0 6px;
+        border: 1px solid var(--line);
+        border-radius: 3px;
+        color: var(--ink-2);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .case .sub {
+        grid-column: 2 / -1;
+        color: var(--ink-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .track {
+        display: flex;
+        gap: 1px;
+        height: 6px;
+        margin-top: 7px;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .track i {
+        flex: 1;
+        min-width: 0;
+      }
+      .case .dur {
+        text-align: right;
+        color: var(--ink-2);
+      }
+
+      .detail {
+        min-width: 0;
+        position: sticky;
+        top: var(--bar);
+        align-self: start;
+        max-height: calc(100vh - var(--bar));
+        overflow: auto;
+      }
+      .dh {
+        padding: 14px 16px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .dh h2 {
+        margin: 2px 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 20px;
+        margin: 0;
+        align-items: center;
+      }
+      .meta div {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .meta dt {
+        color: var(--ink-2);
+      }
+      .meta dd {
+        margin: 0;
+      }
+      .link {
+        margin-top: 8px;
+        padding: 0;
+        border: 0;
+        background: none;
+        text-decoration: underline;
+        cursor: pointer;
+        color: var(--ink-2);
+      }
+      .failure {
+        margin: 0;
+        padding: 12px 16px;
+        background: var(--fail-wash);
+        border-bottom: 1px solid var(--line);
+      }
+      .failure p {
+        margin: 0 0 6px;
+      }
+      .failure pre {
+        margin: 0;
+        max-height: 180px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        font: 12px/1.5 var(--mono);
+      }
+      .body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 232px;
+      }
+      /* The md's steps, in its order, with a thread down the marks: where the case is */
+      .steps {
+        margin: 0;
+        padding: 6px 0;
+        list-style: none;
+      }
+      .step {
+        position: relative;
+        display: grid;
+        grid-template-columns: 16px 18px minmax(0, 1fr) auto;
+        gap: 0 8px;
+        align-items: baseline;
+        width: 100%;
+        padding: 7px 16px;
+        border: 0;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      .step::before {
+        content: '';
+        position: absolute;
+        left: 23.5px;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: var(--line);
+      }
+      li:first-child > .step::before {
+        top: 50%;
+      }
+      li:last-child > .step::before {
+        bottom: 50%;
+      }
+      .step .st {
+        position: relative;
+        align-self: center;
+        background: var(--surface);
+        border-radius: 50%;
+      }
+      .step .n {
+        color: var(--ink-2);
+        text-align: right;
+      }
+      .step .sentence {
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      .step .dur {
+        color: var(--ink-2);
+      }
+      .step.is-running {
+        background: var(--live-wash);
+      }
+      .step.is-running .st {
+        background: none;
+      }
+      .step.is-running .sentence {
+        font-weight: 600;
+      }
+      .step.is-pending .sentence {
+        color: var(--ink-2);
+      }
+      .step[aria-current='true'] {
+        box-shadow: inset 2px 0 0 var(--ink);
+      }
+      .screen {
+        padding: 14px 16px;
+        border-left: 1px solid var(--line);
+      }
+      .shot {
+        display: grid;
+        place-items: center;
+        width: 200px;
+        aspect-ratio: 9 / 19.5;
+        padding: 0;
+        background: var(--wash);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+        color: var(--ink-2);
+        text-align: center;
+      }
+      .shot p {
+        margin: 0;
+        padding: 0 16px;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .screen figcaption {
+        margin-top: 8px;
+        color: var(--ink-2);
+      }
+      .screen figure {
+        margin: 0;
+      }
+      .script {
+        min-width: 0;
+      }
+      .actions {
+        padding: 12px 16px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .actions h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .actions pre {
+        margin: 0;
+        max-height: 360px;
+        overflow: auto;
+        font: 12px/1.55 var(--mono);
+        white-space: pre;
+      }
+
+      .log {
+        margin-top: 20px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      .log summary {
+        padding: 10px 14px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .log ol {
+        margin: 0;
+        padding: 0 0 8px;
+        max-height: 320px;
+        overflow: auto;
+        list-style: none;
+        border-top: 1px solid var(--line);
+      }
+      .log li {
+        display: grid;
+        grid-template-columns: 64px 132px minmax(0, 1fr);
+        gap: 0 12px;
+        padding: 2px 14px;
+      }
+      .log time {
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .log .id {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        .figure {
+          font-size: 44px;
+        }
+        .work {
+          grid-template-columns: 1fr;
+        }
+        .cases {
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        .detail {
+          position: static;
+          max-height: none;
+        }
+        .nowrow {
+          grid-template-columns: 16px auto minmax(0, 1fr) auto;
+        }
+        .nowrow .sentence {
+          grid-column: 2 / -1;
+          grid-row: 2;
+          white-space: normal;
+        }
+        .nowrow .on {
+          display: none;
+        }
+      }
+      @media (max-width: 560px) {
+        .body {
+          grid-template-columns: 1fr;
+        }
+        .screen {
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+        .bar .where {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar">
+      <h1>turtle monitor</h1>
+      <span class="where" id="where"></span>
+      <div class="pick">
+        <label
+          >run
+          <select id="runs" aria-label="看哪一次 run"></select
+        ></label>
+        <label><input type="checkbox" id="follow" checked />跟随最新的 run</label>
+      </div>
+    </header>
+    <p class="notice" id="notice" hidden>
+      连不上 monitor：它可能已经停了。再跑一次 <code>npx turtle monitor</code>，或者等下一次
+      <code>turtle run</code> 把它起起来，这个页面会自己接上。
+    </p>
+    <div class="empty" id="empty" hidden>
+      <p>这个目录还没有 run。</p>
+      <p>
+        跑一次，比如 <code>npx turtle run --all</code>，这里就会出现它，并且随着它往下跑实时更新。
+      </p>
+    </div>
+    <main id="page" hidden>
+      <section class="hero" aria-label="这次 run 的进度">
+        <div>
+          <p class="figure" id="figure"></p>
+          <p class="figure-label" id="figure-label"></p>
+        </div>
+        <div>
+          <div class="split" id="split" role="img"></div>
+          <ul class="legend" id="legend"></ul>
+          <p class="said" id="said"></p>
+        </div>
+      </section>
+      <pre class="errors" id="errors" hidden></pre>
+      <section class="now" id="now" aria-label="正在跑的用例" hidden></section>
+      <div class="work">
+        <section class="cases" aria-label="全部用例">
+          <div class="head">
+            <h2>用例</h2>
+            <div class="filters" id="filters" role="group" aria-label="只看"></div>
+          </div>
+          <div id="cases"></div>
+        </section>
+        <section class="detail" id="detail" aria-label="一条用例的步骤"></section>
+      </div>
+      <details class="log">
+        <summary id="log-title">日志</summary>
+        <ol id="log"></ol>
+      </details>
+    </main>
+
+    <script>
+      'use strict'
+
+      const NAMES = {
+        passed: '通过',
+        'passed-by-ai': 'AI 判定通过',
+        failed: '失败',
+        running: '正在跑',
+        pending: '还没跑',
+        skipped: '没跑',
+      }
+      // In the order a case goes through them, as the bar splits
+      const ORDER = ['passed', 'passed-by-ai', 'failed', 'running', 'pending', 'skipped']
+      const CATEGORIES = { environment: '环境', app: 'App', test: '测试', undecided: '待定' }
+      const LOG_LINES = 1000
+
+      const $ = (id) => document.getElementById(id)
+
+      /** An element: its attributes, and what it holds. Text is always set as text */
+      function h(tag, props = {}, ...kids) {
+        const element = document.createElement(tag)
+        for (const [name, value] of Object.entries(props)) {
+          if (value === undefined || value === null || value === false) continue
+          if (name === 'class') element.className = value
+          else if (name === 'text') element.textContent = value
+          else if (name === 'dataset') Object.assign(element.dataset, value)
+          else if (name.startsWith('on')) element.addEventListener(name.slice(2), value)
+          else element.setAttribute(name, value === true ? '' : value)
+        }
+        element.append(
+          ...kids.flat().filter((kid) => kid !== undefined && kid !== null && kid !== false),
+        )
+        return element
+      }
+
+      const MARKS = {
+        passed: '<path d="M2.5 6.5 5 9l4.5-5.5"/>',
+        'passed-by-ai': '<path d="M2.5 6.5 5 9l4.5-5.5"/>',
+        failed: '<path d="M3 3l6 6M9 3l-6 6"/>',
+        running: '<circle cx="6" cy="6" r="4"/>',
+        pending: '<circle cx="6" cy="6" r="3.5"/>',
+        skipped: '<path d="M3 6h6"/>',
+      }
+
+      /** A state's mark, which says its name to a screen reader */
+      function mark(state) {
+        const span = h('span', { class: `st st-${state}`, role: 'img', 'aria-label': NAMES[state] })
+        // Turtle's own, fixed: nothing of a run goes through innerHTML
+        span.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true">${MARKS[state]}</svg>`
+        return span
+      }
+
+      // What the page has: the runs, the one it follows, and what the person chose to look at
+      let runs = []
+      let runId = null
+      let run = null
+      let counts = null
+      /** The monitor's clock, less this page's */
+      let offset = 0
+      let source = null
+      let filter = 'all'
+      /** The case the person chose, and its step: null follows what is running */
+      let pinned = null
+      let pinnedStep = null
+      /** The case that changed last, which is looked at once nothing runs */
+      let touched = null
+      let detailKey = null
+      /** The evidence the screen and the actions show now, and whether each came */
+      const shown = { key: null, shot: false, log: false }
+
+      const now = () => Date.now() + offset
+
+      const pad = (n) => String(n).padStart(2, '0')
+      /** 1:05, or 1:02:05 */
+      function clock(ms) {
+        const seconds = Math.max(0, Math.floor(ms / 1000))
+        const minutes = Math.floor(seconds / 60)
+        const head =
+          minutes >= 60 ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}` : `${minutes}`
+        return `${head}:${pad(seconds % 60)}`
+      }
+      /** 8.1 s, and 1:05 from a minute on */
+      const took = (ms) => (ms < 60_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : clock(ms))
+      const timeOf = (iso) => new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+      const dayOf = (iso) =>
+        new Date(iso).toLocaleString('zh-CN', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        })
+
+      /** How long since a time, which the ticker keeps up to date */
+      function since(iso, format = 'took') {
+        const text = (format === 'clock' ? clock : took)(now() - Date.parse(iso))
+        return h('span', { class: 'num', dataset: { since: iso, format }, text })
+      }
+
+      const stepRunning = (one) => one.steps.find(({ state }) => state === 'running')
+      const stepsDone = (one) =>
+        one.steps.filter(({ state }) => state === 'passed' || state === 'failed')
+
+      /** Where a case is among its steps, in a few words */
+      function whereAt(one) {
+        const total = one.steps.length
+        const at = stepRunning(one)
+        if (at) return `第 ${at.n}/${total} 步`
+        const done = stepsDone(one).at(-1)
+        return done ? `第 ${done.n}/${total} 步已结束` : '还没到第 1 步'
+      }
+
+      /** The case the detail shows: the person's, else the one that started last and still runs, else
+       *  the one that changed last */
+      function current() {
+        if (!run) return null
+        const by = (key) => run.cases.find((one) => one.key === key)
+        if (pinned && by(pinned)) return by(pinned)
+        const running = run.cases
+          .filter(({ state }) => state === 'running')
+          .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+        return (
+          running[0] ??
+          (touched && by(touched)) ??
+          run.cases.find(({ state }) => state === 'failed') ??
+          run.cases[0] ??
+          null
+        )
+      }
+
+      /** The step whose evidence shows: the person's, else the one that failed, else the last over */
+      function stepShown(one) {
+        if (pinnedStep && one.steps[pinnedStep - 1]) return one.steps[pinnedStep - 1]
+        const done = stepsDone(one)
+        return done.find(({ state }) => state === 'failed') ?? done.at(-1) ?? null
+      }
+
+      // ---- the runs ----
+
+      function rowLabel({ startedAt, state, totals }) {
+        const said =
+          state === 'running'
+            ? '正在跑'
+            : state === 'aborted'
+              ? '没跑完'
+              : `${totals.passed + totals['passed-by-ai']} 通过，${totals.failed} 失败`
+        return `${dayOf(startedAt)}　${said}`
+      }
+
+      function renderRuns() {
+        const select = $('runs')
+        select.replaceChildren(
+          ...runs.map((row) => h('option', { value: row.id, text: rowLabel(row) })),
+        )
+        if (runId) select.value = runId
+        $('empty').hidden = runs.length > 0
+        $('page').hidden = runs.length === 0
+      }
+
+      function openRun(id) {
+        if (id === runId) return
+        source?.close()
+        runId = id
+        run = counts = pinned = pinnedStep = touched = detailKey = null
+        $('runs').value = id
+        clearLog()
+        source = new EventSource(`/api/runs/${encodeURIComponent(id)}/stream`)
+        // Connected again, the monitor sends the run from its start: the log starts over with it
+        source.onopen = clearLog
+        source.onmessage = ({ data }) => receive(JSON.parse(data))
+      }
+
+      function receive(message) {
+        if (message.kind === 'run') {
+          run = message.run
+          counts = message.counts
+          offset = Date.parse(message.now) - Date.now()
+          renderAll()
+        } else if (message.kind === 'case' && run) {
+          counts = message.counts
+          const at = run.cases.findIndex(({ key }) => key === message.case.key)
+          if (at === -1) return
+          run.cases[at] = message.case
+          touched = message.case.key
+          renderHero()
+          renderNow()
+          renderCases()
+          renderDetail()
+        } else if (message.kind === 'log') {
+          appendLog(message.events)
+        }
+      }
+
+      // ---- the run at a glance ----
+
+      function renderHero() {
+        const over = counts.passed + counts['passed-by-ai'] + counts.failed
+        $('figure').textContent = `${over} / ${counts.cases}`
+        $('figure-label').textContent =
+          run.state === 'starting' ? '还在准备：用例还没载入' : '条用例跑完了'
+
+        const parts = ORDER.filter((state) => counts[state] > 0)
+        const share = (state) => `${Math.round((counts[state] / counts.cases) * 100)}%`
+        $('split').replaceChildren(
+          ...parts.map((state) =>
+            h('i', {
+              class: state,
+              style: `flex-grow:${counts[state]}`,
+              title: `${NAMES[state]} ${counts[state]} 条，${share(state)}`,
+            }),
+          ),
+        )
+        $('split').setAttribute(
+          'aria-label',
+          `${counts.cases} 条用例：` +
+            parts.map((state) => `${NAMES[state]} ${counts[state]}`).join('，'),
+        )
+        // Passed and failed always, the others where there are some
+        const listed = ORDER.filter(
+          (state) => state === 'passed' || state === 'failed' || counts[state] > 0,
+        )
+        $('legend').replaceChildren(
+          ...listed.map((state) =>
+            h(
+              'li',
+              {},
+              h('span', { class: `sw ${state}` }),
+              NAMES[state],
+              h('b', { text: counts[state] }),
+            ),
+          ),
+        )
+
+        const said = []
+        if (run.state === 'starting') said.push(h('span', { text: '准备中' }))
+        if (run.state === 'running') {
+          said.push(h('span', {}, '正在跑，已用 ', since(run.startedAt, 'clock')))
+        }
+        if (run.state === 'ended') {
+          const ms = Date.parse(run.endedAt) - Date.parse(run.startedAt)
+          said.push(h('span', { text: `已结束，用时 ${took(ms)}，退出码 ${run.exitCode}` }))
+          said.push(
+            h('a', {
+              href: `/files/${encodeURIComponent(run.id)}/trace.md`,
+              target: '_blank',
+              text: 'trace.md',
+            }),
+          )
+        }
+        if (run.state === 'aborted')
+          said.push(h('span', { text: '没跑完就停了：turtle run 的进程不在了' }))
+        if (run.workers > 1) said.push(h('span', { text: `${run.workers} 台设备同时跑` }))
+        const flags = Object.entries(run.options ?? {})
+          .filter(([, value]) => value !== false && value !== undefined)
+          .map(([name, value]) => (value === true ? `--${name}` : `--${name} ${value}`))
+        if (flags.length > 0) said.push(h('code', { text: `turtle run ${flags.join(' ')}` }))
+        $('said').replaceChildren(...said)
+
+        $('errors').hidden = run.errors.length === 0
+        $('errors').textContent = run.errors
+          .map(({ code, message }) => (code ? `${code}: ${message}` : message))
+          .join('\n\n')
+
+        const head =
+          run.state === 'running' ? '▶' : counts.failed > 0 ? '✗' : run.state === 'ended' ? '✓' : ''
+        document.title = `${head} ${over}/${counts.cases} turtle monitor`.trim()
+      }
+
+      // ---- what is running ----
+
+      function renderNow() {
+        const section = $('now')
+        const running = run.cases
+          .filter(({ state }) => state === 'running')
+          .sort((a, b) => (a.worker ?? 0) - (b.worker ?? 0))
+        section.hidden = run.state !== 'running'
+        if (running.length === 0) {
+          section.replaceChildren(h('p', { class: 'quiet', text: '两条用例之间：下一条还没开始' }))
+          return
+        }
+        section.replaceChildren(
+          ...running.map((one) => {
+            const at = stepRunning(one)
+            const on = one.device ?? (run.workers > 1 ? `第 ${one.worker + 1} 台` : '')
+            return h(
+              'button',
+              { class: 'nowrow', type: 'button', onclick: () => pick(one.key) },
+              mark('running'),
+              h('span', { class: 'id', text: one.id }),
+              h('span', { class: 'at num', text: whereAt(one) }),
+              h('span', { class: 'sentence', text: at ? at.title : (one.title ?? '') }),
+              h('span', { class: 'on' }, on && `${on}　`, since(at ? at.startedAt : one.startedAt)),
+            )
+          }),
+        )
+      }
+
+      // ---- every case ----
+
+      const FILTERS = {
+        all: () => true,
+        failed: ({ state }) => state === 'failed',
+        running: ({ state }) => state === 'running',
+      }
+
+      function renderCases() {
+        const labels = {
+          all: `全部 ${counts.cases}`,
+          failed: `失败 ${counts.failed}`,
+          running: `正在跑 ${counts.running}`,
+        }
+        $('filters').replaceChildren(
+          ...Object.keys(FILTERS).map((name) =>
+            h('button', {
+              type: 'button',
+              'aria-pressed': String(filter === name),
+              text: labels[name],
+              onclick: () => {
+                filter = name
+                renderCases()
+              },
+            }),
+          ),
+        )
+        const looked = current()?.key
+        const listed = run.cases.filter(FILTERS[filter])
+        $('cases').replaceChildren(
+          ...(listed.length === 0
+            ? [
+                h('p', {
+                  class: 'quiet',
+                  text: run.cases.length === 0 ? '用例还没载入' : '没有这样的用例',
+                }),
+              ]
+            : listed.map((one) => caseRow(one, one.key === looked))),
+        )
+      }
+
+      function caseRow(one, looked) {
+        const tags = [
+          one.retry > 0 && `重跑 ${one.retry} 次`,
+          one.again && '失败了，等重跑',
+          one.timedOut && '超时',
+          one.quarantined && '隔离中',
+        ].filter(Boolean)
+        const failure = one.failure
+        const sub =
+          one.state === 'running'
+            ? `${whereAt(one)}：${stepRunning(one)?.title ?? ''}`
+            : failure && (one.state === 'failed' || one.again)
+              ? `${failure.step === null ? '不在任何一步里' : `失败在第 ${failure.step} 步`}：` +
+                (failure.code ?? failure.message.split('\n')[0])
+              : ''
+        const duration =
+          one.state === 'running'
+            ? since(one.startedAt)
+            : one.durationMs === null
+              ? ''
+              : took(one.durationMs)
+        return h(
+          'button',
+          {
+            class: 'case',
+            type: 'button',
+            'aria-current': looked ? 'true' : undefined,
+            onclick: () => pick(one.key),
+          },
+          mark(one.state),
+          h(
+            'span',
+            { class: 'name' },
+            h('span', { class: 'id', text: one.id }),
+            h('span', { class: 'title', text: one.title ?? '' }),
+            tags.map((text) => h('span', { class: 'tag', text })),
+          ),
+          h(
+            'span',
+            { class: 'track', title: `${stepsDone(one).length} / ${one.steps.length} 步` },
+            one.steps.map(({ state }) => h('i', { class: state })),
+          ),
+          h('span', { class: 'dur num' }, duration),
+          sub && h('span', { class: 'sub', text: sub }),
+        )
+      }
+
+      /** Looks at a case, which stays looked at till the person follows the run again */
+      function pick(key) {
+        pinned = key
+        pinnedStep = null
+        renderCases()
+        renderDetail()
+      }
+
+      // ---- one case, step by step ----
+
+      function renderDetail() {
+        const one = current()
+        const detail = $('detail')
+        if (!one) {
+          detail.replaceChildren(h('p', { class: 'quiet', text: '用例载入后，这里是它的每一步' }))
+          return
+        }
+        if (one.key !== detailKey) {
+          detailKey = one.key
+          pinnedStep = null
+          renderCases()
+        }
+        const step = stepShown(one)
+        const on = [
+          ['项目', one.project],
+          one.device && ['设备', one.device],
+          one.retry > 0 && ['第几次', `重跑第 ${one.retry} 次`],
+          one.state === 'running'
+            ? ['已用', since(one.startedAt)]
+            : one.durationMs !== null && ['用时', took(one.durationMs)],
+        ].filter(Boolean)
+        const failure = one.failure
+        const parts = [
+          h(
+            'header',
+            { class: 'dh' },
+            h('div', { class: 'id', text: one.id }),
+            h('h2', { text: one.title ?? one.id }),
+            h(
+              'dl',
+              { class: 'meta' },
+              h(
+                'div',
+                {},
+                mark(one.state),
+                h('dd', { text: one.again ? '失败了，等重跑' : NAMES[one.state] }),
+              ),
+              on.map(([name, value]) => h('div', {}, h('dt', { text: name }), h('dd', {}, value))),
+            ),
+            pinned &&
+              run.state === 'running' &&
+              h('button', {
+                class: 'link',
+                type: 'button',
+                text: '回到正在跑的用例',
+                onclick: () => {
+                  pinned = null
+                  renderCases()
+                  renderDetail()
+                },
+              }),
+          ),
+          failure &&
+            h(
+              'div',
+              { class: 'failure' },
+              h('p', {
+                text:
+                  (failure.step === null ? '失败不在任何一步里' : `失败在第 ${failure.step} 步`) +
+                  (failure.code ? `，${failure.code}` : '') +
+                  `，分类：${CATEGORIES[failure.category] ?? failure.category}`,
+              }),
+              h('pre', { text: failure.message }),
+            ),
+          h(
+            'div',
+            { class: 'body' },
+            h(
+              'div',
+              { class: 'script' },
+              h(
+                'ol',
+                { class: 'steps' },
+                one.steps.length === 0 &&
+                  h('li', { class: 'quiet', text: '这条用例没有 md 的步骤可列' }),
+                one.steps.map((each) =>
+                  h(
+                    'li',
+                    {},
+                    h(
+                      'button',
+                      {
+                        class: `step is-${each.state}`,
+                        type: 'button',
+                        'aria-current': each === step ? 'true' : undefined,
+                        onclick: () => {
+                          pinnedStep = each.n
+                          renderDetail()
+                        },
+                      },
+                      mark(each.state),
+                      h('span', { class: 'n num', text: each.n }),
+                      h('span', { class: 'sentence', text: each.title }),
+                      h(
+                        'span',
+                        { class: 'dur num' },
+                        each.state === 'running'
+                          ? since(each.startedAt)
+                          : each.durationMs === null
+                            ? ''
+                            : took(each.durationMs),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              h(
+                'div',
+                { class: 'actions' },
+                h('h3', { id: 'actions-title' }),
+                h('pre', { id: 'actions', tabindex: '0' }),
+              ),
+            ),
+            h(
+              'div',
+              { class: 'screen' },
+              h(
+                'figure',
+                {},
+                h('div', { class: 'shot', id: 'shot' }),
+                h('figcaption', { id: 'shot-said' }),
+              ),
+            ),
+          ),
+        ]
+        detail.replaceChildren(...parts.filter(Boolean))
+        showEvidence(one, step)
+      }
+
+      /** A step's screenshot and action.log, which its worker writes once the step is over: a
+       *  moment after the monitor says so, so what did not come is asked for again as the case
+       *  goes on */
+      function showEvidence(one, step) {
+        const shot = $('shot')
+        const said = (text) => h('p', { text })
+        if (!step || !one.dir) {
+          Object.assign(shown, { key: null, shot: false, log: false, image: null, text: '' })
+          shot.replaceChildren(
+            said(one.state === 'pending' ? '这条用例还没开始' : '第 1 步结束后，这里是它的截图'),
+          )
+          $('shot-said').textContent = ''
+          $('actions-title').textContent = '这一步做了什么'
+          $('actions').textContent = ''
+          return
+        }
+        const dir = [run.id, ...one.dir.split('/'), `step-${step.n}`]
+          .map(encodeURIComponent)
+          .join('/')
+        const key = `/files/${dir}`
+        if (shown.key !== key)
+          Object.assign(shown, { key, shot: false, log: false, image: null, text: '' })
+        $('shot-said').textContent = `第 ${step.n} 步结束时的屏幕`
+        $('actions-title').textContent = `第 ${step.n} 步做了什么`
+        // What came already is put back as it was: the detail is drawn again at each change
+        shot.replaceChildren(shown.image ?? said('截图还没写出来'))
+        $('actions').textContent = shown.text
+        if (!shown.shot) {
+          const image = new Image()
+          image.alt = `第 ${step.n} 步结束时的屏幕截图`
+          image.onload = () => {
+            if (shown.key !== key) return
+            Object.assign(shown, { shot: true, image })
+            $('shot')?.replaceChildren(image)
+          }
+          image.onerror = () => {
+            if (shown.key === key && !shown.shot)
+              $('shot')?.replaceChildren(said('这一步没有留截图'))
+          }
+          image.src = `${key}/screenshot.png`
+        }
+        if (!shown.log) {
+          fetch(`${key}/action.log`)
+            .then((response) => (response.ok ? response.text() : ''))
+            .then((text) => {
+              if (shown.key !== key || text === '') return
+              Object.assign(shown, { log: true, text })
+              const pre = $('actions')
+              if (pre) pre.textContent = text
+            })
+            .catch(() => {})
+        }
+      }
+
+      // ---- the log ----
+
+      let logged = 0
+
+      function clearLog() {
+        logged = 0
+        $('log').replaceChildren()
+        $('log-title').textContent = '日志'
+      }
+
+      /** An event as a line: the case it is of, and what happened, in the md's sentence */
+      function lineOf(event) {
+        const one = run?.cases.find(
+          ({ id, project }) => id === event.id && project === event.project,
+        )
+        const total = one?.steps.length ?? 0
+        const sentence = (n) => one?.steps[n - 1]?.title ?? ''
+        switch (event.type) {
+          case 'run-start':
+            return 'turtle run 开始'
+          case 'begin':
+            return `载入了 ${event.cases.length} 条用例`
+          case 'case-begin':
+            return event.retry > 0 ? `开始，重跑第 ${event.retry} 次` : '开始'
+          case 'step-begin':
+            return `第 ${event.n}/${total} 步　${sentence(event.n)}`
+          case 'step-end':
+            return `第 ${event.n} 步${event.ok ? '过了' : '没过'}，${took(event.durationMs)}`
+          case 'case-end': {
+            const failure = event.failure
+            const why = failure
+              ? `，${failure.step === null ? '不在任何一步里' : `在第 ${failure.step} 步`}` +
+                `：${failure.code ?? failure.message.split('\n')[0]}`
+              : ''
+            return `${NAMES[event.result]}，${took(event.durationMs)}${why}${event.again ? '；会再跑一次' : ''}`
+          }
+          case 'error':
+            return `用例之外出错：${event.code ? `${event.code}: ` : ''}${event.message.split('\n')[0]}`
+          case 'end':
+            return `run 结束，退出码 ${event.exitCode}`
+          default:
+            return event.type
+        }
+      }
+
+      function appendLog(events) {
+        const list = $('log')
+        const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 8
+        list.append(
+          ...events.map((event) =>
+            h(
+              'li',
+              {},
+              h('time', { datetime: event.at, text: timeOf(event.at) }),
+              h('span', { class: 'id', text: event.id ?? '' }),
+              h('span', { text: lineOf(event) }),
+            ),
+          ),
+        )
+        logged += events.length
+        while (list.children.length > LOG_LINES) list.firstChild.remove()
+        if (atEnd) list.scrollTop = list.scrollHeight
+        $('log-title').textContent = `日志，${logged} 行`
+      }
+
+      function renderAll() {
+        renderHero()
+        renderNow()
+        renderCases()
+        renderDetail()
+      }
+
+      // ---- wiring ----
+
+      $('runs').addEventListener('change', (event) => {
+        // A run the person chose stays, whatever starts after it
+        $('follow').checked = event.target.value === runs[0]?.id
+        openRun(event.target.value)
+      })
+      $('follow').addEventListener('change', (event) => {
+        if (event.target.checked && runs[0]) openRun(runs[0].id)
+      })
+
+      setInterval(() => {
+        for (const element of document.querySelectorAll('[data-since]')) {
+          const { since: iso, format } = element.dataset
+          element.textContent = (format === 'clock' ? clock : took)(now() - Date.parse(iso))
+        }
+      }, 500)
+
+      fetch('/api/info')
+        .then((response) => response.json())
+        .then(({ cwd }) => {
+          $('where').textContent = cwd
+          $('where').title = cwd
+        })
+        .catch(() => {})
+
+      const list = new EventSource('/api/runs/stream')
+      list.onopen = () => ($('notice').hidden = true)
+      list.onerror = () => ($('notice').hidden = false)
+      list.onmessage = ({ data }) => {
+        runs = JSON.parse(data).runs
+        renderRuns()
+        const [newest] = runs
+        if (newest && ($('follow').checked || runId === null)) openRun(newest.id)
+      }
+    </script>
+  </body>
+</html>

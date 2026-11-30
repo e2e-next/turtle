@@ -646,6 +646,8 @@ npx turtle stats                                    each case's history on this 
                                                     last, failed in a row since, of its last runs passed, days in
                                                     quarantine; the stale ones, in quarantine or with no pass for longer
                                                     than stats.staleDays
+npx turtle monitor [--idle min]                     the person's, never yours to run: a page of the runs here as they go,
+                                                    in a browser on this machine; it stays up till it is interrupted
 npx turtle snapshot list | save <name> [--force] | rm <name>
 ```
 
@@ -658,6 +660,15 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 - **`-s S`** names the session. It can be left out while exactly one session is open, but name it
   on `run`: that is what records the run in the session's transcript. `session report` without it
   reads the one open, else the one closed last.
+- **The monitor** is how a person watches the runs, in a browser: every case of the run, how many
+  have passed and failed, and the step each one is at, in the md's sentence. `turtle run` starts
+  the directory's monitor where none is up, and says where on stderr: `turtle: the run is live at
+  http://127.0.0.1:8878`. That line is no error. Tell the person the address the first time a run
+  prints it; you read `run.json` and `trace.md`, as ever, and nothing of the page. Never run
+  `npx turtle monitor` yourself: it stays up till it is interrupted, and a second one in a
+  directory is `USAGE`, which says where the first is. One a run started stops by itself, 30
+  minutes after the last run and the last page. `turtle: no monitor for the run: …` takes nothing
+  from the run: go on.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
 - **`session open`** without `--snapshot` cold-starts the App on its current data; `--attach`

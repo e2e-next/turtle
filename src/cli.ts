@@ -35,6 +35,9 @@ export interface CliDeps {
   /** The user's home, where init --user and doctor find the user's skills: the real one unless a
    *  test gives another (iter-1) */
   home?: string
+  /** The address of the directory's monitor, started where there is none, for turtle run: the
+   *  command line's alone, so that nothing else, a test say, leaves a server behind (run-monitor) */
+  monitor?: (cwd: string) => Promise<string>
 }
 
 /** What a command ends with, the same content twice: data for --json, and text for a person,
@@ -55,7 +58,7 @@ interface Command {
   takesArgs?: boolean
   run: (
     values: Values,
-    context: { json: boolean; deps: CliDeps; args: string[] },
+    context: { json: boolean; deps: CliDeps; args: string[]; io: CliIo },
   ) => Output | Promise<Output>
 }
 
@@ -77,6 +80,8 @@ const deviceModule = () => import('./device.ts')
 const quarantineModule = () => import('./quarantine.ts')
 /** stats, by its command alone */
 const statsModule = () => import('./stats.ts')
+/** monitor, by its command, and by run, which starts one: it serves over node:http */
+const monitorModule = () => import('./monitor/server.ts')
 
 /** -s, which names the session of a call */
 const SESSION = { session: { type: 'string', short: 's' } } as const
@@ -187,6 +192,7 @@ const COMMANDS: readonly Command[] = [
           cwd: deps.cwd,
           adb: deps.adb,
           driver: deps.driver,
+          monitor: deps.monitor,
         }),
         text: '',
       })
@@ -219,6 +225,20 @@ const COMMANDS: readonly Command[] = [
       'times in a row it failed since, how often it passed of its last runs, how long it has been ' +
       'in quarantine; and the stale ones',
     run: async (_values, { deps }) => (await statsModule()).stats(deps),
+  },
+  {
+    name: 'monitor',
+    summary:
+      '[--idle min]: a page of the runs here as they go, in a browser on this machine: how many ' +
+      'cases have run and passed, and the step each one is at; it prints its address and stays ' +
+      'up till it is interrupted, or with --idle till no run has been under way and no page ' +
+      'open for as long. turtle run starts one where there is none; a second one is refused',
+    options: { idle: { type: 'string' } },
+    run: async (values, { deps, io }) =>
+      (await monitorModule()).monitor(values as { idle?: string }, {
+        cwd: deps.cwd,
+        err: io.stderr,
+      }),
   },
   {
     name: 'snapshot',
@@ -690,7 +710,7 @@ function parse(argv: readonly string[]): { values: Values; positionals: string[]
 function execute(
   values: Values,
   [name, ...rest]: string[],
-  context: { json: boolean; deps: CliDeps },
+  context: { json: boolean; deps: CliDeps; io: CliIo },
 ): Output | Promise<Output> {
   if (values.version) return { data: { version }, text: `${version}\n` }
   if (values.help) return help()
@@ -724,7 +744,7 @@ export async function main(
   const json = argv.includes('--json')
   try {
     const { values, positionals } = parse(argv)
-    const { data, text } = await execute(values, positionals, { json, deps })
+    const { data, text } = await execute(values, positionals, { json, deps, io })
     if (json) io.stdout.write(`${JSON.stringify({ ok: true, data, warnings: [] })}\n`)
     else if (!values.quiet) io.stdout.write(text)
     return 0
@@ -773,7 +793,9 @@ const flushed = (stream: Writable) => new Promise((resolve) => stream.write('', 
 // through realpath, since npm's bin is a symlink and import.meta.filename has its symlinks resolved
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   dropTypeStrippingWarning()
-  const code = await main(process.argv.slice(2), process)
+  const code = await main(process.argv.slice(2), process, {
+    monitor: async (cwd) => (await monitorModule()).ensureMonitor(cwd),
+  })
   // The command is done, so the process ends, even where Mobilewright's driver has left its
   // connection to mobilecli open, as it does when it fails to connect to the device
   await Promise.all([flushed(process.stdout), flushed(process.stderr)])

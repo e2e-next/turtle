@@ -2,7 +2,9 @@
 // console has each case as it ends, a line for each of its steps in the md's sentence. Once the run
 // is over, its directory gets run.json, for machines, and trace.md, for people (A§6.9): from what
 // the workers left there, the case.json of each case, and from Playwright's results for what a case
-// did not leave, as one that failed before turtle's fixtures did, or one that did not run.
+// did not leave, as one that failed before turtle's fixtures did, or one that did not run. As the
+// run goes, it adds to events.jsonl each case and each step that starts and ends, which the monitor
+// shows (run-monitor).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { Writable } from 'node:stream'
@@ -14,6 +16,7 @@ import type {
   TestCase,
   TestError,
   TestResult,
+  TestStep,
 } from '@playwright/test/reporter'
 import { readCase } from '../case/load.ts'
 import { type AiUsage, aiUsage } from '../ai/command.ts'
@@ -28,6 +31,7 @@ import { type Quarantined, readQuarantine } from '../quarantine.ts'
 import { redaction } from '../redact.ts'
 import type { RunInfo, Selection } from '../run.ts'
 import { CASE } from '../test.ts'
+import { appendEvent, type RunEvent } from './events.ts'
 import { writeOutputs } from './outputs.ts'
 import { seconds, traceMd } from './trace.ts'
 import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
@@ -127,15 +131,34 @@ function fileOf(test: TestCase, rootDir: string): string {
   return join(rootDir, suite.title)
 }
 
+/** The md's number of a step of Playwright's that step() ran, which titles it `n. …`: null for any
+ *  other, a hook's or a fixture's */
+function numbered({ category, title }: Pick<TestStep, 'category' | 'title'>): number | null {
+  const n = category === 'test.step' ? /^(\d+)\. /.exec(title)?.[1] : undefined
+  return n === undefined ? null : Number(n)
+}
+
 /** The step a case stopped in, as Playwright saw it: the last of its steps that did not end, as one
- *  its timeout cuts short does not, or that ended in an error. step() titles a step `n. …` */
+ *  its timeout cuts short does not, or that ended in an error */
 function stoppedIn({ steps }: TestResult): number | null {
   const last = steps.findLast(
     ({ category, duration, error }) =>
       category === 'test.step' && (duration === -1 || error !== undefined),
   )
-  const n = last === undefined ? undefined : /^(\d+)\. /.exec(last.title)?.[1]
-  return n === undefined ? null : Number(n)
+  return last === undefined ? null : numbered(last)
+}
+
+/** A test as a case: the id test.case declared it with, which a test it did not declare has none
+ *  of, and its title stands for; the md's title, and the project */
+function caseOf(test: TestCase) {
+  const declared = test.annotations.find(({ type }) => type === CASE)?.description
+  const id = declared ?? test.title
+  return {
+    declared,
+    id,
+    title: test.title.startsWith(`${id} `) ? test.title.slice(id.length + 1) : null,
+    project: test.parent.project()?.name ?? '',
+  }
 }
 
 /** A failure's code: its own, else DEVICE_NOT_READY for the plain error Mobilewright gives when no
@@ -236,6 +259,51 @@ export default class TurtleReporter implements Reporter {
       }
       this.#out.write(text(lines))
     }
+    // Outside turtle run there is no run's directory, and nothing to read the mds for
+    if (this.#runDir === undefined) return
+    const { cases } = config.metadata.turtle as TurtleMetadata
+    this.#event({
+      type: 'begin',
+      workers: config.workers,
+      cases: suite.allTests().map((test) => {
+        const { declared, id, title, project } = caseOf(test)
+        // In the md's order, which is the n of step(n): a test with no md has none
+        const steps = declared === undefined ? [] : readCase(cases, id).steps
+        return { id, project, title, steps: steps.map(({ action }) => action) }
+      }),
+    })
+  }
+
+  onTestBegin(test: TestCase, result: TestResult): void {
+    const { id, project } = caseOf(test)
+    this.#event({
+      type: 'case-begin',
+      id,
+      project,
+      retry: result.retry,
+      worker: result.parallelIndex,
+    })
+  }
+
+  onStepBegin(test: TestCase, _result: TestResult, step: TestStep): void {
+    const n = numbered(step)
+    if (n === null) return
+    const { id, project } = caseOf(test)
+    this.#event({ type: 'step-begin', id, project, n })
+  }
+
+  onStepEnd(test: TestCase, _result: TestResult, step: TestStep): void {
+    const n = numbered(step)
+    if (n === null) return
+    const { id, project } = caseOf(test)
+    this.#event({
+      type: 'step-end',
+      id,
+      project,
+      n,
+      ok: step.error === undefined,
+      durationMs: Math.round(step.duration),
+    })
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
@@ -250,6 +318,27 @@ export default class TurtleReporter implements Reporter {
     // A flaky case that failed and has a retry left runs again, which the console says
     const again = entry.failure !== null && result.retry < test.retries
     this.#out.write(text(caseLines(entry, again)))
+    const { failure } = entry
+    this.#event({
+      type: 'case-end',
+      id: entry.id,
+      project: entry.project,
+      result: entry.result,
+      timedOut: entry.status === 'timedOut',
+      durationMs: entry.durationMs,
+      retry: entry.retries,
+      again,
+      device: entry.device,
+      dir: entry.dir,
+      steps: entry.steps.map(({ n, ok, durationMs }) => ({ n, ok, durationMs })),
+      failure: failure && {
+        step: failure.step,
+        code: failure.code,
+        category: failure.triage.category,
+        message: failure.message,
+      },
+      quarantined: entry.quarantined !== null,
+    })
   }
 
   onError(error: TestError): void {
@@ -264,6 +353,7 @@ export default class TurtleReporter implements Reporter {
     const entry = { ...found, message: redact.text(found.message) }
     this.#errors.push(entry)
     this.#out.write(text([entry.code === null ? entry.message : `${entry.code}: ${entry.message}`]))
+    this.#event({ type: 'error', code: entry.code, message: entry.message })
   }
 
   onStdOut(chunk: string | Buffer): void {
@@ -327,6 +417,8 @@ export default class TurtleReporter implements Reporter {
       writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(run, null, 2)}\n`)
       writeFileSync(trace, traceMd(run, this.#root))
       writeOutputs(run)
+      // After run.json: the monitor reads it for a run that is over
+      this.#event({ type: 'end', totals, exitCode, durationMs: run.durationMs })
       summary.push(relative(this.#root, runDir))
       if (exitCode !== 0) summary.push(`trace.md: ${relative(this.#root, trace)}`)
     }
@@ -338,11 +430,13 @@ export default class TurtleReporter implements Reporter {
     return dirname(this.#config.configFile!)
   }
 
+  /** An event of the run, in its directory's events.jsonl: none outside turtle run */
+  #event(event: RunEvent): void {
+    if (this.#runDir !== undefined) appendEvent(this.#runDir, event)
+  }
+
   #entry(test: TestCase, result: TestResult | undefined): CaseEntry {
-    // A test that test.case did not declare has no md: its title stands for the id
-    const declared = test.annotations.find(({ type }) => type === CASE)?.description
-    const id = declared ?? test.title
-    const project = test.parent.project()?.name ?? ''
+    const { declared, id, title, project } = caseOf(test)
     const retries = result?.retry ?? 0
     const dir = join(id, project, ...(retries === 0 ? [] : [`retry-${retries}`]))
     const record =
@@ -354,7 +448,7 @@ export default class TurtleReporter implements Reporter {
     const sync = this.#sync[id] ?? null
     return {
       id,
-      title: test.title.startsWith(`${id} `) ? test.title.slice(id.length + 1) : null,
+      title,
       project,
       device: result?.annotations.find(({ type }) => type === 'device.id')?.description ?? null,
       file: relative(this.#root, fileOf(test, this.#config.rootDir)),

@@ -93,6 +93,17 @@ test('--help lists the commands and the global flags', async () => {
   for (const flag of ['--json', '-q', '--help', '--version']) assert.ok(out.includes(flag), flag)
 })
 
+test('monitor is a command, whose --idle takes minutes: anything else is USAGE; and a run through main() starts none, which only the command line does (run-monitor)', async () => {
+  assert.match((await turtle('--help')).out, /^ +monitor +\[--idle min\]: a page of the runs here/m)
+
+  const { code, out, err } = await turtle('monitor', '--idle', 'soon')
+  assert.deepEqual([code, out], [2, ''])
+  assert.match(err, /^USAGE: --idle takes a number of minutes, not soon\n/)
+
+  const ran = await cli(['run', '--all'])
+  assert.deepEqual([ran.code, ran.err, ran.launched.length], [0, '', 1])
+})
+
 test('--json wraps a success in the envelope, on either side of the command', async () => {
   for (const argv of [
     ['agents', '--json'],

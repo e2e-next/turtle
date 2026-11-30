@@ -839,3 +839,63 @@ test('exit code 6, every failure the case’s own, has no code of its own either
     ['ASSERTION_FAILED', '1 of 1 cases failed: DEMO-001 step 2', 6],
   )
 })
+
+test("a run starts its events.jsonl before Playwright does, with its process and the options it was given; where the command line gives it one, it has the directory's monitor started, and says on stderr where the run is live; a monitor that does not start is said there too, and takes nothing from the run (run-monitor)", async (t) => {
+  let err = ''
+  t.mock.method(process.stderr, 'write', (chunk: string | Uint8Array) => {
+    err += String(chunk)
+    return true
+  })
+  const started: string[] = []
+  const launch: Launch = (_args, env) => {
+    // As Playwright starts, the run's first event is there already, for the monitor
+    started.push(readFileSync(join(env.TURTLE_RUN_DIR!, 'events.jsonl'), 'utf8'))
+    return 0
+  }
+  const cwd = project()
+  const asked: string[] = []
+
+  const result = await run(
+    { all: true, workers: '2' },
+    {
+      launch,
+      json: true,
+      cwd,
+      monitor: async (dir) => {
+        asked.push(dir)
+        return 'http://127.0.0.1:8878'
+      },
+    },
+  )
+
+  assert.deepEqual(asked, [cwd])
+  assert.equal(err, 'turtle: the run is live at http://127.0.0.1:8878\n')
+  const [first, ...rest] = started[0]!.trimEnd().split('\n')
+  assert.deepEqual(rest, [])
+  const { at, ...event } = JSON.parse(first!) as { at: string }
+  assert.ok(!Number.isNaN(Date.parse(at)))
+  assert.deepEqual(event, {
+    type: 'run-start',
+    pid: process.pid,
+    options: { all: true, workers: '2' },
+  })
+
+  err = ''
+  const without = await run(
+    { all: true },
+    {
+      launch,
+      json: false,
+      cwd,
+      monitor: () => Promise.reject(new Error('it stopped as it started')),
+    },
+  )
+  assert.equal(err, 'turtle: no monitor for the run: it stopped as it started\n')
+  assert.equal(started.length, 2)
+  assert.ok('runDir' in result && 'runDir' in without)
+
+  // Without one, as in every other test here: nothing is started, and nothing said
+  err = ''
+  await run({ all: true }, { launch, json: false, cwd })
+  assert.equal(err, '')
+})

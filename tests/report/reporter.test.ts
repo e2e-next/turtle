@@ -14,12 +14,14 @@ import type {
   TestCase,
   TestError,
   TestResult,
+  TestStep,
 } from '@playwright/test/reporter'
 import { parseCase } from '../../src/case/load.ts'
 import type { NetConfig } from '../../src/config.ts'
 import { expect as playwrightExpect } from '../../src/engine/index.ts'
 import { CaseEvidence, type CaseRecord, type StepRecord } from '../../src/evidence.ts'
 import type { Tier0Failure } from '../../src/expect.ts'
+import type { Logged } from '../../src/report/events.ts'
 import setup from '../../src/net-setup.ts'
 import { junitXml, prComment } from '../../src/report/outputs.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
@@ -1093,4 +1095,157 @@ test("an App that did not come to the foreground is left to triage: with a crash
     [still?.code, still?.triage.category, still?.triage.code, quiet.run?.exitCode],
     [null, 'environment', 'DEVICE_NOT_READY', 4],
   )
+})
+
+/** A step of Playwright's, as it hands one to onStepBegin and onStepEnd: step() titles its own
+ *  `n. …`, in the category of test.step */
+const pwStep = (title: string, more: Partial<TestStep> = {}): TestStep =>
+  ({ category: 'test.step', title, duration: 1_200.4, ...more }) as unknown as TestStep
+
+/** The run's events.jsonl, each event without when it was written, which each has */
+function eventsOf(runDir: string) {
+  const events = readFileSync(join(runDir, 'events.jsonl'), 'utf8')
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Logged)
+  assert.ok(events.every(({ at }) => !Number.isNaN(Date.parse(at))))
+  return events.map(({ at: _at, ...event }) => event)
+}
+
+test("events.jsonl has the run as it goes, for the monitor: the cases Playwright will run, each with its md's sentences; each case and each step of the md as it starts and ends, and no hook's or fixture's step; each case's end as run.json has it; an error outside the cases; and the run's end, written after run.json (run-monitor)", async () => {
+  const { root, runDir } = project()
+  mixedRun(runDir)
+  const quiet = new Writable({ write: (_chunk, _encoding, callback) => callback() })
+  const reporter = new TurtleReporter({ runDir, out: quiet, err: quiet })
+  const [one, two, three] = [declared('DEMO-001'), declared('DEMO-002'), declared('DEMO-003')]
+
+  reporter.onBegin(fullConfig(root), { allTests: () => [one, two, three] } as unknown as Suite)
+  const first = outcome('passed', { retry: 0, parallelIndex: 0 })
+  reporter.onTestBegin(one, first)
+  reporter.onStepBegin(one, first, pwStep('Before Hooks', { category: 'hook' }))
+  reporter.onStepBegin(one, first, pwStep('1. 点底部导航的 "Home"'))
+  reporter.onStepEnd(one, first, pwStep('1. 点底部导航的 "Home"'))
+  reporter.onStepEnd(one, first, pwStep('1. a fixture, not a step', { category: 'fixture' }))
+  reporter.onTestEnd(one, outcome('passed', { duration: 23_810.4, annotations: DEVICE }))
+  const second = outcome('failed', { retry: 0, parallelIndex: 1 })
+  reporter.onTestBegin(two, second)
+  reporter.onStepBegin(two, second, pwStep('2. 点 "Alpha" 这一行'))
+  reporter.onStepEnd(
+    two,
+    second,
+    pwStep('2. 点 "Alpha" 这一行', { duration: 5_004, error: { message: 'got "Beta"' } }),
+  )
+  reporter.onTestEnd(two, outcome('failed', { duration: 18_300, annotations: DEVICE }))
+  reporter.onError({ message: 'Error: the teardown failed' })
+  // run.json is there by the time the last event is: the monitor reads it for a run that is over
+  assert.ok(!existsSync(join(runDir, 'run.json')))
+  await reporter.onEnd({ status: 'failed', startTime: START, duration: 84_210 })
+
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord
+  const failure = run.cases[1]!.failure!
+  const of = (id: string) => ({ id, project: 'android-emu' })
+  assert.deepEqual(eventsOf(runDir), [
+    {
+      type: 'begin',
+      workers: 1,
+      cases: [
+        {
+          ...of('DEMO-001'),
+          title: '合成用例一',
+          steps: ['点底部导航的 "Home"', '点 "Alpha" 这一行'],
+        },
+        {
+          ...of('DEMO-002'),
+          title: '合成用例二',
+          steps: ['冷启动 App', '点 "Alpha" 这一行', '点左上角的返回按钮'],
+        },
+        { ...of('DEMO-003'), title: '合成用例三', steps: ['冷启动 App'] },
+      ],
+    },
+    { type: 'case-begin', ...of('DEMO-001'), retry: 0, worker: 0 },
+    { type: 'step-begin', ...of('DEMO-001'), n: 1 },
+    { type: 'step-end', ...of('DEMO-001'), n: 1, ok: true, durationMs: 1_200 },
+    {
+      type: 'case-end',
+      ...of('DEMO-001'),
+      result: 'passed',
+      timedOut: false,
+      durationMs: 23_810,
+      retry: 0,
+      again: false,
+      device: 'Pixel_8_API_35',
+      dir: join('DEMO-001', 'android-emu'),
+      steps: [
+        { n: 1, ok: true, durationMs: 1_000 },
+        { n: 2, ok: true, durationMs: 2_000 },
+      ],
+      failure: null,
+      quarantined: false,
+    },
+    { type: 'case-begin', ...of('DEMO-002'), retry: 0, worker: 1 },
+    { type: 'step-begin', ...of('DEMO-002'), n: 2 },
+    { type: 'step-end', ...of('DEMO-002'), n: 2, ok: false, durationMs: 5_004 },
+    {
+      type: 'case-end',
+      ...of('DEMO-002'),
+      result: 'failed',
+      timedOut: false,
+      durationMs: 18_300,
+      retry: 0,
+      again: false,
+      device: 'Pixel_8_API_35',
+      dir: join('DEMO-002', 'android-emu'),
+      steps: [
+        { n: 1, ok: true, durationMs: 1_000 },
+        { n: 2, ok: false, durationMs: 2_000 },
+      ],
+      failure: {
+        step: 2,
+        code: 'ASSERTION_FAILED',
+        category: failure.triage.category,
+        message: failure.message,
+      },
+      quarantined: false,
+    },
+    { type: 'error', code: null, message: 'Error: the teardown failed' },
+    { type: 'end', totals: run.totals, exitCode: run.exitCode, durationMs: 84_210 },
+  ])
+  assert.deepEqual(run.totals, { cases: 3, passed: 1, 'passed-by-ai': 0, failed: 1, skipped: 1 })
+})
+
+test('a flaky case that failed and runs again says so as it ends, and its retry starts as a case of its own try; outside turtle run, with no run directory, no event is kept (run-monitor)', async () => {
+  const { root, runDir } = project()
+  const quiet = new Writable({ write: (_chunk, _encoding, callback) => callback() })
+  const reporter = new TurtleReporter({ runDir, out: quiet, err: quiet })
+  const flaky = { ...declared('DEMO-003'), retries: 1 } as unknown as TestCase
+
+  reporter.onBegin(fullConfig(root), { allTests: () => [flaky] } as unknown as Suite)
+  reporter.onTestBegin(flaky, outcome('failed', { retry: 0, parallelIndex: 0 }))
+  reporter.onTestEnd(flaky, outcome('failed', { retry: 0, errors: [{ message: 'Error: once' }] }))
+  reporter.onTestBegin(flaky, outcome('passed', { retry: 1, parallelIndex: 0 }))
+  reporter.onTestEnd(flaky, outcome('passed', { retry: 1 }))
+
+  const ends = eventsOf(runDir).flatMap((event) =>
+    event.type === 'case-begin'
+      ? [[event.type, event.retry]]
+      : event.type === 'case-end'
+        ? [[event.type, event.retry, event.result, event.again, event.dir]]
+        : [],
+  )
+  assert.deepEqual(ends, [
+    ['case-begin', 0],
+    ['case-end', 0, 'failed', true, join('DEMO-003', 'android-emu')],
+    ['case-begin', 1],
+    ['case-end', 1, 'passed', false, join('DEMO-003', 'android-emu', 'retry-1')],
+  ])
+
+  const outside = project()
+  const alone = new TurtleReporter({ runDir: undefined, out: quiet, err: quiet })
+  alone.onBegin(fullConfig(outside.root), { allTests: () => [flaky] } as unknown as Suite)
+  alone.onTestBegin(flaky, outcome('passed', { retry: 0, parallelIndex: 0 }))
+  alone.onStepBegin(flaky, outcome('passed'), pwStep('1. 冷启动 App'))
+  alone.onStepEnd(flaky, outcome('passed'), pwStep('1. 冷启动 App'))
+  alone.onTestEnd(flaky, outcome('passed'))
+  await alone.onEnd({ status: 'passed', startTime: START, duration: 1_000 })
+  assert.ok(!existsSync(join(outside.runDir, 'events.jsonl')))
 })
