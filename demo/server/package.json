@@ -1,0 +1,14 @@
+{
+  "name": "pond-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pond's backend: the demo App of turtle, in memory, from a seed.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\""
+  }
+}

@@ -1,0 +1,29 @@
+[
+  {
+    "code": "POND10",
+    "title": {
+      "zh": "满 100 减 10",
+      "en": "¥10 off orders over ¥100"
+    },
+    "threshold": 10000,
+    "amount": 1000
+  },
+  {
+    "code": "POND30",
+    "title": {
+      "zh": "满 300 减 30",
+      "en": "¥30 off orders over ¥300"
+    },
+    "threshold": 30000,
+    "amount": 3000
+  },
+  {
+    "code": "FILM20",
+    "title": {
+      "zh": "满 200 减 20",
+      "en": "¥20 off orders over ¥200"
+    },
+    "threshold": 20000,
+    "amount": 2000
+  }
+]

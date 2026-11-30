@@ -1,0 +1,560 @@
+[
+  {
+    "id": "u01",
+    "name": {
+      "zh": "周小满",
+      "en": "Zhou Xiaoman"
+    },
+    "handle": "xiaoman.walks",
+    "avatar": "avatar-01.webp",
+    "bio": {
+      "zh": "周末扫街，工作日手冲。只拍 Portra 400。",
+      "en": "Street walks on weekends, pour-overs on weekdays. Portra 400 only."
+    },
+    "interests": [
+      "film",
+      "coffee"
+    ],
+    "followers": 328,
+    "following": 42,
+    "likes": 2140,
+    "follows": [
+      "u02",
+      "u05",
+      "u06",
+      "u08",
+      "u17",
+      "u18"
+    ]
+  },
+  {
+    "id": "u02",
+    "name": {
+      "zh": "陈屿",
+      "en": "Chen Yu"
+    },
+    "handle": "chenyu.clay",
+    "avatar": "avatar-02.webp",
+    "bio": {
+      "zh": "在阳台上拉坯的人。杯子做得歪，但能装咖啡。",
+      "en": "Throwing pots on a balcony. My cups lean a little, but they hold coffee."
+    },
+    "interests": [
+      "pottery",
+      "coffee"
+    ],
+    "followers": 1206,
+    "following": 87,
+    "likes": 9310,
+    "follows": [
+      "u08",
+      "u09",
+      "u10",
+      "u17"
+    ]
+  },
+  {
+    "id": "u03",
+    "name": {
+      "zh": "林知夏",
+      "en": "Lin Zhixia"
+    },
+    "handle": "zhixia",
+    "avatar": "avatar-03.webp",
+    "bio": {
+      "zh": "骑车去拍照，拍完回家浇多肉。",
+      "en": "I ride out to take photos, then ride home to water the succulents."
+    },
+    "interests": [
+      "film",
+      "succulents",
+      "cycling"
+    ],
+    "followers": 2875,
+    "following": 156,
+    "likes": 18420,
+    "follows": [
+      "u01",
+      "u05",
+      "u11",
+      "u14",
+      "u15"
+    ]
+  },
+  {
+    "id": "u04",
+    "name": {
+      "zh": "何亦舟",
+      "en": "He Yizhou"
+    },
+    "handle": "yizhou",
+    "avatar": "avatar-04.webp",
+    "bio": {
+      "zh": "",
+      "en": ""
+    },
+    "interests": [],
+    "followers": 0,
+    "following": 0,
+    "likes": 0,
+    "follows": []
+  },
+  {
+    "id": "u05",
+    "name": {
+      "zh": "宋暖",
+      "en": "Song Nuan"
+    },
+    "handle": "nuan.halfframe",
+    "avatar": "avatar-05.webp",
+    "bio": {
+      "zh": "半格相机爱好者，一卷拍七十二张。",
+      "en": "Half-frame fan: seventy-two shots a roll."
+    },
+    "interests": [
+      "film"
+    ],
+    "followers": 4310,
+    "following": 210,
+    "likes": 25600,
+    "follows": [
+      "u01",
+      "u06",
+      "u07"
+    ]
+  },
+  {
+    "id": "u06",
+    "name": {
+      "zh": "温凯",
+      "en": "Wen Kai"
+    },
+    "handle": "kai.darkroom",
+    "avatar": "avatar-06.webp",
+    "bio": {
+      "zh": "家里卫生间改的暗房，周日冲卷。",
+      "en": "A bathroom turned darkroom. Developing day is Sunday."
+    },
+    "interests": [
+      "film"
+    ],
+    "followers": 1890,
+    "following": 64,
+    "likes": 11200,
+    "follows": [
+      "u05",
+      "u07"
+    ]
+  },
+  {
+    "id": "u07",
+    "name": {
+      "zh": "乔一禾",
+      "en": "Qiao Yihe"
+    },
+    "handle": "yihe.square",
+    "avatar": "avatar-07.webp",
+    "bio": {
+      "zh": "120 中画幅，方画幅，慢慢拍。",
+      "en": "Medium format, square frames, slow shooting."
+    },
+    "interests": [
+      "film"
+    ],
+    "followers": 960,
+    "following": 120,
+    "likes": 5400,
+    "follows": [
+      "u05"
+    ]
+  },
+  {
+    "id": "u08",
+    "name": {
+      "zh": "阿土",
+      "en": "Atu"
+    },
+    "handle": "atu.kiln",
+    "avatar": "avatar-08.webp",
+    "bio": {
+      "zh": "柴烧十年，窑在山上。",
+      "en": "Ten years of wood firing. The kiln is up the hill."
+    },
+    "interests": [
+      "pottery"
+    ],
+    "followers": 6720,
+    "following": 45,
+    "likes": 40300,
+    "follows": [
+      "u02",
+      "u09"
+    ]
+  },
+  {
+    "id": "u09",
+    "name": {
+      "zh": "苏棠",
+      "en": "Su Tang"
+    },
+    "handle": "sutang.glaze",
+    "avatar": "avatar-09.webp",
+    "bio": {
+      "zh": "釉色实验记录，失败的比成功的多。",
+      "en": "A log of glaze tests. More misses than hits."
+    },
+    "interests": [
+      "pottery"
+    ],
+    "followers": 2240,
+    "following": 98,
+    "likes": 13700,
+    "follows": [
+      "u08",
+      "u10"
+    ]
+  },
+  {
+    "id": "u10",
+    "name": {
+      "zh": "罗森",
+      "en": "Luo Sen"
+    },
+    "handle": "luosen.wheel",
+    "avatar": "avatar-10.webp",
+    "bio": {
+      "zh": "上班画图纸，下班捏泥巴。",
+      "en": "Drafting by day, clay by night."
+    },
+    "interests": [
+      "pottery"
+    ],
+    "followers": 430,
+    "following": 77,
+    "likes": 2100,
+    "follows": [
+      "u08"
+    ]
+  },
+  {
+    "id": "u11",
+    "name": {
+      "zh": "叶青青",
+      "en": "Ye Qingqing"
+    },
+    "handle": "qingqing.pots",
+    "avatar": "avatar-11.webp",
+    "bio": {
+      "zh": "两百多盆多肉，名字都记得。",
+      "en": "Two hundred-odd succulents, and I know every name."
+    },
+    "interests": [
+      "succulents"
+    ],
+    "followers": 5120,
+    "following": 133,
+    "likes": 31800,
+    "follows": [
+      "u03",
+      "u12",
+      "u13"
+    ]
+  },
+  {
+    "id": "u12",
+    "name": {
+      "zh": "小石头",
+      "en": "Pebble"
+    },
+    "handle": "pebble.garden",
+    "avatar": "avatar-12.webp",
+    "bio": {
+      "zh": "专攻生石花，夏天最紧张。",
+      "en": "Lithops specialist. Summer is the nervous season."
+    },
+    "interests": [
+      "succulents"
+    ],
+    "followers": 1570,
+    "following": 58,
+    "likes": 8900,
+    "follows": [
+      "u11"
+    ]
+  },
+  {
+    "id": "u13",
+    "name": {
+      "zh": "唐果",
+      "en": "Tang Guo"
+    },
+    "handle": "tangguo.green",
+    "avatar": "avatar-13.webp",
+    "bio": {
+      "zh": "窗台上的小森林。",
+      "en": "A little forest on the windowsill."
+    },
+    "interests": [
+      "succulents"
+    ],
+    "followers": 880,
+    "following": 91,
+    "likes": 4600,
+    "follows": [
+      "u11",
+      "u24"
+    ]
+  },
+  {
+    "id": "u14",
+    "name": {
+      "zh": "赵一帆",
+      "en": "Zhao Yifan"
+    },
+    "handle": "yifan.rides",
+    "avatar": "avatar-14.webp",
+    "bio": {
+      "zh": "通勤十二公里，周末绕湖一百公里。",
+      "en": "12 km commute, 100 km around the lake on weekends."
+    },
+    "interests": [
+      "cycling"
+    ],
+    "followers": 3390,
+    "following": 176,
+    "likes": 19500,
+    "follows": [
+      "u03",
+      "u15",
+      "u16"
+    ]
+  },
+  {
+    "id": "u15",
+    "name": {
+      "zh": "马雅",
+      "en": "Maya Ma"
+    },
+    "handle": "maya.gravel",
+    "avatar": "avatar-15.webp",
+    "bio": {
+      "zh": "砾石路和野餐，一样都不能少。",
+      "en": "Gravel roads and picnics. Can't have one without the other."
+    },
+    "interests": [
+      "cycling"
+    ],
+    "followers": 2010,
+    "following": 140,
+    "likes": 12300,
+    "follows": [
+      "u14"
+    ]
+  },
+  {
+    "id": "u16",
+    "name": {
+      "zh": "老周",
+      "en": "Old Zhou"
+    },
+    "handle": "laozhou.steel",
+    "avatar": "avatar-16.webp",
+    "bio": {
+      "zh": "钢架车修了三十年。",
+      "en": "Thirty years of fixing steel frames."
+    },
+    "interests": [
+      "cycling"
+    ],
+    "followers": 7450,
+    "following": 12,
+    "likes": 38800,
+    "follows": [
+      "u14"
+    ]
+  },
+  {
+    "id": "u17",
+    "name": {
+      "zh": "在城南一条老巷子里开了一间只卖手冲咖啡和自家小批量烘焙豆子的小咖啡馆的老板兼咖啡师阿杰",
+      "en": "Ajie, who runs a tiny pour-over bar down an old lane in the south of town"
+    },
+    "handle": "ajie.pourover",
+    "avatar": "avatar-17.webp",
+    "bio": {
+      "zh": "手冲、老唱片、下雨天。",
+      "en": "Pour-overs, old records, rainy days."
+    },
+    "interests": [
+      "coffee"
+    ],
+    "followers": 8930,
+    "following": 203,
+    "likes": 52100,
+    "follows": [
+      "u18",
+      "u19"
+    ]
+  },
+  {
+    "id": "u18",
+    "name": {
+      "zh": "白露",
+      "en": "Bai Lu"
+    },
+    "handle": "bailu.roast",
+    "avatar": "avatar-18.webp",
+    "bio": {
+      "zh": "家用烘豆机，每周烘一锅。",
+      "en": "One batch a week on a home roaster."
+    },
+    "interests": [
+      "coffee"
+    ],
+    "followers": 1460,
+    "following": 88,
+    "likes": 7700,
+    "follows": [
+      "u17",
+      "u01"
+    ]
+  },
+  {
+    "id": "u19",
+    "name": {
+      "zh": "方圆",
+      "en": "Fang Yuan"
+    },
+    "handle": "fangyuan.brew",
+    "avatar": "avatar-19.webp",
+    "bio": {
+      "zh": "只喝浅烘，咖啡店地图收集者。",
+      "en": "Light roasts only. Collector of café maps."
+    },
+    "interests": [
+      "coffee"
+    ],
+    "followers": 2650,
+    "following": 310,
+    "likes": 14900,
+    "follows": [
+      "u17"
+    ]
+  },
+  {
+    "id": "u20",
+    "name": {
+      "zh": "毛线阿姨",
+      "en": "Auntie Yarn"
+    },
+    "handle": "auntie.yarn",
+    "avatar": "avatar-20.webp",
+    "bio": {
+      "zh": "织了四十年，最爱费尔岛。",
+      "en": "Forty years of knitting. Fair Isle forever."
+    },
+    "interests": [
+      "knitting"
+    ],
+    "followers": 9870,
+    "following": 25,
+    "likes": 61200,
+    "follows": [
+      "u21",
+      "u22"
+    ]
+  },
+  {
+    "id": "u21",
+    "name": {
+      "zh": "许诺",
+      "en": "Xu Nuo"
+    },
+    "handle": "xunuo.knits",
+    "avatar": "avatar-21.webp",
+    "bio": {
+      "zh": "地铁上织袜子，一站一圈。",
+      "en": "Socks on the subway: a round per stop."
+    },
+    "interests": [
+      "knitting"
+    ],
+    "followers": 1730,
+    "following": 102,
+    "likes": 9800,
+    "follows": [
+      "u20"
+    ]
+  },
+  {
+    "id": "u22",
+    "name": {
+      "zh": "陆可",
+      "en": "Lu Ke"
+    },
+    "handle": "luke.stitch",
+    "avatar": "avatar-22.webp",
+    "bio": {
+      "zh": "刚学会钩针，正在钩第一只小熊。",
+      "en": "Just learned to crochet. Working on my first bear."
+    },
+    "interests": [
+      "knitting"
+    ],
+    "followers": 312,
+    "following": 64,
+    "likes": 1500,
+    "follows": [
+      "u20",
+      "u21"
+    ]
+  },
+  {
+    "id": "u23",
+    "name": {
+      "zh": "甘棠",
+      "en": "Gan Tang"
+    },
+    "handle": "gantang.wool",
+    "avatar": "avatar-23.webp",
+    "bio": {
+      "zh": "自己纺线，自己染色。",
+      "en": "I spin and dye my own yarn."
+    },
+    "interests": [
+      "knitting",
+      "cycling"
+    ],
+    "followers": 2290,
+    "following": 119,
+    "likes": 12800,
+    "follows": [
+      "u20",
+      "u15"
+    ]
+  },
+  {
+    "id": "u24",
+    "name": {
+      "zh": "程橙",
+      "en": "Cheng Cheng"
+    },
+    "handle": "chengcheng",
+    "avatar": "avatar-24.webp",
+    "bio": {
+      "zh": "给多肉织小毯子的人。",
+      "en": "I knit tiny blankets for my succulents."
+    },
+    "interests": [
+      "succulents",
+      "knitting"
+    ],
+    "followers": 1180,
+    "following": 97,
+    "likes": 6300,
+    "follows": [
+      "u11",
+      "u20"
+    ]
+  }
+]

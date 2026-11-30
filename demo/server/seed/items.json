@@ -1,0 +1,507 @@
+[
+  {
+    "id": "i01",
+    "title": {
+      "zh": "半格胶片相机",
+      "en": "Half-frame film camera"
+    },
+    "price": 68000,
+    "image": "item-01.webp",
+    "images": [
+      "item-01.webp",
+      "work-01.webp",
+      "work-02.webp"
+    ],
+    "description": {
+      "zh": "机身成色九成，快门各档都准，取景器明亮。附原装皮套。",
+      "en": "In about 90% condition, every shutter speed accurate, bright viewfinder. Original leather case included."
+    },
+    "stock": 1,
+    "topic": "film",
+    "seller": "u05",
+    "listed_at": "2026-11-01T08:00:00Z"
+  },
+  {
+    "id": "i02",
+    "title": {
+      "zh": "黑白胶卷 135 单卷",
+      "en": "35mm black-and-white film, single roll"
+    },
+    "price": 6500,
+    "image": "item-02.webp",
+    "images": [
+      "item-02.webp"
+    ],
+    "description": {
+      "zh": "ISO 400，宽容度高，适合推拉冲。冷藏保存，效期内。",
+      "en": "ISO 400 with plenty of latitude, good for pushing or pulling. Kept refrigerated, in date."
+    },
+    "stock": 20,
+    "topic": "film",
+    "seller": "u06",
+    "listed_at": "2026-11-12T13:17:00Z"
+  },
+  {
+    "id": "i03",
+    "title": {
+      "zh": "手编棉绳相机背带",
+      "en": "Braided cotton camera strap"
+    },
+    "price": 4800,
+    "image": "item-03.webp",
+    "images": [
+      "item-03.webp",
+      "work-03.webp"
+    ],
+    "description": {
+      "zh": "棉绳手工编织，长 110 厘米，适合旁轴和小型单反。",
+      "en": "Hand-braided cotton, 110 cm long. Suits rangefinders and small SLRs."
+    },
+    "stock": 0,
+    "topic": "film",
+    "seller": "u05",
+    "listed_at": "2026-11-23T18:34:00Z"
+  },
+  {
+    "id": "i04",
+    "title": {
+      "zh": "二手 50mm f/1.8 定焦镜头",
+      "en": "Used 50mm f/1.8 prime lens"
+    },
+    "price": 42000,
+    "image": "item-04.webp",
+    "images": [
+      "item-04.webp",
+      "work-04.webp",
+      "work-05.webp"
+    ],
+    "description": {
+      "zh": "光圈叶片干净无油，对焦顺滑，镜片有轻微擦痕不影响成像。",
+      "en": "Clean, oil-free aperture blades and smooth focusing. Light cleaning marks that do not show in photos."
+    },
+    "stock": 1,
+    "topic": "film",
+    "seller": "u07",
+    "listed_at": "2026-11-06T11:51:00Z"
+  },
+  {
+    "id": "i05",
+    "title": {
+      "zh": "手拉坯咖啡杯 灰白釉",
+      "en": "Wheel-thrown coffee cup, ash-white glaze"
+    },
+    "price": 12800,
+    "image": "item-05.webp",
+    "images": [
+      "item-05.webp",
+      "work-09.webp"
+    ],
+    "description": {
+      "zh": "容量约 220 毫升，每只形状略有不同。可进洗碗机。",
+      "en": "Holds about 220 ml; each one is a little different. Dishwasher safe."
+    },
+    "stock": 6,
+    "topic": "pottery",
+    "seller": "u02",
+    "listed_at": "2026-11-17T16:08:00Z"
+  },
+  {
+    "id": "i06",
+    "title": {
+      "zh": "柴烧小罐",
+      "en": "Wood-fired jar"
+    },
+    "price": 36000,
+    "image": "item-06.webp",
+    "images": [
+      "item-06.webp",
+      "work-10.webp",
+      "work-14.webp"
+    ],
+    "description": {
+      "zh": "一千三百度柴窑烧成，落灰自然成釉，仅此一只。",
+      "en": "Fired at 1300 °C in a wood kiln; the ash formed its own glaze. One of a kind."
+    },
+    "stock": 1,
+    "topic": "pottery",
+    "seller": "u08",
+    "listed_at": "2026-11-28T09:25:00Z"
+  },
+  {
+    "id": "i07",
+    "title": {
+      "zh": "釉色试片杯垫 四片装",
+      "en": "Glaze-test coasters, set of four"
+    },
+    "price": 8800,
+    "image": "item-07.webp",
+    "images": [
+      "item-07.webp",
+      "work-11.webp"
+    ],
+    "description": {
+      "zh": "四种釉色的试片做成杯垫，背面有软木。",
+      "en": "Four glaze test tiles turned into coasters, cork-backed."
+    },
+    "stock": 10,
+    "topic": "pottery",
+    "seller": "u09",
+    "listed_at": "2026-11-11T14:42:00Z"
+  },
+  {
+    "id": "i08",
+    "title": {
+      "zh": "手捏钥匙碟",
+      "en": "Hand-pinched key dish"
+    },
+    "price": 5800,
+    "image": "item-08.webp",
+    "images": [
+      "item-08.webp"
+    ],
+    "description": {
+      "zh": "直径约 10 厘米，放钥匙、戒指刚好。",
+      "en": "About 10 cm across, just right for keys and rings."
+    },
+    "stock": 0,
+    "topic": "pottery",
+    "seller": "u10",
+    "listed_at": "2026-11-22T19:59:00Z"
+  },
+  {
+    "id": "i09",
+    "title": {
+      "zh": "多肉叶插苗 十二株",
+      "en": "Succulent leaf cuttings, twelve sprouts"
+    },
+    "price": 3900,
+    "image": "item-09.webp",
+    "images": [
+      "item-09.webp",
+      "work-23.webp"
+    ],
+    "description": {
+      "zh": "十二株不同品种，已出根，附养护卡片。",
+      "en": "Twelve different kinds, already rooted, with a care card."
+    },
+    "stock": 15,
+    "topic": "succulents",
+    "seller": "u11",
+    "listed_at": "2026-11-05T12:16:00Z"
+  },
+  {
+    "id": "i10",
+    "title": {
+      "zh": "生石花组合 小盆",
+      "en": "Lithops trio in a small pot"
+    },
+    "price": 6800,
+    "image": "item-10.webp",
+    "images": [
+      "item-10.webp",
+      "work-18.webp"
+    ],
+    "description": {
+      "zh": "三株生石花，盆径 7 厘米，秋冬生长季发货。",
+      "en": "Three lithops in a 7 cm pot, shipped in the autumn and winter growing season."
+    },
+    "stock": 4,
+    "topic": "succulents",
+    "seller": "u12",
+    "listed_at": "2026-11-16T17:33:00Z"
+  },
+  {
+    "id": "i11",
+    "title": {
+      "zh": "粗陶多肉花盆 三只装",
+      "en": "Stoneware succulent pots, set of three"
+    },
+    "price": 9600,
+    "image": "item-11.webp",
+    "images": [
+      "item-11.webp",
+      "work-21.webp"
+    ],
+    "description": {
+      "zh": "底部有排水孔，粗陶透气，三只尺寸不同。",
+      "en": "Breathable stoneware with drainage holes, three sizes."
+    },
+    "stock": 1,
+    "topic": "succulents",
+    "seller": "u13",
+    "listed_at": "2026-11-27T10:50:00Z"
+  },
+  {
+    "id": "i12",
+    "title": {
+      "zh": "颗粒土 2 升",
+      "en": "Gritty soil mix, 2 litres"
+    },
+    "price": 2500,
+    "image": "item-12.webp",
+    "images": [
+      "item-12.webp"
+    ],
+    "description": {
+      "zh": "赤玉土、鹿沼土、浮石按四三三配好，开袋即用。",
+      "en": "Akadama, kanuma and pumice mixed four to three to three, ready to use."
+    },
+    "stock": 30,
+    "topic": "succulents",
+    "seller": "u13",
+    "listed_at": "2026-11-10T15:07:00Z"
+  },
+  {
+    "id": "i13",
+    "title": {
+      "zh": "黄铜车铃",
+      "en": "Brass bicycle bell"
+    },
+    "price": 6800,
+    "image": "item-13.webp",
+    "images": [
+      "item-13.webp"
+    ],
+    "description": {
+      "zh": "实心黄铜，声音清脆，适配 22.2 毫米车把。",
+      "en": "Solid brass with a clear ring. Fits 22.2 mm handlebars."
+    },
+    "stock": 8,
+    "topic": "cycling",
+    "seller": "u16",
+    "listed_at": "2026-11-21T08:24:00Z"
+  },
+  {
+    "id": "i14",
+    "title": {
+      "zh": "复古钢架公路车 54 码",
+      "en": "Vintage steel road bike, 54 cm"
+    },
+    "price": 180000,
+    "image": "item-14.webp",
+    "images": [
+      "item-14.webp",
+      "work-25.webp",
+      "work-30.webp"
+    ],
+    "description": {
+      "zh": "八十年代钢架，重新喷漆，换了新链条和刹车皮，适合身高 168 到 178 厘米。",
+      "en": "An eighties steel frame, repainted, with a new chain and brake pads. Fits riders 168 to 178 cm tall."
+    },
+    "stock": 1,
+    "topic": "cycling",
+    "seller": "u16",
+    "listed_at": "2026-11-04T13:41:00Z"
+  },
+  {
+    "id": "i15",
+    "title": {
+      "zh": "防水车把包",
+      "en": "Waterproof handlebar bag"
+    },
+    "price": 15800,
+    "image": "item-15.webp",
+    "images": [
+      "item-15.webp",
+      "work-27.webp"
+    ],
+    "description": {
+      "zh": "容量 3 升，卷口防水，放得下相机和一壶咖啡。",
+      "en": "Three litres with a roll-top closure. Fits a camera and a flask of coffee."
+    },
+    "stock": 5,
+    "topic": "cycling",
+    "seller": "u15",
+    "listed_at": "2026-11-15T18:58:00Z"
+  },
+  {
+    "id": "i16",
+    "title": {
+      "zh": "前后灯套装",
+      "en": "Front and rear light set"
+    },
+    "price": 12900,
+    "image": "item-16.webp",
+    "images": [
+      "item-16.webp",
+      "work-31.webp"
+    ],
+    "description": {
+      "zh": "USB 充电，前灯 400 流明，尾灯有闪烁模式。",
+      "en": "USB rechargeable. 400-lumen front light, rear light with a flashing mode."
+    },
+    "stock": 0,
+    "topic": "cycling",
+    "seller": "u14",
+    "listed_at": "2026-11-26T11:15:00Z"
+  },
+  {
+    "id": "i17",
+    "title": {
+      "zh": "埃塞俄比亚水洗 浅烘 200 克",
+      "en": "Washed Ethiopian, light roast, 200 g"
+    },
+    "price": 8800,
+    "image": "item-17.webp",
+    "images": [
+      "item-17.webp",
+      "work-33.webp"
+    ],
+    "description": {
+      "zh": "柑橘、红茶、蜂蜜。烘焙日期在发货前三天内。",
+      "en": "Citrus, black tea and honey. Roasted within three days of shipping."
+    },
+    "stock": 20,
+    "topic": "coffee",
+    "seller": "u17",
+    "listed_at": "2026-11-09T16:32:00Z"
+  },
+  {
+    "id": "i18",
+    "title": {
+      "zh": "家烘拼配豆 250 克",
+      "en": "Home-roasted house blend, 250 g"
+    },
+    "price": 7200,
+    "image": "item-18.webp",
+    "images": [
+      "item-18.webp",
+      "work-34.webp"
+    ],
+    "description": {
+      "zh": "巴西加哥伦比亚，焦糖和坚果的味道，适合意式和手冲。",
+      "en": "Brazil and Colombia, with caramel and nut notes. Good for espresso or pour-over."
+    },
+    "stock": 1,
+    "topic": "coffee",
+    "seller": "u18",
+    "listed_at": "2026-11-20T09:49:00Z"
+  },
+  {
+    "id": "i19",
+    "title": {
+      "zh": "细口手冲壶 600 毫升",
+      "en": "Gooseneck kettle, 600 ml"
+    },
+    "price": 26800,
+    "image": "item-19.webp",
+    "images": [
+      "item-19.webp",
+      "work-36.webp"
+    ],
+    "description": {
+      "zh": "不锈钢壶身，细长壶嘴，水流稳定，可上电磁炉。",
+      "en": "Stainless steel with a long, narrow spout for a steady pour. Works on induction."
+    },
+    "stock": 3,
+    "topic": "coffee",
+    "seller": "u17",
+    "listed_at": "2026-11-03T14:06:00Z"
+  },
+  {
+    "id": "i20",
+    "title": {
+      "zh": "手摇磨豆机",
+      "en": "Hand coffee grinder"
+    },
+    "price": 39900,
+    "image": "item-20.webp",
+    "images": [
+      "item-20.webp",
+      "work-37.webp"
+    ],
+    "description": {
+      "zh": "不锈钢锥刀，三十档调节，从意式到法压都能磨。",
+      "en": "Stainless steel conical burrs, thirty settings from espresso to French press."
+    },
+    "stock": 0,
+    "topic": "coffee",
+    "seller": "u19",
+    "listed_at": "2026-11-14T19:23:00Z"
+  },
+  {
+    "id": "i21",
+    "title": {
+      "zh": "费尔岛配色毛线包",
+      "en": "Fair Isle colourwork yarn kit"
+    },
+    "price": 15800,
+    "image": "item-21.webp",
+    "images": [
+      "item-21.webp",
+      "work-41.webp"
+    ],
+    "description": {
+      "zh": "六色羊毛线加一份背心图解，够织一件成人背心。",
+      "en": "Six colours of wool and a vest pattern, enough for one adult vest."
+    },
+    "stock": 4,
+    "topic": "knitting",
+    "seller": "u20",
+    "listed_at": "2026-11-25T12:40:00Z"
+  },
+  {
+    "id": "i22",
+    "title": {
+      "zh": "手织羊毛袜",
+      "en": "Hand-knitted wool socks"
+    },
+    "price": 9900,
+    "image": "item-22.webp",
+    "images": [
+      "item-22.webp",
+      "work-42.webp"
+    ],
+    "description": {
+      "zh": "美利奴羊毛混纺，38 码，耐磨的加固袜跟。",
+      "en": "Merino blend, size 38, with a reinforced heel."
+    },
+    "stock": 2,
+    "topic": "knitting",
+    "seller": "u21",
+    "listed_at": "2026-11-08T17:57:00Z"
+  },
+  {
+    "id": "i23",
+    "title": {
+      "zh": "植物染手纺线 100 克",
+      "en": "Plant-dyed handspun yarn, 100 g"
+    },
+    "price": 6800,
+    "image": "item-23.webp",
+    "images": [
+      "item-23.webp",
+      "work-44.webp",
+      "work-48.webp"
+    ],
+    "description": {
+      "zh": "洋葱皮染色，粗细略有变化，每一绞颜色不同。",
+      "en": "Dyed with onion skins. Thickness varies a little, and each skein has its own colour."
+    },
+    "stock": 1,
+    "topic": "knitting",
+    "seller": "u23",
+    "listed_at": "2026-11-19T10:14:00Z"
+  },
+  {
+    "id": "i24",
+    "title": {
+      "zh": "钩针小熊",
+      "en": "Crochet teddy bear"
+    },
+    "price": 12000,
+    "image": "item-24.webp",
+    "images": [
+      "item-24.webp",
+      "work-43.webp"
+    ],
+    "description": {
+      "zh": "高约 18 厘米，棉线钩织，眼睛是缝的，适合小朋友。",
+      "en": "About 18 cm tall, crocheted in cotton with stitched eyes, safe for small children."
+    },
+    "stock": 0,
+    "topic": "knitting",
+    "seller": "u22",
+    "listed_at": "2026-11-02T15:31:00Z"
+  }
+]

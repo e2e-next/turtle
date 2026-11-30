@@ -1,0 +1,54 @@
+[
+  {
+    "user_id": "u01",
+    "phone": "5550101",
+    "birthday": "1996-04-12",
+    "settings": {
+      "notifications": {
+        "likes": true,
+        "comments": true,
+        "messages": true,
+        "orders": true
+      }
+    }
+  },
+  {
+    "user_id": "u02",
+    "phone": "5550102",
+    "birthday": null,
+    "settings": {
+      "notifications": {
+        "likes": true,
+        "comments": true,
+        "messages": true,
+        "orders": false
+      }
+    }
+  },
+  {
+    "user_id": "u03",
+    "phone": "5550103",
+    "birthday": "1994-09-03",
+    "settings": {
+      "notifications": {
+        "likes": false,
+        "comments": true,
+        "messages": true,
+        "orders": true
+      }
+    }
+  },
+  {
+    "user_id": "u04",
+    "phone": "5550104",
+    "birthday": null,
+    "settings": {
+      "notifications": {
+        "likes": true,
+        "comments": true,
+        "messages": true,
+        "orders": true
+      }
+    }
+  }
+]

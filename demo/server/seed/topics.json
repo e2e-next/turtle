@@ -1,0 +1,44 @@
+[
+  {
+    "id": "film",
+    "name": {
+      "zh": "胶片",
+      "en": "Film"
+    }
+  },
+  {
+    "id": "pottery",
+    "name": {
+      "zh": "陶艺",
+      "en": "Pottery"
+    }
+  },
+  {
+    "id": "succulents",
+    "name": {
+      "zh": "多肉",
+      "en": "Succulents"
+    }
+  },
+  {
+    "id": "cycling",
+    "name": {
+      "zh": "骑行",
+      "en": "Cycling"
+    }
+  },
+  {
+    "id": "coffee",
+    "name": {
+      "zh": "咖啡",
+      "en": "Coffee"
+    }
+  },
+  {
+    "id": "knitting",
+    "name": {
+      "zh": "编织",
+      "en": "Knitting"
+    }
+  }
+]

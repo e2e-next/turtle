@@ -1,0 +1,366 @@
+[
+  {
+    "id": "c01",
+    "members": [
+      "u01",
+      "u02"
+    ],
+    "unread": {
+      "u02": 1
+    },
+    "messages": [
+      {
+        "id": "m001",
+        "from": "u02",
+        "text": {
+          "zh": "上次说的那只杯子烧好了，给你留着。",
+          "en": "The cup we talked about came out of the kiln. I'm keeping it for you."
+        },
+        "sent_at": "2026-11-27T02:15:00Z"
+      },
+      {
+        "id": "m002",
+        "from": "u01",
+        "text": {
+          "zh": "太好了！周末去拿？",
+          "en": "Great! Can I pick it up this weekend?"
+        },
+        "sent_at": "2026-11-27T02:20:00Z"
+      },
+      {
+        "id": "m003",
+        "from": "u02",
+        "text": {
+          "zh": "周六下午都在。",
+          "en": "I'm in all Saturday afternoon."
+        },
+        "sent_at": "2026-11-27T02:31:00Z"
+      },
+      {
+        "id": "m004",
+        "from": "u01",
+        "text": {
+          "zh": "那我带一包豆子过去。",
+          "en": "I'll bring a bag of beans."
+        },
+        "sent_at": "2026-11-27T13:05:00Z"
+      },
+      {
+        "id": "m005",
+        "from": "u02",
+        "text": {
+          "zh": "好，等你❤️",
+          "en": "Deal, see you then ❤️"
+        },
+        "sent_at": "2026-11-28T23:50:00Z"
+      },
+      {
+        "id": "m006",
+        "from": "u01",
+        "text": {
+          "zh": "周六见",
+          "en": "See you Saturday"
+        },
+        "sent_at": "2026-11-29T00:10:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c02",
+    "members": [
+      "u01",
+      "u05"
+    ],
+    "unread": {
+      "u01": 1
+    },
+    "messages": [
+      {
+        "id": "m007",
+        "from": "u01",
+        "text": {
+          "zh": "半格机还在吗？",
+          "en": "Is the half-frame camera still available?"
+        },
+        "sent_at": "2026-11-24T10:00:00Z"
+      },
+      {
+        "id": "m008",
+        "from": "u05",
+        "text": {
+          "zh": "在的，取景器很亮，快门各档都准。",
+          "en": "Still here. Bright viewfinder, and every shutter speed is accurate."
+        },
+        "sent_at": "2026-11-24T10:12:00Z"
+      },
+      {
+        "id": "m009",
+        "from": "u01",
+        "text": {
+          "zh": "能便宜一点吗？",
+          "en": "Any room on the price?"
+        },
+        "sent_at": "2026-11-24T10:30:00Z"
+      },
+      {
+        "id": "m010",
+        "from": "u05",
+        "text": {
+          "zh": "包邮吧，价格就不动了。",
+          "en": "I'll cover shipping, but the price stays."
+        },
+        "sent_at": "2026-11-28T09:41:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c03",
+    "members": [
+      "u01",
+      "u17"
+    ],
+    "unread": {
+      "u17": 1
+    },
+    "messages": [
+      {
+        "id": "m011",
+        "from": "u17",
+        "text": {
+          "zh": "明天店里到新豆子，给你留了一包。",
+          "en": "New beans arrive at the bar tomorrow. I've put a bag aside for you."
+        },
+        "sent_at": "2026-11-26T08:30:00Z"
+      },
+      {
+        "id": "m012",
+        "from": "u01",
+        "text": {
+          "zh": "谢谢阿杰！",
+          "en": "Thanks, Ajie!"
+        },
+        "sent_at": "2026-11-26T08:45:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c04",
+    "members": [
+      "u01",
+      "u08"
+    ],
+    "unread": {},
+    "messages": [
+      {
+        "id": "m013",
+        "from": "u08",
+        "text": {
+          "zh": "下个月开窑，要不要来看？",
+          "en": "I'm firing next month. Want to come and watch?"
+        },
+        "sent_at": "2026-11-20T06:00:00Z"
+      },
+      {
+        "id": "m014",
+        "from": "u01",
+        "text": {
+          "zh": "要！带相机去拍。",
+          "en": "Yes! I'll bring my camera."
+        },
+        "sent_at": "2026-11-20T06:20:00Z"
+      },
+      {
+        "id": "m015",
+        "from": "u08",
+        "text": {
+          "zh": "那穿旧衣服，山上都是灰。",
+          "en": "Wear old clothes. It's ashy up there."
+        },
+        "sent_at": "2026-11-20T06:22:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c05",
+    "members": [
+      "u01",
+      "u18"
+    ],
+    "unread": {
+      "u01": 3
+    },
+    "messages": [
+      {
+        "id": "m016",
+        "from": "u01",
+        "text": {
+          "zh": "你的烘豆机是哪一台？",
+          "en": "Which roaster do you use?"
+        },
+        "sent_at": "2026-11-29T01:00:00Z"
+      },
+      {
+        "id": "m017",
+        "from": "u18",
+        "text": {
+          "zh": "一台很小的家用机，一次两百克。",
+          "en": "A tiny home machine, two hundred grams a batch."
+        },
+        "sent_at": "2026-11-29T03:10:00Z"
+      },
+      {
+        "id": "m018",
+        "from": "u18",
+        "text": {
+          "zh": "我把烘焙曲线发你。",
+          "en": "I'll send you my roast curve."
+        },
+        "sent_at": "2026-11-29T03:11:00Z"
+      },
+      {
+        "id": "m019",
+        "from": "u18",
+        "text": {
+          "zh": "温度到 196 度就出锅。",
+          "en": "Drop the beans at 196 °C."
+        },
+        "sent_at": "2026-11-29T03:12:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c06",
+    "members": [
+      "u01",
+      "u21"
+    ],
+    "unread": {},
+    "messages": [
+      {
+        "id": "m020",
+        "from": "u21",
+        "text": {
+          "zh": "袜子织好了，你朋友要的是 38 码吗？",
+          "en": "The socks are done. Was your friend's size 38?"
+        },
+        "sent_at": "2026-11-18T12:00:00Z"
+      },
+      {
+        "id": "m021",
+        "from": "u01",
+        "text": {
+          "zh": "对，38，谢谢！",
+          "en": "Yes, 38. Thank you!"
+        },
+        "sent_at": "2026-11-18T12:30:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c07",
+    "members": [
+      "u01",
+      "u14"
+    ],
+    "unread": {
+      "u01": 1
+    },
+    "messages": [
+      {
+        "id": "m022",
+        "from": "u14",
+        "text": {
+          "zh": "看到你拍的晚霞了，周日绕湖要不要一起去拍？",
+          "en": "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?"
+        },
+        "sent_at": "2026-11-29T14:00:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c08",
+    "members": [
+      "u02",
+      "u08"
+    ],
+    "unread": {},
+    "messages": [
+      {
+        "id": "m023",
+        "from": "u08",
+        "text": {
+          "zh": "釉料到了吗？",
+          "en": "Did the glaze arrive?"
+        },
+        "sent_at": "2026-11-25T05:00:00Z"
+      },
+      {
+        "id": "m024",
+        "from": "u02",
+        "text": {
+          "zh": "到了，明天试。",
+          "en": "It did. Testing it tomorrow."
+        },
+        "sent_at": "2026-11-25T05:30:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c09",
+    "members": [
+      "u03",
+      "u11"
+    ],
+    "unread": {
+      "u03": 1
+    },
+    "messages": [
+      {
+        "id": "m025",
+        "from": "u03",
+        "text": {
+          "zh": "花市带回来那盆，你认识吗？",
+          "en": "Do you know what the one from the flower market is?"
+        },
+        "sent_at": "2026-11-23T08:30:00Z"
+      },
+      {
+        "id": "m026",
+        "from": "u11",
+        "text": {
+          "zh": "是姬秋丽，好养，少浇水就行。",
+          "en": "It's a Graptopetalum mendozae. Easy to keep, just go light on the water."
+        },
+        "sent_at": "2026-11-23T09:00:00Z"
+      }
+    ]
+  },
+  {
+    "id": "c10",
+    "members": [
+      "u03",
+      "u14"
+    ],
+    "unread": {},
+    "messages": [
+      {
+        "id": "m027",
+        "from": "u14",
+        "text": {
+          "zh": "周日绕湖，记得带相机。",
+          "en": "Lake loop on Sunday. Bring your camera."
+        },
+        "sent_at": "2026-11-29T13:50:00Z"
+      },
+      {
+        "id": "m028",
+        "from": "u03",
+        "text": {
+          "zh": "好！",
+          "en": "Will do!"
+        },
+        "sent_at": "2026-11-29T13:55:00Z"
+      }
+    ]
+  }
+]
