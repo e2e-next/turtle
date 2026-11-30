@@ -292,15 +292,16 @@ test('toHaveCount and toBeHidden take every match as it is: two visible ones are
 })
 
 test("a chain's node is one match, however many of its ancestors the chain's parent matches", async () => {
-  const views: ViewNode[] = JSON.parse(
-    readFileSync(new URL('./fixtures/trees/views.json', import.meta.url), 'utf8'),
+  const conversations: ViewNode[] = JSON.parse(
+    readFileSync(new URL('./fixtures/trees/conversations.json', import.meta.url), 'utf8'),
   )
-  const { screen, expect } = await setup(views)
-  // listitem is any LinearLayout: Ada's row, and the root of the screen, which holds the row too
-  const ada = screen.getByRole('listitem').getByText('Ada')
+  const { screen, expect } = await setup(conversations)
+  // listitem is any LinearLayout: the All tab, the Messages page, and the root of the screen, which
+  // each hold the tab's text
+  const all = screen.getByRole('listitem').getByText('All')
 
-  await expect(ada).toHaveCount(1)
-  await expect(ada).toHaveText('Ada')
+  await expect(all).toHaveCount(1)
+  await expect(all).toHaveText('All')
 })
 
 test('matches nobody can see do not make a one-element matcher ambiguous: it reads the visible one', async () => {

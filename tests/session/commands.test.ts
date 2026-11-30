@@ -34,17 +34,17 @@ import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
 
 const PKG = 'com.example.app'
 
-const VIEWS: ViewNode[] = JSON.parse(
-  readFileSync(new URL('../fixtures/trees/views.json', import.meta.url), 'utf8'),
+const CONVERSATIONS: ViewNode[] = JSON.parse(
+  readFileSync(new URL('../fixtures/trees/conversations.json', import.meta.url), 'utf8'),
 )
-// The refs an observe of VIEWS gives (tests/engine/tree.test.ts)
-const TITLE = 'e4' // getByTestId('heading_text'), "Tab two"
-const MESSAGE = 'e9' // getByTestId('message').nth(0): there are two
-const TAB_THREE = 'e26' // getByTestId('tab_three'), at (720,2200) 360 by 128
+// The refs an observe of CONVERSATIONS gives (tests/engine/tree.test.ts)
+const TITLE = 'e6' // getByTestId('messages_title'), "Messages"
+const REPLY = 'e33' // getByTestId('messages_row_reply').nth(0): there are seven
+const CART_TAB = 'e80' // getByTestId('tab_cart'), at (643,2177) 208 by 160
 
-/** VIEWS under a dialog the registry knows: rate-us, which a tap on "Not now" gets rid of */
+/** CONVERSATIONS under a dialog the registry knows: rate-us, which a tap on "Not now" gets rid of */
 const RATE_US = [
-  ...VIEWS,
+  ...CONVERSATIONS,
   node({ text: 'Not now', bounds: { x: 600, y: 1500, width: 300, height: 100 } }),
 ]
 
@@ -89,7 +89,7 @@ function project(net: unknown = false, interrupts = REGISTRY, locale?: string): 
 /** The phone and what a call reaches it with: each call gets a driver of its own, on the screen as
  *  the last call left it; a tap shows `afterTap`, when there is one, and `broken` breaks the
  *  driver, as a device out of reach does */
-function phone(screen: ViewNode[] = VIEWS) {
+function phone(screen: ViewNode[] = CONVERSATIONS) {
   const state = {
     screen,
     afterTap: undefined as ViewNode[] | undefined,
@@ -180,7 +180,7 @@ async function json(cwd: string, phone: Phone, ...argv: string[]) {
 }
 
 /** A project with a session open on its phone */
-async function opened(screen: ViewNode[] = VIEWS) {
+async function opened(screen: ViewNode[] = CONVERSATIONS) {
   const cwd = project()
   const on = phone(screen)
   const { data } = await json(cwd, on, 'session', 'open')
@@ -324,7 +324,7 @@ const md = (id: string, network?: string) =>
     '---',
     '## 步骤',
     '1. 冷启动 App',
-    '   期望：首页底部出现 Tab Two 标签',
+    '   期望：首页底部出现 Messages 标签',
     '',
   ].join('\n')
 
@@ -985,8 +985,8 @@ test('observe: the outline with its refs and its hash, and refs.json; the same s
     refs,
     screenshot: null,
   })
-  assert.match(outline, /^ *e4 textview "Tab two" id=heading_text \(42,97,338,79\)$/m)
-  assert.equal(refs[TITLE].code, "getByTestId('heading_text')")
+  assert.match(outline, /^ *e6 textview "Messages" id=messages_title \(422,181,235,69\)$/m)
+  assert.equal(refs[TITLE].code, "getByTestId('messages_title')")
   assert.deepEqual(
     JSON.parse(readFileSync(join(cwd, '.turtle', 'sessions', id, 'refs.json'), 'utf8')),
     refs,
@@ -1019,7 +1019,7 @@ test('observe keeps the outline it read as evidence, once a screen: screens/outl
   await json(cwd, on, 'observe')
   await json(cwd, on, 'observe')
   on.state.screen = RATE_US
-  on.state.afterTap = VIEWS
+  on.state.afterTap = CONVERSATIONS
   await json(cwd, on, 'interrupts', 'off', 'rate-us')
   await json(cwd, on, 'observe')
 
@@ -1027,7 +1027,7 @@ test('observe keeps the outline it read as evidence, once a screen: screens/outl
   assert.ok(first?.outline?.endsWith(`outline-${first.treeHash}.txt`))
   assert.equal(second?.outline, first?.outline)
   assert.notEqual(third?.outline, first?.outline)
-  assert.match(readFileSync(first!.outline!, 'utf8'), /tab_three/)
+  assert.match(readFileSync(first!.outline!, 'utf8'), /tab_cart/)
   assert.match(readFileSync(third!.outline!, 'utf8'), /"Not now"/)
   const files = readdirSync(join(cwd, '.turtle', 'sessions', id, 'screens'))
   assert.equal(files.filter((file) => file.startsWith('outline-')).length, 2)
@@ -1049,7 +1049,7 @@ test('observe of a screen with nothing to list says so, and to observe again, th
 
 test("turtle interrupts lists the registry's entries; off turns one off for the session's calls after it, echoed as a case turns it off, and on turns it on again; a name the registry lacks is USAGE, and an executor's session takes none of it (iter-2)", async () => {
   const { cwd, on, id } = await opened(RATE_US)
-  on.state.afterTap = VIEWS
+  on.state.afterTap = CONVERSATIONS
 
   const listed = await turtle(cwd, on, 'interrupts')
   const off = await turtle(cwd, on, 'interrupts', 'off', 'rate-us')
@@ -1118,8 +1118,8 @@ test("a popup alone in the tree is said: observe's popup line, a check that foun
 
   const seen = await json(cwd, on, 'observe')
   const text = await turtle(cwd, on, 'observe', '--full')
-  const missed = await json(cwd, on, 'expect', 'visible', '--id', 'tab_three', '--timeout', '100')
-  on.state.screen = VIEWS
+  const missed = await json(cwd, on, 'expect', 'visible', '--id', 'tab_cart', '--timeout', '100')
+  on.state.screen = CONVERSATIONS
   const plain = await json(cwd, on, 'observe')
   await json(cwd, on, 'finding', 'the menu hides the list')
   await turtle(cwd, on, 'session', 'close')
@@ -1179,13 +1179,13 @@ test("under a popup, a check that found its element and failed on it keeps its o
 
 test('observe handles the interrupts it finds, says which, and outlines the screen behind them', async () => {
   const { cwd, on, id } = await opened(RATE_US)
-  on.state.afterTap = VIEWS
+  on.state.afterTap = CONVERSATIONS
 
   const { data } = await json(cwd, on, 'observe')
 
   assert.deepEqual(data.interrupted, ['rate-us'])
   assert.doesNotMatch(data.outline, /Not now/)
-  assert.equal(data.refs[TAB_THREE].code, "getByTestId('tab_three')")
+  assert.equal(data.refs[CART_TAB].code, "getByTestId('tab_cart')")
   assert.deepEqual(transcript(cwd, id).at(-1)?.interrupts, ['rate-us'])
   // Handled, the dialog does not come back on the next call
   assert.deepEqual((await json(cwd, on, 'observe')).data.interrupted, [])
@@ -1205,7 +1205,7 @@ test('observe --scope outlines what a ref holds; --screenshot saves the screen a
     on,
     'observe',
     '--scope',
-    'e3',
+    'e4',
     '--screenshot',
     'shots/screen.png',
   )
@@ -1213,9 +1213,10 @@ test('observe --scope outlines what a ref holds; --screenshot saves the screen a
   assert.equal(
     data.outline,
     [
-      'e1 relativelayout id=top_bar (0,74,1080,126)',
-      '  e2 textview "Tab two" id=heading_text (42,97,338,79)',
-      '  e3 imageview label="Learn more" id=title_help clickable (380,74,126,126)',
+      'e1 framelayout id=messages_top_bar (0,132,1080,168)',
+      '  e2 imagebutton label="Help" clickable (42,163,105,105)',
+      '  e3 textview "Messages" id=messages_title (422,181,235,69)',
+      '  e4 imagebutton label="New message" id=messages_new disabled clickable (933,163,105,105)',
     ].join('\n'),
   )
   assert.equal(data.screenshot, shot)
@@ -1263,33 +1264,33 @@ test("act tap: the ref's locator, rebuilt, taps through the façade, and the cal
   const { cwd, on, id } = await opened()
   const { hash } = (await json(cwd, on, 'observe')).data
 
-  const { code, data } = await json(cwd, on, 'act', 'tap', TAB_THREE)
+  const { code, data } = await json(cwd, on, 'act', 'tap', CART_TAB)
 
   assert.equal(code, 0)
   assert.deepEqual(data, {
-    code: "await screen.getByTestId('tab_three').tap()",
+    code: "await screen.getByTestId('tab_cart').tap()",
     ambiguous: false,
     interrupted: [],
   })
   // At the center of the tab
-  assert.deepEqual(on.state.drivers.at(-1)?.calls, [['tap', 900, 2264], ['disconnect']])
+  assert.deepEqual(on.state.drivers.at(-1)?.calls, [['tap', 747, 2257], ['disconnect']])
   assert.deepEqual(timeless(transcript(cwd, id).at(-1)!), {
     session: id,
     op: 'act',
-    args: { action: 'tap', ref: TAB_THREE },
+    args: { action: 'tap', ref: CART_TAB },
     ok: true,
     code: null,
     treeHash: hash,
     interrupts: [],
     act: {
       action: 'tap',
-      locator: [{ testId: 'tab_three' }],
-      code: "await screen.getByTestId('tab_three').tap()",
+      locator: [{ testId: 'tab_cart' }],
+      code: "await screen.getByTestId('tab_cart').tap()",
     },
   })
   assert.equal(
-    (await turtle(cwd, on, 'act', 'tap', TAB_THREE)).out,
-    "await screen.getByTestId('tab_three').tap()\n",
+    (await turtle(cwd, on, 'act', 'tap', CART_TAB)).out,
+    "await screen.getByTestId('tab_cart').tap()\n",
   )
 })
 
@@ -1297,7 +1298,7 @@ test("each call ends with its number, its line in the transcript, which --cite t
   const { cwd, on, id } = await opened()
 
   const seen = await turtle(cwd, on, 'observe')
-  const tapped = await turtle(cwd, on, 'act', 'tap', TAB_THREE)
+  const tapped = await turtle(cwd, on, 'act', 'tap', CART_TAB)
   const listed = await json(cwd, on, 'observe')
   const failed = await json(cwd, on, 'expect', 'visible', '--text', 'Nobody', '--timeout', '100')
   const closed = await turtle(cwd, on, 'session', 'close')
@@ -1442,20 +1443,20 @@ test('act tap <target> --times n --interval ms taps it that many times at the on
   const { cwd, on, id } = await opened()
   const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
 
-  const tapped = await act('tap', '--id', 'tab_three', '--times', '3', '--interval', '50')
+  const tapped = await act('tap', '--id', 'tab_cart', '--times', '3', '--interval', '50')
   const taps = on.state.drivers.flatMap(({ calls }) => calls.filter(([method]) => method === 'tap'))
-  const swiped = await act('swipe', '--id', 'tab_three', 'left', '--times', '2')
-  const none = await act('tap', '--id', 'tab_three', '--times', '0')
+  const swiped = await act('swipe', '--id', 'tab_cart', 'left', '--times', '2')
+  const none = await act('tap', '--id', 'tab_cart', '--times', '0')
 
   assert.equal(
     tapped.data.code,
-    "await screen.getByTestId('tab_three').tap({ times: 3, interval: 50 })",
+    "await screen.getByTestId('tab_cart').tap({ times: 3, interval: 50 })",
   )
-  // At the middle of the tab, (720,2200) 360 by 128
+  // At the middle of the tab, (643,2177) 208 by 160
   assert.deepEqual(taps, [
-    ['tap', 900, 2264],
-    ['tap', 900, 2264],
-    ['tap', 900, 2264],
+    ['tap', 747, 2257],
+    ['tap', 747, 2257],
+    ['tap', 747, 2257],
   ])
   assert.deepEqual(
     [transcript(cwd, id)[1]?.act?.times, transcript(cwd, id)[1]?.act?.interval],
@@ -1469,14 +1470,14 @@ test("act takes the numbers of a gesture as the tool table declares them, number
   const { cwd, on, id } = await opened()
 
   const tapped = await actOp(
-    { sessionId: id, action: 'tap', id: 'tab_three', times: 2, interval: 0 },
+    { sessionId: id, action: 'tap', id: 'tab_cart', times: 2, interval: 0 },
     { cwd, ...on.deps },
   )
   const swiped = await actOp(
     {
       sessionId: id,
       action: 'swipe',
-      id: 'item_list',
+      id: 'messages_list',
       direction: 'left',
       distance: 0.5,
       duration: 100,
@@ -1496,7 +1497,7 @@ test('act launch --resume brings the App back to the front as it was, echoed as 
   // The act's own driver: the open before it launched the App cold
   const calls = on.state.drivers.at(-1)!.calls.map(([method]) => method)
   const both = await act('launch', '--resume', '--snapshot', 'logged-in')
-  const tapped = await act('tap', '--id', 'tab_three', '--resume')
+  const tapped = await act('tap', '--id', 'tab_cart', '--resume')
 
   assert.equal(resumed.data.code, 'await app.launch({ resume: true })')
   assert.equal(calls.includes('terminateApp'), false)
@@ -1515,36 +1516,44 @@ test('expect above|below|leftOf|rightOf|inside <A> <B> checks where A is against
   await json(cwd, on, 'observe')
   const expect = (...argv: string[]) => json(cwd, on, 'expect', ...argv)
 
-  const above = await expect('above', TITLE, 'id=tab_three')
-  const below = await expect('below', '--id', 'tab_three', TITLE)
-  const wide = await expect('size', '--id', 'button_a', '--min-width', '44')
-  // 157 px high is 59.8 dp
-  const high = await expect('size', '--id', 'button_a', '--min-height', '80', '--timeout', '50')
-  const bare = await expect('above', TITLE, 'tab_three')
-  const none = await expect('size', '--id', 'button_a')
-  const stray = await expect('text', TITLE, 'Tab two', '--min-width', '44')
+  const above = await expect('above', TITLE, 'id=tab_cart')
+  const below = await expect('below', '--id', 'tab_cart', TITLE)
+  const wide = await expect('size', '--id', 'messages_search', '--min-width', '44')
+  // 126 px high is 48 dp
+  const high = await expect(
+    'size',
+    '--id',
+    'messages_search',
+    '--min-height',
+    '80',
+    '--timeout',
+    '50',
+  )
+  const bare = await expect('above', TITLE, 'tab_cart')
+  const none = await expect('size', '--id', 'messages_search')
+  const stray = await expect('text', TITLE, 'Messages', '--min-width', '44')
 
   assert.equal(
     above.data.code,
-    "await expect(screen.getByTestId('heading_text')).toBeAbove(screen.getByTestId('tab_three'))",
+    "await expect(screen.getByTestId('messages_title')).toBeAbove(screen.getByTestId('tab_cart'))",
   )
   assert.equal(
     below.data.code,
-    "await expect(screen.getByTestId('tab_three')).toBeBelow(screen.getByTestId('heading_text'))",
+    "await expect(screen.getByTestId('tab_cart')).toBeBelow(screen.getByTestId('messages_title'))",
   )
   assert.equal(
     wide.data.code,
-    "await expect(screen.getByTestId('button_a')).toHaveSize({ minWidth: 44 })",
+    "await expect(screen.getByTestId('messages_search')).toHaveSize({ minWidth: 44 })",
   )
   assert.equal(high.error.code, 'ASSERTION_FAILED')
-  assert.equal(high.error.data.actual, '114.3 by 59.8 dp, 300 by 157 px')
+  assert.equal(high.error.data.actual, '227.4 by 48 dp, 597 by 126 px')
   assert.deepEqual(
     [bare.error.code, none.error.code, stray.error.code],
     ['USAGE', 'USAGE', 'USAGE'],
   )
   assert.equal(
     bare.error.message,
-    'expect above takes the other element as a ref, id=testID or text=text, not tab_three',
+    'expect above takes the other element as a ref, id=testID or text=text, not tab_cart',
   )
 })
 
@@ -1617,7 +1626,7 @@ test("expect attribute of an attribute the element does not have fails with the 
     'expect',
     'attribute',
     '--id',
-    'button_a',
+    'messages_search',
     'x',
     '--attribute',
     'nope',
@@ -1626,10 +1635,19 @@ test("expect attribute of an attribute the element does not have fails with the 
   )
 
   assert.equal(error.code, 'ASSERTION_FAILED')
-  assert.deepEqual(error.data.attributes, ['clickable'])
+  // What mobilecli gave the search field
+  assert.deepEqual(error.data.attributes, [
+    'clickable',
+    'identifier',
+    'placeholder',
+    'rect',
+    'ref',
+    'text',
+    'type',
+  ])
   assert.match(
     error.hint,
-    /^It has no nope: it has clickable\. On Android, label is its content-desc/,
+    /^It has no nope: it has clickable, identifier, placeholder, rect, ref, text, type\. On Android, label is its content-desc/,
   )
 })
 
@@ -1637,34 +1655,34 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
   const { cwd, on, id } = await opened()
   const act = (...argv: string[]) => json(cwd, on, 'act', ...argv)
 
-  const tapped = await act('tap', '--id', 'tab_three')
+  const tapped = await act('tap', '--id', 'tab_cart')
   const taps = on.state.drivers.at(-1)!.calls.filter(([method]) => method === 'tap')
-  const filled = await act('fill', '--id', 'button_a', "it's me")
-  const swiped = await act('swipe', '--id', 'item_list', 'left')
-  const byText = await act('tap', '--text', 'Tab two')
-  const two = await act('tap', '--id', 'message')
-  const both = await act('tap', TITLE, '--id', 'tab_three')
-  const pressed = await act('press', 'HOME', '--id', 'tab_three')
+  const filled = await act('fill', '--id', 'messages_search', "it's me")
+  const swiped = await act('swipe', '--id', 'messages_list', 'left')
+  const byText = await act('tap', '--text', 'Chen Yu')
+  const two = await act('tap', '--id', 'messages_row_reply')
+  const both = await act('tap', TITLE, '--id', 'tab_cart')
+  const pressed = await act('press', 'HOME', '--id', 'tab_cart')
 
   assert.deepEqual(
     [tapped.data.code, filled.data.code, swiped.data.code, byText.data.code],
     [
-      "await screen.getByTestId('tab_three').tap()",
-      "await screen.getByTestId('button_a').fill('it\\'s me')",
-      "await screen.getByTestId('item_list').swipe('left')",
-      "await screen.getByText('Tab two').tap()",
+      "await screen.getByTestId('tab_cart').tap()",
+      "await screen.getByTestId('messages_search').fill('it\\'s me')",
+      "await screen.getByTestId('messages_list').swipe('left')",
+      "await screen.getByText('Chen Yu').tap()",
     ],
   )
-  // At the middle of the tab, (720,2200) 360 by 128
-  assert.deepEqual(taps, [['tap', 900, 2264]])
+  // At the middle of the tab, (643,2177) 208 by 160
+  assert.deepEqual(taps, [['tap', 747, 2257]])
   assert.equal(two.error.code, 'AMBIGUOUS_LOCATOR')
   assert.deepEqual([both.error.code, pressed.error.code], ['USAGE', 'USAGE'])
   assert.deepEqual(transcript(cwd, id)[1]?.act, {
     action: 'tap',
-    id: 'tab_three',
-    code: "await screen.getByTestId('tab_three').tap()",
+    id: 'tab_cart',
+    code: "await screen.getByTestId('tab_cart').tap()",
   })
-  assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Tab two')
+  assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Chen Yu')
 
   // An executor's act is cached by its ref's locator, which --id and --text have none of
   const executor = openExecutor(cwd, {
@@ -1679,7 +1697,7 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
     interrupts: REGISTRY,
     actions: 5,
   })
-  const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', '--id', 'tab_three')
+  const refused = await json(cwd, on, 'act', '-s', executor.id, 'tap', '--id', 'tab_cart')
   assert.equal(refused.error.code, 'USAGE')
   assert.match(refused.error.message, /acts on refs/)
 })
@@ -1690,13 +1708,13 @@ test('act echoes each action as the case writes it', async () => {
   const echo = async (...argv: string[]) => (await json(cwd, on, 'act', ...argv)).data.code
 
   assert.equal(
-    await echo('fill', 'e14', "it's me"),
-    "await screen.getByTestId('button_a').fill('it\\'s me')",
+    await echo('fill', 'e8', "it's me"),
+    "await screen.getByTestId('messages_search').fill('it\\'s me')",
   )
   assert.equal(await echo('swipe', 'up'), "await screen.swipe('up')")
   assert.equal(
-    await echo('swipe', 'e6', 'left'),
-    "await screen.getByTestId('item_list').swipe('left')",
+    await echo('swipe', 'e26', 'left'),
+    "await screen.getByTestId('messages_list').swipe('left')",
   )
   assert.equal(await echo('press', 'HOME'), "await screen.pressButton('HOME')")
   assert.equal(await echo('back'), "await screen.pressButton('BACK')")
@@ -1707,7 +1725,7 @@ test('act echoes each action as the case writes it', async () => {
     [
       ['fill', "it's me"],
       ['swipe', 'up', undefined],
-      ['swipe', 'left', { startX: 540, startY: 500 }],
+      ['swipe', 'left', { startX: 540, startY: 1402 }],
       ['pressButton', 'HOME'],
       ['pressButton', 'BACK'],
       ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
@@ -1736,15 +1754,15 @@ test('an act whose element has gone is ASSERTION_FAILED, in the envelope as any 
   const clock = setInterval(() => t.mock.timers.tick(1000), 5)
   t.after(() => clearInterval(clock))
 
-  const { code, ok, error } = await json(cwd, on, 'act', 'tap', TAB_THREE)
-  const text = await turtle(cwd, on, 'act', 'tap', TAB_THREE)
+  const { code, ok, error } = await json(cwd, on, 'act', 'tap', CART_TAB)
+  const text = await turtle(cwd, on, 'act', 'tap', CART_TAB)
 
   assert.deepEqual([code, ok, error.code], [1, false, 'ASSERTION_FAILED'])
-  assert.equal(error.message, "getByTestId('tab_three').tap(): no matching element after 5000 ms")
+  assert.equal(error.message, "getByTestId('tab_cart').tap(): no matching element after 5000 ms")
   assert.match(error.hint, /observe again/)
   assert.deepEqual([error.data.kind, error.data.action], ['not-found', 'tap'])
   assert.equal(text.code, 1)
-  assert.match(text.err, /^ASSERTION_FAILED: getByTestId\('tab_three'\)\.tap\(\): no matching /)
+  assert.match(text.err, /^ASSERTION_FAILED: getByTestId\('tab_cart'\)\.tap\(\): no matching /)
   assert.doesNotMatch(text.err, /^\s+at /m)
   assert.deepEqual(
     transcript(cwd, id)
@@ -1761,14 +1779,17 @@ test('a ref that picks its node with nth() echoes that, and says it is ambiguous
   const { cwd, on } = await opened()
   await json(cwd, on, 'observe')
 
-  const { data } = await json(cwd, on, 'act', 'tap', MESSAGE)
-  const text = await turtle(cwd, on, 'act', 'tap', MESSAGE)
+  const { data } = await json(cwd, on, 'act', 'tap', REPLY)
+  const text = await turtle(cwd, on, 'act', 'tap', REPLY)
 
   assert.deepEqual(
     [data.code, data.ambiguous],
-    ["await screen.getByTestId('message').nth(0).tap()", true],
+    ["await screen.getByTestId('messages_row_reply').nth(0).tap()", true],
   )
-  assert.match(text.out, /^await screen\.getByTestId\('message'\)\.nth\(0\)\.tap\(\)\nambiguous: /)
+  assert.match(
+    text.out,
+    /^await screen\.getByTestId\('messages_row_reply'\)\.nth\(0\)\.tap\(\)\nambiguous: /,
+  )
 })
 
 test('a ref the last observe did not give is STALE_REF: recorded, and no device is reached', async () => {
@@ -1776,10 +1797,10 @@ test('a ref the last observe did not give is STALE_REF: recorded, and no device 
   const before = on.state.drivers.length
 
   for (const argv of [
-    ['act', 'tap', TAB_THREE],
-    ['expect', 'visible', TAB_THREE],
-    ['observe', '--scope', TAB_THREE],
-    ['screenshot', '--scope', TAB_THREE],
+    ['act', 'tap', CART_TAB],
+    ['expect', 'visible', CART_TAB],
+    ['observe', '--scope', CART_TAB],
+    ['screenshot', '--scope', CART_TAB],
   ]) {
     const { code, error } = await json(cwd, on, ...argv)
 
@@ -1802,7 +1823,7 @@ test('a ref the last observe did not give is STALE_REF: recorded, and no device 
   // Refs last till the next observe, which replaces them
   await json(cwd, on, 'observe')
   await json(cwd, on, 'observe', '--scope', 'e3')
-  assert.equal((await json(cwd, on, 'act', 'tap', TAB_THREE)).error.code, 'STALE_REF')
+  assert.equal((await json(cwd, on, 'act', 'tap', CART_TAB)).error.code, 'STALE_REF')
 })
 
 test('a device that stops answering mid-call is DEVICE_NOT_READY, with what the driver said, recorded, and its hint starts a new session', async () => {
@@ -1892,7 +1913,7 @@ function systemDialog(crashed = false): ViewNode[] {
       bounds: { x: 70, y, width: 940, height: 126 },
     })
   return [
-    ...screenOf(node({ text: 'Tab two', identifier: `${PKG}:id/heading_text` })),
+    ...screenOf(node({ text: 'Messages', identifier: `${PKG}:id/messages_title` })),
     node({
       type: 'android.widget.FrameLayout',
       identifier: 'android:id/content',
@@ -2181,10 +2202,10 @@ test('expect --id and --text locate what no observe has seen, one yet to show an
     await echo('hidden', '--text', 'Nobody here'),
     "await expect(screen.getByText('Nobody here')).toBeHidden()",
   )
-  assert.equal(await echo('hidden', '--text', 'Tab two', '--timeout', '100'), 'ASSERTION_FAILED')
+  assert.equal(await echo('hidden', '--text', 'Chen Yu', '--timeout', '100'), 'ASSERTION_FAILED')
   assert.equal(
-    await echo('text', '--id', 'heading_text', 'Tab two'),
-    "await expect(screen.getByTestId('heading_text')).toHaveText('Tab two')",
+    await echo('text', '--id', 'messages_title', 'Messages'),
+    "await expect(screen.getByTestId('messages_title')).toHaveText('Messages')",
   )
 
   on.state.broken = (driver) => {
@@ -2208,14 +2229,14 @@ test('expect --id and --text locate what no observe has seen, one yet to show an
 
   await json(cwd, on, 'observe')
   for (const argv of [
-    ['visible', 'e4', '--id', 'heading_text'],
-    ['visible', '--id', 'heading_text', '--text', 'Tab two'],
+    ['visible', 'e6', '--id', 'messages_title'],
+    ['visible', '--id', 'messages_title', '--text', 'Messages'],
     ['visible'],
-    ['visible', '--id', 'heading_text', '--timeout', 'soon'],
-    ['visible', '--id', 'heading_text', '--timeout', '0'],
-    ['status', 'GET:api.example.test/items', '200', '--id', 'heading_text'],
+    ['visible', '--id', 'messages_title', '--timeout', 'soon'],
+    ['visible', '--id', 'messages_title', '--timeout', '0'],
+    ['status', 'GET:api.example.test/items', '200', '--id', 'messages_title'],
     // A ref with --id reads as the value expected otherwise (review 7)
-    ['text', 'e4', '--id', 'heading_text'],
+    ['text', 'e6', '--id', 'messages_title'],
   ]) {
     assert.equal(await echo(...argv), 'USAGE', argv.join(' '))
   }
@@ -2227,35 +2248,35 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
   const echo = async (...argv: string[]) => (await json(cwd, on, 'expect', ...argv)).data.code
 
   assert.equal(
-    await echo('text', TITLE, 'Tab two'),
-    "await expect(screen.getByTestId('heading_text')).toHaveText('Tab two')",
+    await echo('text', TITLE, 'Messages'),
+    "await expect(screen.getByTestId('messages_title')).toHaveText('Messages')",
   )
   assert.equal(
-    await echo('visible', TAB_THREE),
-    "await expect(screen.getByTestId('tab_three')).toBeVisible()",
+    await echo('visible', CART_TAB),
+    "await expect(screen.getByTestId('tab_cart')).toBeVisible()",
   )
   assert.equal(
-    await echo('disabled', 'e15'),
-    "await expect(screen.getByTestId('undo')).toBeDisabled()",
+    await echo('disabled', 'e7'),
+    "await expect(screen.getByTestId('messages_new')).toBeDisabled()",
   )
   // A count by --id: a ref's locator finds its one element (iter-2)
   assert.equal(
-    await echo('count', '--id', 'button_a', '1'),
-    "await expect(screen.getByTestId('button_a')).toHaveCount(1)",
+    await echo('count', '--id', 'messages_search', '1'),
+    "await expect(screen.getByTestId('messages_search')).toHaveCount(1)",
   )
   assert.equal(
-    await echo('containText', TITLE, 'Tab'),
-    "await expect(screen.getByTestId('heading_text')).toContainText('Tab')",
+    await echo('containText', TITLE, 'Mess'),
+    "await expect(screen.getByTestId('messages_title')).toContainText('Mess')",
   )
   // A row has no text of its own: it reads the texts it holds
   assert.equal(
-    await echo('containText', 'e7', 'Ada'),
-    "await expect(screen.getByTestId('row').nth(0)).toContainText('Ada')",
+    await echo('containText', 'e27', 'Zhao Yifan'),
+    "await expect(screen.getByTestId('messages_row').nth(0)).toContainText('Zhao Yifan')",
   )
   assert.deepEqual(transcript(cwd, id).at(-1)?.args, {
     matcher: 'containText',
-    ref: 'e7',
-    expected: 'Ada',
+    ref: 'e27',
+    expected: 'Zhao Yifan',
   })
 })
 
@@ -2263,20 +2284,20 @@ test('expect says when a check that passed says less than it seems to: weak, one
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
 
-  const selfText = await turtle(cwd, on, 'expect', 'text', '--text', 'Tab two', 'Tab two')
-  const byId = await turtle(cwd, on, 'expect', 'text', '--id', 'heading_text', 'Tab two')
-  const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Tab two', 'Tab')
-  const counted = await json(cwd, on, 'expect', 'count', 'e14', '1')
+  const selfText = await turtle(cwd, on, 'expect', 'text', '--text', 'Chen Yu', 'Chen Yu')
+  const byId = await turtle(cwd, on, 'expect', 'text', '--id', 'messages_title', 'Messages')
+  const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Chen Yu', 'Chen')
+  const counted = await json(cwd, on, 'expect', 'count', 'e8', '1')
   const unseen = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Sold out')
-  await json(cwd, on, 'expect', 'visible', '--text', 'Ada')
-  // A screen Ada has gone from
+  await json(cwd, on, 'expect', 'visible', '--text', 'Zhao Yifan')
+  // A screen Zhao Yifan has gone from
   on.state.screen = screenOf(node({ text: 'Something else' }))
-  const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Ada')
+  const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Zhao Yifan')
   assert.equal(seenFirst.code, 0)
 
   assert.match(selfText.out, /\nweak: it finds the element by the text it checks/)
   assert.doesNotMatch(byId.out, /weak:/)
-  assert.equal(partly.data.code, "await expect(screen.getByText('Tab two')).toContainText('Tab')")
+  assert.equal(partly.data.code, "await expect(screen.getByText('Chen Yu')).toContainText('Chen')")
   assert.equal(counted.error.code, 'USAGE')
   assert.match(
     unseen.out,
@@ -2291,18 +2312,18 @@ test('a failed expect carries its Tier0Failure', async () => {
   const { cwd, on } = await opened()
   await json(cwd, on, 'observe')
   // The title twice on screen now: the matcher fails at its first read
-  const title = VIEWS[1]!.children[0]!.children[0]!.children[0]!
-  on.state.screen = [...VIEWS, { ...title, bounds: { ...title.bounds, y: 1500 } }]
+  const title = CONVERSATIONS[3]!.children[0]!.children[0]!.children[0]!.children[1]!
+  on.state.screen = [...CONVERSATIONS, { ...title, bounds: { ...title.bounds, y: 1500 } }]
 
-  const { code, error } = await json(cwd, on, 'expect', 'text', TITLE, 'Tab two')
+  const { code, error } = await json(cwd, on, 'expect', 'text', TITLE, 'Messages')
 
   assert.deepEqual([code, error.code], [1, 'AMBIGUOUS_LOCATOR'])
   assert.deepEqual(error.data, {
     kind: 'ambiguous',
     matcher: 'toHaveText',
-    expected: 'Tab two',
+    expected: 'Messages',
     actual: 2,
-    locator: "getByTestId('heading_text')",
+    locator: "getByTestId('messages_title')",
     elapsed: error.data.elapsed,
   })
 })
@@ -2375,16 +2396,16 @@ test("expect --ai --scope eN asks the judge about that part of the screen alone,
 
   const scoped = await json(cwd, on, 'expect', '--ai', 'Is the title bold?', '--scope', TITLE)
   const stale = await json(cwd, on, 'expect', '--ai', 'Is it bold?', '--scope', 'e999')
-  const stray = await json(cwd, on, 'expect', 'visible', '--id', 'heading_text', '--scope', TITLE)
+  const stray = await json(cwd, on, 'expect', 'visible', '--id', 'messages_title', '--scope', TITLE)
 
   assert.equal(
     scoped.data.code,
-    "await expect.ai('Is the title bold?', { scope: screen.getByTestId('heading_text') })",
+    "await expect.ai('Is the title bold?', { scope: screen.getByTestId('messages_title') })",
   )
   // The judge was shown the title alone
   const scene = JSON.parse(readFileSync(join(scoped.data.taskDir, 'scene.json'), 'utf8'))
-  assert.match(scene.tree, /heading_text/)
-  assert.doesNotMatch(scene.tree, /tab_three/)
+  assert.match(scene.tree, /messages_title/)
+  assert.doesNotMatch(scene.tree, /tab_cart/)
   assert.equal(transcript(cwd, id).at(-3)?.expect?.code, scoped.data.code)
   assert.equal(stale.error.code, 'STALE_REF')
   assert.equal(stray.error.code, 'USAGE')
@@ -2403,7 +2424,7 @@ test('screenshot: the screen, or what a ref holds, to -o or into the session dir
   await json(cwd, on, 'observe')
 
   const named = await json(cwd, on, 'screenshot', '-o', 'shots/a.png')
-  const scoped = await json(cwd, on, 'screenshot', '--scope', TAB_THREE, '-o', join(cwd, 'b.png'))
+  const scoped = await json(cwd, on, 'screenshot', '--scope', CART_TAB, '-o', join(cwd, 'b.png'))
   const kept = await json(cwd, on, 'screenshot')
 
   assert.equal(named.data.path, join(cwd, 'shots', 'a.png'))
@@ -2571,7 +2592,7 @@ test('a run refused before Playwright starts, as one without a selector is, is r
 test('session report: the time from the first call to the last, the calls by command, whether the first whole run passed', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
-  await json(cwd, on, 'act', 'tap', TAB_THREE)
+  await json(cwd, on, 'act', 'tap', CART_TAB)
   await json(cwd, on, 'act', 'tap', 'e99')
   await runIn(cwd, on, () => 0, 'run', '--all', '-s', id)
   await json(cwd, on, 'session', 'close')
@@ -2657,7 +2678,7 @@ test('a session call, a process of its own as every CLI call is, loads neither B
   // Not session open: it loads turtle.config.ts, and turtle-use with it, once a session
   for (const argv of [
     ['observe'],
-    ['act', 'tap', TAB_THREE],
+    ['act', 'tap', CART_TAB],
     ['expect', 'visible', TITLE],
     ['screenshot', '-o', join(cwd, 'screen.png')],
     ['session', 'list'],
@@ -2707,12 +2728,12 @@ async function executing(actions: number) {
 test("an executor's session observes, acts and takes screenshots, and nothing else: expect, run and act launch are USAGE, recorded, and reach no device; session close closes it, one left open say", async () => {
   const { cwd, on, id } = await executing(5)
   await json(cwd, on, 'observe', '-s', id)
-  assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)).code, 0)
+  assert.equal((await json(cwd, on, 'act', '-s', id, 'tap', CART_TAB)).code, 0)
   assert.equal((await json(cwd, on, 'screenshot', '-s', id)).code, 0)
   const drivers = on.state.drivers.length
 
   for (const argv of [
-    ['expect', '-s', id, 'visible', TAB_THREE],
+    ['expect', '-s', id, 'visible', CART_TAB],
     ['run', '-s', id, '--all'],
     ['act', '-s', id, 'launch'],
   ]) {
@@ -2781,7 +2802,7 @@ test("an observe keeps what another call wrote to session.json while it read the
 test("an executor's act past its budget is ACT_FAILED, budget, and reaches no device; session.json says why it stopped", async () => {
   const { cwd, on, id } = await executing(2)
   await json(cwd, on, 'observe', '-s', id)
-  await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)
+  await json(cwd, on, 'act', '-s', id, 'tap', CART_TAB)
   await json(cwd, on, 'act', '-s', id, 'swipe', 'up')
   const drivers = on.state.drivers.length
 
@@ -2798,10 +2819,10 @@ test("an executor's same act on the same element a third time in a row is ACT_FA
   await json(cwd, on, 'observe', '-s', id)
   const tap = (ref: string) => json(cwd, on, 'act', '-s', id, 'tap', ref)
 
-  assert.deepEqual([(await tap(TAB_THREE)).code, (await tap(TAB_THREE)).code], [0, 0])
+  assert.deepEqual([(await tap(CART_TAB)).code, (await tap(CART_TAB)).code], [0, 0])
   assert.equal((await tap(TITLE)).code, 0)
-  assert.deepEqual([(await tap(TAB_THREE)).code, (await tap(TAB_THREE)).code], [0, 0])
-  const { code, error } = await tap(TAB_THREE)
+  assert.deepEqual([(await tap(CART_TAB)).code, (await tap(CART_TAB)).code], [0, 0])
+  const { code, error } = await tap(CART_TAB)
 
   assert.deepEqual([code, error.code, error.data], [1, 'ACT_FAILED', { reason: 'loop' }])
   assert.equal(sessionFile(cwd, id).executor?.stopped, 'loop')
@@ -2810,7 +2831,7 @@ test("an executor's same act on the same element a third time in a row is ACT_FA
 test('closeExecutor closes the session as turtle does, its transcript ending in a close, with what its guards stopped', async () => {
   const { cwd, on, id } = await executing(1)
   await json(cwd, on, 'observe', '-s', id)
-  await json(cwd, on, 'act', '-s', id, 'tap', TAB_THREE)
+  await json(cwd, on, 'act', '-s', id, 'tap', CART_TAB)
   await json(cwd, on, 'act', '-s', id, 'tap', TITLE)
 
   const closed = closeExecutor(cwd, id)
@@ -3616,7 +3637,7 @@ test('finding takes --reason, what was found at length under its title, and --ci
   const { cwd, on, id } = await opened()
 
   await json(cwd, on, 'observe')
-  await json(cwd, on, 'act', 'tap', TAB_THREE)
+  await json(cwd, on, 'act', 'tap', CART_TAB)
   await json(cwd, on, 'finding', 'the list opens')
   const late = await json(cwd, on, 'finding', 'x', '--cite', '9')
   const cited = await turtle(
@@ -3645,7 +3666,7 @@ test('finding takes --reason, what was found at length under its title, and --ci
   })
   assert.match(
     report,
-    /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 \d\d:\d\d:\d\d .*tab_three.*tap\(\)/,
+    /### F2\. the profile opens the next person at once\n\nafter the pass on the profile, the next one opened: what Q1 asks\n\n- 没有调用\n- 引用：\n {2}- #3 \d\d:\d\d:\d\d .*tab_cart.*tap\(\)/,
   )
   assert.doesNotMatch(report, /发现 F2 没有证据/)
 })
@@ -3684,10 +3705,10 @@ test("a note's text loses its tokens and nothing else, in the report and in the 
 test('review: hidden after a check that passed but was weak by its text is not unseen, the text was found; hidden after hidden that passed is, as nothing was found (iter-2)', async () => {
   const { cwd, on } = await opened()
 
-  await json(cwd, on, 'expect', 'text', '--text', 'Tab two', 'Tab two')
-  // A screen the title has gone from
+  await json(cwd, on, 'expect', 'text', '--text', 'Chen Yu', 'Chen Yu')
+  // A screen Chen Yu has gone from
   on.state.screen = screenOf(node({ text: 'Something else' }))
-  const afterWeak = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Tab two')
+  const afterWeak = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Chen Yu')
   await json(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
   const afterHidden = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
 
@@ -3746,7 +3767,7 @@ test('verdict --cite names earlier calls by their numbers in the transcript as i
   const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I01.md')
   const id = data.sessionId as string
   await json(cwd, on, 'observe')
-  await json(cwd, on, 'expect', 'visible', '--id', 'heading_text')
+  await json(cwd, on, 'expect', 'visible', '--id', 'messages_title')
   await json(cwd, on, 'verdict', '1', 'holds', 'shown')
 
   const cited = await json(cwd, on, 'verdict', '2', 'holds', 'its request', '--cite', '#3,2,3')
@@ -3910,7 +3931,7 @@ test('session report of a session that verified an intent writes acceptance.md f
   assert.match(report, /\| 1\. 号码格式不对时不能继续 \| 成立 \| the title is shown \|/)
   assert.match(
     report,
-    /- #3 \d\d:\d\d:\d\d `await expect\(screen\.getByTestId\('heading_text'\)\)\.toBeVisible\(\)`：通过/,
+    /- #3 \d\d:\d\d:\d\d `await expect\(screen\.getByTestId\('messages_title'\)\)\.toBeVisible\(\)`：通过/,
   )
   assert.match(
     report,

@@ -811,23 +811,24 @@ test('two actions that overlap without nesting, as when a case leaves out an awa
   await screen.viewTree()
 })
 
-const VIEWS: ViewNode[] = JSON.parse(
-  readFileSync(new URL('../fixtures/trees/views.json', import.meta.url), 'utf8'),
+const CONVERSATIONS: ViewNode[] = JSON.parse(
+  readFileSync(new URL('../fixtures/trees/conversations.json', import.meta.url), 'utf8'),
 )
 
 test("a chain matches a node once, however many of its ancestors the chain's parent matches", async () => {
-  // listitem is any LinearLayout: Ada's row, and the root of the screen, which holds the row too
-  const { driver, device } = await fakeDevice(VIEWS)
-  const ada = wrap({ device }).screen.getByRole('listitem').getByText('Ada')
+  // listitem is any LinearLayout: the All tab, the Messages page, and the root of the screen, which
+  // each hold the tab's text
+  const { driver, device } = await fakeDevice(CONVERSATIONS)
+  const all = wrap({ device }).screen.getByRole('listitem').getByText('All')
 
   assert.deepEqual(
-    (await ada.nodes()).map(({ text }) => text),
-    ['Ada'],
+    (await all.nodes()).map(({ text }) => text),
+    ['All'],
   )
-  assert.equal(await ada.count(), 1)
-  assert.equal(await ada.getText(), 'Ada')
-  await ada.tap()
-  assert.deepEqual(driver.calls, [['tap', 242, 270]])
+  assert.equal(await all.count(), 1)
+  assert.equal(await all.getText(), 'All')
+  await all.tap()
+  assert.deepEqual(driver.calls, [['tap', 186, 578]])
 })
 
 /** A row with the id of the rows in it, which holds Ada: a list item whose view is a row too */

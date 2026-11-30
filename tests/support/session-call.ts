@@ -1,5 +1,5 @@
 // One CLI call in a process of its own, as each turtle command is, on the fake phone of the session
-// tests: it shows tests/fixtures/trees/views.json. argv: the project directory, then the command
+// tests: it shows tests/fixtures/trees/conversations.json. argv: the project directory, then the command
 // line. It prints its exit code and the packages the process loaded, as JSON: what the call costs
 // before it reaches the device.
 import { registerHooks } from 'node:module'
@@ -21,7 +21,7 @@ const { fakeAdb } = await import('./fake-adb.ts')
 
 const [cwd, ...argv] = process.argv.slice(2)
 const tree = JSON.parse(
-  readFileSync(new URL('../fixtures/trees/views.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../fixtures/trees/conversations.json', import.meta.url), 'utf8'),
 )
 const drop = () => new Writable({ write: (_chunk, _encoding, done) => done() })
 const code = await main(
