@@ -6,6 +6,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -50,6 +54,18 @@ class PondApi(
 
     suspend fun updateProfile(change: ProfileChange): Me =
         call("PUT", url("me", "profile"), change, ProfileChange.serializer(), Me.serializer())
+
+    /**
+     * Every field of [change] as it is, a birthday of null too, as `"birthday": null`, which takes it
+     * away: [updateProfile] leaves every null out, as the server reads a field it is sent.
+     */
+    suspend fun replaceProfile(change: ProfileChange): Me {
+        val body = buildJsonObject {
+            json.encodeToJsonElement(ProfileChange.serializer(), change).jsonObject.forEach { (key, value) -> put(key, value) }
+            if (change.birthday == null) put("birthday", JsonNull)
+        }
+        return call("PUT", url("me", "profile"), body, JsonObject.serializer(), Me.serializer())
+    }
 
     suspend fun updateNotifications(change: NotificationChange): Me =
         call("PUT", url("me", "settings"), SettingsBody(change), SettingsBody.serializer(), Me.serializer())

@@ -48,6 +48,7 @@ import io.github.e2e_next.pond.appContainer
 import io.github.e2e_next.pond.data.FeedTab
 import io.github.e2e_next.pond.data.Post
 import io.github.e2e_next.pond.ui.ItemRoute
+import io.github.e2e_next.pond.ui.UserRoute
 import io.github.e2e_next.pond.ui.components.EmptyState
 import io.github.e2e_next.pond.ui.components.ErrorState
 import io.github.e2e_next.pond.ui.components.LinkButton
@@ -209,6 +210,7 @@ fun FeedScreen(nav: NavController, onOpenMessages: () -> Unit) {
                                 onShare = { openShare(post) },
                                 onMore = { menuFor = post.id },
                                 onItem = { item -> nav.navigate(ItemRoute(item.id)) },
+                                onAuthor = { nav.navigate(UserRoute(post.author.id)) },
                                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
                             )
                         }

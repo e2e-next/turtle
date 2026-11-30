@@ -72,20 +72,28 @@ fun PostCard(
     onShare: () -> Unit,
     onMore: () -> Unit,
     onItem: (ItemLite) -> Unit,
+    onAuthor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = PondTheme.colors
     PondCard(testTag = "feed_post", modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PondAvatar(post.author.avatar, size = 32.dp)
-            Text(
-                post.author.name,
-                style = PondTheme.type.captionLarge,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("feed_post_author"),
-            )
+            // The avatar and the name open the author's page.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).clip(PondTheme.shapes.small).clickable(role = Role.Button, onClick = onAuthor),
+            ) {
+                PondAvatar(post.author.avatar, size = 32.dp)
+                Text(
+                    post.author.name,
+                    style = PondTheme.type.captionLarge,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("feed_post_author"),
+                )
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier

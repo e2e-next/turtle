@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_title">Profile</string>
+    <string name="profile_more">More</string>
+    <string name="profile_photo">Profile photo</string>
+    <string name="profile_handle">\@%1$s</string>
+    <string name="profile_followers">Followers</string>
+    <string name="profile_following">Following</string>
+    <string name="profile_likes">Likes</string>
+    <string name="profile_edit">Edit Profile</string>
+    <string name="profile_follow">Follow</string>
+    <string name="profile_following_button">Following</string>
+    <string name="profile_message">Message</string>
+    <string name="profile_interest_film">🎞️ Film</string>
+    <string name="profile_interest_pottery">🏺 Pottery</string>
+    <string name="profile_interest_succulents">🌵 Succulents</string>
+    <string name="profile_interest_cycling">🚲 Cycling</string>
+    <string name="profile_interest_coffee">☕ Coffee</string>
+    <string name="profile_interest_knitting">🧶 Knitting</string>
+    <string name="profile_for_sale">For sale</string>
+    <string name="profile_price">¥%1$d.%2$02d</string>
+    <string name="profile_works_empty">No works yet</string>
+    <string name="profile_more_failed">The next works didn\'t load.</string>
+    <string name="profile_menu_follow">Follow</string>
+    <string name="profile_menu_unfollow">Unfollow</string>
+    <string name="profile_menu_copy">Copy profile link</string>
+    <string name="profile_menu_report">Report</string>
+    <string name="profile_link">https://pond.test/@%1$s</string>
+    <string name="profile_mutual_title">You follow each other</string>
+    <string name="profile_mutual_text">You and %1$s follow each other now. Their new works will show in your Feed.</string>
+    <string name="profile_report_title">Report %1$s?</string>
+    <string name="profile_report_text">Pond\'s team will look at this page. They won\'t know it was you.</string>
+    <string name="profile_report">Report</string>
+    <string name="profile_settings_title">Settings</string>
+    <string name="profile_settings_placeholder">Notifications and the App\'s settings will be here.</string>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edit_profile_photo">Profile photo</string>
+    <string name="edit_profile_change_photo">Change profile photo</string>
+    <string name="edit_profile_remove">Remove</string>
+    <string name="edit_profile_take_photo">Take a photo</string>
+    <string name="edit_profile_choose_photo">Choose from your photos</string>
+    <string name="edit_profile_camera_denied">Pond can\'t use the camera. Allow it in your phone\'s settings to take a photo.</string>
+    <string name="edit_profile_name">Name</string>
+    <string name="edit_profile_name_missing">Enter your name</string>
+    <string name="edit_profile_username">Username</string>
+    <string name="edit_profile_bio">Bio</string>
+    <string name="edit_profile_empty">-</string>
+    <string name="edit_profile_interests">Interests</string>
+    <string name="edit_profile_interests_count">%1$d of %2$d chosen</string>
+    <string name="edit_profile_topic_film">Film</string>
+    <string name="edit_profile_topic_pottery">Pottery</string>
+    <string name="edit_profile_topic_succulents">Succulents</string>
+    <string name="edit_profile_topic_cycling">Cycling</string>
+    <string name="edit_profile_topic_coffee">Coffee</string>
+    <string name="edit_profile_topic_knitting">Knitting</string>
+    <string name="edit_profile_stall">Stall</string>
+    <string name="edit_profile_stall_show">Show on my page</string>
+    <string name="edit_profile_private">Private Information</string>
+    <string name="edit_profile_phone">Phone</string>
+    <string name="edit_profile_birthday">Birthday</string>
+    <string name="edit_profile_birthday_title">Your birthday</string>
+    <string name="edit_profile_save">Save</string>
+</resources>

@@ -22,6 +22,8 @@ import io.github.e2e_next.pond.ui.feed.ItemStubScreen
 import io.github.e2e_next.pond.ui.login.LoginScreen
 import io.github.e2e_next.pond.ui.main.MainScreen
 import io.github.e2e_next.pond.ui.onboarding.OnboardingScreen
+import io.github.e2e_next.pond.ui.profile.ProfileScreen
+import io.github.e2e_next.pond.ui.profile.SettingsStubScreen
 import io.github.e2e_next.pond.ui.splash.SplashScreen
 import io.github.e2e_next.pond.ui.theme.PondTheme
 import kotlinx.coroutines.delay
@@ -34,6 +36,8 @@ import kotlinx.serialization.Serializable
 @Serializable object LoginRoute
 @Serializable object MainRoute
 @Serializable data class ItemRoute(val id: String)
+@Serializable data class UserRoute(val id: String)
+@Serializable object SettingsRoute
 
 /** How long the splash stays at least, once a launch: long enough to be seen, short enough not to wait on. */
 private const val SPLASH_MILLIS = 800L
@@ -71,6 +75,8 @@ fun PondNavHost() {
             }
             composable<MainRoute> { MainScreen(nav) }
             composable<ItemRoute> { ItemStubScreen(it.toRoute<ItemRoute>().id, onBack = { nav.popBackStack() }) }
+            composable<UserRoute> { ProfileScreen(nav, it.toRoute<UserRoute>().id, onBack = { nav.popBackStack() }) }
+            composable<SettingsRoute> { SettingsStubScreen(onBack = { nav.popBackStack() }) }
         }
     }
 }

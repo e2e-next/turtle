@@ -3,6 +3,7 @@
     <string name="me_title">Me</string>
     <string name="me_new_post">New post</string>
     <string name="me_menu">More</string>
-    <string name="me_placeholder">Your profile, your works and your stall will be here.</string>
+    <string name="me_edit_profile">Edit profile</string>
+    <string name="me_settings">Settings</string>
     <string name="me_sign_out">Sign out</string>
 </resources>
