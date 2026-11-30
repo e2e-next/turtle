@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="discover_search">Search</string>
+    <string name="discover_search_cancel">Cancel</string>
     <string name="discover_suggested">Suggested for you</string>
     <string name="discover_no_one">No one by that name.</string>
     <string name="discover_card_open">Open profile</string>
-    <string name="discover_more">More</string>
+    <string name="discover_more">More options</string>
     <string name="discover_like">Like</string>
     <string name="discover_skip">Skip</string>
     <string name="discover_more_profile">View profile</string>
     <string name="discover_more_like">Like and follow</string>
+    <string name="discover_failed">That didn\'t go through. Check your connection and try again.</string>
     <string name="discover_tip">Drag a card right to like and follow, or left to skip. Double tap to like.</string>
     <string name="discover_mutual_title">You follow each other</string>
     <string name="discover_mutual_text">%1$s already follows you, so you two follow each other now. Their new works will show in your Feed.</string>

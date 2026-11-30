@@ -40,6 +40,35 @@ class ApiError extends Error {
 const invalid = (reason = 'invalid') => new ApiError(422, 'invalid', { reason });
 const notFound = () => new ApiError(404, 'not_found');
 
+/**
+ * Recommendation cards in an order where no two in a row show the same photo, as far as the seed
+ * allows (people of one interest share its photos): the first by id, then each time, of the cards
+ * sharing no photo with the one before, the one that shares photos with the most cards still to
+ * place, the lowest id on a tie, so that the people of an interest are spread out rather than left
+ * together at the end.
+ */
+function spreadPhotos<T extends { cover: string; works: string[] }>(cards: T[]): T[] {
+  const shares = (a: T, b: T) => [b.cover, ...b.works].some((p) => p === a.cover || a.works.includes(p));
+  const rest = [...cards];
+  const out: T[] = [];
+  while (rest.length > 0) {
+    const prev = out.at(-1);
+    const free = prev ? rest.filter((c) => !shares(prev, c)) : rest;
+    const pool = free.length > 0 ? free : rest;
+    let pick = pool[0];
+    if (prev) {
+      let most = -1;
+      for (const c of pool) {
+        const n = rest.filter((o) => o !== c && shares(c, o)).length;
+        if (n > most) [most, pick] = [n, c];
+      }
+    }
+    out.push(pick);
+    rest.splice(rest.indexOf(pick), 1);
+  }
+  return out;
+}
+
 interface Ctx {
   method: string;
   path: string;
@@ -267,14 +296,14 @@ export function createPondServer(options: PondOptions = {}): Server {
   });
 
   route('GET', '/recommendations', ({ me, lang }) => {
-    const items = [...s.users.keys()]
+    const cards = [...s.users.keys()]
       .filter((id) => id !== me && !follows(me, id))
       .sort()
       .map((id) => {
         const works = s.works.filter((w) => w.userId === id).map((w) => img(w.image));
         return { user: userFull(id, me, lang), cover: works[0] ?? img(user(id).avatar), works: works.slice(1, 4) };
       });
-    return { status: 200, body: { items } };
+    return { status: 200, body: { items: spreadPhotos(cards) } };
   });
 
   route('POST', '/recommendations/:id/action', ({ me, params: [id], body }) => {

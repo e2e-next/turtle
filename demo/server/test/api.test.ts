@@ -159,6 +159,23 @@ describe('recommendations', () => {
     assert.equal(first.user.followed_by_me, false);
   });
 
+  test('no two cards in a row share a photo, for every account', async () => {
+    let accounts = 0;
+    for (let n = 1; n <= 24; n++) {
+      const as = `u${String(n).padStart(2, '0')}`;
+      const r = await get('/recommendations', { as });
+      if (r.status === 401) continue;
+      accounts++;
+      const items = r.body.items;
+      for (let i = 1; i < items.length; i++) {
+        const before = new Set([items[i - 1].cover, ...items[i - 1].works]);
+        const shared = [items[i].cover, ...items[i].works].filter((p: string) => before.has(p));
+        assert.deepEqual(shared, [], `${as}: ${items[i - 1].user.id} then ${items[i].user.id}`);
+      }
+    }
+    assert.ok(accounts >= 4);
+  });
+
   test('u02 sees u01; liking u01 makes them mutual', async () => {
     const r = await get('/recommendations', { as: 'u02' });
     assert.ok(r.body.items.some((x: any) => x.user.id === 'u01'));

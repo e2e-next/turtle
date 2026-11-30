@@ -58,7 +58,7 @@ Conversation { id, peer: UserLite, last_message: Message, unread: int }
 | `GET /me` | | `Me` |
 | `PUT /me/profile` | any of `{name, bio, birthday, interests}` | `Me`; `422 invalid` (empty name, more than 5 interests) |
 | `PUT /me/settings` | `{notifications: {…any of its keys}}`, merged | `Me` |
-| `GET /recommendations` | | `{items: [{user: User, cover: path, works: [path]}]}`, users the caller does not follow |
+| `GET /recommendations` | | `{items: [{user: User, cover: path, works: [path]}]}`, users the caller does not follow: the first by id, then ordered so that no two in a row share a photo |
 | `POST /recommendations/{user_id}/action` | `{action: "like" \| "skip"}` | `{mutual: bool}`; like follows the user |
 | `GET /feed?tab=following\|latest&cursor=` | | page of `Post`, 10 a page |
 | `PUT /posts/{id}/like` | `{liked: bool}` | `{liked, like_count}` |
