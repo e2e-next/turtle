@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same colours as ui/theme/Color.kt, for the Views pages: change both together.
+     Scales first, then the roles a layout uses; values-night/ redefines the roles. -->
+<resources>
+    <color name="pond_primary_50">#FFE8F3F2</color>
+    <color name="pond_primary_100">#FFD0E6E5</color>
+    <color name="pond_primary_200">#FF9FCDCA</color>
+    <color name="pond_primary_300">#FF72B4B1</color>
+    <color name="pond_primary_400">#FF419B96</color>
+    <color name="pond_primary_500">#FF12827C</color>
+    <color name="pond_primary_600">#FF0F6F6A</color>
+    <color name="pond_primary_700">#FF0E645F</color>
+    <color name="pond_primary_800">#FF0D5B57</color>
+    <color name="pond_primary_900">#FF0B4E4B</color>
+
+    <color name="pond_grey_50">#FFF7F7F8</color>
+    <color name="pond_grey_100">#FFE7E8EA</color>
+    <color name="pond_grey_200">#FFCFD0D5</color>
+    <color name="pond_grey_300">#FFB8B9C0</color>
+    <color name="pond_grey_400">#FFA0A1AB</color>
+    <color name="pond_grey_500">#FF707281</color>
+    <color name="pond_grey_600">#FF585B6C</color>
+    <color name="pond_grey_700">#FF414357</color>
+    <color name="pond_grey_800">#FF292C42</color>
+    <color name="pond_grey_900">#FF11142D</color>
+
+    <color name="pond_white">#FFFFFFFF</color>
+    <color name="pond_dodger_blue">#FF3F8CFF</color>
+    <color name="pond_goldenrod">#FFFFCE73</color>
+    <color name="pond_de_york">#FF7FBA7A</color>
+    <color name="pond_coral">#FFFF754C</color>
+
+    <color name="pond_background">@color/pond_white</color>
+    <color name="pond_surface">@color/pond_white</color>
+    <color name="pond_surface_muted">@color/pond_grey_50</color>
+    <color name="pond_border">@color/pond_grey_100</color>
+    <color name="pond_divider">@color/pond_grey_100</color>
+    <color name="pond_text_primary">@color/pond_grey_900</color>
+    <color name="pond_text_secondary">@color/pond_grey_500</color>
+    <color name="pond_text_tertiary">@color/pond_grey_400</color>
+    <color name="pond_primary">@color/pond_primary_500</color>
+    <color name="pond_on_primary">@color/pond_white</color>
+    <color name="pond_primary_text">@color/pond_primary_500</color>
+    <color name="pond_primary_container">@color/pond_primary_50</color>
+    <color name="pond_on_primary_container">@color/pond_primary_700</color>
+    <color name="pond_error">@color/pond_coral</color>
+    <color name="pond_badge">@color/pond_coral</color>
+    <color name="pond_on_badge">@color/pond_white</color>
+
+    <color name="ic_launcher_background">@color/pond_primary_500</color>
+</resources>

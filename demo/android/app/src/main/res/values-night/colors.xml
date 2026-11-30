@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pond_background">@color/pond_grey_900</color>
+    <color name="pond_surface">@color/pond_grey_800</color>
+    <color name="pond_surface_muted">@color/pond_grey_800</color>
+    <color name="pond_border">@color/pond_grey_700</color>
+    <color name="pond_divider">@color/pond_grey_800</color>
+    <color name="pond_text_primary">@color/pond_white</color>
+    <color name="pond_text_secondary">@color/pond_grey_300</color>
+    <color name="pond_text_tertiary">@color/pond_grey_500</color>
+    <color name="pond_primary_text">@color/pond_primary_300</color>
+    <color name="pond_primary_container">@color/pond_primary_900</color>
+    <color name="pond_on_primary_container">@color/pond_primary_100</color>
+</resources>

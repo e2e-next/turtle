@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pond</string>
+    <string name="common_back">Back</string>
+    <string name="common_close">Close</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_ok">OK</string>
+    <string name="common_retry">Try again</string>
+    <string name="common_loading">Loading</string>
+    <string name="common_error_title">Something went wrong</string>
+    <string name="common_error_network">Can\'t reach Pond. Check your connection and try again.</string>
+</resources>

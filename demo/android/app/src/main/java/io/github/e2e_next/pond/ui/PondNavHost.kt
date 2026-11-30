@@ -1,0 +1,70 @@
+package io.github.e2e_next.pond.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import io.github.e2e_next.pond.appContainer
+import io.github.e2e_next.pond.ui.components.screenRoot
+import io.github.e2e_next.pond.ui.login.LoginScreen
+import io.github.e2e_next.pond.ui.main.MainScreen
+import io.github.e2e_next.pond.ui.onboarding.OnboardingScreen
+import io.github.e2e_next.pond.ui.theme.PondTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+
+// The App's pages. A page above the tabs (an item, a chat, checkout) is a route here and one
+// `composable<…>` line below; it covers the tab bar. A tab's own first page is set in ui/main/Tabs.kt.
+@Serializable object OnboardingRoute
+@Serializable object LoginRoute
+@Serializable object MainRoute
+
+@Composable
+fun PondNavHost() {
+    val container = appContainer()
+    val start by produceState<Any?>(initialValue = null) {
+        value = when {
+            container.store.current() != null -> MainRoute
+            container.store.onboardingSeen.first() -> LoginRoute
+            else -> OnboardingRoute
+        }
+    }
+    Box(Modifier.fillMaxSize().background(PondTheme.colors.background).screenRoot()) {
+        val startRoute = start ?: return@Box
+        val nav = rememberNavController()
+        SignOutWatcher(nav)
+        NavHost(navController = nav, startDestination = startRoute) {
+            composable<OnboardingRoute> { OnboardingScreen(onDone = { nav.navigate(LoginRoute) }) }
+            composable<LoginRoute> {
+                LoginScreen(
+                    onBack = if (nav.previousBackStackEntry != null) ({ nav.popBackStack() }) else null,
+                    onSignedIn = { nav.navigate(MainRoute) { popUpTo(nav.graph.id) { inclusive = true } } },
+                )
+            }
+            composable<MainRoute> { MainScreen(nav) }
+        }
+    }
+}
+
+/** When the session goes (a 401, or signing out), every page goes and sign-in comes back. */
+@Composable
+private fun SignOutWatcher(nav: NavController) {
+    val store = appContainer().store
+    LaunchedEffect(nav) {
+        var signedIn = store.current() != null
+        store.session.collect { session ->
+            if (signedIn && session == null) {
+                nav.navigate(LoginRoute) { popUpTo(nav.graph.id) { inclusive = true } }
+            }
+            signedIn = session != null
+        }
+    }
+}

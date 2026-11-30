@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Views side of PondTheme. values-night/ changes the colours, through values-night/colors.xml, and the system bars' icons. -->
+<resources>
+    <style name="Base.Theme.Pond" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/pond_primary</item>
+        <item name="colorOnPrimary">@color/pond_on_primary</item>
+        <item name="colorPrimaryContainer">@color/pond_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/pond_on_primary_container</item>
+        <item name="colorSecondary">@color/pond_primary</item>
+        <item name="colorOnSecondary">@color/pond_on_primary</item>
+        <item name="colorSecondaryContainer">@color/pond_primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/pond_on_primary_container</item>
+        <item name="colorError">@color/pond_error</item>
+        <item name="colorOnError">@color/pond_on_badge</item>
+        <item name="android:colorBackground">@color/pond_background</item>
+        <item name="colorOnBackground">@color/pond_text_primary</item>
+        <item name="colorSurface">@color/pond_background</item>
+        <item name="colorOnSurface">@color/pond_text_primary</item>
+        <item name="colorSurfaceVariant">@color/pond_surface_muted</item>
+        <item name="colorOnSurfaceVariant">@color/pond_text_secondary</item>
+        <item name="colorSurfaceContainerLow">@color/pond_surface</item>
+        <item name="colorSurfaceContainer">@color/pond_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/pond_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/pond_surface_muted</item>
+        <item name="colorOutline">@color/pond_border</item>
+        <item name="colorOutlineVariant">@color/pond_divider</item>
+        <item name="android:textColorPrimary">@color/pond_text_primary</item>
+        <item name="android:textColorSecondary">@color/pond_text_secondary</item>
+        <item name="android:textColorHint">@color/pond_text_tertiary</item>
+        <item name="android:windowBackground">@color/pond_background</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.Pond.Control</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.Pond.Card</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.Pond.Sheet</item>
+    </style>
+
+    <style name="Theme.Pond" parent="Base.Theme.Pond">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="ShapeAppearance.Pond.Control" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+    <style name="ShapeAppearance.Pond.Card" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="ShapeAppearance.Pond.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">24dp</item>
+    </style>
+
+    <!-- The kit's text styles, as PondTypography has them. -->
+    <style name="TextAppearance.Pond" parent="">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textColor">@color/pond_text_primary</item>
+    </style>
+    <style name="TextAppearance.Pond.Heading2">
+        <item name="android:textSize">24sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="lineHeight">30sp</item>
+    </style>
+    <style name="TextAppearance.Pond.Heading4">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="lineHeight">22.5sp</item>
+    </style>
+    <style name="TextAppearance.Pond.Heading5">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="lineHeight">17.5sp</item>
+    </style>
+    <style name="TextAppearance.Pond.BodyLarge">
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">25.6sp</item>
+    </style>
+    <style name="TextAppearance.Pond.BodyLarge.Semibold">
+        <item name="android:textFontWeight">600</item>
+    </style>
+    <style name="TextAppearance.Pond.BodyMedium">
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">22.4sp</item>
+    </style>
+    <style name="TextAppearance.Pond.BodyMedium.Secondary">
+        <item name="android:textColor">@color/pond_text_secondary</item>
+    </style>
+    <style name="TextAppearance.Pond.BodyMedium.Bold">
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.Pond.BodySmall">
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">19.2sp</item>
+        <item name="android:textColor">@color/pond_text_secondary</item>
+    </style>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_subtitle">Sign in with your phone number.</string>
+    <string name="login_phone_placeholder">Phone number</string>
+    <string name="login_phone_hint">We\'ll send a 6-digit code to this number.</string>
+    <string name="login_get_code">Get code</string>
+    <string name="login_code_title">Enter the code</string>
+    <string name="login_code_subtitle">We sent a 6-digit code to %1$s.</string>
+    <string name="login_code_placeholder">6-digit code</string>
+    <string name="login_submit">Sign in</string>
+    <string name="login_no_code">Didn\'t get it?</string>
+    <string name="login_resend">Send again</string>
+</resources>
