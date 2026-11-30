@@ -110,4 +110,8 @@ data class PondColors(
     val shadow: Color = PondPalette.Shadow,
     /** A photo that has not loaded: Gray at 50 %. */
     val imagePlaceholder: Color = PondPalette.Gray.copy(alpha = 0.50f),
+    /** The kit's Text/Secondary #808191, where it draws that rather than Greyscale/500: a segmented control's other tab, Your Story's plus. */
+    val textSubtle: Color = PondPalette.TextSecondary,
+    /** The kit's Gray #E4E4E4 as a line: under a segmented control's other tab. */
+    val dividerSoft: Color = PondPalette.Gray,
 )

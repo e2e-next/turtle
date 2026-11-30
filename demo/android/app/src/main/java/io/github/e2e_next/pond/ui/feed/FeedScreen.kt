@@ -1,6 +1,7 @@
 package io.github.e2e_next.pond.ui.feed
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -98,7 +100,18 @@ fun FeedScreen(nav: NavController, onOpenMessages: () -> Unit) {
     }
     LoadMoreNearEnd(listState, state.tab) { vm.loadMore() }
 
-    Column(Modifier.fillMaxSize().background(PondTheme.colors.backgroundMuted).screenRoot()) {
+    // While a sheet is up, nothing behind it takes the focus: a hardware key (ENTER in the comment
+    // field) takes the whole display out of touch mode, and this window would otherwise focus, and
+    // highlight, its first button.
+    val sheetOpen = commentsFor != null || shareFor != null || menuFor != null
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(PondTheme.colors.backgroundMuted)
+            .focusProperties { onEnter = { if (sheetOpen) cancelFocusChange() } }
+            .focusGroup()
+            .screenRoot(),
+    ) {
         PondLogoTopBar(
             logoLabel = stringResource(R.string.feed_title),
             logoTestTag = "feed_title",
@@ -161,7 +174,8 @@ fun FeedScreen(nav: NavController, onOpenMessages: () -> Unit) {
                         ),
                         selectedIndex = state.tab.ordinal,
                         onSelect = { vm.select(FeedTab.entries[it]) },
-                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
+                        // The kit's 24 between the row and the first post, 8 above the tabs and 16 under them.
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
                     )
                 }
                 when {

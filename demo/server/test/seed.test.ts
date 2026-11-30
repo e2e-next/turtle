@@ -90,6 +90,9 @@ test('works and posts of a topic use its work images', () => {
     if (p.item) assert.ok(items.some((i: any) => i.id === p.item), p.id);
   }
   assert.ok(posts.length >= 55);
+  // One to four photos, each count shown, so that every layout of the post card has a post.
+  assert.ok(posts.every((p: any) => p.images.length >= 1 && p.images.length <= 4));
+  for (const n of [1, 2, 3, 4]) assert.ok(posts.some((p: any) => p.images.length === n), `a post with ${n} photos`);
   assert.ok(posts.filter((p: any) => p.item).length >= 5);
   for (const w of works) {
     const owner = users.find((u: any) => u.id === w.user_id);

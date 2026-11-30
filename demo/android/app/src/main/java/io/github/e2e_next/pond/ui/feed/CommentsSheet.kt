@@ -336,7 +336,7 @@ private fun CommentField(text: String, onText: (String) -> Unit, onSend: () -> U
                     Icon(
                         painterResource(R.drawable.ic_arrow_up_square),
                         contentDescription = stringResource(R.string.comments_send),
-                        tint = colors.textSecondary,
+                        tint = colors.textTertiary,
                         modifier = Modifier
                             .size(24.dp)
                             .clickable(role = Role.Button, onClick = onSend)

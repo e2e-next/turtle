@@ -160,10 +160,13 @@ fun ShareSheet(post: Post, opening: Int, onDismiss: () -> Unit) {
             )
             else -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 state.shown.chunked(PER_ROW).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    // The kit's avatars 29 apart from the content's start, however wide the sheet: each
+                    // column is wider than its avatar, so the row starts that much before the content.
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(AVATAR_GAP - (CELL - AVATAR)),
+                        modifier = Modifier.offset(x = -(CELL - AVATAR) / 2),
+                    ) {
                         row.forEach { person -> Person(person, person.id in state.chosen) { vm.toggle(person.id) } }
-                        // An unfilled last row keeps the columns of the rows above it.
-                        repeat(PER_ROW - row.size) { Spacer(Modifier.width(CELL)) }
                     }
                 }
             }
@@ -191,6 +194,10 @@ private const val PER_ROW = 4
 
 /** A person's column: as wide as the kit's 56 avatar and a little more, so that a name has room. */
 private val CELL = 72.dp
+private val AVATAR = 56.dp
+
+/** The kit's gap between two avatars of a row. */
+private val AVATAR_GAP = 29.dp
 
 @Composable
 private fun Person(person: Conversation, chosen: Boolean, onToggle: () -> Unit) {

@@ -62,7 +62,7 @@ fun LiveMemories(
                     Icon(
                         painterResource(R.drawable.ic_plus_large),
                         contentDescription = null,
-                        tint = PondTheme.colors.textSecondary,
+                        tint = PondTheme.colors.textSubtle,
                         modifier = Modifier.size(40.dp),
                     )
                 }
@@ -100,7 +100,6 @@ private fun Tile(name: String, onClick: () -> Unit, testTag: String, picture: @C
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .width(100.dp)
-            .clip(PondTheme.shapes.card)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag),
     ) {

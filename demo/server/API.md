@@ -24,6 +24,7 @@ The contract between `demo/server` and the App. The App calls `https://api.pond.
   - `item-01.webp` … `item-24.webp`, four per topic in the same order;
   - `onboarding-1.webp` … `onboarding-3.webp`.
 - `u01` and `u02` already have a conversation (`c01`), for two devices. `u01` follows `u02`; `u02` does not follow `u01` back, so `u02` liking `u01` from the recommendations makes them mutual. `u03` follows `u01`, so `u01` liking `u03` is mutual too. `u03` has 30 works (two pages of 15). `u04`'s cart is empty; `u01`'s has two items.
+- Posts have one to four photos, each count in the seed (`p50`, in `u01`'s Following, and `p21` have four).
 - Texts the tests need are in the seed: an emoji followed by U+FE0F (`❤️`), a name and a post title over 40 characters, a user with an empty bio.
 
 ## Types

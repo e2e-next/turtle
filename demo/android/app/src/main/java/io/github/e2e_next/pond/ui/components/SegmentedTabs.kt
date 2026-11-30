@@ -28,8 +28,7 @@ class SegmentedTab(val label: String, val testTag: String)
 /**
  * The kit's segmented control (2.3 OTP Verification's Email / Phone): equal tabs across the width,
  * 44 high, the text in Tittle/Large 11 from the top, Primary when selected and Text/Secondary when
- * not, and 12 under it a 1 high line, Primary under the selected tab and Greyscale/100 under the others
- * (the kit's Gray #E4E4E4, a shade apart).
+ * not, and 12 under it a 1 high line, Primary under the selected tab and the kit's Gray under the others.
  * Each tab is selectable, so TalkBack and turtle read which one is.
  */
 @Composable
@@ -58,7 +57,7 @@ fun PondSegmentedTabs(
                 Text(
                     tab.label,
                     style = PondTheme.type.titleLarge,
-                    color = if (selected) colors.primaryText else colors.textSecondary,
+                    color = if (selected) colors.primaryText else colors.textSubtle,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -68,7 +67,7 @@ fun PondSegmentedTabs(
                     Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(if (selected) colors.primary else colors.divider, PondTheme.shapes.small),
+                        .background(if (selected) colors.primary else colors.dividerSoft, PondTheme.shapes.small),
                 )
             }
         }
