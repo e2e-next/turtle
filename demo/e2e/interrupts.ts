@@ -18,6 +18,13 @@ export const interrupts: Interrupt[] = [
     when: (s) => s.getByTestId('promo_sheet'),
     handle: (_, s) => s.pressButton('BACK'),
   },
+  // Discover's tip the first time the deck shows (remembered on the device, so a fresh install or
+  // a snapshot saved before it was seen shows it): a popup alone in the tree, which a tap puts away
+  {
+    name: 'discover-tip',
+    when: (s) => s.getByTestId('discover_tip'),
+    handle: (tip) => tip.tap(),
+  },
   // Android 13 and up: Pond asks for the notification permission on the first arrival at the tabs
   // after signing in; a cold start from a signed-in snapshot does not ask. Asked again after a
   // refusal (a second sign-in on one install), Android's button is "Don't allow" with another id
