@@ -4,8 +4,8 @@
 import type { Interrupt } from 'turtle-use'
 
 export const interrupts: Interrupt[] = [
-  // GET /prompts answers rate_us: true (a scenario turns it on): Pond asks on each cold start and
-  // after signing in, and Not now closes it
+  // GET /prompts answers rate_us: true (a scenario turns it on): a bottom sheet over the tabs on
+  // each cold start and after signing in, which Not now closes
   {
     name: 'rate-us',
     when: (s) => s.getByTestId('rate_us_dialog'),
@@ -19,10 +19,14 @@ export const interrupts: Interrupt[] = [
     handle: (_, s) => s.pressButton('BACK'),
   },
   // Android 13 and up: Pond asks for the notification permission on the first arrival at the tabs
-  // after signing in; a cold start from a signed-in snapshot does not ask
+  // after signing in; a cold start from a signed-in snapshot does not ask. Asked again after a
+  // refusal (a second sign-in on one install), Android's button is "Don't allow" with another id
   {
     name: 'notifications-permission',
     when: (s) => s.getByText('Allow Pond to send you notifications?'),
-    handle: (_, s) => s.getByTestId('permission_deny_button').tap(),
+    handle: (_, s) =>
+      s.getByTestId('permission_deny_button')
+        .or(s.getByTestId('permission_deny_and_dont_ask_again_button'))
+        .tap(),
   },
 ]

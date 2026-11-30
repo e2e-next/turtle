@@ -21,5 +21,7 @@
     <string name="settings_dev_browser">Open example.com</string>
     <string name="settings_about">About Pond</string>
     <string name="settings_version">Version %s</string>
+    <string name="settings_about_text">Pond is a place to share what you make, meet people who love the same things and sell from a stall of your own.</string>
+    <string name="settings_error_server">Pond had a problem on its side, not your connection. Try again in a moment.</string>
     <string name="settings_sign_out">Sign out</string>
 </resources>

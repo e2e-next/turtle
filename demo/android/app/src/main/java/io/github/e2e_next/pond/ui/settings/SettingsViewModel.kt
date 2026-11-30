@@ -21,6 +21,8 @@ data class SettingsState(
     val me: Me? = null,
     val loading: Boolean = true,
     val error: Boolean = false,
+    /** The failed read was answered with an error, not left without an answer. */
+    val serverError: Boolean = false,
     /** The switches as shown: a change shows at once and goes back if the server refuses it. */
     val notifications: NotificationSettings? = null,
     /** The last change that failed: the server's text, or null for no answer at all. */
@@ -41,13 +43,13 @@ class SettingsViewModel(private val api: PondApi) : ViewModel() {
     }
 
     fun load() {
-        _state.update { it.copy(loading = true, error = false) }
+        _state.update { it.copy(loading = true, error = false, serverError = false) }
         viewModelScope.launch {
             try {
                 val me = api.me()
                 _state.update { it.copy(me = me, notifications = me.settings.notifications, loading = false) }
-            } catch (_: IOException) {
-                _state.update { it.copy(loading = false, error = true) }
+            } catch (e: IOException) {
+                _state.update { it.copy(loading = false, error = true, serverError = e is ApiException) }
             }
         }
     }

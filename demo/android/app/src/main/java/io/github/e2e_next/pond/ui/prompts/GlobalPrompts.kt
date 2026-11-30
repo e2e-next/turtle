@@ -5,10 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,8 +34,8 @@ import io.github.e2e_next.pond.data.PondApi
 import io.github.e2e_next.pond.data.Prompts
 import io.github.e2e_next.pond.ui.MarketRoute
 import io.github.e2e_next.pond.ui.components.PondBottomSheet
-import io.github.e2e_next.pond.ui.components.PondDialog
 import io.github.e2e_next.pond.ui.components.PrimaryButton
+import io.github.e2e_next.pond.ui.components.SecondaryButton
 import io.github.e2e_next.pond.ui.theme.PondSpacing
 import io.github.e2e_next.pond.ui.theme.PondTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,7 +94,7 @@ class PromptsViewModel(private val api: PondApi, askPermission: Boolean) : ViewM
 
 /**
  * The prompts that can come over the tabs, one at a time: Android's notification permission
- * (Android 13 and up, on the first arrival at the tabs after signing in), then the rate-us dialog
+ * (Android 13 and up, on the first arrival at the tabs after signing in), then the rate-us sheet
  * when the server's `rate_us` is true, then the promotion sheet when it sends a `promo`.
  */
 @Composable
@@ -116,20 +119,40 @@ fun GlobalPrompts(nav: NavController) {
     val prompts = state.prompts ?: return
     if (state.askingPermission) return
     if (prompts.rateUs && !state.rateUsClosed) {
-        PondDialog(
-            title = stringResource(R.string.prompts_rate_title),
-            text = stringResource(R.string.prompts_rate_text),
-            confirmText = stringResource(R.string.prompts_rate_confirm),
-            // Pond is in no store yet, so rating it only closes the dialog.
-            onConfirm = vm::closeRateUs,
-            dismissText = stringResource(R.string.prompts_rate_later),
+        // The kit's overlays are its floating sheets: 4.7 Share's title in Heading 4, the text in
+        // Body/medium 16 under it, and the two buttons 48 high side by side 24 under that, the
+        // second as the kit's (1.1 Onboarding's Greyscale/50 with Primary text).
+        PondBottomSheet(
             onDismissRequest = vm::closeRateUs,
             testTag = "rate_us_dialog",
+            title = stringResource(R.string.prompts_rate_title),
             titleTestTag = "rate_us_title",
-            textTestTag = "rate_us_text",
-            confirmTestTag = "rate_us_confirm",
-            dismissTestTag = "rate_us_later",
-        )
+        ) {
+            Text(
+                stringResource(R.string.prompts_rate_text),
+                style = PondTheme.type.bodyMedium,
+                color = PondTheme.colors.textSecondary,
+                modifier = Modifier.testTag("rate_us_text"),
+            )
+            Spacer(Modifier.height(PondSpacing.xl))
+            Row(horizontalArrangement = Arrangement.spacedBy(PondSpacing.m), modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton(
+                    text = stringResource(R.string.prompts_rate_later),
+                    onClick = vm::closeRateUs,
+                    testTag = "rate_us_later",
+                    height = PondSpacing.controlHeightSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                PrimaryButton(
+                    text = stringResource(R.string.prompts_rate_confirm),
+                    // Pond is in no store yet, so rating it only closes the sheet.
+                    onClick = vm::closeRateUs,
+                    testTag = "rate_us_confirm",
+                    height = PondSpacing.controlHeightSmall,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
         return
     }
     val promo = prompts.promo

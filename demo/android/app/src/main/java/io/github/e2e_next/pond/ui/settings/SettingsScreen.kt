@@ -10,6 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -33,10 +35,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -47,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,10 +65,13 @@ import io.github.e2e_next.pond.R
 import io.github.e2e_next.pond.appContainer
 import io.github.e2e_next.pond.data.Me
 import io.github.e2e_next.pond.data.NotificationSettings
+import io.github.e2e_next.pond.ui.components.PageEmptyState
 import io.github.e2e_next.pond.ui.components.PageErrorState
 import io.github.e2e_next.pond.ui.components.PondAvatar
+import io.github.e2e_next.pond.ui.components.PondBottomSheet
 import io.github.e2e_next.pond.ui.components.PondMenuRow
 import io.github.e2e_next.pond.ui.components.PondTopBar
+import io.github.e2e_next.pond.ui.components.PrimaryButton
 import io.github.e2e_next.pond.ui.components.screenRoot
 import io.github.e2e_next.pond.ui.theme.PondSpacing
 import io.github.e2e_next.pond.ui.theme.PondTheme
@@ -95,6 +106,16 @@ fun SettingsScreen(nav: NavController) {
         val notifications = state.notifications
         when {
             me == null && state.loading -> LoadingRows()
+            // A server that answered with an error is not a connection that failed, as the cart tells them apart.
+            (me == null || notifications == null) && state.serverError -> PageEmptyState(
+                icon = painterResource(R.drawable.ic_danger),
+                title = stringResource(R.string.common_error_title),
+                message = stringResource(R.string.settings_error_server),
+                testTag = "settings_error",
+                actionText = stringResource(R.string.common_retry),
+                onAction = vm::load,
+                actionTestTag = "settings_retry",
+            )
             me == null || notifications == null -> PageErrorState(onRetry = vm::load, testTag = "settings_error", retryTestTag = "settings_retry")
             else -> SettingsContent(me, notifications, state, vm)
         }
@@ -106,6 +127,7 @@ private fun SettingsContent(me: Me, notifications: NotificationSettings, state: 
     val store = appContainer().store
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var about by rememberSaveable { mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(PondSpacing.xxl),
         modifier = Modifier
@@ -235,7 +257,7 @@ private fun SettingsContent(me: Me, notifications: NotificationSettings, state: 
             }
         }
         MenuColumn {
-            AboutRow()
+            AboutRow(onClick = { about = true })
             PondMenuRow(
                 icon = painterResource(R.drawable.ic_logout),
                 text = stringResource(R.string.settings_sign_out),
@@ -244,6 +266,29 @@ private fun SettingsContent(me: Me, notifications: NotificationSettings, state: 
                 testTag = "settings_sign_out",
                 destructive = true,
                 divider = false,
+            )
+        }
+    }
+    if (about) {
+        // 7.3's floating sheet with 4.7 Share's title and button at its foot.
+        PondBottomSheet(
+            onDismissRequest = { about = false },
+            testTag = "settings_about_sheet",
+            title = stringResource(R.string.settings_about),
+            titleTestTag = "settings_about_title",
+        ) {
+            Text(
+                stringResource(R.string.settings_about_text),
+                style = PondTheme.type.bodyMedium,
+                color = PondTheme.colors.textSecondary,
+                modifier = Modifier.testTag("settings_about_text"),
+            )
+            Spacer(Modifier.height(PondSpacing.xl))
+            PrimaryButton(
+                text = stringResource(R.string.common_close),
+                onClick = { about = false },
+                testTag = "settings_about_close",
+                height = PondSpacing.controlHeightSmall,
             )
         }
     }
@@ -315,7 +360,8 @@ private fun InfoRow(label: String, value: String, testTag: String, labelTestTag:
                 if (empty) stringResource(R.string.settings_none) else value,
                 style = PondTheme.type.textLarge,
                 color = if (empty) colors.textSecondary else colors.textPrimary,
-                maxLines = 2,
+                // One line of 14/24, as every value of the kit's.
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag(valueTestTag),
             )
@@ -326,7 +372,7 @@ private fun InfoRow(label: String, value: String, testTag: String, labelTestTag:
     }
 }
 
-/** 7.3's menu: rows 16 apart. */
+/** 7.3's menu: rows 40 high with their line on the bottom edge, 16 apart, so 56 apart. */
 @Composable
 private fun MenuColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.l), modifier = modifier.fillMaxWidth(), content = content)
@@ -335,8 +381,9 @@ private fun MenuColumn(modifier: Modifier = Modifier, content: @Composable Colum
 /**
  * A notification switch on 7.3's menu row: the 20 icon, 16, the text in Body/Large, and at the right
  * the switch drawn in the kit's manner as the market's filters draw theirs (a 52 by 28 pill, Primary
- * on and Greyscale/200 off, a white 24 thumb 2 inside it). The whole row is the switch, labelled by
- * its text, so a tap anywhere on it turns it.
+ * on and Greyscale/200 off, a white 24 thumb 2 inside it). The row keeps 7.3's 24 high line, so the
+ * 28 high switch reaches 2 over it at either side and these rows are 56 apart as the menu's. The whole
+ * row is the switch, labelled by its text, so a tap anywhere on it turns it.
  */
 @Composable
 private fun SwitchRow(
@@ -354,7 +401,7 @@ private fun SwitchRow(
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .testTag(testTag),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(SWITCH_HEIGHT)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(MENU_LINE)) {
             Icon(icon, contentDescription = null, tint = colors.icon, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(PondSpacing.l))
             Text(
@@ -369,7 +416,7 @@ private fun SwitchRow(
             SwitchMark(checked)
         }
         if (divider) {
-            Spacer(Modifier.height(PondSpacing.l))
+            Spacer(Modifier.height(MENU_GAP))
             Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(1.dp).background(colors.divider))
         }
     }
@@ -380,7 +427,7 @@ private fun SwitchMark(checked: Boolean) {
     val colors = PondTheme.colors
     val track by animateColorAsState(if (checked) colors.primary else colors.ornament, label = "track")
     val thumbX by animateDpAsState(if (checked) SWITCH_WIDTH - SWITCH_HEIGHT + 2.dp else 2.dp, label = "thumb")
-    Box(Modifier.size(width = SWITCH_WIDTH, height = SWITCH_HEIGHT).background(track, PondTheme.shapes.circle)) {
+    Box(Modifier.requiredSize(width = SWITCH_WIDTH, height = SWITCH_HEIGHT).background(track, PondTheme.shapes.circle)) {
         Box(
             Modifier
                 .offset(x = thumbX, y = 2.dp)
@@ -390,12 +437,15 @@ private fun SwitchMark(checked: Boolean) {
     }
 }
 
-/** 7.3's menu row with the version at its right in Body/Large and Greyscale/500. */
+/**
+ * 7.3's menu row with the version at its right in Body/Large and Greyscale/500; it opens About in
+ * the kit's sheet. The version is a node of its own, so the row's click does not take it in.
+ */
 @Composable
-private fun AboutRow() {
+private fun AboutRow(onClick: () -> Unit) {
     val colors = PondTheme.colors
-    Column(Modifier.fillMaxWidth().testTag("settings_about")) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(24.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("settings_about")) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(MENU_LINE)) {
             Icon(painterResource(R.drawable.ic_info_square), contentDescription = null, tint = colors.icon, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(PondSpacing.l))
             Text(stringResource(R.string.settings_about), style = PondTheme.type.textLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
@@ -403,17 +453,19 @@ private fun AboutRow() {
                 stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
                 style = PondTheme.type.textLarge,
                 color = colors.textSecondary,
-                modifier = Modifier.testTag("settings_version"),
+                modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("settings_version"),
             )
         }
-        Spacer(Modifier.height(PondSpacing.l))
+        Spacer(Modifier.height(MENU_GAP))
         Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(1.dp).background(colors.divider))
     }
 }
 
 /**
- * The page on its way, as the cart and the item page show theirs (the kit has no loader): the photo,
- * the name and the first rows as shapes in the kit's Gray at 50 %, breathing slowly.
+ * The page on its way, as the cart and the item page show theirs (the kit has no loader): the page's
+ * outline as it will stand, the photo, the name and the handle, the label and value rows with their
+ * lines, each section's name and the menu rows with theirs, the shapes in the kit's Gray at 50 %,
+ * breathing slowly, the lines in Greyscale/100 as the loaded page draws them.
  */
 @Composable
 private fun LoadingRows() {
@@ -425,38 +477,84 @@ private fun LoadingRows() {
         animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
         label = "alpha",
     )
-    val placeholder = PondTheme.colors.imagePlaceholder
     val fade = Modifier.graphicsLayer { this.alpha = alpha }
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(PondSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(PondSpacing.xxl),
         modifier = Modifier
             .fillMaxSize()
+            .clipToBounds()
             .padding(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.l)
             .semantics { contentDescription = label }
             .testTag("settings_loading"),
     ) {
-        // The photo, then the name and the handle where they will stand.
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(fade.size(78.dp).background(placeholder, PondTheme.shapes.circle))
-            Spacer(Modifier.height(18.dp))
-            Box(fade.size(width = 120.dp, height = 16.dp).background(placeholder, PondTheme.shapes.circle))
-            Spacer(Modifier.height(12.dp))
-            Box(fade.size(width = 96.dp, height = 12.dp).background(placeholder, PondTheme.shapes.circle))
-            Spacer(Modifier.height(2.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.xl)) {
+            // The photo, then the name and the handle where they will stand.
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Bone(fade.size(78.dp), PondTheme.shapes.circle)
+                Spacer(Modifier.height(18.dp))
+                Bone(fade.size(width = 120.dp, height = 16.dp))
+                Spacer(Modifier.height(12.dp))
+                Bone(fade.size(width = 96.dp, height = 12.dp))
+                Spacer(Modifier.height(2.dp))
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(PondTheme.colors.divider))
+            BoneRows(fade, 3)
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(PondTheme.colors.divider))
-        // 14 high bars in the middle of 7.4's rows, 48 apart.
-        Column(verticalArrangement = Arrangement.spacedBy(34.dp), modifier = Modifier.padding(top = 5.dp)) {
-            repeat(3) {
-                Row(Modifier.fillMaxWidth()) {
-                    Box(fade.size(width = 56.dp, height = 14.dp).background(placeholder, PondTheme.shapes.circle))
-                    Spacer(Modifier.width(VALUE_START - 56.dp))
-                    Box(fade.weight(1f).height(14.dp).background(placeholder, PondTheme.shapes.circle))
+        Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.xl)) {
+            BoneTitle(fade, 160.dp)
+            BoneRows(fade, 2)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.xl)) {
+            BoneTitle(fade, 120.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.l)) {
+                repeat(4) { index ->
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(MENU_LINE)) {
+                            Bone(fade.size(20.dp), PondTheme.shapes.small)
+                            Spacer(Modifier.width(PondSpacing.l))
+                            Bone(fade.width(if (index % 2 == 0) 160.dp else 112.dp).height(14.dp))
+                        }
+                        Spacer(Modifier.height(MENU_GAP))
+                        Box(Modifier.padding(start = 36.dp).fillMaxWidth().height(1.dp).background(PondTheme.colors.divider))
+                    }
                 }
             }
         }
     }
+}
+
+/** A section's name in Title/Large: a 16 high bar on its 20 high line. */
+@Composable
+private fun BoneTitle(fade: Modifier, width: Dp) {
+    Box(Modifier.height(20.dp), contentAlignment = Alignment.CenterStart) {
+        Bone(fade.size(width = width, height = 16.dp))
+    }
+}
+
+/** 7.4's rows, 12 apart: a 14 high bar on each 24 high line, the value's line 11 under it from 92 in. */
+@Composable
+private fun BoneRows(fade: Modifier, count: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.m)) {
+        repeat(count) { index ->
+            Row(Modifier.fillMaxWidth()) {
+                Box(Modifier.width(VALUE_START).height(MENU_LINE), contentAlignment = Alignment.CenterStart) {
+                    Bone(fade.size(width = 56.dp, height = 14.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.fillMaxWidth().height(MENU_LINE), contentAlignment = Alignment.CenterStart) {
+                        Bone(fade.fillMaxWidth(if (index % 2 == 0) 0.7f else 0.5f).height(14.dp))
+                    }
+                    Spacer(Modifier.height(11.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(PondTheme.colors.divider))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bone(modifier: Modifier, shape: Shape = PondTheme.shapes.circle) {
+    Box(modifier.background(PondTheme.colors.imagePlaceholder, shape))
 }
 
 /** The seed's seven digits as Pond shows a phone, 555-0101. */
@@ -476,5 +574,8 @@ private fun birthday(date: String?): String {
 private val VALUE_START = 92.dp
 private val SWITCH_WIDTH = 52.dp
 private val SWITCH_HEIGHT = 28.dp
+/** 7.3's menu row: its 24 high line, and the line 15 under it on the row's bottom edge. */
+private val MENU_LINE = 24.dp
+private val MENU_GAP = 15.dp
 private const val FREEZE_MILLIS = 10_000L
 private const val BROWSER_URL = "https://example.com"

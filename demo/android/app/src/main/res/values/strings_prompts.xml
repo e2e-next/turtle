@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="prompts_rate_title">Enjoying Pond?</string>
-    <string name="prompts_rate_text">A few stars help other makers find their way to the pond.</string>
+    <string name="prompts_rate_text">A few stars help other makers find the pond.</string>
     <string name="prompts_rate_later">Not now</string>
     <string name="prompts_rate_confirm">Rate Pond</string>
     <string name="prompts_promo_open">Take a look</string>

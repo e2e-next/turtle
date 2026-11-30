@@ -1,6 +1,7 @@
 package io.github.e2e_next.pond.ui.me
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import io.github.e2e_next.pond.R
 import io.github.e2e_next.pond.appContainer
+import io.github.e2e_next.pond.ui.SettingsRoute
 import io.github.e2e_next.pond.ui.components.EmptyState
 import io.github.e2e_next.pond.ui.components.PondBottomSheet
 import io.github.e2e_next.pond.ui.components.PondIconButton
@@ -28,7 +30,7 @@ import kotlinx.coroutines.launch
 /**
  * The Me tab, on the kit's Profile: its top bar with a new post on the left, the logo in the middle
  * (labelled "Me") and the menu on the right. For now a note that the profile is on its way, and the
- * kit's menu (its Profile More sheet) behind the menu button, with Sign out.
+ * kit's menu (its Profile More sheet) behind the menu button, with Settings and Sign out.
  */
 @Composable
 fun MeScreen(nav: NavController) {
@@ -67,18 +69,29 @@ fun MeScreen(nav: NavController) {
     }
     if (menu) {
         PondBottomSheet(onDismissRequest = { menu = false }, testTag = "me_menu_sheet", contentTop = 32.dp, contentBottom = 32.dp) {
-            PondMenuRow(
-                icon = painterResource(R.drawable.ic_logout),
-                text = stringResource(R.string.me_sign_out),
-                onClick = {
-                    menu = false
-                    // The session going takes the App back to sign in (ui/PondNavHost.kt).
-                    scope.launch { store.clear() }
-                },
-                testTag = "me_sign_out",
-                destructive = true,
-                divider = false,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                PondMenuRow(
+                    icon = painterResource(R.drawable.ic_setting),
+                    text = stringResource(R.string.settings_title),
+                    onClick = {
+                        menu = false
+                        nav.navigate(SettingsRoute)
+                    },
+                    testTag = "me_settings",
+                )
+                PondMenuRow(
+                    icon = painterResource(R.drawable.ic_logout),
+                    text = stringResource(R.string.me_sign_out),
+                    onClick = {
+                        menu = false
+                        // The session going takes the App back to sign in (ui/PondNavHost.kt).
+                        scope.launch { store.clear() }
+                    },
+                    testTag = "me_sign_out",
+                    destructive = true,
+                    divider = false,
+                )
+            }
         }
     }
 }
