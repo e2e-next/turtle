@@ -25,18 +25,30 @@ data class CartState(
     val cart: Cart? = null,
     /** The first read is on its way. */
     val loading: Boolean = true,
-    /** The first read failed; a cart read before stays on screen instead. */
-    val error: Boolean = false,
+    /** Why the first read failed; a cart read before stays on screen instead. */
+    val error: LoadError? = null,
     /** The line whose quantity or removal is on its way. */
     val busyItem: String? = null,
     /** The last change to a line that failed, by the line's item id. */
     val lineProblem: Pair<String, Problem>? = null,
+    /** A line checkout was short of has just been marked: the page shows the lines from the top. */
+    val revealLines: Boolean = false,
     /** The line Remove asks about. */
     val confirmRemove: Line? = null,
     val couponCode: String = "",
     val couponBusy: Boolean = false,
     val couponProblem: Problem? = null,
 )
+
+/** No answer at all, or an answer that was an error (a 500 from the server or a tunnel rule). */
+enum class LoadError { Network, Server }
+
+/**
+ * Where checkout leaves the line it was short of, on the main page's saved state, when its order
+ * answers 409 out_of_stock and the person goes back to the cart: the item's id and the server's text.
+ */
+const val SHORT_ITEM_KEY = "cart_short_item"
+const val SHORT_TEXT_KEY = "cart_short_text"
 
 /**
  * The cart (GET /cart), read again each time the tab shows. A line's quantity is PUT
@@ -51,17 +63,29 @@ class CartViewModel(
     private val _state = MutableStateFlow(CartState())
     val state: StateFlow<CartState> = _state.asStateFlow()
 
-    fun load() {
-        _state.update { it.copy(loading = it.cart == null, error = false) }
+    /** [short] is the line an order was short of (its item id and the server's text), shown under that line. */
+    fun load(short: Pair<String, String>? = null) {
+        _state.update { it.copy(loading = it.cart == null, error = null) }
         viewModelScope.launch {
             try {
-                show(api.cart())
-                _state.update { it.copy(loading = false) }
-            } catch (_: IOException) {
-                _state.update { it.copy(loading = false, error = it.cart == null) }
+                val cart = api.cart()
+                show(cart)
+                val problem = short?.takeIf { (id) -> cart.items.any { it.item.id == id } }
+                _state.update {
+                    if (problem == null) {
+                        it.copy(loading = false)
+                    } else {
+                        it.copy(loading = false, lineProblem = problem.first to Problem.Server(problem.second), revealLines = true)
+                    }
+                }
+            } catch (e: IOException) {
+                val error = if (e is ApiException) LoadError.Server else LoadError.Network
+                _state.update { it.copy(loading = false, error = if (it.cart == null) error else null) }
             }
         }
     }
+
+    fun linesRevealed() = _state.update { it.copy(revealLines = false) }
 
     fun less(line: Line) = setQuantity(line, line.quantity - 1)
 
@@ -129,6 +153,6 @@ class CartViewModel(
 
     private fun show(cart: Cart) {
         onCart(cart.count)
-        _state.update { it.copy(cart = cart, error = false) }
+        _state.update { it.copy(cart = cart, error = null) }
     }
 }

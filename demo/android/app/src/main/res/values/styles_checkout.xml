@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+    Checkout's address field, the kit's Input as PondTextField draws it: 52 high, 16 inside, the
+    placeholder in Body/Large and Greyscale/400. It is an Android EditText so that its placeholder is
+    an Android hint, which stays when the field is filled (demo/TRAITS.md).
+    -->
+    <style name="Widget.Checkout.Field" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:background">@drawable/checkout_field</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:gravity">center_vertical|start</item>
+        <item name="android:textAppearance">@style/TextAppearance.Pond.TextLarge</item>
+        <item name="android:textColor">@color/pond_text_primary</item>
+        <item name="android:textColorHint">@color/pond_text_tertiary</item>
+        <item name="android:textCursorDrawable">@drawable/checkout_cursor</item>
+        <item name="android:textColorHighlight">@color/pond_primary_100</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:importantForAutofill">no</item>
+    </style>
+</resources>

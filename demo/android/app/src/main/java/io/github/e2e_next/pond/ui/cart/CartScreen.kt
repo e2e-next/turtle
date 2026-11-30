@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,22 +80,31 @@ import io.github.e2e_next.pond.ui.theme.PondTheme
 /**
  * The Cart tab, composed from the kit's 6.4 Activity on white: under 4.11 Chat's top bar, sections
  * 24 apart, each named in Headline 4 and Greyscale/500, their rows 16 apart with a Greyscale/100 line
- * under each. A line is the item's photo (the Activity's 48 thumbnail, radius 12), its title in
+ * under each. A line is an Activity row: the item's photo in the Activity's 40 circle, its title in
  * Body/medium and price in Primary, the quantity between minus and plus in the kit's field squares,
- * and Remove (Iconly Delete) at the right, which asks first in the kit-style dialog. Coupons: a field
- * and Apply as 4.11's search row, the server's error under it, then each coupon as an Activity row
- * (a Primary/50 circle with Iconly Ticket, its code and what it takes off) ending in the kit's small
- * button, Use or Remove. The summary is label and value rows as 7.4 Edit Profile has them. At the foot
- * the kit's bottom bar: the total and Checkout. Empty and failing as 3.4 Password Changed, with the
- * button at the foot; loading as the item page, the lines' shapes in the kit's Gray.
+ * and at the right, in the place of the Activity's 48 thumbnail, Remove (Iconly Delete) in 4.11's 48
+ * field square, which asks first in the kit-style dialog. Coupons: 4.11's search row (the field with
+ * its 24 icon, and the 48 square, here Apply), the server's error under the row, then each coupon as
+ * an Activity row (a Primary/50 circle with Iconly Ticket, its code and what it takes off) ending in
+ * the kit's small button, Use or Remove, the same width either way. The summary is 7.4 Edit
+ * Profile's label and value rows, Subtotal, Discount and Total, and Checkout, the kit's Primary
+ * button, 24 under them; the page ends on the kit's Bottom Tabs alone. Empty and failing as 3.4
+ * Password Changed, with the button at the foot; loading as the item page, the lines' shapes in the
+ * kit's Gray.
  */
 @Composable
 fun CartScreen(nav: NavController) {
     val container = appContainer()
     val vm: CartViewModel = viewModel { CartViewModel(container.api, onCart = { container.cartCount.value = it }) }
     val state by vm.state.collectAsStateWithLifecycle()
-    // Each time the tab shows, and on coming back from the market, an item or checkout.
-    LaunchedEffect(Unit) { vm.load() }
+    // Each time the tab shows, and on coming back from the market, an item or checkout; checkout
+    // leaves the line its order was short of.
+    LaunchedEffect(Unit) {
+        val saved = nav.currentBackStackEntry?.savedStateHandle
+        val shortItem = saved?.remove<String>(SHORT_ITEM_KEY)
+        val shortText = saved?.remove<String>(SHORT_TEXT_KEY)
+        vm.load(if (shortItem != null && shortText != null) shortItem to shortText else null)
+    }
 
     val cart = state.cart
     val focusManager = LocalFocusManager.current
@@ -110,7 +121,17 @@ fun CartScreen(nav: NavController) {
         Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
             when {
                 cart == null && state.loading -> LoadingLines()
-                cart == null -> PageErrorState(onRetry = vm::load, testTag = "cart_error", retryTestTag = "cart_retry")
+                // A server that answered with an error is not a connection that failed.
+                cart == null && state.error == LoadError.Server -> PageEmptyState(
+                    icon = painterResource(R.drawable.ic_danger),
+                    title = stringResource(R.string.common_error_title),
+                    message = stringResource(R.string.cart_error_server),
+                    testTag = "cart_error",
+                    actionText = stringResource(R.string.common_retry),
+                    onAction = { vm.load() },
+                    actionTestTag = "cart_retry",
+                )
+                cart == null -> PageErrorState(onRetry = { vm.load() }, testTag = "cart_error", retryTestTag = "cart_retry")
                 cart.items.isEmpty() -> PageEmptyState(
                     icon = painterResource(R.drawable.ic_buy),
                     title = stringResource(R.string.cart_empty_title),
@@ -120,11 +141,8 @@ fun CartScreen(nav: NavController) {
                     onAction = { nav.navigate(MarketRoute) },
                     actionTestTag = "cart_start_shopping",
                 )
-                else -> CartContent(cart, state, vm)
+                else -> CartContent(cart, state, vm, onCheckout = { nav.navigate(CheckoutRoute(total = cart.total, count = cart.count)) })
             }
-        }
-        if (cart != null && cart.items.isNotEmpty()) {
-            CheckoutBar(cart, onCheckout = { nav.navigate(CheckoutRoute(total = cart.total, count = cart.count)) })
         }
     }
 
@@ -147,12 +165,19 @@ fun CartScreen(nav: NavController) {
 }
 
 @Composable
-private fun CartContent(cart: Cart, state: CartState, vm: CartViewModel) {
+private fun CartContent(cart: Cart, state: CartState, vm: CartViewModel, onCheckout: () -> Unit) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(state.revealLines) {
+        if (state.revealLines) {
+            scroll.animateScrollTo(0)
+            vm.linesRevealed()
+        }
+    }
     Column(
         verticalArrangement = Arrangement.spacedBy(PondSpacing.xl),
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(start = PondSpacing.gutter, end = PondSpacing.gutter, top = PondSpacing.s, bottom = PondSpacing.xl),
     ) {
         Section(pluralStringResource(R.plurals.cart_items, cart.count, cart.count), titleTestTag = "cart_count") {
@@ -208,8 +233,10 @@ private fun CartContent(cart: Cart, state: CartState, vm: CartViewModel) {
                     if (cart.discount > 0) stringResource(R.string.cart_discount_value, money(cart.discount)) else money(0),
                     valueTestTag = "cart_discount",
                 )
+                SummaryRow(stringResource(R.string.cart_total), money(cart.total), valueTestTag = "cart_total")
             }
         }
+        PrimaryButton(text = stringResource(R.string.cart_checkout), onClick = onCheckout, testTag = "cart_checkout")
     }
 }
 
@@ -247,8 +274,8 @@ private fun LineRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(48.dp)
-                .clip(PondTheme.shapes.control)
+                .size(40.dp)
+                .clip(PondTheme.shapes.circle)
                 .background(colors.imagePlaceholder)
                 .testTag("cart_item_photo"),
         )
@@ -300,21 +327,39 @@ private fun LineRow(
                 )
             }
         }
-        // The kit's 24 icon in a 40 square, as its top bars have them.
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(PondTheme.shapes.control)
-                .clickable(enabled = !busy, role = Role.Button, onClick = onRemove)
-                .testTag("cart_item_remove"),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_delete),
-                contentDescription = stringResource(R.string.cart_remove),
-                tint = colors.iconMuted,
-                modifier = Modifier.size(24.dp),
-            )
+        FieldSquare(
+            icon = painterResource(R.drawable.ic_delete),
+            label = stringResource(R.string.cart_remove),
+            enabled = !busy,
+            onClick = onRemove,
+            testTag = "cart_item_remove",
+        )
+    }
+}
+
+/**
+ * 4.11 Chat's square beside its search field: 48, radius 12, Greyscale/50 with a 1 Greyscale/100
+ * line inside, a 24 icon in Greyscale/900. [label] is what TalkBack and turtle read; [loading] shows
+ * the kit's Primary spinner in place of the icon.
+ */
+@Composable
+private fun FieldSquare(icon: Painter, label: String, enabled: Boolean, onClick: () -> Unit, testTag: String, loading: Boolean = false) {
+    val colors = PondTheme.colors
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(PondTheme.shapes.control)
+            .background(colors.surfaceMuted)
+            .border(1.dp, colors.border, PondTheme.shapes.control)
+            .clickable(enabled = enabled, role = Role.Button, onClick = { if (!loading) onClick() })
+            .semantics { contentDescription = label }
+            .testTag(testTag),
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = colors.primary, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(icon, contentDescription = null, tint = colors.icon, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -338,38 +383,57 @@ private fun StepButton(icon: Painter, label: String, enabled: Boolean, onClick: 
 }
 
 /**
- * 4.11's search row: the field and, 16 to its right, Apply in a 48 high Primary button, full Primary
- * from the start as the kit draws its buttons; tapped with nothing typed, it says so under the field.
+ * 4.11 Chat's search row: the field (48 high, its 24 icon 16 in, here Iconly Ticket, the text 56 in)
+ * and, 16 to its right, the 48 square, here Apply. A refusal turns the field's line coral and shows
+ * under the whole row, from the page's margin; tapped with nothing typed, it says so there.
  */
 @Composable
 private fun CouponField(state: CartState, vm: CartViewModel) {
-    Row(horizontalArrangement = Arrangement.spacedBy(PondSpacing.l), verticalAlignment = Alignment.Top) {
-        PondTextField(
-            value = state.couponCode,
-            onValueChange = vm::onCouponCodeChange,
-            placeholder = stringResource(R.string.cart_coupon_placeholder),
-            testTag = "cart_coupon_field",
-            error = state.couponProblem?.text(),
-            errorTestTag = "cart_coupon_error",
-            height = PondSpacing.controlHeightSmall,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
-            onEnter = vm::applyTyped,
-            modifier = Modifier.weight(1f),
-        )
-        PrimaryButton(
-            text = stringResource(R.string.cart_coupon_apply),
-            onClick = vm::applyTyped,
-            testTag = "cart_coupon_apply",
-            loading = state.couponBusy && state.couponCode.isNotBlank(),
-            height = PondSpacing.controlHeightSmall,
-            modifier = Modifier.width(96.dp),
-        )
+    val colors = PondTheme.colors
+    val problem = state.couponProblem
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(PondSpacing.l), verticalAlignment = Alignment.CenterVertically) {
+            PondTextField(
+                value = state.couponCode,
+                onValueChange = vm::onCouponCodeChange,
+                placeholder = stringResource(R.string.cart_coupon_placeholder),
+                testTag = "cart_coupon_field",
+                height = PondSpacing.controlHeightSmall,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                onEnter = vm::applyTyped,
+                leading = {
+                    Icon(painterResource(R.drawable.ic_ticket), contentDescription = null, tint = colors.icon, modifier = Modifier.size(24.dp))
+                },
+                // The field's own error would sit 4 inside the margin and wrap at the field's width:
+                // only its coral line is drawn here, over the field's.
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (problem != null) Modifier.border(1.dp, colors.error, PondTheme.shapes.control) else Modifier),
+            )
+            FieldSquare(
+                icon = painterResource(R.drawable.ic_check),
+                label = stringResource(R.string.cart_coupon_apply),
+                enabled = true,
+                onClick = vm::applyTyped,
+                testTag = "cart_coupon_apply",
+                loading = state.couponBusy && state.couponCode.isNotBlank(),
+            )
+        }
+        if (problem != null) {
+            Text(
+                problem.text(),
+                style = PondTheme.type.bodySmall,
+                color = colors.error,
+                modifier = Modifier.padding(top = PondSpacing.s).testTag("cart_coupon_error"),
+            )
+        }
     }
 }
 
 /**
  * An Activity row: the 40 circle with Iconly Ticket (Primary/50, filled Primary once applied, as the kit's
- * selected pill), the code over what it takes off, and the kit's small button: Use, or Remove in its tonal style.
+ * selected pill), the code over what it takes off, and the kit's small button: Use, or Remove in its tonal style,
+ * both as wide as Remove is.
  */
 @Composable
 private fun CouponRow(
@@ -419,44 +483,36 @@ private fun CouponRow(
             testTag = buttonTestTag,
             tonal = applied,
             enabled = enabled,
+            // Use as wide as Remove, so the buttons and the text beside them keep one edge.
+            modifier = Modifier.widthIn(min = COUPON_BUTTON_WIDTH),
         )
     }
 }
 
-/** 7.4 Edit Profile's label and value, here the value at the right. */
+/**
+ * 7.4 Edit Profile's label and value: Body/Large (Inter 14/24), the label in Greyscale/500, the value
+ * 92 in and Greyscale/900 with a Greyscale/100 line 12 under it from there to the right; 48 apart
+ * with the column's 12.
+ */
 @Composable
 private fun SummaryRow(label: String, value: String, valueTestTag: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(label, style = PondTheme.type.bodyLarge, color = PondTheme.colors.textSecondary, modifier = Modifier.weight(1f))
-        Text(value, style = PondTheme.type.bodyLarge, color = PondTheme.colors.textPrimary, modifier = Modifier.testTag(valueTestTag))
-    }
-}
-
-/** The kit's bottom bar (its 2 high Greyscale/100 line on top): the total, and Checkout as its Primary button. */
-@Composable
-private fun CheckoutBar(cart: Cart, onCheckout: () -> Unit) {
     val colors = PondTheme.colors
-    Column(Modifier.fillMaxWidth().background(colors.surface)) {
-        Box(Modifier.fillMaxWidth().height(2.dp).background(colors.divider))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PondSpacing.l),
-            modifier = Modifier.padding(horizontal = PondSpacing.gutter, vertical = PondSpacing.l),
-        ) {
-            Column {
-                Text(stringResource(R.string.cart_total), style = PondTheme.type.textSmall, color = colors.textTertiary)
-                Spacer(Modifier.height(2.dp))
-                Text(money(cart.total), style = PondTheme.type.heading4, color = colors.textPrimary, modifier = Modifier.testTag("cart_total"))
-            }
-            PrimaryButton(
-                text = stringResource(R.string.cart_checkout),
-                onClick = onCheckout,
-                testTag = "cart_checkout",
-                modifier = Modifier.weight(1f),
-            )
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, style = PondTheme.type.textLarge, color = colors.textSecondary, modifier = Modifier.width(SUMMARY_VALUE_START))
+        Column(Modifier.weight(1f)) {
+            Text(value, style = PondTheme.type.textLarge, color = colors.textPrimary, modifier = Modifier.testTag(valueTestTag))
+            // The row 36 high with its line, as the kit's.
+            Spacer(Modifier.height(11.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.divider))
         }
     }
 }
+
+/** Where 7.4 Edit Profile's values start, from the label's left. */
+private val SUMMARY_VALUE_START = 92.dp
+
+/** Remove, the wider of the two coupon buttons: its text in Button/Small and the kit's 40 each side. */
+private val COUPON_BUTTON_WIDTH = 132.dp
 
 /**
  * The cart on its way, as the item page and the market show theirs (the kit has no loader): the
@@ -487,12 +543,13 @@ private fun LoadingLines() {
         repeat(2) {
             Rowed {
                 Row(horizontalArrangement = Arrangement.spacedBy(PondSpacing.l)) {
-                    Box(fade.size(48.dp).background(placeholder, PondTheme.shapes.control))
+                    Box(fade.size(40.dp).background(placeholder, PondTheme.shapes.circle))
                     Column(verticalArrangement = Arrangement.spacedBy(PondSpacing.s), modifier = Modifier.weight(1f)) {
                         Box(fade.fillMaxWidth(0.8f).height(14.dp).background(placeholder, PondTheme.shapes.circle))
                         Box(fade.fillMaxWidth(0.3f).height(14.dp).background(placeholder, PondTheme.shapes.circle))
                         Box(fade.size(width = 104.dp, height = 32.dp).background(placeholder, PondTheme.shapes.small))
                     }
+                    Box(fade.size(48.dp).background(placeholder, PondTheme.shapes.control))
                 }
             }
         }

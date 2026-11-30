@@ -26,4 +26,5 @@
     <string name="cart_empty_title">Your cart is empty</string>
     <string name="cart_empty_message">Things you pick from other people\'s stalls wait here until you check out.</string>
     <string name="cart_start_shopping">Start shopping</string>
+    <string name="cart_error_server">Pond had a problem on its side, not your connection. Try again in a moment.</string>
 </resources>
