@@ -1,0 +1,1078 @@
+[
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/status_bar_launch_animation_container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/status_bar_launch_animation_container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [],
+    "raw": {
+      "ref": "@e2",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/status_bar_container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [
+      {
+        "type": "android.widget.FrameLayout",
+        "identifier": "com.android.systemui:id/status_bar",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+        "children": [
+          {
+            "type": "android.widget.LinearLayout",
+            "identifier": "com.android.systemui:id/status_bar_contents",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 0, "y": 0, "width": 1027, "height": 132 },
+            "children": [
+              {
+                "type": "android.widget.FrameLayout",
+                "identifier": "com.android.systemui:id/status_bar_start_side_container",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 42, "y": 1, "width": 426, "height": 131 },
+                "children": [
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "com.android.systemui:id/status_bar_start_side_content",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 42, "y": 1, "width": 183, "height": 131 },
+                    "children": [
+                      {
+                        "type": "android.widget.LinearLayout",
+                        "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 42, "y": 1, "width": 183, "height": 131 },
+                        "children": [
+                          {
+                            "type": "android.widget.TextView",
+                            "label": "10:27 PM",
+                            "identifier": "com.android.systemui:id/clock",
+                            "text": "10:27",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 42, "y": 45, "width": 125, "height": 43 },
+                            "children": [],
+                            "raw": {
+                              "ref": "@e9",
+                              "type": "android.widget.TextView",
+                              "label": "10:27 PM",
+                              "text": "10:27",
+                              "identifier": "com.android.systemui:id/clock",
+                              "rect": { "x": 42, "y": 45, "width": 125, "height": 43 }
+                            }
+                          },
+                          {
+                            "type": "android.widget.FrameLayout",
+                            "identifier": "com.android.systemui:id/notification_icon_area",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                            "children": [
+                              {
+                                "type": "android.view.ViewGroup",
+                                "identifier": "com.android.systemui:id/notificationIcons",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.ImageView",
+                                    "label": "Android System notification: Certificate authority installed",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                                    "children": [],
+                                    "raw": {
+                                      "ref": "@e12",
+                                      "type": "android.widget.ImageView",
+                                      "label": "Android System notification: Certificate authority installed",
+                                      "text": "",
+                                      "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e11",
+                                  "type": "android.view.ViewGroup",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/notificationIcons",
+                                  "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                                }
+                              }
+                            ],
+                            "raw": {
+                              "ref": "@e10",
+                              "type": "android.widget.FrameLayout",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/notification_icon_area",
+                              "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                            }
+                          }
+                        ],
+                        "raw": {
+                          "ref": "@e8",
+                          "type": "android.widget.LinearLayout",
+                          "text": "",
+                          "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
+                          "rect": { "x": 42, "y": 1, "width": 183, "height": 131 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e7",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "com.android.systemui:id/status_bar_start_side_content",
+                      "rect": { "x": 42, "y": 1, "width": 183, "height": 131 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e6",
+                  "type": "android.widget.FrameLayout",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/status_bar_start_side_container",
+                  "rect": { "x": 42, "y": 1, "width": 426, "height": 131 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "com.android.systemui:id/cutout_space_view",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 468, "y": 1, "width": 122, "height": 131 },
+                "children": [],
+                "raw": {
+                  "ref": "@e13",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/cutout_space_view",
+                  "rect": { "x": 468, "y": 1, "width": 122, "height": 131 }
+                }
+              },
+              {
+                "type": "android.widget.FrameLayout",
+                "identifier": "com.android.systemui:id/status_bar_end_side_container",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 590, "y": 1, "width": 426, "height": 131 },
+                "children": [
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "com.android.systemui:id/status_bar_end_side_content",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 876, "y": 1, "width": 140, "height": 131 },
+                    "children": [
+                      {
+                        "type": "android.widget.LinearLayout",
+                        "identifier": "com.android.systemui:id/system_icons",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 876, "y": 37, "width": 140, "height": 58 },
+                        "children": [
+                          {
+                            "type": "android.widget.LinearLayout",
+                            "identifier": "com.android.systemui:id/statusIcons",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 884, "y": 37, "width": 101, "height": 58 },
+                            "children": [
+                              {
+                                "type": "android.widget.FrameLayout",
+                                "identifier": "com.android.systemui:id/wifi_combo",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 884, "y": 37, "width": 46, "height": 58 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.LinearLayout",
+                                    "identifier": "com.android.systemui:id/wifi_group",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 891, "y": 37, "width": 39, "height": 58 },
+                                    "children": [
+                                      {
+                                        "type": "android.widget.FrameLayout",
+                                        "identifier": "com.android.systemui:id/wifi_combo",
+                                        "isVisible": true,
+                                        "isEnabled": true,
+                                        "isSelected": false,
+                                        "isChecked": false,
+                                        "isFocused": false,
+                                        "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
+                                        "children": [
+                                          {
+                                            "type": "android.widget.ImageView",
+                                            "label": "Wifi signal full.",
+                                            "identifier": "com.android.systemui:id/wifi_signal",
+                                            "isVisible": true,
+                                            "isEnabled": true,
+                                            "isSelected": false,
+                                            "isChecked": false,
+                                            "isFocused": false,
+                                            "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
+                                            "children": [],
+                                            "raw": {
+                                              "ref": "@e21",
+                                              "type": "android.widget.ImageView",
+                                              "label": "Wifi signal full.",
+                                              "text": "",
+                                              "identifier": "com.android.systemui:id/wifi_signal",
+                                              "rect": { "x": 891, "y": 46, "width": 39, "height": 39 }
+                                            }
+                                          }
+                                        ],
+                                        "raw": {
+                                          "ref": "@e20",
+                                          "type": "android.widget.FrameLayout",
+                                          "text": "",
+                                          "identifier": "com.android.systemui:id/wifi_combo",
+                                          "rect": { "x": 891, "y": 46, "width": 39, "height": 39 }
+                                        }
+                                      }
+                                    ],
+                                    "raw": {
+                                      "ref": "@e19",
+                                      "type": "android.widget.LinearLayout",
+                                      "text": "",
+                                      "identifier": "com.android.systemui:id/wifi_group",
+                                      "rect": { "x": 891, "y": 37, "width": 39, "height": 58 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e18",
+                                  "type": "android.widget.FrameLayout",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/wifi_combo",
+                                  "rect": { "x": 884, "y": 37, "width": 46, "height": 58 }
+                                }
+                              },
+                              {
+                                "type": "android.widget.FrameLayout",
+                                "label": "Phone two bars.",
+                                "identifier": "com.android.systemui:id/mobile_combo",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 930, "y": 37, "width": 39, "height": 58 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.LinearLayout",
+                                    "identifier": "com.android.systemui:id/mobile_group",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 930, "y": 37, "width": 39, "height": 58 },
+                                    "children": [
+                                      {
+                                        "type": "android.widget.ImageView",
+                                        "identifier": "com.android.systemui:id/mobile_signal",
+                                        "isVisible": true,
+                                        "isEnabled": true,
+                                        "isSelected": false,
+                                        "isChecked": false,
+                                        "isFocused": false,
+                                        "bounds": { "x": 930, "y": 46, "width": 39, "height": 39 },
+                                        "children": [],
+                                        "raw": {
+                                          "ref": "@e24",
+                                          "type": "android.widget.ImageView",
+                                          "text": "",
+                                          "identifier": "com.android.systemui:id/mobile_signal",
+                                          "rect": { "x": 930, "y": 46, "width": 39, "height": 39 }
+                                        }
+                                      }
+                                    ],
+                                    "raw": {
+                                      "ref": "@e23",
+                                      "type": "android.widget.LinearLayout",
+                                      "text": "",
+                                      "identifier": "com.android.systemui:id/mobile_group",
+                                      "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e22",
+                                  "type": "android.widget.FrameLayout",
+                                  "label": "Phone two bars.",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/mobile_combo",
+                                  "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
+                                }
+                              }
+                            ],
+                            "raw": {
+                              "ref": "@e17",
+                              "type": "android.widget.LinearLayout",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/statusIcons",
+                              "rect": { "x": 884, "y": 37, "width": 101, "height": 58 }
+                            }
+                          },
+                          {
+                            "type": "android.widget.LinearLayout",
+                            "label": "Battery 100 percent.",
+                            "identifier": "com.android.systemui:id/battery",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 985, "y": 49, "width": 20, "height": 34 },
+                            "children": [],
+                            "raw": {
+                              "ref": "@e25",
+                              "type": "android.widget.LinearLayout",
+                              "label": "Battery 100 percent.",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/battery",
+                              "rect": { "x": 985, "y": 49, "width": 20, "height": 34 }
+                            }
+                          }
+                        ],
+                        "raw": {
+                          "ref": "@e16",
+                          "type": "android.widget.LinearLayout",
+                          "text": "",
+                          "identifier": "com.android.systemui:id/system_icons",
+                          "rect": { "x": 876, "y": 37, "width": 140, "height": 58 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e15",
+                      "type": "android.widget.LinearLayout",
+                      "text": "",
+                      "identifier": "com.android.systemui:id/status_bar_end_side_content",
+                      "rect": { "x": 876, "y": 1, "width": 140, "height": 131 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e14",
+                  "type": "android.widget.FrameLayout",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/status_bar_end_side_container",
+                  "rect": { "x": 590, "y": 1, "width": 426, "height": 131 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e5",
+              "type": "android.widget.LinearLayout",
+              "text": "",
+              "identifier": "com.android.systemui:id/status_bar_contents",
+              "rect": { "x": 0, "y": 0, "width": 1027, "height": 132 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e4",
+          "type": "android.widget.FrameLayout",
+          "text": "",
+          "identifier": "com.android.systemui:id/status_bar",
+          "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+          "paneTitle": "Status bar"
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e3",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/status_bar_container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.LinearLayout",
+    "identifier": "io.github.e2e_next.pond:id/action_bar_root",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
+    "children": [
+      {
+        "type": "android.widget.FrameLayout",
+        "identifier": "android:id/content",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
+        "children": [
+          {
+            "type": "android.widget.EditText",
+            "identifier": "discover_search",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 63, "y": 195, "width": 954, "height": 126 },
+            "children": [
+              {
+                "type": "android.widget.TextView",
+                "text": "Search",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 210, "y": 227, "width": 122, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e29",
+                  "type": "android.widget.TextView",
+                  "text": "Search",
+                  "rect": { "x": 210, "y": 227, "width": 122, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e28",
+              "type": "android.widget.EditText",
+              "text": "",
+              "identifier": "discover_search",
+              "rect": { "x": 63, "y": 195, "width": 954, "height": 126 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "discover_deck",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 63, "y": 384, "width": 954, "height": 1730 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "identifier": "discover_card",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 63, "y": 384, "width": 954, "height": 1730 },
+                "children": [
+                  {
+                    "type": "android.widget.TextView",
+                    "identifier": "discover_card_name",
+                    "text": "Lin Zhixia",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 231, "y": 1596, "width": 158, "height": 48 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e32",
+                      "type": "android.widget.TextView",
+                      "text": "Lin Zhixia",
+                      "identifier": "discover_card_name",
+                      "rect": { "x": 231, "y": 1596, "width": 158, "height": 48 }
+                    }
+                  },
+                  {
+                    "type": "android.widget.TextView",
+                    "identifier": "discover_card_bio",
+                    "text": "I ride out to take photos, then ride home to water the succulents.",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 126, "y": 1683, "width": 639, "height": 106 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e33",
+                      "type": "android.widget.TextView",
+                      "text": "I ride out to take photos, then ride home to water the succulents.",
+                      "identifier": "discover_card_bio",
+                      "rect": { "x": 126, "y": 1683, "width": 639, "height": 106 }
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_work",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 126, "y": 1852, "width": 199, "height": 199 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e34",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_work",
+                      "rect": { "x": 126, "y": 1852, "width": 199, "height": 199 }
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_work",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 346, "y": 1852, "width": 199, "height": 199 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e35",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_work",
+                      "rect": { "x": 346, "y": 1852, "width": 199, "height": 199 }
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_work",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 566, "y": 1852, "width": 199, "height": 199 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e36",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_work",
+                      "rect": { "x": 566, "y": 1852, "width": 199, "height": 199 }
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_like",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 828, "y": 1767, "width": 126, "height": 126 },
+                    "children": [
+                      {
+                        "type": "android.view.View",
+                        "label": "Like",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 860, "y": 1799, "width": 63, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e38",
+                          "type": "android.view.View",
+                          "label": "Like",
+                          "text": "",
+                          "rect": { "x": 860, "y": 1799, "width": 63, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e37",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_like",
+                      "rect": { "x": 828, "y": 1767, "width": 126, "height": 126 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_skip",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 828, "y": 1925, "width": 126, "height": 126 },
+                    "children": [
+                      {
+                        "type": "android.view.View",
+                        "label": "Skip",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 860, "y": 1957, "width": 63, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e40",
+                          "type": "android.view.View",
+                          "label": "Skip",
+                          "text": "",
+                          "rect": { "x": 860, "y": 1957, "width": 63, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e39",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_skip",
+                      "rect": { "x": 828, "y": 1925, "width": 126, "height": 126 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.view.View",
+                    "identifier": "discover_card_more",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 206, "y": 1186, "width": 669, "height": 126 },
+                    "children": [
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "More options",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 248, "y": 1218, "width": 480, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e42",
+                          "type": "android.widget.TextView",
+                          "text": "More options",
+                          "rect": { "x": 248, "y": 1218, "width": 480, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e41",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "discover_card_more",
+                      "rect": { "x": 206, "y": 1186, "width": 669, "height": 126 },
+                      "clickable": true
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e31",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "discover_card",
+                  "rect": { "x": 63, "y": 384, "width": 954, "height": 1730 },
+                  "clickable": true
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e30",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "discover_deck",
+              "rect": { "x": 63, "y": 384, "width": 954, "height": 1730 }
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_discover",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": true,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Discover",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e44",
+                  "type": "android.view.View",
+                  "label": "Discover",
+                  "text": "",
+                  "rect": { "x": 21, "y": 2177, "width": 207, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 93, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e45",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 93, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e43",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_discover",
+              "rect": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+              "selected": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_feed",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Feed",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e47",
+                  "type": "android.view.View",
+                  "label": "Feed",
+                  "text": "",
+                  "rect": { "x": 228, "y": 2177, "width": 207, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 300, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e48",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 300, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e46",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_feed",
+              "rect": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_messages",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Messages",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e50",
+                  "type": "android.view.View",
+                  "label": "Messages",
+                  "text": "",
+                  "rect": { "x": 435, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 508, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e51",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 508, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e49",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_messages",
+              "rect": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_cart",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Cart",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e53",
+                  "type": "android.view.View",
+                  "label": "Cart",
+                  "text": "",
+                  "rect": { "x": 643, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 716, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e54",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 716, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e52",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_cart",
+              "rect": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_me",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Me",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e56",
+                  "type": "android.view.View",
+                  "label": "Me",
+                  "text": "",
+                  "rect": { "x": 851, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 924, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e57",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 924, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e55",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_me",
+              "rect": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+              "clickable": true
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e27",
+          "type": "android.widget.FrameLayout",
+          "text": "",
+          "identifier": "android:id/content",
+          "rect": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e26",
+      "type": "android.widget.LinearLayout",
+      "text": "",
+      "identifier": "io.github.e2e_next.pond:id/action_bar_root",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+    }
+  }
+]

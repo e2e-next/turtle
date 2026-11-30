@@ -1,0 +1,2156 @@
+[
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/status_bar_launch_animation_container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/status_bar_launch_animation_container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [],
+    "raw": {
+      "ref": "@e2",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.FrameLayout",
+    "identifier": "com.android.systemui:id/status_bar_container",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+    "children": [
+      {
+        "type": "android.widget.FrameLayout",
+        "identifier": "com.android.systemui:id/status_bar",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+        "children": [
+          {
+            "type": "android.widget.LinearLayout",
+            "identifier": "com.android.systemui:id/status_bar_contents",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 0, "y": 0, "width": 1027, "height": 132 },
+            "children": [
+              {
+                "type": "android.widget.FrameLayout",
+                "identifier": "com.android.systemui:id/status_bar_start_side_container",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 42, "y": 1, "width": 426, "height": 131 },
+                "children": [
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "com.android.systemui:id/status_bar_start_side_content",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 42, "y": 1, "width": 183, "height": 131 },
+                    "children": [
+                      {
+                        "type": "android.widget.LinearLayout",
+                        "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 42, "y": 1, "width": 183, "height": 131 },
+                        "children": [
+                          {
+                            "type": "android.widget.TextView",
+                            "label": "10:23 PM",
+                            "identifier": "com.android.systemui:id/clock",
+                            "text": "10:23",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 42, "y": 45, "width": 125, "height": 43 },
+                            "children": [],
+                            "raw": {
+                              "ref": "@e9",
+                              "type": "android.widget.TextView",
+                              "label": "10:23 PM",
+                              "text": "10:23",
+                              "identifier": "com.android.systemui:id/clock",
+                              "rect": { "x": 42, "y": 45, "width": 125, "height": 43 }
+                            }
+                          },
+                          {
+                            "type": "android.widget.FrameLayout",
+                            "identifier": "com.android.systemui:id/notification_icon_area",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                            "children": [
+                              {
+                                "type": "android.view.ViewGroup",
+                                "identifier": "com.android.systemui:id/notificationIcons",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.ImageView",
+                                    "label": "Android System notification: Certificate authority installed",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
+                                    "children": [],
+                                    "raw": {
+                                      "ref": "@e12",
+                                      "type": "android.widget.ImageView",
+                                      "label": "Android System notification: Certificate authority installed",
+                                      "text": "",
+                                      "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e11",
+                                  "type": "android.view.ViewGroup",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/notificationIcons",
+                                  "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                                }
+                              }
+                            ],
+                            "raw": {
+                              "ref": "@e10",
+                              "type": "android.widget.FrameLayout",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/notification_icon_area",
+                              "rect": { "x": 167, "y": 1, "width": 58, "height": 131 }
+                            }
+                          }
+                        ],
+                        "raw": {
+                          "ref": "@e8",
+                          "type": "android.widget.LinearLayout",
+                          "text": "",
+                          "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
+                          "rect": { "x": 42, "y": 1, "width": 183, "height": 131 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e7",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "com.android.systemui:id/status_bar_start_side_content",
+                      "rect": { "x": 42, "y": 1, "width": 183, "height": 131 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e6",
+                  "type": "android.widget.FrameLayout",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/status_bar_start_side_container",
+                  "rect": { "x": 42, "y": 1, "width": 426, "height": 131 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "com.android.systemui:id/cutout_space_view",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 468, "y": 1, "width": 122, "height": 131 },
+                "children": [],
+                "raw": {
+                  "ref": "@e13",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/cutout_space_view",
+                  "rect": { "x": 468, "y": 1, "width": 122, "height": 131 }
+                }
+              },
+              {
+                "type": "android.widget.FrameLayout",
+                "identifier": "com.android.systemui:id/status_bar_end_side_container",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 590, "y": 1, "width": 426, "height": 131 },
+                "children": [
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "com.android.systemui:id/status_bar_end_side_content",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 876, "y": 1, "width": 140, "height": 131 },
+                    "children": [
+                      {
+                        "type": "android.widget.LinearLayout",
+                        "identifier": "com.android.systemui:id/system_icons",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 876, "y": 37, "width": 140, "height": 58 },
+                        "children": [
+                          {
+                            "type": "android.widget.LinearLayout",
+                            "identifier": "com.android.systemui:id/statusIcons",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 884, "y": 37, "width": 101, "height": 58 },
+                            "children": [
+                              {
+                                "type": "android.widget.FrameLayout",
+                                "identifier": "com.android.systemui:id/wifi_combo",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 884, "y": 37, "width": 46, "height": 58 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.LinearLayout",
+                                    "identifier": "com.android.systemui:id/wifi_group",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 891, "y": 37, "width": 39, "height": 58 },
+                                    "children": [
+                                      {
+                                        "type": "android.widget.FrameLayout",
+                                        "identifier": "com.android.systemui:id/wifi_combo",
+                                        "isVisible": true,
+                                        "isEnabled": true,
+                                        "isSelected": false,
+                                        "isChecked": false,
+                                        "isFocused": false,
+                                        "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
+                                        "children": [
+                                          {
+                                            "type": "android.widget.ImageView",
+                                            "label": "Wifi signal full.",
+                                            "identifier": "com.android.systemui:id/wifi_signal",
+                                            "isVisible": true,
+                                            "isEnabled": true,
+                                            "isSelected": false,
+                                            "isChecked": false,
+                                            "isFocused": false,
+                                            "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
+                                            "children": [],
+                                            "raw": {
+                                              "ref": "@e21",
+                                              "type": "android.widget.ImageView",
+                                              "label": "Wifi signal full.",
+                                              "text": "",
+                                              "identifier": "com.android.systemui:id/wifi_signal",
+                                              "rect": { "x": 891, "y": 46, "width": 39, "height": 39 }
+                                            }
+                                          }
+                                        ],
+                                        "raw": {
+                                          "ref": "@e20",
+                                          "type": "android.widget.FrameLayout",
+                                          "text": "",
+                                          "identifier": "com.android.systemui:id/wifi_combo",
+                                          "rect": { "x": 891, "y": 46, "width": 39, "height": 39 }
+                                        }
+                                      }
+                                    ],
+                                    "raw": {
+                                      "ref": "@e19",
+                                      "type": "android.widget.LinearLayout",
+                                      "text": "",
+                                      "identifier": "com.android.systemui:id/wifi_group",
+                                      "rect": { "x": 891, "y": 37, "width": 39, "height": 58 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e18",
+                                  "type": "android.widget.FrameLayout",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/wifi_combo",
+                                  "rect": { "x": 884, "y": 37, "width": 46, "height": 58 }
+                                }
+                              },
+                              {
+                                "type": "android.widget.FrameLayout",
+                                "label": "Phone signal full.",
+                                "identifier": "com.android.systemui:id/mobile_combo",
+                                "isVisible": true,
+                                "isEnabled": true,
+                                "isSelected": false,
+                                "isChecked": false,
+                                "isFocused": false,
+                                "bounds": { "x": 930, "y": 37, "width": 39, "height": 58 },
+                                "children": [
+                                  {
+                                    "type": "android.widget.LinearLayout",
+                                    "identifier": "com.android.systemui:id/mobile_group",
+                                    "isVisible": true,
+                                    "isEnabled": true,
+                                    "isSelected": false,
+                                    "isChecked": false,
+                                    "isFocused": false,
+                                    "bounds": { "x": 930, "y": 37, "width": 39, "height": 58 },
+                                    "children": [
+                                      {
+                                        "type": "android.widget.ImageView",
+                                        "identifier": "com.android.systemui:id/mobile_signal",
+                                        "isVisible": true,
+                                        "isEnabled": true,
+                                        "isSelected": false,
+                                        "isChecked": false,
+                                        "isFocused": false,
+                                        "bounds": { "x": 930, "y": 46, "width": 39, "height": 39 },
+                                        "children": [],
+                                        "raw": {
+                                          "ref": "@e24",
+                                          "type": "android.widget.ImageView",
+                                          "text": "",
+                                          "identifier": "com.android.systemui:id/mobile_signal",
+                                          "rect": { "x": 930, "y": 46, "width": 39, "height": 39 }
+                                        }
+                                      }
+                                    ],
+                                    "raw": {
+                                      "ref": "@e23",
+                                      "type": "android.widget.LinearLayout",
+                                      "text": "",
+                                      "identifier": "com.android.systemui:id/mobile_group",
+                                      "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
+                                    }
+                                  }
+                                ],
+                                "raw": {
+                                  "ref": "@e22",
+                                  "type": "android.widget.FrameLayout",
+                                  "label": "Phone signal full.",
+                                  "text": "",
+                                  "identifier": "com.android.systemui:id/mobile_combo",
+                                  "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
+                                }
+                              }
+                            ],
+                            "raw": {
+                              "ref": "@e17",
+                              "type": "android.widget.LinearLayout",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/statusIcons",
+                              "rect": { "x": 884, "y": 37, "width": 101, "height": 58 }
+                            }
+                          },
+                          {
+                            "type": "android.widget.LinearLayout",
+                            "label": "Battery 100 percent.",
+                            "identifier": "com.android.systemui:id/battery",
+                            "isVisible": true,
+                            "isEnabled": true,
+                            "isSelected": false,
+                            "isChecked": false,
+                            "isFocused": false,
+                            "bounds": { "x": 985, "y": 49, "width": 20, "height": 34 },
+                            "children": [],
+                            "raw": {
+                              "ref": "@e25",
+                              "type": "android.widget.LinearLayout",
+                              "label": "Battery 100 percent.",
+                              "text": "",
+                              "identifier": "com.android.systemui:id/battery",
+                              "rect": { "x": 985, "y": 49, "width": 20, "height": 34 }
+                            }
+                          }
+                        ],
+                        "raw": {
+                          "ref": "@e16",
+                          "type": "android.widget.LinearLayout",
+                          "text": "",
+                          "identifier": "com.android.systemui:id/system_icons",
+                          "rect": { "x": 876, "y": 37, "width": 140, "height": 58 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e15",
+                      "type": "android.widget.LinearLayout",
+                      "text": "",
+                      "identifier": "com.android.systemui:id/status_bar_end_side_content",
+                      "rect": { "x": 876, "y": 1, "width": 140, "height": 131 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e14",
+                  "type": "android.widget.FrameLayout",
+                  "text": "",
+                  "identifier": "com.android.systemui:id/status_bar_end_side_container",
+                  "rect": { "x": 590, "y": 1, "width": 426, "height": 131 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e5",
+              "type": "android.widget.LinearLayout",
+              "text": "",
+              "identifier": "com.android.systemui:id/status_bar_contents",
+              "rect": { "x": 0, "y": 0, "width": 1027, "height": 132 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e4",
+          "type": "android.widget.FrameLayout",
+          "text": "",
+          "identifier": "com.android.systemui:id/status_bar",
+          "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 },
+          "paneTitle": "Status bar"
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e3",
+      "type": "android.widget.FrameLayout",
+      "text": "",
+      "identifier": "com.android.systemui:id/status_bar_container",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
+    }
+  },
+  {
+    "type": "android.widget.LinearLayout",
+    "identifier": "io.github.e2e_next.pond:id/action_bar_root",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
+    "children": [
+      {
+        "type": "android.widget.FrameLayout",
+        "identifier": "android:id/content",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
+        "children": [
+          {
+            "type": "android.widget.LinearLayout",
+            "identifier": "io.github.e2e_next.pond:id/messages_page",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 0, "y": 0, "width": 1080, "height": 2177 },
+            "children": [
+              {
+                "type": "android.widget.FrameLayout",
+                "identifier": "io.github.e2e_next.pond:id/messages_top_bar",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 0, "y": 132, "width": 1080, "height": 168 },
+                "children": [
+                  {
+                    "type": "android.widget.ImageButton",
+                    "label": "Help",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 42, "y": 163, "width": 105, "height": 105 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e30",
+                      "type": "android.widget.ImageButton",
+                      "label": "Help",
+                      "text": "",
+                      "rect": { "x": 42, "y": 163, "width": 105, "height": 105 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.TextView",
+                    "identifier": "io.github.e2e_next.pond:id/messages_title",
+                    "text": "Messages",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 422, "y": 181, "width": 235, "height": 69 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e31",
+                      "type": "android.widget.TextView",
+                      "text": "Messages",
+                      "identifier": "io.github.e2e_next.pond:id/messages_title",
+                      "rect": { "x": 422, "y": 181, "width": 235, "height": 69 }
+                    }
+                  },
+                  {
+                    "type": "android.widget.ImageButton",
+                    "label": "New message",
+                    "identifier": "io.github.e2e_next.pond:id/messages_new",
+                    "isVisible": true,
+                    "isEnabled": false,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 933, "y": 163, "width": 105, "height": 105 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e32",
+                      "type": "android.widget.ImageButton",
+                      "label": "New message",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_new",
+                      "rect": { "x": 933, "y": 163, "width": 105, "height": 105 },
+                      "enabled": false,
+                      "clickable": true
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e29",
+                  "type": "android.widget.FrameLayout",
+                  "text": "",
+                  "identifier": "io.github.e2e_next.pond:id/messages_top_bar",
+                  "rect": { "x": 0, "y": 132, "width": 1080, "height": 168 }
+                }
+              },
+              {
+                "type": "android.widget.EditText",
+                "identifier": "io.github.e2e_next.pond:id/messages_search",
+                "placeholder": "Search",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 210, "y": 342, "width": 597, "height": 126 },
+                "children": [],
+                "raw": {
+                  "ref": "@e33",
+                  "type": "android.widget.EditText",
+                  "text": "",
+                  "placeholder": "Search",
+                  "identifier": "io.github.e2e_next.pond:id/messages_search",
+                  "rect": { "x": 210, "y": 342, "width": 597, "height": 126 },
+                  "clickable": true
+                }
+              },
+              {
+                "type": "android.widget.ImageButton",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 891, "y": 342, "width": 126, "height": 126 },
+                "children": [],
+                "raw": {
+                  "ref": "@e34",
+                  "type": "android.widget.ImageButton",
+                  "text": "",
+                  "rect": { "x": 891, "y": 342, "width": 126, "height": 126 },
+                  "clickable": true
+                }
+              },
+              {
+                "type": "android.widget.HorizontalScrollView",
+                "identifier": "io.github.e2e_next.pond:id/messages_tabs",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 0, "y": 531, "width": 1080, "height": 95 },
+                "children": [
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_tab_all",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": true,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 531, "width": 245, "height": 95 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": true,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e37",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                          "rect": { "x": 95, "y": 552, "width": 53, "height": 53 },
+                          "selected": true
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                        "text": "All",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": true,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 164, "y": 553, "width": 43, "height": 50 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e38",
+                          "type": "android.widget.TextView",
+                          "text": "All",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                          "rect": { "x": 164, "y": 553, "width": 43, "height": 50 },
+                          "selected": true
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                        "text": "7",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": true,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 223, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e39",
+                          "type": "android.widget.TextView",
+                          "text": "7",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                          "rect": { "x": 223, "y": 552, "width": 53, "height": 53 },
+                          "selected": true
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e36",
+                      "type": "android.widget.LinearLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_tab_all",
+                      "rect": { "x": 63, "y": 531, "width": 245, "height": 95 },
+                      "selected": true,
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_tab_unread",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 319, "y": 531, "width": 323, "height": 95 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 351, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e41",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                          "rect": { "x": 351, "y": 552, "width": 53, "height": 53 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                        "text": "Unread",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 420, "y": 553, "width": 121, "height": 50 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e42",
+                          "type": "android.widget.TextView",
+                          "text": "Unread",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                          "rect": { "x": 420, "y": 553, "width": 121, "height": 50 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                        "text": "3",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 557, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e43",
+                          "type": "android.widget.TextView",
+                          "text": "3",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                          "rect": { "x": 557, "y": 552, "width": 53, "height": 53 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e40",
+                      "type": "android.widget.LinearLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_tab_unread",
+                      "rect": { "x": 319, "y": 531, "width": 323, "height": 95 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.LinearLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_tab_to_reply",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 653, "y": 531, "width": 335, "height": 95 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 685, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e45",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_icon",
+                          "rect": { "x": 685, "y": 552, "width": 53, "height": 53 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                        "text": "To reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 754, "y": 553, "width": 133, "height": 50 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e46",
+                          "type": "android.widget.TextView",
+                          "text": "To reply",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_text",
+                          "rect": { "x": 754, "y": 553, "width": 133, "height": 50 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                        "text": "4",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 903, "y": 552, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e47",
+                          "type": "android.widget.TextView",
+                          "text": "4",
+                          "identifier": "io.github.e2e_next.pond:id/messages_tab_badge",
+                          "rect": { "x": 903, "y": 552, "width": 53, "height": 53 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e44",
+                      "type": "android.widget.LinearLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_tab_to_reply",
+                      "rect": { "x": 653, "y": 531, "width": 335, "height": 95 },
+                      "clickable": true
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e35",
+                  "type": "android.widget.HorizontalScrollView",
+                  "text": "",
+                  "identifier": "io.github.e2e_next.pond:id/messages_tabs",
+                  "rect": { "x": 0, "y": 531, "width": 1080, "height": 95 }
+                }
+              },
+              {
+                "type": "android.widget.LinearLayout",
+                "identifier": "io.github.e2e_next.pond:id/messages_empty",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 0, "y": 626, "width": 1080, "height": 1551 },
+                "children": [
+                  {
+                    "type": "android.view.View",
+                    "identifier": "io.github.e2e_next.pond:id/messages_empty_picture",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 291, "y": 802, "width": 498, "height": 417 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e49",
+                      "type": "android.view.View",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_empty_picture",
+                      "rect": { "x": 291, "y": 802, "width": 498, "height": 417 }
+                    }
+                  },
+                  {
+                    "type": "android.widget.TextView",
+                    "identifier": "io.github.e2e_next.pond:id/messages_empty_title",
+                    "text": "No chats yet",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 359, "y": 1345, "width": 361, "height": 85 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e50",
+                      "type": "android.widget.TextView",
+                      "text": "No chats yet",
+                      "identifier": "io.github.e2e_next.pond:id/messages_empty_title",
+                      "rect": { "x": 359, "y": 1345, "width": 361, "height": 85 }
+                    }
+                  },
+                  {
+                    "type": "android.widget.TextView",
+                    "text": "When you write to a maker or a buyer, your chats show up here.",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 149, "y": 1472, "width": 782, "height": 104 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e51",
+                      "type": "android.widget.TextView",
+                      "text": "When you write to a maker or a buyer, your chats show up here.",
+                      "rect": { "x": 149, "y": 1472, "width": 782, "height": 104 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e48",
+                  "type": "android.widget.LinearLayout",
+                  "text": "",
+                  "identifier": "io.github.e2e_next.pond:id/messages_empty",
+                  "rect": { "x": 0, "y": 626, "width": 1080, "height": 1551 }
+                }
+              },
+              {
+                "type": "androidx.recyclerview.widget.RecyclerView",
+                "identifier": "io.github.e2e_next.pond:id/messages_list",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 0, "y": 626, "width": 1080, "height": 1551 },
+                "children": [
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 658, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 687, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e54",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 687, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Zhao Yifan",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 684, "width": 198, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e55",
+                          "type": "android.widget.TextView",
+                          "text": "Zhao Yifan",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 684, "width": 198, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 744, "width": 483, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e56",
+                          "type": "android.widget.TextView",
+                          "text": "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 744, "width": 483, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                        "text": "1",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 837, "y": 684, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e57",
+                          "type": "android.widget.TextView",
+                          "text": "1",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                          "rect": { "x": 837, "y": 684, "width": 53, "height": 53 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                        "text": "Yesterday",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 736, "y": 748, "width": 154, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e58",
+                          "type": "android.widget.TextView",
+                          "text": "Yesterday",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                          "rect": { "x": 736, "y": 748, "width": 154, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 687, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e59",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 687, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 63, "y": 758, "width": 168, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e60",
+                          "type": "android.widget.TextView",
+                          "text": "Saw your sunset shots. Want to come along on the lake loop on Sunday and shoot?",
+                          "rect": { "x": 63, "y": 758, "width": 168, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e53",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 658, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 853, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 882, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e62",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 882, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Bai Lu",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 879, "width": 111, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e63",
+                          "type": "android.widget.TextView",
+                          "text": "Bai Lu",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 879, "width": 111, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "Drop the beans at 196 °C.",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 939, "width": 394, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e64",
+                          "type": "android.widget.TextView",
+                          "text": "Drop the beans at 196 °C.",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 939, "width": 394, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                        "text": "3",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 837, "y": 879, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e65",
+                          "type": "android.widget.TextView",
+                          "text": "3",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                          "rect": { "x": 837, "y": 879, "width": 53, "height": 53 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                        "text": "Yesterday",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 736, "y": 943, "width": 154, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e66",
+                          "type": "android.widget.TextView",
+                          "text": "Yesterday",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                          "rect": { "x": 736, "y": 943, "width": 154, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 882, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e67",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 882, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "Drop the beans at 196 °C.",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 63, "y": 953, "width": 168, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e68",
+                          "type": "android.widget.TextView",
+                          "text": "Drop the beans at 196 °C.",
+                          "rect": { "x": 63, "y": 953, "width": 168, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e61",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 853, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 1048, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 1077, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e70",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 1077, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Chen Yu",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1072, "width": 155, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e71",
+                          "type": "android.widget.TextView",
+                          "text": "Chen Yu",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 1072, "width": 155, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "See you Saturday",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1127, "width": 272, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e72",
+                          "type": "android.widget.TextView",
+                          "text": "See you Saturday",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 1127, "width": 272, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 1077, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e73",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 1077, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e69",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 1048, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 1243, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 1272, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e75",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 1272, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Song Nuan",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1269, "width": 202, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e76",
+                          "type": "android.widget.TextView",
+                          "text": "Song Nuan",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 1269, "width": 202, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "I'll cover shipping, but the price stays.",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1329, "width": 584, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e77",
+                          "type": "android.widget.TextView",
+                          "text": "I'll cover shipping, but the price stays.",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 1329, "width": 584, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                        "text": "1",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 837, "y": 1269, "width": 53, "height": 53 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e78",
+                          "type": "android.widget.TextView",
+                          "text": "1",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_badge",
+                          "rect": { "x": 837, "y": 1269, "width": 53, "height": 53 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                        "text": "Sat",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 840, "y": 1333, "width": 50, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e79",
+                          "type": "android.widget.TextView",
+                          "text": "Sat",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_time",
+                          "rect": { "x": 840, "y": 1333, "width": 50, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 1272, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e80",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 1272, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "text": "I'll cover shipping, but the price stays.",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 63, "y": 1343, "width": 168, "height": 63 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e81",
+                          "type": "android.widget.TextView",
+                          "text": "I'll cover shipping, but the price stays.",
+                          "rect": { "x": 63, "y": 1343, "width": 168, "height": 63 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e74",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 1243, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 1438, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 1467, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e83",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 1467, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Ajie, who runs a tiny pour-over bar down an old lane in the south of town",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1462, "width": 658, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e84",
+                          "type": "android.widget.TextView",
+                          "text": "Ajie, who runs a tiny pour-over bar down an old lane in the south of town",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 1462, "width": 658, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "Thanks, Ajie!",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1517, "width": 200, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e85",
+                          "type": "android.widget.TextView",
+                          "text": "Thanks, Ajie!",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 1517, "width": 200, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 1467, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e86",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 1467, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e82",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 1438, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 1633, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 1662, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e88",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 1662, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Atu",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1657, "width": 64, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e89",
+                          "type": "android.widget.TextView",
+                          "text": "Atu",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 1657, "width": 64, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "Wear old clothes. It's ashy up there.",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1712, "width": 554, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e90",
+                          "type": "android.widget.TextView",
+                          "text": "Wear old clothes. It's ashy up there.",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 1712, "width": 554, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 1662, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e91",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 1662, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e87",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 1633, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  },
+                  {
+                    "type": "android.widget.FrameLayout",
+                    "identifier": "io.github.e2e_next.pond:id/messages_row",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 63, "y": 1828, "width": 954, "height": 163 },
+                    "children": [
+                      {
+                        "type": "android.widget.ImageView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 95, "y": 1857, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e93",
+                          "type": "android.widget.ImageView",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_avatar",
+                          "rect": { "x": 95, "y": 1857, "width": 105, "height": 105 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                        "text": "Xu Nuo",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1852, "width": 136, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e94",
+                          "type": "android.widget.TextView",
+                          "text": "Xu Nuo",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_name",
+                          "rect": { "x": 232, "y": 1852, "width": 136, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.TextView",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                        "text": "Yes, 38. Thank you!",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 232, "y": 1907, "width": 304, "height": 47 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e95",
+                          "type": "android.widget.TextView",
+                          "text": "Yes, 38. Thank you!",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_preview",
+                          "rect": { "x": 232, "y": 1907, "width": 304, "height": 47 }
+                        }
+                      },
+                      {
+                        "type": "android.widget.ImageButton",
+                        "label": "Reply",
+                        "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 901, "y": 1857, "width": 105, "height": 105 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e96",
+                          "type": "android.widget.ImageButton",
+                          "label": "Reply",
+                          "text": "",
+                          "identifier": "io.github.e2e_next.pond:id/messages_row_reply",
+                          "rect": { "x": 901, "y": 1857, "width": 105, "height": 105 },
+                          "clickable": true
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e92",
+                      "type": "android.widget.FrameLayout",
+                      "text": "",
+                      "identifier": "io.github.e2e_next.pond:id/messages_row",
+                      "rect": { "x": 63, "y": 1828, "width": 954, "height": 163 },
+                      "clickable": true
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e52",
+                  "type": "androidx.recyclerview.widget.RecyclerView",
+                  "text": "",
+                  "identifier": "io.github.e2e_next.pond:id/messages_list",
+                  "rect": { "x": 0, "y": 626, "width": 1080, "height": 1551 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e28",
+              "type": "android.widget.LinearLayout",
+              "text": "",
+              "identifier": "io.github.e2e_next.pond:id/messages_page",
+              "rect": { "x": 0, "y": 0, "width": 1080, "height": 2177 }
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_discover",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Discover",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e98",
+                  "type": "android.view.View",
+                  "label": "Discover",
+                  "text": "",
+                  "rect": { "x": 21, "y": 2177, "width": 207, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 93, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e99",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 93, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e97",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_discover",
+              "rect": { "x": 21, "y": 2177, "width": 207, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_feed",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Feed",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e101",
+                  "type": "android.view.View",
+                  "label": "Feed",
+                  "text": "",
+                  "rect": { "x": 228, "y": 2177, "width": 207, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 300, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e102",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 300, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e100",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_feed",
+              "rect": { "x": 228, "y": 2177, "width": 207, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_messages",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": true,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Messages",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e104",
+                  "type": "android.view.View",
+                  "label": "Messages",
+                  "text": "",
+                  "rect": { "x": 435, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 508, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e105",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 508, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e103",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_messages",
+              "rect": { "x": 435, "y": 2177, "width": 208, "height": 160 },
+              "selected": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_cart",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Cart",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e107",
+                  "type": "android.view.View",
+                  "label": "Cart",
+                  "text": "",
+                  "rect": { "x": 643, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 716, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e108",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 716, "y": 2245, "width": 63, "height": 63 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_badge",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 765, "y": 2219, "width": 27, "height": 53 },
+                "children": [
+                  {
+                    "type": "android.widget.TextView",
+                    "text": "3",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 769, "y": 2225, "width": 20, "height": 42 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e110",
+                      "type": "android.widget.TextView",
+                      "text": "3",
+                      "rect": { "x": 769, "y": 2225, "width": 20, "height": 42 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e109",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_badge",
+                  "rect": { "x": 765, "y": 2219, "width": 27, "height": 53 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e106",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_cart",
+              "rect": { "x": 643, "y": 2177, "width": 208, "height": 160 },
+              "clickable": true
+            }
+          },
+          {
+            "type": "android.view.View",
+            "identifier": "tab_me",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+            "children": [
+              {
+                "type": "android.view.View",
+                "label": "Me",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+                "children": [],
+                "raw": {
+                  "ref": "@e112",
+                  "type": "android.view.View",
+                  "label": "Me",
+                  "text": "",
+                  "rect": { "x": 851, "y": 2177, "width": 208, "height": 160 }
+                }
+              },
+              {
+                "type": "android.view.View",
+                "identifier": "tab_icon",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 924, "y": 2245, "width": 63, "height": 63 },
+                "children": [],
+                "raw": {
+                  "ref": "@e113",
+                  "type": "android.view.View",
+                  "text": "",
+                  "identifier": "tab_icon",
+                  "rect": { "x": 924, "y": 2245, "width": 63, "height": 63 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e111",
+              "type": "android.view.View",
+              "text": "",
+              "identifier": "tab_me",
+              "rect": { "x": 851, "y": 2177, "width": 208, "height": 160 },
+              "clickable": true
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e27",
+          "type": "android.widget.FrameLayout",
+          "text": "",
+          "identifier": "android:id/content",
+          "rect": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e26",
+      "type": "android.widget.LinearLayout",
+      "text": "",
+      "identifier": "io.github.e2e_next.pond:id/action_bar_root",
+      "rect": { "x": 0, "y": 0, "width": 1080, "height": 2400 }
+    }
+  }
+]
