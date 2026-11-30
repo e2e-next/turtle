@@ -1,4 +1,4 @@
-// turtle-lock: POND-TABS-001 ctx=0998cf s1=b8ae9b s2=3b448c s3=8a92f1 s4=32f5b2 s5=79d3d4
+// turtle-lock: POND-TABS-001 ctx=0998cf s1=b8ae9b s2=fb8df4 s3=8a92f1 s4=32f5b2 s5=79d3d4
 import { expect, test } from 'turtle-use'
 
 test.case('POND-TABS-001', async ({ app, screen, step }) => {

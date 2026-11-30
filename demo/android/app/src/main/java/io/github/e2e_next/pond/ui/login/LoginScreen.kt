@@ -2,8 +2,10 @@ package io.github.e2e_next.pond.ui.login
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,32 +27,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.e2e_next.pond.R
 import io.github.e2e_next.pond.appContainer
-import io.github.e2e_next.pond.ui.components.LinkButton
+import io.github.e2e_next.pond.ui.components.PondCodeField
 import io.github.e2e_next.pond.ui.components.PondTextField
 import io.github.e2e_next.pond.ui.components.PondTopBar
-import io.github.e2e_next.pond.ui.components.PondWordmark
 import io.github.e2e_next.pond.ui.components.PrimaryButton
 import io.github.e2e_next.pond.ui.components.screenRoot
 import io.github.e2e_next.pond.ui.theme.PondSpacing
 import io.github.e2e_next.pond.ui.theme.PondTheme
 
 /**
- * Sign in with a phone number, then the code sent to it. Follows the kit's Sign In (4:107), OTP phone
- * (4:113) and Verification code (32:659). Each button stays disabled until its field is filled, and
- * ENTER in a field does what its button does.
+ * Sign in with a phone number, then the code sent to it. The phone follows the kit's OTP Verification
+ * - Phone Number (4:113), its field and button the kit's Sign In (4:107, 33442:7067); the code
+ * follows its Verification Code (32:659). Each button stays disabled until its field is filled, and
+ * ENTER in a field does what its button does. Android's own keyboard stands in for the kit's keypad.
  */
 @Composable
 fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
@@ -76,11 +85,7 @@ fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
             .screenRoot(),
     ) {
-        if (back != null) {
-            PondTopBar(title = null, onBack = back, backTestTag = "login_back")
-        } else {
-            Spacer(Modifier.statusBarsPadding().height(PondSpacing.topBarHeight))
-        }
+        PondTopBar(title = null, onBack = back, backTestTag = "login_back")
         Column(
             Modifier
                 .weight(1f)
@@ -89,7 +94,7 @@ fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            Spacer(Modifier.height(PondSpacing.xl))
+            Spacer(Modifier.height(PondSpacing.l))
             when (state.step) {
                 LoginStep.Phone -> PhoneStep(state, errorText, vm)
                 LoginStep.Code -> CodeStep(state, errorText, vm)
@@ -100,15 +105,21 @@ fun LoginScreen(onBack: (() -> Unit)?, onSignedIn: () -> Unit) {
 
 @Composable
 private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel) {
-    PondWordmark(testTag = "login_logo")
-    Spacer(Modifier.height(PondSpacing.s))
+    val colors = PondTheme.colors
     Text(
-        stringResource(R.string.login_subtitle),
-        style = PondTheme.type.bodyMedium,
-        color = PondTheme.colors.textSecondary,
-        modifier = Modifier.testTag("login_subtitle"),
+        stringResource(R.string.login_phone_title),
+        style = PondTheme.type.heading2,
+        color = colors.textPrimary,
+        modifier = Modifier.testTag("login_phone_title"),
     )
-    Spacer(Modifier.height(28.dp))
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.login_phone_subtitle),
+        style = PondTheme.type.bodyMedium,
+        color = colors.textSecondary,
+        modifier = Modifier.testTag("login_phone_subtitle"),
+    )
+    Spacer(Modifier.height(32.dp))
     PondTextField(
         value = state.phone,
         onValueChange = vm::onPhoneChange,
@@ -118,8 +129,16 @@ private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel)
         errorTestTag = "login_error",
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Go),
         onEnter = vm::requestCode,
+        leading = {
+            // The kit's country code and the line after it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.login_phone_prefix), style = PondTheme.type.titleMedium, color = colors.primaryText)
+                Spacer(Modifier.width(16.dp))
+                Box(Modifier.size(width = 1.dp, height = 32.dp).background(colors.border))
+            }
+        },
     )
-    Spacer(Modifier.height(PondSpacing.xl))
+    Spacer(Modifier.height(37.dp))
     PrimaryButton(
         text = stringResource(R.string.login_get_code),
         onClick = vm::requestCode,
@@ -127,45 +146,58 @@ private fun PhoneStep(state: LoginState, errorText: String?, vm: LoginViewModel)
         enabled = state.canRequestCode || state.busy,
         loading = state.busy,
     )
-    Spacer(Modifier.height(PondSpacing.xl))
-    Text(
-        stringResource(R.string.login_phone_hint),
-        style = PondTheme.type.bodySmall,
-        color = PondTheme.colors.textTertiary,
-        modifier = Modifier.fillMaxWidth().testTag("login_phone_hint"),
-    )
 }
 
 @Composable
 private fun CodeStep(state: LoginState, errorText: String?, vm: LoginViewModel) {
+    val colors = PondTheme.colors
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Text(
         stringResource(R.string.login_code_title),
-        style = PondTheme.type.heading2,
-        color = PondTheme.colors.textPrimary,
-        modifier = Modifier.testTag("login_code_title"),
+        style = PondTheme.type.heading3,
+        color = colors.textPrimary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().testTag("login_code_title"),
     )
-    Spacer(Modifier.height(PondSpacing.s))
+    Spacer(Modifier.height(12.dp))
+    val subtitle = stringResource(R.string.login_code_subtitle)
     Text(
-        stringResource(R.string.login_code_subtitle, formatPhone(state.phoneDigits)),
+        buildAnnotatedString {
+            append(subtitle)
+            append(' ')
+            withStyle(SpanStyle(fontWeight = PondTheme.type.bodyMediumBold.fontWeight, color = colors.textPrimary)) {
+                append(formatPhone(state.phoneDigits))
+            }
+            append('.')
+        },
         style = PondTheme.type.bodyMedium,
-        color = PondTheme.colors.textSecondary,
-        modifier = Modifier.testTag("login_code_subtitle"),
+        color = colors.textSecondary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().testTag("login_code_subtitle"),
     )
-    Spacer(Modifier.height(28.dp))
-    PondTextField(
+    Spacer(Modifier.height(32.dp))
+    PondCodeField(
         value = state.code,
         onValueChange = vm::onCodeChange,
-        placeholder = stringResource(R.string.login_code_placeholder),
+        length = CODE_LENGTH,
         testTag = "login_code",
-        error = errorText,
-        errorTestTag = "login_error",
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+        error = errorText != null,
         onEnter = vm::signIn,
         modifier = Modifier.focusRequester(focus),
     )
-    Spacer(Modifier.height(PondSpacing.xl))
+    if (errorText != null) {
+        Text(
+            errorText,
+            style = PondTheme.type.bodySmall,
+            color = colors.error,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("login_error"),
+        )
+    }
+    Spacer(Modifier.height(24.dp))
+    Resend(state, vm)
+    Spacer(Modifier.height(57.dp))
     PrimaryButton(
         text = stringResource(R.string.login_submit),
         onClick = vm::signIn,
@@ -173,22 +205,38 @@ private fun CodeStep(state: LoginState, errorText: String?, vm: LoginViewModel) 
         enabled = state.canSignIn || state.busy,
         loading = state.busy,
     )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = PondSpacing.l),
-    ) {
-        Text(
-            stringResource(R.string.login_no_code),
-            style = PondTheme.type.bodyMedium,
-            color = PondTheme.colors.textSecondary,
-        )
-        LinkButton(
-            text = stringResource(R.string.login_resend),
-            onClick = vm::resend,
-            testTag = "login_resend",
-            enabled = !state.busy,
-        )
+}
+
+/** "Resend code 00:58" as the kit has it; once the count is out, the words become the link. */
+@Composable
+private fun Resend(state: LoginState, vm: LoginViewModel) {
+    val colors = PondTheme.colors
+    val ready = state.resendIn == 0 && !state.busy
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .clip(PondTheme.shapes.small)
+                .clickable(enabled = ready, role = Role.Button, onClick = vm::resend)
+                .testTag("login_resend"),
+        ) {
+            val words = stringResource(R.string.login_resend)
+            if (state.resendIn > 0) {
+                Text(
+                    buildAnnotatedString {
+                        append(words)
+                        append(' ')
+                        withStyle(SpanStyle(fontWeight = PondTheme.type.bodyMediumBold.fontWeight, color = colors.primaryText)) {
+                            append("%02d:%02d".format(state.resendIn / 60, state.resendIn % 60))
+                        }
+                    },
+                    style = PondTheme.type.bodyMedium,
+                    color = colors.textPrimary,
+                )
+            } else {
+                Text(words, style = PondTheme.type.bodyMediumBold, color = if (ready) colors.primaryText else colors.textTertiary)
+            }
+        }
     }
 }
 

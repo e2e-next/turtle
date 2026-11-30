@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="me_title">Me</string>
+    <string name="me_menu">More</string>
+    <string name="me_placeholder">Your profile, your works and your stall will be here.</string>
+    <string name="me_sign_out">Sign out</string>
 </resources>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -22,11 +23,15 @@ import io.github.e2e_next.pond.ui.components.TabBarItem
 import io.github.e2e_next.pond.ui.components.screenRoot
 import java.io.IOException
 
-/** After sign-in: the page of the selected tab over the tab bar. Each tab keeps its state while another is shown. */
+/**
+ * After sign-in: the page of the selected tab over the tab bar. Each tab keeps its state while
+ * another is shown. The Me tab shows the user's avatar, as the kit's does.
+ */
 @Composable
 fun MainScreen(nav: NavController) {
     val container = appContainer()
     var selected by rememberSaveable { mutableIntStateOf(Tab.Discover.ordinal) }
+    var avatar by rememberSaveable { mutableStateOf<String?>(null) }
     val cartCount by container.cartCount.collectAsStateWithLifecycle()
     val holder = rememberSaveableStateHolder()
 
@@ -37,20 +42,29 @@ fun MainScreen(nav: NavController) {
             // The cart page shows what went wrong; the badge just stays as it was.
         }
     }
+    LaunchedEffect(Unit) {
+        try {
+            avatar = container.api.me().avatar
+        } catch (_: IOException) {
+            // The tab keeps the kit's empty grey circle.
+        }
+    }
 
     Column(Modifier.fillMaxSize().screenRoot()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val tab = Tab.entries[selected]
-            holder.SaveableStateProvider(tab.name) { TabContent(tab, nav) }
+            holder.SaveableStateProvider(tab.name) { TabContent(tab, nav, select = { selected = it.ordinal }) }
         }
         PondTabBar(
             items = Tab.entries.map {
                 TabBarItem(
                     label = stringResource(it.label),
-                    icon = painterResource(it.icon),
-                    selectedIcon = painterResource(it.selectedIcon),
                     testTag = it.testTag,
+                    icon = it.icon?.let { id -> painterResource(id) },
+                    selectedIcon = it.selectedIcon?.let { id -> painterResource(id) },
                     badge = if (it == Tab.Cart) cartCount else 0,
+                    avatar = it == Tab.Me,
+                    avatarPath = avatar,
                 )
             },
             selectedIndex = selected,

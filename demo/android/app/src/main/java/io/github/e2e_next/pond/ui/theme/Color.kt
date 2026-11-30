@@ -3,8 +3,9 @@ package io.github.e2e_next.pond.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
-// The kit's colour scales. Greyscale and the accents are the kit's own; Primary is Pond's
-// teal, generated from #12827C with the same tint and shade steps as the kit's purple scale.
+// The kit's colour styles (demo/design/README.md). Greyscale, the accents and the text greys are the
+// kit's own; Primary is Pond's teal, made from #12827C with the same tint and shade steps as the kit's
+// purple, and stands in for it one for one (Primary/50…900, its opacities and Primary/Shades).
 // res/values/colors.xml holds the same values for the Views pages: change both together.
 object PondPalette {
     val Primary50 = Color(0xFFE8F3F2)
@@ -18,6 +19,9 @@ object PondPalette {
     val Primary800 = Color(0xFF0D5B57)
     val Primary900 = Color(0xFF0B4E4B)
 
+    /** The kit's Primary/Shades, the light ring round a story's avatar. */
+    val PrimaryShades = Color(0xFFB5E6E3)
+
     val Greyscale50 = Color(0xFFF7F7F8)
     val Greyscale100 = Color(0xFFE7E8EA)
     val Greyscale200 = Color(0xFFCFD0D5)
@@ -26,96 +30,72 @@ object PondPalette {
     val Greyscale500 = Color(0xFF707281)
     val Greyscale600 = Color(0xFF585B6C)
     val Greyscale700 = Color(0xFF414357)
-    val Greyscale800 = Color(0xFF292C42)
+    val Greyscale800 = Color(0xFF20233C)
     val Greyscale900 = Color(0xFF11142D)
 
-    val White = Color(0xFFFFFFFF)
-    val DodgerBlue = Color(0xFF3F8CFF)
-    val Goldenrod = Color(0xFFFFCE73)
-    val DeYork = Color(0xFF7FBA7A)
-    val Coral = Color(0xFFFF754C)
+    /** Text/Secondary and Text/Tertiary. */
+    val TextSecondary = Color(0xFF808191)
+    val TextTertiary = Color(0xFFB2B3BD)
 
-    val Scrim = Color(0x9911142D)
+    /** Gray / Gray, the empty photo's fill (used at 50 %). */
+    val Gray = Color(0xFFE4E4E4)
+
+    val White = Color(0xFFFFFFFF)
+    val Blue = Color(0xFF3F8CFF)
+    val Coral = Color(0xFFFF754C)
+    val DeYork = Color(0xFF7FBA7A)
+    val Goldenrod = Color(0xFFFFCE73)
+
+    /** The kit's shadows are #121212 at a few per cent. */
+    val Shadow = Color(0xFF121212)
 }
 
-/** What a page asks for: roles, never a scale step, so light and dark stay in one place. */
+/** What a page asks for: roles, never a scale step. Pond is light only. */
 @Immutable
 data class PondColors(
-    val isDark: Boolean,
-    val background: Color,
-    val surface: Color,
-    /** Text fields, secondary buttons, chips: the kit's Greyscale/50 fill. */
-    val surfaceMuted: Color,
-    val border: Color,
-    val divider: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val textTertiary: Color,
-    val primary: Color,
-    val onPrimary: Color,
-    /** Links and other primary-coloured text, lighter in dark mode so it reads on the dark background. */
-    val primaryText: Color,
-    val primaryContainer: Color,
-    val onPrimaryContainer: Color,
-    val disabledContainer: Color,
-    val disabledContent: Color,
-    val error: Color,
-    val badge: Color,
-    val onBadge: Color,
-    val success: Color,
-    val info: Color,
-    val warning: Color,
-    val scrim: Color,
-)
-
-val LightPondColors = PondColors(
-    isDark = false,
-    background = PondPalette.White,
-    surface = PondPalette.White,
-    surfaceMuted = PondPalette.Greyscale50,
-    border = PondPalette.Greyscale100,
-    divider = PondPalette.Greyscale100,
-    textPrimary = PondPalette.Greyscale900,
-    textSecondary = PondPalette.Greyscale500,
-    textTertiary = PondPalette.Greyscale400,
-    primary = PondPalette.Primary500,
-    onPrimary = PondPalette.White,
-    primaryText = PondPalette.Primary500,
-    primaryContainer = PondPalette.Primary50,
-    onPrimaryContainer = PondPalette.Primary700,
-    disabledContainer = PondPalette.Primary200,
-    disabledContent = PondPalette.White,
-    error = PondPalette.Coral,
-    badge = PondPalette.Coral,
-    onBadge = PondPalette.White,
-    success = PondPalette.DeYork,
-    info = PondPalette.DodgerBlue,
-    warning = PondPalette.Goldenrod,
-    scrim = PondPalette.Scrim,
-)
-
-val DarkPondColors = PondColors(
-    isDark = true,
-    background = PondPalette.Greyscale900,
-    surface = PondPalette.Greyscale800,
-    surfaceMuted = PondPalette.Greyscale800,
-    border = PondPalette.Greyscale700,
-    divider = PondPalette.Greyscale800,
-    textPrimary = PondPalette.White,
-    textSecondary = PondPalette.Greyscale300,
-    textTertiary = PondPalette.Greyscale500,
-    primary = PondPalette.Primary500,
-    onPrimary = PondPalette.White,
-    primaryText = PondPalette.Primary300,
-    primaryContainer = PondPalette.Primary900,
-    onPrimaryContainer = PondPalette.Primary100,
-    disabledContainer = PondPalette.Primary900,
-    disabledContent = PondPalette.Greyscale500,
-    error = PondPalette.Coral,
-    badge = PondPalette.Coral,
-    onBadge = PondPalette.White,
-    success = PondPalette.DeYork,
-    info = PondPalette.DodgerBlue,
-    warning = PondPalette.Goldenrod,
-    scrim = PondPalette.Scrim,
+    /** The page behind everything: white, or Greyscale/50 behind white cards (the Timeline). */
+    val background: Color = PondPalette.White,
+    val backgroundMuted: Color = PondPalette.Greyscale50,
+    /** Cards, sheets, the tab bar. */
+    val surface: Color = PondPalette.White,
+    /** Text fields, secondary buttons, cards on a white page: Greyscale/50. */
+    val surfaceMuted: Color = PondPalette.Greyscale50,
+    /** Borders of fields and outlined buttons, divider lines, the handle of a sheet. */
+    val border: Color = PondPalette.Greyscale100,
+    val divider: Color = PondPalette.Greyscale100,
+    val textPrimary: Color = PondPalette.Greyscale900,
+    val textSecondary: Color = PondPalette.Greyscale500,
+    /** Placeholders, times, the "Or" between lines. */
+    val textTertiary: Color = PondPalette.Greyscale400,
+    val icon: Color = PondPalette.Greyscale900,
+    val iconMuted: Color = PondPalette.Greyscale500,
+    val primary: Color = PondPalette.Primary500,
+    val onPrimary: Color = PondPalette.White,
+    /** Links and other primary-coloured text. */
+    val primaryText: Color = PondPalette.Primary500,
+    /** The kit's light buttons (Edit Profile) and soft circles: Primary/50 with Primary text. */
+    val primaryContainer: Color = PondPalette.Primary50,
+    val onPrimaryContainer: Color = PondPalette.Primary500,
+    val disabledContainer: Color = PondPalette.Primary200,
+    val disabledContent: Color = PondPalette.White,
+    /** The ring round the selected tab's avatar (Primary/400) and round a story (Primary/Shades). */
+    val ring: Color = PondPalette.Primary400,
+    val ringSoft: Color = PondPalette.PrimaryShades,
+    /** Coral: errors, a liked heart and its count. */
+    val error: Color = PondPalette.Coral,
+    val like: Color = PondPalette.Coral,
+    /** Counts on a tab or a chat: the kit's Primary circle with white text. */
+    val badge: Color = PondPalette.Primary500,
+    val onBadge: Color = PondPalette.White,
+    /** Hashtags. */
+    val link: Color = PondPalette.Blue,
+    val success: Color = PondPalette.DeYork,
+    /** The grey sparkle beside an illustration: Greyscale/200. */
+    val ornament: Color = PondPalette.Greyscale200,
+    val warning: Color = PondPalette.Goldenrod,
+    /** Behind a sheet or a dialog: Greyscale/900 at 30 %. */
+    val scrim: Color = PondPalette.Greyscale900.copy(alpha = 0.30f),
+    val shadow: Color = PondPalette.Shadow,
+    /** A photo that has not loaded: Gray at 50 %. */
+    val imagePlaceholder: Color = PondPalette.Gray.copy(alpha = 0.50f),
 )

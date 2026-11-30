@@ -1,13 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="onboarding_title_1">Find your pond</string>
-    <string name="onboarding_body_1">Film, pottery, succulents, cycling: the people who love what you love, in one place.</string>
-    <string name="onboarding_title_2">Share what you make</string>
-    <string name="onboarding_body_2">Post your work, follow the makers you like and chat with them.</string>
-    <string name="onboarding_title_3">Shop their stalls</string>
-    <string name="onboarding_body_3">Everyone has a stall. Pick up a camera, a cup or a plant from someone who knows it well.</string>
-    <string name="onboarding_page_of">Page %1$d of %2$d</string>
-    <string name="onboarding_start">Get started</string>
+    <string name="onboarding_tag">#OurPond</string>
+    <string name="onboarding_start">Continue with phone</string>
+    <string name="onboarding_guidelines">Read our community guidelines</string>
     <string name="onboarding_have_account">Already have an account?</string>
     <string name="onboarding_sign_in">Sign in</string>
+    <string name="onboarding_guidelines_title">Pond\'s guidelines</string>
+    <string name="onboarding_guidelines_text">Be kind in the comments, credit the maker when you share their work, and sell only what you made or own.</string>
+    <string name="onboarding_guidelines_ok">Got it</string>
 </resources>

@@ -7,6 +7,8 @@ import io.github.e2e_next.pond.data.NetworkException
 import io.github.e2e_next.pond.data.PondApi
 import io.github.e2e_next.pond.data.Session
 import io.github.e2e_next.pond.data.SessionStore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,8 @@ data class LoginState(
     val busy: Boolean = false,
     val error: LoginError? = null,
     val signedIn: Boolean = false,
+    /** Seconds until the code can be sent again; 0 when it can. */
+    val resendIn: Int = 0,
 ) {
     val phoneDigits: String get() = phone.filter(Char::isDigit)
     val canRequestCode: Boolean get() = phoneDigits.length >= PHONE_MIN_DIGITS && !busy
@@ -37,9 +41,13 @@ data class LoginState(
 const val PHONE_MIN_DIGITS = 7
 const val CODE_LENGTH = 6
 
+/** A code can be sent again this long after the last one, as the kit's "Resend code 00:58" counts down. */
+const val RESEND_SECONDS = 60
+
 class LoginViewModel(private val api: PondApi, private val store: SessionStore) : ViewModel() {
     private val _state = MutableStateFlow(LoginState())
     val state: StateFlow<LoginState> = _state.asStateFlow()
+    private var countdown: Job? = null
 
     fun onPhoneChange(value: String) = _state.update {
         it.copy(phone = value.filter { c -> c.isDigit() || c == '-' || c == ' ' }.take(16), error = null)
@@ -55,6 +63,7 @@ class LoginViewModel(private val api: PondApi, private val store: SessionStore) 
         run {
             api.requestCode(s.phoneDigits)
             _state.update { it.copy(step = LoginStep.Code, code = "") }
+            startCountdown()
         }
     }
 
@@ -70,12 +79,28 @@ class LoginViewModel(private val api: PondApi, private val store: SessionStore) 
 
     fun resend() {
         val s = _state.value
-        if (s.busy) return
-        run { api.requestCode(s.phoneDigits) }
+        if (s.busy || s.resendIn > 0) return
+        run {
+            api.requestCode(s.phoneDigits)
+            startCountdown()
+        }
     }
 
     /** Back from the code to the phone number. */
-    fun backToPhone() = _state.update { it.copy(step = LoginStep.Phone, code = "", error = null) }
+    fun backToPhone() {
+        countdown?.cancel()
+        _state.update { it.copy(step = LoginStep.Phone, code = "", error = null, resendIn = 0) }
+    }
+
+    private fun startCountdown() {
+        countdown?.cancel()
+        countdown = viewModelScope.launch {
+            for (left in RESEND_SECONDS downTo 0) {
+                _state.update { it.copy(resendIn = left) }
+                if (left > 0) delay(1_000)
+            }
+        }
+    }
 
     private fun run(block: suspend () -> Unit) {
         _state.update { it.copy(busy = true, error = null) }

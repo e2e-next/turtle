@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ shows a splash of its own before the App draws: plain white, no icon, so that Pond's
+     splash (ui/splash/SplashScreen.kt, the kit's Splash Screen) is the one a person sees. -->
+<resources>
+    <style name="Theme.Pond" parent="Base.Theme.Pond">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/pond_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+    </style>
+</resources>

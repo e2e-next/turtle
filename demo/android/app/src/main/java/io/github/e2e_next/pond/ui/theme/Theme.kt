@@ -1,27 +1,31 @@
 package io.github.e2e_next.pond.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.dp
 
-private val LocalPondColors = staticCompositionLocalOf { LightPondColors }
+private val LocalPondColors = staticCompositionLocalOf { PondColors() }
 private val LocalPondTypography = staticCompositionLocalOf { PondTypography() }
 private val LocalPondShapes = staticCompositionLocalOf { PondShapes() }
 
-/** Pond's look, light or dark as the system is. Material 3 pieces (dialogs, sheets, switches) get the same colours. */
+/**
+ * Pond's look: the kit's, in light only, whatever the system's dark mode says. Material 3 pieces
+ * (text selection, ripples, the sheet's window) get the same colours.
+ */
 @Composable
-fun PondTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors = if (darkTheme) DarkPondColors else LightPondColors
+fun PondTheme(content: @Composable () -> Unit) {
+    val colors = PondColors()
     val type = PondTypography()
     CompositionLocalProvider(
         LocalPondColors provides colors,
@@ -33,10 +37,10 @@ fun PondTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable (
             typography = type.toMaterial(),
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(8.dp),
-                small = RoundedCornerShape(12.dp),
-                medium = RoundedCornerShape(14.dp),
+                small = RoundedCornerShape(10.dp),
+                medium = RoundedCornerShape(12.dp),
                 large = RoundedCornerShape(20.dp),
-                extraLarge = RoundedCornerShape(24.dp),
+                extraLarge = RoundedCornerShape(32.dp),
             ),
             content = content,
         )
@@ -52,42 +56,45 @@ object PondTheme {
         @Composable @ReadOnlyComposable get() = LocalPondShapes.current
 }
 
-private fun PondColors.toMaterial(): ColorScheme {
-    val base = if (isDark) darkColorScheme() else lightColorScheme()
-    return base.copy(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = onPrimaryContainer,
-        inversePrimary = primaryText,
-        secondary = primary,
-        onSecondary = onPrimary,
-        secondaryContainer = primaryContainer,
-        onSecondaryContainer = onPrimaryContainer,
-        tertiary = info,
-        background = background,
-        onBackground = textPrimary,
-        surface = background,
-        onSurface = textPrimary,
-        surfaceVariant = surfaceMuted,
-        onSurfaceVariant = textSecondary,
-        surfaceTint = background,
-        surfaceBright = surface,
-        surfaceDim = surfaceMuted,
-        surfaceContainerLowest = background,
-        surfaceContainerLow = surface,
-        surfaceContainer = surface,
-        surfaceContainerHigh = surface,
-        surfaceContainerHighest = surfaceMuted,
-        inverseSurface = textPrimary,
-        inverseOnSurface = background,
-        outline = border,
-        outlineVariant = divider,
-        error = error,
-        onError = onBadge,
-        scrim = scrim,
-    )
-}
+/** One of [PondShadows] under [shape]. */
+fun Modifier.pondShadow(shadow: PondShadow, shape: Shape): Modifier = dropShadow(
+    shape,
+    Shadow(radius = shadow.blur, color = shadow.color, spread = shadow.spread, offset = shadow.offset),
+)
+
+private fun PondColors.toMaterial() = lightColorScheme(
+    primary = primary,
+    onPrimary = onPrimary,
+    primaryContainer = primaryContainer,
+    onPrimaryContainer = onPrimaryContainer,
+    inversePrimary = primaryText,
+    secondary = primary,
+    onSecondary = onPrimary,
+    secondaryContainer = primaryContainer,
+    onSecondaryContainer = onPrimaryContainer,
+    tertiary = link,
+    background = background,
+    onBackground = textPrimary,
+    surface = surface,
+    onSurface = textPrimary,
+    surfaceVariant = surfaceMuted,
+    onSurfaceVariant = textSecondary,
+    surfaceTint = surface,
+    surfaceBright = surface,
+    surfaceDim = surfaceMuted,
+    surfaceContainerLowest = surface,
+    surfaceContainerLow = surface,
+    surfaceContainer = surface,
+    surfaceContainerHigh = surface,
+    surfaceContainerHighest = surfaceMuted,
+    inverseSurface = textPrimary,
+    inverseOnSurface = surface,
+    outline = border,
+    outlineVariant = divider,
+    error = error,
+    onError = onPrimary,
+    scrim = scrim,
+)
 
 private fun PondTypography.toMaterial() = Typography(
     displayLarge = heading1,
@@ -97,12 +104,12 @@ private fun PondTypography.toMaterial() = Typography(
     headlineMedium = heading2,
     headlineSmall = heading3,
     titleLarge = heading4,
-    titleMedium = bodyLargeSemibold,
-    titleSmall = bodyMediumSemibold,
+    titleMedium = titleLarge,
+    titleSmall = titleMedium,
     bodyLarge = bodyLarge,
     bodyMedium = bodyMedium,
     bodySmall = bodySmall,
-    labelLarge = bodyMediumBold,
-    labelMedium = bodySmallSemibold,
-    labelSmall = bodySmallMedium,
+    labelLarge = buttonLarge,
+    labelMedium = captionSmall,
+    labelSmall = captionSmall,
 )

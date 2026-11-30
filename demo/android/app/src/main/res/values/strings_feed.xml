@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feed_title">Feed</string>
+    <string name="feed_new_post">New post</string>
+    <string name="feed_messages">Messages</string>
+    <string name="feed_placeholder">Posts from the people you follow, and the newest from everyone, will be here.</string>
 </resources>

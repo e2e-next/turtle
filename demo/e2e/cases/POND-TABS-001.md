@@ -11,7 +11,7 @@ devices: [android-emu]
 1. Start Pond
    Expect: "Discover" is selected in the bottom bar and the title is "Discover"
 2. Tap "Feed" in the bottom bar
-   Expect: the title is "Feed" and "Feed" is selected
+   Expect: the logo in the top bar is labelled "Feed" and "Feed" is selected
 3. Tap "Messages" in the bottom bar
    Expect: the title is "Messages" and "Messages" is selected
 4. Tap "Cart" in the bottom bar

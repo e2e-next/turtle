@@ -121,7 +121,9 @@ function sourcesMd(entries: Entry[]): string {
     '## Font and icons',
     '',
     '- **Inter** 4.1, the App\'s typeface, bundled in the App (Regular, Medium, SemiBold, Bold from `extras/ttf` of the [v4.1 release](https://github.com/rsms/inter/releases/tag/v4.1)): by Rasmus Andersson, [rsms.me/inter](https://rsms.me/inter/); [SIL Open Font License 1.1](https://openfontlicense.org/).',
-    '- **Material Symbols** (Rounded), the App\'s icons, as Android vector drawables from [google/material-design-icons](https://github.com/google/material-design-icons) `symbols/android/<name>/materialsymbolsrounded/`, kept as `res/drawable/ic_<name>.xml`: by Google; [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).',
+    '- **Tinos** Bold, the serif of Pond\'s name on the splash and onboarding, as the kit sets its own name, bundled as `res/font/tinos_bold.ttf` (`ofl/tinos/Tinos-Bold.ttf` of [google/fonts](https://github.com/google/fonts/tree/main/ofl/tinos) at ba95515): by Steve Matteson, the Tinos Project Authors; [SIL Open Font License 1.1](https://openfontlicense.org/).',
+    '- **Iconly** 2, the App\'s icons, the set the kit\'s own are named after (its Curved and Light styles, 1.5 strokes): drawn by piqodesign ([Iconly](https://iconly.pro/)), taken from the npm package [react-iconly](https://github.com/jrgarciadev/react-iconly) 2.2.10 by Junior García, [MIT License](https://github.com/jrgarciadev/react-iconly/blob/main/LICENSE), and converted to Android vector drawables, `res/drawable/ic_<name>.xml`; `ic_<name>_filled.xml` is the same drawing filled in Primary with its details in white, as the kit draws a selected tab.',
+    '- **coolicons** 5.5.0, the icons the kit draws from coolicons (more, menu) and a few it has none of (back arrow, close, check, no connection), from `icons/svg/line/round/` of [krystonschwarze/coolicons](https://github.com/krystonschwarze/coolicons) at f60bc6d, converted to Android vector drawables: by Kryston Schwarze; [MIT License](https://github.com/krystonschwarze/coolicons/blob/main/LICENSE) (earlier versions were CC BY 4.0).',
     '',
   );
   return lines.join('\n');

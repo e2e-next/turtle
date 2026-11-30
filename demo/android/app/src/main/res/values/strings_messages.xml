@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="messages_title">Messages</string>
+    <string name="messages_placeholder">Your chats with makers and buyers will be here.</string>
 </resources>

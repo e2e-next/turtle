@@ -1,19 +1,30 @@
 package io.github.e2e_next.pond.ui.messages
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
 import io.github.e2e_next.pond.R
-import io.github.e2e_next.pond.ui.components.PondLargeTopBar
+import io.github.e2e_next.pond.ui.components.EmptyState
+import io.github.e2e_next.pond.ui.components.PondTopBar
 import io.github.e2e_next.pond.ui.components.screenRoot
+import io.github.e2e_next.pond.ui.theme.PondTheme
 
-/** The Messages tab. For now only its title; the page itself comes later. */
+/** The Messages tab. For now its top bar and a note that the page is on its way. */
 @Composable
 fun MessagesScreen(nav: NavController) {
-    Column(Modifier.fillMaxSize().screenRoot()) {
-        PondLargeTopBar(title = stringResource(R.string.messages_title), titleTestTag = "messages_title")
+    Column(Modifier.fillMaxSize().background(PondTheme.colors.background).screenRoot()) {
+        PondTopBar(title = stringResource(R.string.messages_title), titleTestTag = "messages_title")
+        EmptyState(
+            icon = painterResource(R.drawable.ic_chat),
+            title = stringResource(R.string.common_coming_soon),
+            message = stringResource(R.string.messages_placeholder),
+            testTag = "messages_placeholder",
+            modifier = Modifier.weight(1f),
+        )
     }
 }

@@ -4,4 +4,5 @@ Pond is meant to be tested by turtle, so a few of its screens keep what real App
 
 | Page | What | Shows |
 |---|---|---|
-| Onboarding | A drag turns the page only past 60% of the width; a fast short fling does not (`TURN_THRESHOLD` in `OnboardingScreen.kt`) | swipe distance and duration |
+
+None at the moment. Onboarding's pager, whose page turned only past 60% of the width (swipe distance and duration), went when onboarding became the kit's single page; that trait wants a new home on a page that swipes sideways.
