@@ -25,11 +25,10 @@ import {
   tunnelFor,
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
+import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
-// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
-// with that one otherwise, the user's own (ca-management)
-process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
+ownTunnelCa()
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 // A request no rule answers is a 404 then, where passthrough would go out to the real server

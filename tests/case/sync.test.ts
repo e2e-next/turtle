@@ -14,6 +14,7 @@ import { parseCase } from '../../src/case/load.ts'
 import { type CaseSync, type Problem, syncStates } from '../../src/case/sync.ts'
 import { main } from '../../src/cli.ts'
 import type { NetConfig } from '../../src/config.ts'
+import { caDirectory } from '../support/tunnel-ca.ts'
 
 const ID = 'DEMO-001'
 const MD_FILE = `cases/${ID}.md`
@@ -473,7 +474,7 @@ test("a net key outside the scenario is looked up in the recordings of the confi
   // that one otherwise, the user's own (ca-management)
   const tunnel = await startTunnel({
     proxyHost: '127.0.0.1',
-    caDir: mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-')),
+    caDir: caDirectory(),
   })
   t.after(() => tunnel.stop())
   const RECORDED = 'GET:api.example.test/users/me'

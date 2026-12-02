@@ -49,17 +49,28 @@ session of the same directory with another device on the same tunnel while it wa
 another directory that drives another device through the same tunnel at the same time, it cannot
 see: where several devices are used at once, give each a tunnel of its own with `net.devices`.
 
-**A refused certificate.** tunnel logs a handshake whose client refused its certificate. Where the
-last such refusal in the device's tunnel came after the last HTTPS it decrypted, and no other device
-checked goes through that tunnel, the `ca` line is degraded whatever turtle saw before: it names the
-host and the time, and the causes: the device does not trust tunnel's CA (removed, or the device
-wiped), or the App's test build trusts no user CA or pins its server's certificate
-([app-test-build.md](app-test-build.md), section 1). Where adb reads the CA among the device's
-certificates, only the App's causes are left, and `device prepare` pushes nothing; where turtle saw
-the device decrypt before, it puts the CA in Downloads again, `reason: refused`. HTTPS decrypted
-after the refusal ends it.
+**A refused certificate.** tunnel logs a handshake on a host it decrypts that failed, with the
+client's address; turtle takes one the client ended with an alert as a refusal of tunnel's
+certificate. Where turtle holds that a device trusts the CA, a refusal on its tunnel says it may
+not:
 
-**"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
+- **turtle saw the device decrypt**: a refusal after the last time it saw that, through any tunnel,
+  with no HTTPS of the device decrypted since, makes the `ca` line degraded. It names the host, the
+  time and the causes: the device does not trust tunnel's CA any more (removed, or the device
+  wiped), or the App's test build trusts no user CA or pins its server's certificate
+  ([app-test-build.md](app-test-build.md), section 1). `device prepare` puts the CA in Downloads
+  again, `reason: refused`.
+- **adb reads the CA among the device's certificates**: the line stays ok and says what the refusal
+  may be: one from before the CA went on, as `device prepare` sets the proxy first, or the App's.
+  Nothing is pushed.
+- **turtle cannot tell**: a refusal adds nothing to that.
+
+A refusal is the device's where its requests come from that address, this machine's own for an
+emulator or for a phone whose proxy is `127.0.0.1` through `adb reverse`, a phone's on the network
+otherwise, and where no other Android device online goes through the same tunnel. The next HTTPS
+tunnel decrypts of the device ends it.
+
+"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
 installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
 eye meanwhile, compare the fingerprint `doctor` and `device prepare` print (SHA-256, whole) with
 the one the device shows, then the certificate: on a Pixel, Settings > Security & privacy > More
@@ -83,9 +94,10 @@ There is one CA a machine. It lives in the user's config directory, `~/.config/t
 with it. tunnel makes it the first time it is needed and leaves it there; deleting a project's
 `.tunnel/` does not take it away.
 
-- **A project that had a CA of its own**, from an older tunnel, in `.tunnel/`: the first tunnel
-  started on a machine with no CA yet takes that one over as the machine's, so the devices that
-  trust it install nothing. Once the machine has a CA, a project's own is no longer signed with;
+- **A project that had a CA of its own**, from an older tunnel, in `.tunnel/`: on a machine with no
+  CA yet, the first tunnel started in such a project takes its CA over as the machine's, so the
+  devices that trust it install nothing. Whichever project starts first, its CA is the machine's:
+  start the one whose CA the devices trust first. Once the machine has a CA, a project's own is no longer signed with;
   where it differs, tunnel says so at each start with both fingerprints. Delete the project's two
   files to stop that, or keep signing with them: `npx tunnel serve --ca-dir .tunnel`.
 - **Another place**: `--ca-dir <dir>` on `tunnel serve`, or `TUNNEL_CA_DIR`, keeps the CA there; a
@@ -133,7 +145,8 @@ they share with it: the App under test, the browser, and every other App that tr
 - Do not send it with the repository, in an archive of it, or to another person, unless sharing the
   CA is what the team decided.
 - Use the devices that trust it for testing.
-- If it got out: `npx tunnel ca reset` makes a new CA for the machine. Every other machine that
+- If it got out: `npx tunnel ca reset` makes a new CA for the machine; a tunnel already running
+  signs with the old one until it is started again. Every other machine that
   holds a copy of the old key needs the new one, or a reset of its own, and every device removes
   the old CA and installs the new.
 

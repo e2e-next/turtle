@@ -32,11 +32,10 @@ import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
+import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
-// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
-// with that one otherwise, the user's own (ca-management)
-process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
+ownTunnelCa()
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 const { adminUrl } = tunnel
@@ -632,7 +631,7 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
   }
 })
 
-test("a handshake refused since the last HTTPS its tunnel decrypted makes the CA degraded: who refused it, when, and why it may be; the App's two causes alone where adb reads tunnel's CA among its certificates; a refusal on a tunnel another device goes through is no device's (ca-management, tunnel's tls-refusals-in-admin-api)", async (t) => {
+test("where turtle saw the device decrypt, a refusal of tunnel's certificate since makes the CA degraded: for which host, when, and why it may be; one from before what turtle saw is over; where adb reads tunnel's CA among its certificates the line stays ok and says what the refusal may be; with nothing seen it says nothing of it; a refusal on a tunnel another device online goes through, is not the device's (ca-management, tunnel's tls-refusals-in-admin-api, review I1-I3)", async (t) => {
   // A tunnel of the test's own, whose log no other test reads
   const own = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => own.stop())
@@ -643,18 +642,27 @@ test("a handshake refused since the last HTTPS its tunnel decrypted makes the CA
   t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
   await own.check('GET', 'https://api.example.test/feed')
   await refuseCertificate(own.proxyPort, 'api.example.test')
+  const TIME = '\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d'
 
   const refused = await examine(deps(project(net)))
   assert.equal(row(refused, 'ca').status, 'degraded')
   assert.match(
     row(refused, 'ca').detail,
     new RegExp(
-      `^${SERIAL}: api\\.example\\.test refused tunnel's certificate at \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d, and tunnel decrypted no HTTPS after it: the device does not trust tunnel's CA, or the App's test build trusts no user CA, or pins its server's certificate \\(docs/app-test-build\\.md, section 1\\)$`,
+      `^${SERIAL}: tunnel decrypted its HTTPS through this CA, last at ${TIME}; since, the device refused tunnel's certificate for api\\.example\\.test at ${TIME}, and tunnel decrypted none of its HTTPS since: the device does not trust tunnel's CA any more, or the App's test build trusts no user CA, or pins its server's certificate \\(docs/app-test-build\\.md, section 1\\)$`,
     ),
   )
-  assert.match(row(refused, 'ca').fix ?? '', /npx turtle device prepare/)
+  assert.match(
+    row(refused, 'ca').fix ?? '',
+    /npx turtle device prepare .* the next HTTPS tunnel decrypts of it ends this/,
+  )
 
-  // adb reads tunnel's CA among the device's certificates: the App's causes alone
+  // Seen decrypting after the refusal, through any tunnel: the refusal is over (review I1)
+  saw({ Pixel_8_API_35: FINGERPRINT }, new Date(Date.now() + 60_000).toISOString())
+  assert.equal(row(await examine(deps(project(net))), 'ca').status, 'ok')
+  saw({ Pixel_8_API_35: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
+
+  // adb reads tunnel's CA among the device's certificates: still ok, and what it may be (review I2)
   const installed = await examine(
     deps(project(net), {
       adb: adbOf({
@@ -663,14 +671,21 @@ test("a handshake refused since the last HTTPS its tunnel decrypted makes the CA
       }),
     }),
   )
-  assert.equal(row(installed, 'ca').status, 'degraded')
+  assert.equal(row(installed, 'ca').status, 'ok')
   assert.match(
     row(installed, 'ca').detail,
-    /: tunnel's CA is installed, but api\.example\.test refused .*: the App's test build trusts no user CA/,
+    /: tunnel's CA is installed; yet the device refused tunnel's certificate for api\.example\.test .*: where that was before the CA went on, the next HTTPS tunnel decrypts of it ends this; else the App's test build trusts no user CA/,
   )
-  assert.doesNotMatch(row(installed, 'ca').detail, /the device does not trust/)
 
-  // Two devices on that one tunnel: the refusal may be either's
+  // Nothing seen: turtle cannot tell, as without a refusal
+  saw({ Pixel_7_API_34: FINGERPRINT })
+  const unseen = await examine(deps(project(net)))
+  assert.equal(row(unseen, 'ca').status, 'degraded')
+  assert.match(row(unseen, 'ca').detail, /turtle cannot tell whether it trusts tunnel's CA/)
+  assert.doesNotMatch(row(unseen, 'ca').detail, /refused/)
+  saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
+
+  // Two devices online on that one tunnel: the refusal may be either's
   const shared = await examine(
     deps(project(net), { driver: driverOf([PIXEL, PIXEL_2]), adb: adbOfTwo() }),
   )

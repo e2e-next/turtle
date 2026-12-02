@@ -1,12 +1,29 @@
 // A client that refuses tunnel's certificate, as a device that does not trust tunnel's CA does, or
 // an App that trusts no user CA: its ClientHello through the proxy's CONNECT, then a fatal
 // unknown_ca alert once tunnel's certificate comes, which tunnel logs as a tls_failed row
-import { connect } from 'node:net'
+import { connect, type Socket } from 'node:net'
 import { Duplex } from 'node:stream'
 import tls from 'node:tls'
 
-/** Resolves once tunnel has closed the connection, its tls_failed row logged */
+/** Resolves once tunnel has closed the connection, its tls_failed row logged; rejects on a socket
+ *  error, or after five seconds (review M6) */
 export async function refuseCertificate(proxyPort: number, host: string): Promise<void> {
+  const socket = connect(proxyPort, '127.0.0.1')
+  const failed = new Promise<never>((_, reject) => {
+    socket.once('error', reject)
+    setTimeout(
+      () => reject(new Error('tunnel did not close the refused connection')),
+      5_000,
+    ).unref()
+  })
+  try {
+    await Promise.race([refuse(socket, host), failed])
+  } finally {
+    socket.destroy()
+  }
+}
+
+async function refuse(socket: Socket, host: string): Promise<void> {
   const hello = await new Promise<Buffer>((resolve) => {
     const capture = new Duplex({
       read() {},
@@ -17,7 +34,6 @@ export async function refuseCertificate(proxyPort: number, host: string): Promis
     })
     tls.connect({ socket: capture, servername: host, maxVersion: 'TLSv1.2' }).on('error', () => {})
   })
-  const socket = connect(proxyPort, '127.0.0.1')
   const next = () => new Promise<Buffer>((resolve) => socket.once('data', resolve))
   socket.write(`CONNECT ${host}:443 HTTP/1.1\r\nhost: ${host}:443\r\n\r\n`)
   const reply = String(await next())

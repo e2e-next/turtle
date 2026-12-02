@@ -226,14 +226,19 @@ export async function decryptedSince(adminUrl: string, since: number): Promise<b
   return requests.some(({ kind, scheme }) => kind === 'http' && scheme === 'https')
 }
 
-/** The last handshake a client refused on the tunnel at adminUrl, where tunnel decrypted no HTTPS
- *  after it (tunnel's tls_failed rows, ca-management); none where its log cannot be read */
-export async function lastRefusal(adminUrl: string): Promise<Row | undefined> {
+/** The last handshake a client refused on the tunnel at adminUrl, of the rows `of` keeps, where
+ *  tunnel decrypted no HTTPS of them after it (tunnel's tls_failed rows, ca-management): a failure
+ *  that no alert of the client's ended, plain HTTP to a decrypted port say, is not one. None where
+ *  its log cannot be read */
+export async function lastRefusal(
+  adminUrl: string,
+  of: (row: Row) => boolean,
+): Promise<Row | undefined> {
   try {
     const { requests } = await call<{ requests: Row[] }>(adminUrl, 'GET', '/requests?each=1')
-    for (const row of requests.toReversed()) {
+    for (const row of requests.filter(of).toReversed()) {
       if (row.kind === 'http' && row.scheme === 'https') return undefined
-      if (row.kind === 'tls_failed') return row
+      if (row.kind === 'tls_failed' && (!row.error || /alert/i.test(row.error))) return row
     }
   } catch {
     // No log to read is no refusal to tell of
@@ -531,6 +536,8 @@ export interface Row {
   scheme?: string
   /** What OpenSSL said of a tls_failed row */
   error?: string | null
+  /** The address the request came from */
+  client?: string
 }
 
 /** The net of a case, or of a session opened on one */

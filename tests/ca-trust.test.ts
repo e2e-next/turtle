@@ -8,14 +8,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
-import { recordCase, recordSeen, recordSession, seenOf, trustFile } from '../src/ca-trust.ts'
+import {
+  recordCase,
+  recordSeen,
+  recordSession,
+  refusalOf,
+  seenOf,
+  trustFile,
+} from '../src/ca-trust.ts'
 import { createSession, saveSession } from '../src/session/state.ts'
 import { lastSeq, tunnelHealth } from '../src/net.ts'
+import { refuseCertificate } from './support/refuse-certificate.ts'
+import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
-// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
-// with that one otherwise, the user's own (ca-management)
-process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
+ownTunnelCa()
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 await tunnel.decrypt('api.example.test')
@@ -212,4 +219,30 @@ test('as a session closes, the device is kept unless another session of the dire
   const { opened: _, ...older } = closing.network!
   await recordSession(cwd, { ...closing, network: { ...older, since } })
   assert.equal(seenOf(PIXEL)[0]?.fingerprint, FINGERPRINT)
+})
+
+test("the device's refusal is one from the clients its requests come from: an emulator's, and a device's through adb reverse, from this machine's loopback; a phone's on the network, from its address; and after what turtle last saw it decrypt (review I1, I3)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+
+  const emulator = await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890')
+  assert.deepEqual([emulator?.kind, emulator?.host], ['tls_failed', 'api.example.test'])
+  assert.ok(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '127.0.0.1:8890'))
+  assert.equal(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '192.168.1.20:8890'), undefined)
+  assert.equal(
+    await refusalOf(
+      own.adminUrl,
+      'emulator-5554',
+      '10.0.2.2:8890',
+      new Date(Date.now() + 60_000).toISOString(),
+    ),
+    undefined,
+  )
+  assert.ok(
+    await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890', '2026-11-30T08:15:00.000Z'),
+  )
+  // An unreachable tunnel says no refusal
+  assert.equal(await refusalOf('http://127.0.0.1:9', 'emulator-5554', '10.0.2.2:8890'), undefined)
 })

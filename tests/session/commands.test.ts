@@ -33,6 +33,7 @@ import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
 import { avdName, devices, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
+import { ownTunnelCa } from '../support/tunnel-ca.ts'
 
 const PKG = 'com.example.app'
 
@@ -303,9 +304,7 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
 
 // A tunnel for the sessions that apply a scenario, in this process
 setLogSink(() => {})
-// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
-// with that one otherwise, the user's own (ca-management)
-process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
+ownTunnelCa()
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 // What a session keeps of a device and tunnel's CA as it closes: not in the user's own directory

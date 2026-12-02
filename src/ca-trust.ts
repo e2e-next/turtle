@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { NetConfig } from './config.ts'
 import type { Adb } from './engine/android.ts'
-import { decryptedSince, type Row, tunnelFor, tunnelHealth } from './net.ts'
+import { decryptedSince, lastRefusal, type Row, tunnelFor, tunnelHealth } from './net.ts'
 import { listSessions, type Session } from './session/state.ts'
 
 /** A device seen decrypting through a CA */
@@ -172,21 +172,69 @@ export async function trustOf(
   return { by: 'nothing', ...(seen[0] && { was: seen[0] }) }
 }
 
-/** A fingerprint as a line has room for it: its first four bytes */
-const BUILD =
+/** Why a device that has tunnel's CA may refuse its certificate all the same */
+export const BUILD =
   "the App's test build trusts no user CA, or pins its server's certificate " +
   '(docs/app-test-build.md, section 1)'
 
-/** A refusal tunnel logged: by whom and when, and why it may be, the App's two causes alone where
- *  the device is known to have the CA */
-export function refused({ host, time }: Row, installed: boolean): string {
-  const at = time === undefined ? '' : ` at ${time.slice(0, 19).replace('T', ' ')}`
+/** What a refusal on a device whose certificates adb reads tunnel's CA among may be: one from before
+ *  the CA went on, which prepare's proxy comes ahead of (review I2), or the App's */
+export const ON_ALREADY =
+  'where that was before the CA went on, the next HTTPS tunnel decrypts of it ends this; ' +
+  `else ${BUILD}`
+
+/** A time as a person here reads it, to the second: tunnel logs its own so, without a zone */
+export function local(at: string | number): string {
+  const time = new Date(at)
+  const pad = (n: number) => String(n).padStart(2, '0')
   return (
-    `${host} refused tunnel's certificate${at}, and tunnel decrypted no HTTPS after it: ` +
-    (installed ? BUILD : `the device does not trust tunnel's CA, or ${BUILD}`)
+    `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ` +
+    `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`
   )
 }
 
+/** A refusal tunnel logged, as the device's (review M1: the device refuses, for a host) */
+export function refused({ host, time }: Row): string {
+  return (
+    `the device refused tunnel's certificate for ${host}` +
+    (time === undefined ? '' : ` at ${local(time)}`) +
+    ', and tunnel decrypted none of its HTTPS since'
+  )
+}
+
+/** No other device online goes through the device's tunnel, so that what its log says is the
+ *  device's: doctor and prepare alike, by the Android devices mobilecli lists (review I3) */
+export function aloneOn(
+  net: Exclude<NetConfig, false>,
+  adminUrl: string,
+  device: string,
+  online: string[],
+): boolean {
+  return online.every((other) => other === device || tunnelFor(net, other) !== adminUrl)
+}
+
+const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/
+
+/** The device's refusal of tunnel's certificate, the last on its tunnel with no HTTPS decrypted
+ *  since, after `after` where turtle saw the device decrypt then, through any tunnel (review I1).
+ *  Of the clients where the device's requests come from: this machine's loopback for an emulator,
+ *  or a device whose proxy is 127.0.0.1 through adb reverse; the network for a phone's (review I3) */
+export async function refusalOf(
+  adminUrl: string,
+  serial: string,
+  proxy: string,
+  after?: string,
+): Promise<Row | undefined> {
+  const loopback = serial.startsWith('emulator-') || /^(127\.0\.0\.1|localhost):/.test(proxy)
+  const refusal = await lastRefusal(
+    adminUrl,
+    ({ client }) => client === undefined || LOOPBACK.test(client) === loopback,
+  )
+  if (refusal === undefined || after === undefined || refusal.time === undefined) return refusal
+  return Date.parse(refusal.time) > Date.parse(after) ? refusal : undefined
+}
+
+/** A fingerprint as a line has room for it: its first four bytes */
 export const short = (fingerprint: string) => `${fingerprint.slice(0, 11)}…`
 
 /** How a person checks by eye, on a device whose system is in English: the whole fingerprint, and
