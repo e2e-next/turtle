@@ -40,6 +40,28 @@ When you change a page of Pond, capture again, in the same commit, every fixture
 
 `tests/fixtures.test.ts`, part of `npm test`, reads Pond's source (its strings, layout ids, Compose testTags and the server's seed) and fails on any text, label, placeholder, value or id of a fixture that Pond does not have. `tests/fixtures/system.json` holds the rest: Android's own ids and texts, and texts made at run time (a clock, a count, a date), each with the reason it is there. Add to it only what Android or the run makes, never a text of an App.
 
+## Versions
+
+turtle is not on npm yet. A version is a tarball, and a project pins the one it installs.
+
+To make one:
+
+1. Change the version everywhere it is written: `npm version <version> --no-git-tag-version` (`package.json` and `package-lock.json`), `src/version.ts`, and the `version:` of both Skills, `assets/SKILL.md` and `assets/templates/SKILL.md`. `tests/version.test.ts` checks that they agree. `turtle init` upgrades a project's Skill only to a newer version, so a change to either Skill reaches existing projects with the next version.
+2. Commit, and tag the commit `v<version>`.
+3. `npm pack --pack-destination <where the tarballs are kept>`, which builds first, makes `turtle-use-<version>.tgz`.
+
+Pack a version once. A tarball of the same version with other content does not reach a project: npm installs what its cache holds for the hash in `package-lock.json`, or, with an empty cache, fails with `EINTEGRITY`.
+
+A project, in the directory that holds its `turtle.config.ts`, with a `package.json` of its own (without one, npm installs into the nearest one above):
+
+```sh
+npm i -D --save-exact <path to turtle-use-<version>.tgz>
+```
+
+`package.json` keeps the tarball's path and `package-lock.json` its hash. `node_modules/turtle-use` is a copy, so building turtle again elsewhere does not change what the project runs. To upgrade, install the newer tarball the same way, then run `npx turtle init --claude` (or `--codex`), which upgrades the project's Skill, and `npx turtle doctor`.
+
+Pond's `demo/e2e` stays on `file:../..`, a link to this repository: it is there to run the turtle of this checkout, as `npm run build` last left it.
+
 ## Commits
 
 The repository's commit hooks run on every commit and are never bypassed: no `--no-verify`, no other hooks path. When a hook refuses a commit because of a word, change the word.
