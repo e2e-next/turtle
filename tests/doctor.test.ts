@@ -794,7 +794,7 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.match(row(unread, 'proxy').detail, /could not read the one of the network it is on$/)
 })
 
-test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says whether any is", async () => {
+test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says one is, and with none turtle cannot tell", async () => {
   const listed = (answers: Record<string, string | Buffer | Error>) =>
     examine(
       deps(project(), {
@@ -820,8 +820,17 @@ test("the CA: where adb reads the device's user certificates, tunnel's is among 
   const none = await examine(
     deps(project(), { adb: adbOf({ [`-s ${SERIAL} shell dumpsys notification`]: '' }) }),
   )
+  // Some devices never show the notification, a CA installed or not: turtle cannot tell, and says
+  // so, not that none is installed (qa-pilot-issues)
   assert.equal(row(none, 'ca').status, 'degraded')
-  assert.match(row(none, 'ca').detail, /no user CA/)
+  assert.equal(
+    row(none, 'ca').detail,
+    `${SERIAL}: turtle cannot tell whether a user CA is installed: adb may not list the user ` +
+      'certificates, and the system shows no "Certificate authority installed" notification, ' +
+      'which some devices do not show at all',
+  )
+  assert.match(row(none, 'ca').fix ?? '', /decrypted/)
+  assert.match(row(none, 'ca').fix ?? '', /tunnel ca install --android/)
 })
 
 test('turtle doctor on the command line: the table, the verdict, and the code of the first check blocked', async () => {

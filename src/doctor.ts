@@ -310,7 +310,8 @@ const INSTALL_CA =
   'certificate > CA certificate'
 
 /** Whether tunnel's CA is among the device's user certificates, by its fingerprint. Where adb may
- *  not read them, as on a Play image, the system's notification says whether there is any */
+ *  not read them, as on a Play image, the system's notification says there is one; without it,
+ *  turtle cannot tell */
 async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise<Found> {
   let names: string[] | undefined
   try {
@@ -321,10 +322,15 @@ async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise
   if (names === undefined) {
     const notifications = String(await adb(['-s', serial, 'shell', 'dumpsys', 'notification']))
     if (!CA_NOTICE.test(notifications)) {
+      // Some devices never show it, with a user CA installed and HTTPS decrypted through tunnel:
+      // its absence says nothing (qa-pilot-issues)
       return degraded(
-        `${serial}: no user CA is installed, as the system shows no "Certificate authority ` +
-          'installed" notification: HTTPS through tunnel fails',
-        INSTALL_CA,
+        `${serial}: turtle cannot tell whether a user CA is installed: adb may not list the user ` +
+          'certificates, and the system shows no "Certificate authority installed" notification, ' +
+          'which some devices do not show at all',
+        "under replay, an HTTPS request of the App's that tunnel's log shows decrypted, with its " +
+          "path and answer, means tunnel's CA is installed; one that shows as a connect row alone " +
+          `means it is not: ${INSTALL_CA}`,
       )
     }
     return ok(
