@@ -2688,9 +2688,13 @@ test("turtle run -s runs on the session's device and its project, where it names
     await runIn(cwd, on, launch, 'run', '--case', 'APP-NAV-001', '-s', data.sessionId),
     0,
   )
+  // --workers 1 is one device, as none is
+  const one = ['run', '--case', 'APP-NAV-001', '--workers', '1', '-s', data.sessionId]
+  assert.equal(await runIn(cwd, on, launch, ...one), 0)
 
   const [[args, env]] = launched as [[readonly string[], Readonly<Record<string, string>>]]
   assert.equal(env.TURTLE_DEVICE, 'Pixel_8_API_35')
+  assert.equal(launched[1]![1].TURTLE_DEVICE, 'Pixel_8_API_35')
   assert.deepEqual(args.slice(args.indexOf('--project'), args.indexOf('--project') + 2), [
     '--project',
     'android-emu',

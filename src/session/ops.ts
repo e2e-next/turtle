@@ -2891,6 +2891,7 @@ export function recordRun(
  *  listed, would look at two (device-selection) */
 function onSessionDevice(options: RunOptions, { project, device }: Session): RunOptions {
   const other = options.project !== undefined && options.project !== project
-  if (options.device !== undefined || options.workers !== undefined || other) return options
+  const workers = options.workers !== undefined && options.workers !== '1'
+  if (options.device !== undefined || workers || other) return options
   return { ...options, project, device: device.id }
 }

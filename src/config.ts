@@ -427,8 +427,12 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
         platform,
         deviceType: device.type,
         deviceName: device.name,
-        // turtle run --device's, which the run checked is one of the project's (device-selection)
-        deviceId: process.env.TURTLE_DEVICE ?? device.id,
+        // turtle run --device's, which the run checked is one of the project's, an Android one's
+        // (device-selection): under turtle run alone, which hands the port as well, so that one
+        // left in a person's shell picks no device for doctor or a session
+        deviceId:
+          (port !== undefined && platform === 'android' ? process.env.TURTLE_DEVICE : undefined) ??
+          device.id,
         bundleId,
         // turtle launches the App itself, with launchActivity
         autoAppLaunch: false,

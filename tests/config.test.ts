@@ -119,18 +119,36 @@ test("under turtle run, which gives the port of the run's mobilecli server in TU
   assert.equal('driver' in defineConfig({ projects: [PROJECT] }), false)
 })
 
-test("under turtle run --device, which gives the device's id in TURTLE_DEVICE, each project's deviceId is that id, which Mobilewright's pool takes with the name; without, the project's own (device-selection)", (t) => {
-  const was = process.env.TURTLE_DEVICE
+test("under turtle run --device, which gives the device's id in TURTLE_DEVICE with the run's port, each Android project's deviceId is that id, which Mobilewright's pool takes with the name; without the port, as in a person's shell, or for an iOS project, which the run does not check, the project's own (device-selection)", (t) => {
+  const was = [process.env.TURTLE_DEVICE, process.env.TURTLE_MOBILECLI_PORT]
   t.after(() => {
-    if (was === undefined) delete process.env.TURTLE_DEVICE
-    else process.env.TURTLE_DEVICE = was
+    for (const [name, value] of [
+      ['TURTLE_DEVICE', was[0]],
+      ['TURTLE_MOBILECLI_PORT', was[1]],
+    ] as const) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
   })
-  const use = () =>
-    (defineConfig({ projects: [PROJECT] }).projects as { use: Record<string, unknown> }[])[0]!.use
+  const IOS: ProjectConfig = {
+    name: 'ios-sim',
+    platform: 'ios',
+    device: { type: 'simulator', name: /iPhone/ },
+    bundleId: 'com.example.app',
+  }
+  const uses = () =>
+    (defineConfig({ projects: [PROJECT, IOS] }).projects as { use: Record<string, unknown> }[]).map(
+      ({ use }) => use,
+    )
   process.env.TURTLE_DEVICE = 'Pixel_8_API_35_2'
-  assert.deepEqual([use().deviceId, use().deviceName], ['Pixel_8_API_35_2', PROJECT.device.name])
-  delete process.env.TURTLE_DEVICE
-  assert.equal(use().deviceId, undefined)
+  process.env.TURTLE_MOBILECLI_PORT = '50777'
+  const [android, ios] = uses()
+  assert.deepEqual(
+    [android!.deviceId, android!.deviceName, ios!.deviceId],
+    ['Pixel_8_API_35_2', PROJECT.device.name, undefined],
+  )
+  delete process.env.TURTLE_MOBILECLI_PORT
+  assert.equal(uses()[0]!.deviceId, undefined)
 })
 
 test("turtle's reporter in place of Playwright's list: the module beside config.ts, as source or as built", () => {

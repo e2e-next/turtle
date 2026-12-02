@@ -150,6 +150,10 @@ test('Commands names the commands of this version, and run takes --project', () 
     assert.match(commands, usage)
   }
   assert.match(GUIDE, /`run -s <session>` runs on the session's\s+device and project/)
+  assert.match(
+    GUIDE,
+    /A `settings:` `timeZone` the device did not take names the zone the device has/,
+  )
 })
 
 test('each row of the Errors table names codes of errors.ts with their exit code, the codes of this version among them', () => {
