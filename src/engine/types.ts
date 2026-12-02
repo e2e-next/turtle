@@ -51,7 +51,8 @@ export interface TapOptions extends ActionOptions {
   position?: Position
   /** How many taps at the one place, the element found once: 1 by default (iter-3) */
   times?: number
-  /** With times, the ms waited between two taps, on top of each tap's own time: 0 by default */
+  /** With times, the ms from one tap to the next, each sent without waiting for the one before:
+   *  100 by default, a double tap's */
   interval?: number
 }
 

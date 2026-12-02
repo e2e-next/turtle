@@ -264,10 +264,14 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
           x: pixelAt(bounds.x, bounds.width, x),
           y: pixelAt(bounds.y, bounds.height, y),
         }
+        // Each sent `interval` after the one before, not once that one is done: a tap's round trip
+        // to the device, longer than a double tap's 300 ms on an emulator, would part them
+        const taps: Promise<void>[] = []
         for (let tap = 0; tap < repeat.times; tap += 1) {
-          if (tap > 0 && repeat.interval > 0) await sleep(repeat.interval)
-          await internals(raw).driver.tap(at.x, at.y)
+          if (tap > 0) await sleep(repeat.interval)
+          taps.push(internals(raw).driver.tap(at.x, at.y))
         }
+        await Promise.all(taps)
       }),
     )
   }
@@ -587,7 +591,7 @@ function timesOf(
   if (interval !== undefined && !(Number.isFinite(interval) && interval >= 0)) {
     throw new TurtleError('USAGE', `tap({ interval }) takes ms from 0, not ${literal(interval)}`)
   }
-  return { times: times ?? 1, interval: interval ?? 0 }
+  return { times: times ?? 1, interval: interval ?? TAP_INTERVAL }
 }
 
 /** An element's swipe's distance, above 0 to 1, and its duration, ms above 0, or USAGE (iter-3) */
@@ -632,6 +636,10 @@ function keepSwipesOnScreen(
     return swipe(direction, { ...opts, distance: room > 2 * margin ? room - margin : room / 2 })
   }
 }
+
+/** From one tap of tap({ times }) to the next, in ms: within a double tap's time, 300 ms, and past
+ *  the 40 ms below which Android takes a second tap for the same one */
+const TAP_INTERVAL = 100
 
 /** The actions that tap their element, on its center or at a place of it */
 const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']

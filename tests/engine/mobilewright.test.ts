@@ -581,6 +581,29 @@ test('tap({ times, interval }) taps the one place that many times, the element f
   assert.equal(driver.calls.length, 3)
 })
 
+test('tap({ times }) sends each tap 100 ms after the one before by default, not once that one is done: on a device whose tap takes 300 ms, two taps 100 ms apart are a double tap, where two 300 ms apart are two single ones', async () => {
+  const { device, driver } = await fakeDevice(screenOf(LIKE))
+  const { screen } = wrap({ device })
+  const sent: number[] = []
+  const done: number[] = []
+  const tap = driver.tap.bind(driver)
+  driver.tap = async (x, y) => {
+    sent.push(performance.now())
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    await tap(x, y)
+    done.push(performance.now())
+  }
+
+  const started = performance.now()
+  await screen.getByText('Button A').tap({ times: 2 })
+
+  const gap = sent[1]! - sent[0]!
+  assert.ok(gap >= 95 && gap < 200, `${gap} ms`)
+  // Every tap done before tap() resolves
+  assert.equal(done.length, 2)
+  assert.ok(performance.now() - started >= 395)
+})
+
 test("a tap at a place, a tap repeated and an element's swipe with a distance are each a step of Mobilewright's to a runner that reports them, as a plain tap is (iter-3, review 5)", async () => {
   const { device } = await fakeDevice(screenOf(LIKE))
   const titles: string[] = []
