@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path'
 import type { Screen as MwScreen } from '@mobilewright/core'
 import { agentAct } from './ai/act.ts'
 import { type AiStep, inStep } from './ai/step.ts'
-import { recordSeen } from './ca-trust.ts'
+import { recordCase } from './ca-trust.ts'
 import { type ParsedCase, readCase } from './case/load.ts'
 import type { SyncState } from './case/sync.ts'
 import { FLAKY_RETRIES, type TurtleMetadata } from './config.ts'
@@ -36,7 +36,7 @@ import {
 } from './settings.ts'
 import { type CaseNet, type Net, openNet } from './net.ts'
 import type { PathInfo } from './report/path.ts'
-import { type RunInfo, STOP_AT_FAILURE } from './run.ts'
+import { RUN_DEVICES, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -350,7 +350,7 @@ const playwright = mobilewright.extend<Fixtures>({
       )
       await use(net)
       // What the case showed of the device and tunnel's CA, for doctor and device prepare
-      if (net) await recordSeen(net.adminUrl, net.since, on)
+      if (net && config) await recordCase(config, net, on, process.env[RUN_DEVICES])
       // After a failure too: Playwright tears the fixtures down whatever the case did
       await outsideSteps(evidence, async () => net?.restore())
     },

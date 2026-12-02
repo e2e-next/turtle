@@ -8,8 +8,10 @@ import { X509Certificate } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { NetConfig } from './config.ts'
 import type { Adb } from './engine/android.ts'
-import { decryptedSince, tunnelHealth } from './net.ts'
+import { decryptedSince, tunnelFor, tunnelHealth } from './net.ts'
+import { listSessions, type Session } from './session/state.ts'
 
 /** A device seen decrypting through a CA */
 export interface Seen {
@@ -82,6 +84,44 @@ export async function recordSeen(adminUrl: string, since: number, device: string
   } catch {
     // Nothing kept: the device stays one turtle cannot tell of
   }
+}
+
+/** As a case ends, on the net it had: kept unless another device of the run goes through the same
+ *  tunnel, whose requests may be the ones tunnel decrypted (review I2). `devices`, the ids turtle
+ *  run hands the run as TURTLE_DEVICES; without them, Playwright run alone say, turtle cannot tell
+ *  which devices share the tunnel, and keeps nothing */
+export async function recordCase(
+  net: Exclude<NetConfig, false>,
+  { adminUrl, since }: { adminUrl: string; since: number },
+  device: string,
+  devices: string | undefined,
+): Promise<void> {
+  let run: unknown
+  try {
+    run = JSON.parse(devices ?? '')
+  } catch {
+    return
+  }
+  if (!Array.isArray(run)) return
+  const shared = run.some((other) => other !== device && tunnelFor(net, other) === adminUrl)
+  if (!shared) await recordSeen(adminUrl, since, device)
+}
+
+/** As a session closes, from where it opened: kept unless another session of the directory had
+ *  another device on the same tunnel while this one was open (review I2). A turtle of another
+ *  directory on the same tunnel, it cannot see */
+export async function recordSession(cwd: string, session: Session): Promise<void> {
+  const { network } = session
+  const since = network?.opened ?? network?.since
+  if (!network || since === undefined) return
+  const shared = listSessions(cwd).some(
+    (other) =>
+      other.id !== session.id &&
+      other.device.id !== session.device.id &&
+      other.network?.adminUrl === network.adminUrl &&
+      (other.closedAt === null || other.closedAt > session.startedAt),
+  )
+  if (!shared) await recordSeen(network.adminUrl, since, session.device.id)
 }
 
 /** Where Android keeps the user's CA certificates, which a user build keeps adb out of */
