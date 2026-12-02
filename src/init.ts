@@ -25,6 +25,8 @@ export interface InitOptions {
   codex?: boolean
   /** The guide in the user's skills, rather than a project here (iter-1) */
   user?: boolean
+  /** The whole project out of git: .gitignore is * (app-repo-layout) */
+  local?: boolean
 }
 
 /** Where each file goes in the project, and the template in assets/templates it copies */
@@ -47,8 +49,10 @@ const CODEX: Files = {
 
 const DIRECTORIES = ['tests/', 'scenarios/']
 
-/** A snapshot holds the App's login, and a run's evidence what the App showed: neither goes to git */
-const IGNORED = ['.turtle/', 'runs/']
+/** A snapshot holds the App's login, and a run's evidence what the App showed: neither goes to git,
+ *  nor what npm installs. With --local, nothing of the project does (app-repo-layout) */
+const IGNORED = ['.turtle/', 'runs/', 'node_modules/']
+const LOCAL = ['*']
 
 /** The line in AGENTS.md, which Codex reads by itself, that sends it to the guide */
 const POINTER =
@@ -84,9 +88,9 @@ function withAi(config: string, agent: 'claude' | 'codex'): string {
   return config.replace(COMMENTED_AI, `${ai}\n`)
 }
 
-/** turtle init [--claude] [--codex] [--user], in the directory `cwd`; --user in `home` */
+/** turtle init [--claude] [--codex] [--local] [--user], in the directory `cwd`; --user in `home` */
 export function init(
-  { claude, codex, user }: InitOptions,
+  { claude, codex, user, local }: InitOptions,
   { cwd, home = homedir() }: { cwd: string; home?: string },
 ): Output {
   const data = {
@@ -182,7 +186,8 @@ export function init(
     mkdirSync(join(cwd, directory))
     created(directory)
   }
-  append('.gitignore', IGNORED, `it has ${IGNORED.join(' and ')} already`)
+  const ignored = local ? LOCAL : IGNORED
+  append('.gitignore', ignored, `it has ${ignored.join(', ')} already`)
   if (codex) {
     append('AGENTS.md', [POINTER], 'it has the line already')
     lines.push(

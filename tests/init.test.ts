@@ -2,6 +2,7 @@
 // it writes from assets/templates, what it adds to .gitignore and AGENTS.md, and what it leaves as
 // it found it.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -62,7 +63,7 @@ test('in an empty directory: the config and the interrupt registry to fill in, a
   assert.equal(read(cwd, 'interrupts.ts'), template('interrupts.ts'))
   assert.equal(read(cwd, 'cases/EXAMPLE-001.md'), template('EXAMPLE-001.md'))
   assert.ok(existsSync(join(cwd, 'tests')) && existsSync(join(cwd, 'scenarios')))
-  assert.equal(read(cwd, '.gitignore'), '.turtle/\nruns/\n')
+  assert.equal(read(cwd, '.gitignore'), '.turtle/\nruns/\nnode_modules/\n')
   // No agent's files without --claude or --codex
   for (const path of ['.claude', '.agents', '.codex', 'AGENTS.md']) {
     assert.equal(existsSync(join(cwd, path)), false, path)
@@ -137,8 +138,70 @@ test('.gitignore and AGENTS.md get the lines they lack, at their end after a bla
   assert.equal(again.code, 0)
   assert.equal(read(cwd, '.gitignore'), 'node_modules/\n.turtle/\n\nruns/\n')
   assert.equal(read(cwd, 'AGENTS.md'), `# Agents\n\nBe brief.\n\n${POINTER}\n`)
-  assert.match(again.out, /^skipped \.gitignore: it has \.turtle\/ and runs\/ already$/m)
+  assert.match(
+    again.out,
+    /^skipped \.gitignore: it has \.turtle\/, runs\/, node_modules\/ already$/m,
+  )
   assert.match(again.out, /^skipped AGENTS\.md: it has the line already$/m)
+})
+
+test('--local: .gitignore is *, the whole project out of git; added at the end of one there already, its lines kept, and once', async () => {
+  const cwd = empty()
+
+  const { code, out } = await turtle(cwd, 'init', '--local')
+
+  assert.equal(code, 0)
+  assert.equal(read(cwd, '.gitignore'), '*\n')
+  assert.match(out, /^created \.gitignore$/m)
+
+  const kept = empty()
+  writeFileSync(join(kept, '.gitignore'), '.turtle/\nmine/\n')
+
+  const first = await turtle(kept, 'init', '--local')
+  const again = await turtle(kept, 'init', '--local')
+
+  assert.deepEqual([first.code, again.code], [0, 0])
+  assert.equal(read(kept, '.gitignore'), '.turtle/\nmine/\n\n*\n')
+  assert.match(first.out, /^added to \.gitignore: \*$/m)
+  assert.match(again.out, /^skipped \.gitignore: it has \* already$/m)
+})
+
+test("in a subdirectory of a git repository, git sees none of a project's snapshots, sessions, runs or node_modules; with --local, nothing of it at all; the repository's own .gitignore as it was", async () => {
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8' })
+  for (const local of [false, true]) {
+    const repo = empty()
+    git(repo, 'init', '-q')
+    writeFileSync(join(repo, '.gitignore'), 'build/\n')
+    const cwd = join(repo, 'turtle')
+    mkdirSync(cwd)
+
+    assert.equal((await turtle(cwd, 'init', ...(local ? ['--local'] : []))).code, 0)
+    for (const path of [
+      '.turtle/snapshots/x.tar',
+      '.turtle/sessions/s/session.json',
+      'runs/r/run.json',
+      'node_modules/turtle-use/package.json',
+    ]) {
+      mkdirSync(dirname(join(cwd, path)), { recursive: true })
+      writeFileSync(join(cwd, path), '{}\n')
+    }
+
+    const listed = git(repo, 'status', '--porcelain', '--untracked-files=all')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => line.slice(3))
+    assert.equal(read(repo, '.gitignore'), 'build/\n', String(local))
+    if (local) assert.deepEqual(listed, ['.gitignore'])
+    else {
+      assert.ok(listed.includes('turtle/turtle.config.ts'), listed.join(' '))
+      assert.ok(listed.includes('turtle/cases/EXAMPLE-001.md'), listed.join(' '))
+      assert.deepEqual(
+        listed.filter((path) => /\/(\.turtle|runs|node_modules)\//.test(path)),
+        [],
+      )
+    }
+  }
 })
 
 test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line that sends the agent to turtle's guide", async () => {

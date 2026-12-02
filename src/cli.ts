@@ -137,10 +137,15 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'init',
     summary:
-      '[--claude] [--codex]: start a project here: the config to fill in, an example case, and a ' +
-      "Skill for the agent named, an older one upgraded; or --user --claude|--codex: the guide in the user's " +
-      'skills, for every repository',
-    options: { claude: { type: 'boolean' }, codex: { type: 'boolean' }, user: { type: 'boolean' } },
+      '[--claude] [--codex] [--local]: start a project here: the config to fill in, an example case, ' +
+      'and a Skill for the agent named, an older one upgraded; --local keeps the whole project out of ' +
+      "git; or --user --claude|--codex: the guide in the user's skills, for every repository",
+    options: {
+      claude: { type: 'boolean' },
+      codex: { type: 'boolean' },
+      user: { type: 'boolean' },
+      local: { type: 'boolean' },
+    },
     run: (values, { deps }) => init(values as InitOptions, deps),
   },
   {
