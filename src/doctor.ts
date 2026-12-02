@@ -6,7 +6,7 @@
 // screen is on and unlocked, and whether the device's language is the one the cases are written in.
 import { execFile } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -27,7 +27,7 @@ import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './eng
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import { type Health, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
-import { serverState } from './session/mobilecli.ts'
+import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
 import { animationsOff, SETTINGS } from './settings.ts'
@@ -64,6 +64,8 @@ export interface DoctorDeps {
   mobilecliHome?: string
   /** The port of the mobilecli server a pid file of before names: mobilecli's default, 12000 */
   legacyPort?: number
+  /** The mobilecli servers on this machine, as its process table has them, unless a test fakes it */
+  servers?: () => Promise<Running[] | null>
   /** Where the user's skills are, the home directory unless a test gives another (iter-1) */
   home?: string
 }
@@ -168,6 +170,37 @@ async function server(cwd: string, legacyPort: number | undefined): Promise<Foun
     return ok(`${sessions} open, and no mobilecli server: the next call to the device starts one`)
   }
   return ok('no mobilecli server, and no session open: turtle session open starts one')
+}
+
+/** Every mobilecli server on this machine, and whose it is: a directory's sessions', this one's or
+ *  another's, as the .turtle of the directory it runs in records it; a run's, whose Playwright
+ *  started it and runs; or no one's, which nothing will stop, a run's that was killed say. Each
+ *  turtle has one of its own (concurrent-turtles) */
+async function servers(cwd: string, read: () => Promise<Running[] | null>): Promise<Found> {
+  const running = await read()
+  if (running === null) {
+    return ok(
+      "cannot read this machine's processes here, as in a sandbox: doctor run outside it lists the mobilecli servers",
+    )
+  }
+  if (running.length === 0) return ok('no mobilecli server runs on this machine')
+  const here = realpathSync(cwd)
+  const unowned: number[] = []
+  const said = running.map(({ pid, port, parent, cwd: dir }) => {
+    const server = `pid ${pid} on port ${port}`
+    if (dir === null) return `${server}, in a directory the system does not say`
+    const where = dir === here ? 'this directory' : dir
+    if (startedIn(join(dir, '.turtle')).includes(pid)) return `${server}: the sessions' of ${where}`
+    if (parent !== null) return `${server}: a run's, pid ${parent}'s, in ${where}`
+    unowned.push(pid)
+    return `${server}: no one's, in ${where}`
+  })
+  const detail = `${running.length} mobilecli server${running.length === 1 ? '' : 's'}: ${said.join('; ')}`
+  if (unowned.length === 0) return ok(detail)
+  return degraded(
+    detail,
+    `kill ${unowned.join(' ')}, from outside any sandbox: no session or run of turtle's will stop ${unowned.length === 1 ? 'it' : 'them'}`,
+  )
 }
 
 /** The tools known by their instrumentation's package */
@@ -512,6 +545,7 @@ export async function doctor(
     ),
   )
   checks.push(await check('server', () => server(cwd, deps.legacyPort)))
+  checks.push(await check('servers', () => servers(cwd, deps.servers ?? runningServers)))
   for (const serial of serials.keys()) {
     checks.push(
       await check('uiautomation', async () => {

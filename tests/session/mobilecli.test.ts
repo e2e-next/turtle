@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../../src/errors.ts'
-import { ensureServer, stopServer } from '../../src/session/mobilecli.ts'
+import { ensureServer, runningServers, stopServer } from '../../src/session/mobilecli.ts'
 
 const dirOf = () => mkdtempSync(join(tmpdir(), 'turtle-mobilecli-'))
 
@@ -271,6 +271,18 @@ test("the pid alone in mobilecli.pid, as turtle kept it before servers had ports
   assert.equal(await stopServer(dir, process.kill, port), 'stopped')
   assert.equal(await listening(port), false)
   assert.equal(existsSync(join(dir, 'mobilecli.pid')), false)
+})
+
+test("runningServers() finds each mobilecli server in this machine's process table: its pid, its port, the directory it runs in, and its parent while that runs", async (t) => {
+  const dir = turtleDir()
+  const port = await ensureServer(dir, FAKE)
+  stopAfter(t, dir)
+  const { pid } = recorded(dir)
+
+  const found = (await runningServers())?.find((server) => server.pid === pid)
+
+  // Its parent is this process, which started it, and runs on, as a CLI call would not
+  assert.deepEqual(found, { pid, port, parent: process.pid, cwd: realpathSync(dirname(dir)) })
 })
 
 test('a mobilecli that cannot start, or exits without listening, is DEVICE_NOT_READY, and leaves no record', async () => {

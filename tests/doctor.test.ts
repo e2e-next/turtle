@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs'
 import { type AddressInfo, createServer } from 'node:net'
@@ -26,6 +27,7 @@ import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { type RunInfo, run } from '../src/run.ts'
+import type { Running } from '../src/session/mobilecli.ts'
 import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
@@ -218,6 +220,8 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     mobilecli: () => MOBILECLI,
     mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
     legacyPort: CLOSED,
+    // No mobilecli server runs, as this machine's own processes have nothing to do with the test
+    servers: async () => [],
     home: homeWithGuide(),
     ...more,
   }
@@ -279,6 +283,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['screen', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
     ['uiautomation', 'ok'],
     ['tunnel', 'ok'],
     ['recordings', 'ok'],
@@ -314,6 +319,7 @@ test('a turtle.config.ts that does not load is blocked, CONFIG_INVALID: the chec
     ['adb', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
   ])
   assert.match(row(examined, 'config').detail, /no turtle\.config\.ts/)
   assert.equal(examined.text.trimEnd().split('\n').at(-1), 'blocked: config')
@@ -357,6 +363,7 @@ test('without its device online, doctor still runs: the device is blocked, and t
     ['device', 'blocked'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
     ['tunnel', 'ok'],
     ['recordings', 'ok'],
   ])
@@ -521,6 +528,56 @@ test("the directory's mobilecli server: none is ok, with a session open too, who
   }
 })
 
+test("servers lists every mobilecli server on this machine and whose it is: this directory's sessions', another directory's, a run's; one no one has, which nothing will stop, is degraded, and kill stops it; one whose directory the system does not say is listed alone", async () => {
+  const [here, there, ran] = [project(), project(), project()]
+  for (const [dir, pid, port] of [
+    [here, 101, 50_101],
+    [there, 202, 50_202],
+  ] as const) {
+    mkdirSync(join(dir, '.turtle'), { recursive: true })
+    writeFileSync(join(dir, '.turtle', 'mobilecli.json'), JSON.stringify({ pid, port }))
+  }
+  // As lsof gives a directory: real, not through a link, as /var is on macOS
+  const real = (dir: string) => realpathSync(dir)
+  const table: Running[] = [
+    { pid: 101, port: 50_101, parent: null, cwd: real(here) },
+    { pid: 202, port: 50_202, parent: null, cwd: real(there) },
+    { pid: 303, port: 50_303, parent: 3_000, cwd: real(ran) },
+    { pid: 404, port: 12_000, parent: null, cwd: real(ran) },
+    { pid: 505, port: 50_505, parent: null, cwd: null },
+  ]
+
+  const all = await examine(deps(here, { servers: async () => table }))
+
+  const { status, detail, fix } = row(all, 'servers')
+  assert.equal(status, 'degraded')
+  for (const said of [
+    "pid 101 on port 50101: the sessions' of this directory",
+    `pid 202 on port 50202: the sessions' of ${real(there)}`,
+    `pid 303 on port 50303: a run's, pid 3000's, in ${real(ran)}`,
+    `pid 404 on port 12000: no one's, in ${real(ran)}`,
+    'pid 505 on port 50505, in a directory the system does not say',
+  ]) {
+    assert.ok(detail.includes(said), `${said}\nin ${detail}`)
+  }
+  assert.match(fix ?? '', /^kill 404\b/)
+
+  const owned = await examine(
+    deps(here, { servers: async () => table.filter((s) => s.pid !== 404) }),
+  )
+  assert.equal(row(owned, 'servers').status, 'ok')
+  const none = await examine(deps(here))
+  assert.deepEqual(row(none, 'servers'), {
+    name: 'servers',
+    status: 'ok',
+    detail: 'no mobilecli server runs on this machine',
+  })
+  // A sandbox that keeps ps from the other processes
+  const sandboxed = await examine(deps(here, { servers: async () => null }))
+  assert.equal(row(sandboxed, 'servers').status, 'ok')
+  assert.match(row(sandboxed, 'servers').detail, /cannot read this machine's processes/)
+})
+
 test("another tool on UiAutomation is blocked, DEVICE_NOT_READY, which names it; mobilecli's own DeviceServer is not one", async () => {
   const agentDevice = await examine(
     deps(project(), {
@@ -592,6 +649,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
       'screen',
       'mobilecli',
       'server',
+      'servers',
       'uiautomation',
     ],
   )

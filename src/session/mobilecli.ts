@@ -4,12 +4,23 @@
 // its pid and port in .turtle/. The sessions of a project's directory share it, on a port of its
 // own: a server that another turtle uses, a run's or another directory's, stops as that one is
 // done with it, and would cut this one off (concurrent-turtles).
-import { spawn } from 'node:child_process'
-import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { type AddressInfo, connect, createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { TurtleError } from '../errors.ts'
+
+const execFileAsync = promisify(execFile)
 
 /** Where Mobilewright's driver looks for the server unless told another: ws://localhost:12000/ws.
  *  The one turtle started was there before each had a port of its own */
@@ -166,6 +177,78 @@ export async function serverState(dir: string, legacyPort = DEFAULT_PORT): Promi
   const on = await probe(port)
   const listening = on === 'listening'
   return { port, listening, started: alive(pid, process.kill) && on !== 'refused' ? pid : null }
+}
+
+/** A mobilecli server running on this machine, as its process table has it */
+export interface Running {
+  pid: number
+  port: number
+  /** The pid of the process that started it, while that runs: a run's Playwright, say. null once
+   *  gone, as a session's CLI call is */
+  parent: number | null
+  /** The directory it runs in, null where the system does not say: a session's server runs in its
+   *  project's directory, and a run's in the one the run was started in */
+  cwd: string | null
+}
+
+/** How a mobilecli server's command line names its port */
+const SERVER_COMMAND = /mobilecli\S*\s+server\s+start\b.*\s--listen[= ]\S*:(\d+)/
+
+/** The mobilecli servers running on this machine, from ps, and the directory of each, from lsof
+ *  on macOS and /proc on Linux. null where ps cannot read the processes, as in a sandbox */
+export async function runningServers(): Promise<Running[] | null> {
+  let table: string
+  try {
+    table = (await execFileAsync('ps', ['-axo', 'pid=,ppid=,command='])).stdout
+  } catch {
+    return null
+  }
+  const rows = table.split('\n').flatMap((line) => {
+    const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line) ?? []
+    return pid === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), command: command! }]
+  })
+  const pids = new Set(rows.map(({ pid }) => pid))
+  const servers = rows.flatMap(({ pid, ppid, command }) => {
+    const [, port] = SERVER_COMMAND.exec(command) ?? []
+    // Its parent gone, init or launchd, pid 1, has it
+    const parent = ppid > 1 && pids.has(ppid) ? ppid : null
+    return port === undefined ? [] : [{ pid, port: Number(port), parent }]
+  })
+  const cwds = await directories(servers.map(({ pid }) => pid))
+  return servers.map((server) => ({ ...server, cwd: cwds.get(server.pid) ?? null }))
+}
+
+/** The directory each process runs in, where the system says: none for one of another user's, say */
+async function directories(pids: number[]): Promise<Map<number, string>> {
+  const found = new Map<number, string>()
+  if (pids.length === 0) return found
+  if (process.platform === 'linux') {
+    for (const pid of pids) {
+      try {
+        found.set(pid, readlinkSync(`/proc/${pid}/cwd`))
+      } catch {
+        // Not ours to read
+      }
+    }
+    return found
+  }
+  // lsof fails a pid it cannot read, or that is gone, and still prints the others
+  const output = await execFileAsync('lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fn']).then(
+    ({ stdout }) => stdout,
+    (error: { stdout?: string }) => error.stdout ?? '',
+  )
+  let pid: number | undefined
+  for (const line of output.split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1))
+    else if (line.startsWith('n') && pid !== undefined) found.set(pid, line.slice(1))
+  }
+  return found
+}
+
+/** The pids of the servers ensureServer() started that `dir`, a project's .turtle, records, and the
+ *  one of a pid file of before */
+export function startedIn(dir: string): number[] {
+  return recorded(dir, DEFAULT_PORT).map(([, { pid }]) => pid)
 }
 
 /** What stopServer() did: stopped the server turtle started; found none of turtle's running; or
