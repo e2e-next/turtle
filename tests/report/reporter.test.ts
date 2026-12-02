@@ -704,6 +704,23 @@ test('a failure of the environment is exit code 4, before a timeout: its own cod
   ])
   assert.deepEqual([outside?.cases[0]?.failure?.code, outside?.exitCode], ['DEVICE_NOT_READY', 4])
 
+  // mobilecli's agent timing out on a frozen App, as Mobilewright's RpcError gives it
+  const frozen = project()
+  const { run: froze } = await report(frozen.root, frozen.runDir, [
+    [
+      declared('DEMO-003'),
+      outcome('failed', {
+        errors: [
+          {
+            message:
+              'RpcError: failed to tap on device emulator-5554: agent timed out on port 52821 after 10s',
+          },
+        ],
+      }),
+    ],
+  ])
+  assert.deepEqual([froze?.cases[0]?.failure?.code, froze?.exitCode], ['APP_NOT_RESPONDING', 4])
+
   // A code of its own
   const own = project()
   caseJson(own.runDir, {

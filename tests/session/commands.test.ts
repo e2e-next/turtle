@@ -1931,6 +1931,29 @@ function systemDialog(crashed = false): ViewNode[] {
   ]
 }
 
+test("mobilecli's agent timing out on an action, the device online, is APP_NOT_RESPONDING with the App's log kept, not the driver's own error", async () => {
+  const { cwd, on, id } = await opened()
+  // As mobilecli 1.0.22 says it, through Mobilewright's RpcError
+  const said =
+    'failed to tap on device Pixel_8_API_35: agent timed out on port 52821 after 10s: Post ' +
+    '"http://127.0.0.1:52821/rpc": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+  on.state.broken = (driver) => {
+    driver.tap = async () => {
+      throw new Error(said)
+    }
+  }
+
+  const frozen = await json(cwd, on, 'act', 'tap', '--id', 'tab_cart')
+
+  assert.equal(frozen.code, 4)
+  assert.equal(frozen.error.code, 'APP_NOT_RESPONDING')
+  assert.match(frozen.error.message, /did not answer in time/)
+  assert.match(frozen.error.hint, /act launch/)
+  assert.equal(frozen.error.data.error, said)
+  const dir = join(cwd, '.turtle', 'sessions', id)
+  assert.equal(readdirSync(dir).filter((file) => /^logs-anr-\d+\.txt$/.test(file)).length, 1)
+})
+
 test("the system's dialog for the App frozen is said by observe, and fails a check as APP_NOT_RESPONDING with the check's own failure as its cause; the App's log goes in logs.txt, and close finds a crash in it (iter-1)", async () => {
   const { cwd, on, id } = await opened()
   // The crash first, then more than the last 1000 lines a capture keeps (review 2)

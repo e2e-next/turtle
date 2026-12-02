@@ -576,6 +576,15 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     const reason = `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`
     return verdict('environment', reason, null, code)
   }
+  // mobilecli's agent timed out on the App, with no dialog of the system's yet to say so
+  if (code === 'APP_NOT_RESPONDING') {
+    return verdict(
+      'app',
+      `设备上的代理等 App 超时了，App 可能卡住了，也可能是设备太慢：${firstLine(message)}（run.json）`,
+      null,
+      code,
+    )
+  }
   // Outside a step, Playwright writes an error with its name first
   if (NOT_IN_FOREGROUND.test(message.replace(/^\w*Error: /, ''))) {
     return verdict(

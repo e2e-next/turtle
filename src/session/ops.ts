@@ -27,6 +27,7 @@ import {
   type Connection,
   connect,
   type DeviceSpec,
+  appNotResponding,
   deviceNotReady,
   type Driver,
   type ListedDevice,
@@ -273,6 +274,7 @@ async function call(
       failure =
         deviceNotReady(error, startOver(session.id)) ??
         (await offline(error, session, deps.adb)) ??
+        appNotResponding(error, APP_HINT) ??
         error
     }
     // The system's dialog for an App not responding or crashed, on the screen the call read: said,
@@ -280,6 +282,14 @@ async function call(
     // it was
     const tree = connection?.hook.lastTree
     app = tree && session.executor === undefined ? systemErrorOn(tree) : undefined
+    // The agent timed out on the App, with no dialog yet to say so: its log kept as for one
+    if (
+      app === undefined &&
+      failure instanceof TurtleError &&
+      failure.code === 'APP_NOT_RESPONDING'
+    ) {
+      app = 'anr'
+    }
     if (app !== undefined) {
       // A file of its own: a later capture, or close's, keeps this one as it was (review 2)
       log = (await keepLog(session, deps, `logs-${app}-${Date.now()}.txt`))?.path
@@ -350,8 +360,9 @@ const APP_HINT =
   'then check it again: BACK may leave the dialog where it is'
 
 function appFailure(app: NonNullable<Line['app']>, failure: unknown): unknown {
-  if (!(failure instanceof TurtleError) || failure.code === 'DEVICE_NOT_READY') return failure
   const { code, said } = APP[app]
+  if (!(failure instanceof TurtleError) || failure.code === 'DEVICE_NOT_READY') return failure
+  if (failure.code === code) return failure
   return new TurtleError(code, `${said}: ${failure.message}`, {
     hint: APP_HINT,
     data: { cause: { code: failure.code, message: failure.message } },

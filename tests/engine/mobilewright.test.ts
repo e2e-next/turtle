@@ -14,6 +14,7 @@ import type { Adb } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
 import {
   connect,
+  appNotResponding,
   deviceNotReady,
   type Driver,
   listDevices,
@@ -1278,6 +1279,27 @@ test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READ
     'RPC call "device.dump.ui" timed out after 30000ms',
   ]) {
     assert.equal(deviceNotReady(failure, hint), undefined, String(failure))
+  }
+})
+
+test("mobilecli's agent timing out is APP_NOT_RESPONDING: the App frozen on its main thread, or a device too slow for it; nothing else is", () => {
+  const said =
+    'failed to tap on device emulator-5554: agent timed out on port 52821 after 10s: Post ' +
+    '"http://127.0.0.1:52821/rpc": context deadline exceeded'
+  const error = appNotResponding(new Error(said), 'Start it again')
+
+  assert.ok(error instanceof TurtleError)
+  assert.deepEqual(
+    [error.code, error.hint, error.data],
+    ['APP_NOT_RESPONDING', 'Start it again', { error: said }],
+  )
+  for (const failure of [
+    new Error('RPC call "device.dump.ui" timed out after 30000ms'),
+    new Error('device server dump.ui: agent unreachable on port 52821: connection refused'),
+    new TurtleError('STALE_REF', 'agent timed out on port 1 after 1s'),
+    said,
+  ]) {
+    assert.equal(appNotResponding(failure, ''), undefined, String(failure))
   }
 })
 
