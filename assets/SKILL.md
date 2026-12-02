@@ -564,9 +564,9 @@ npx turtle observe [-s S] [--scope eN] [--screenshot [path]] [--full]   no path:
 npx turtle act [-s S] tap <ref | --id testID | --text text> [--at x,y] [--times n [--interval ms]]
     --at: a place of the element's own, shares of its width and height, tap({ position }); under a
     tap of the centre, covered: names the clickable child the centre is on, which took the tap.
-    A tap, fill or long press whose point is under something else fails as covered before it
-    taps, in a case too: a clickable node drawn over the element (a bar over a form's last field),
-    or the keyboard while a field has focus. Scroll it into the open or press BACK first.
+    A tap, fill or long press whose point is under the keyboard, while a field has focus, fails as
+    covered before it taps, in a case too; so does a fill or a clear whose field a clickable node
+    drawn after it covers (a bar over a form's last field). Scroll it into the open or press BACK.
     --times: that many taps at the one place, 100 ms apart, a double tap's, each sent without
     waiting for the one before; --interval ms sets that time, tap({ times, interval })
 npx turtle act [-s S] fill <ref | --id testID | --text text> <text>

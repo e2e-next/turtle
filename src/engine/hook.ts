@@ -69,10 +69,12 @@ export class Hook {
    *  since two actions overlap where a case leaves out an await: each takes its own back once it
    *  ends, and the other's stays while that one waits */
   readonly aims = new Set<(tree: ViewNode[]) => void>()
-  /** The action under way that taps its element, as the driver's tap checks it: the element in a
-   *  tree, and the action as a case writes it. The last one to start, an interrupt's handler's
-   *  inside a case's action, and the case's again once the handler's ends */
-  tapping: { node: (tree: ViewNode[]) => ViewNode | undefined; code: string } | undefined =
+  /** The action under way that taps its element, as the driver's tap and long press check it: the
+   *  element in a tree, the action as a case writes it, and whether it types, a fill's or a
+   *  clear's. The last one to start, an interrupt's handler's inside a case's action, and the
+   *  case's again once the handler's ends */
+  tapping:
+    { node: (tree: ViewNode[]) => ViewNode | undefined; code: string; types: boolean } | undefined =
     undefined
   /** Above 0 while a visibility matcher reads: each read then marks hidden what `hidden` says the
    *  device does not show, which mobilecli's tree leaves out on Android (review of Pond's pages) */

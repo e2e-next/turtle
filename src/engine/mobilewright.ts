@@ -455,6 +455,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
       this.hook.tapping = {
         node: (read) => queryAll(read, internals(target).strategy)[0],
         code: `${this.code}.${name}()`,
+        types: TYPES.includes(name),
       }
     }
     try {
@@ -716,36 +717,38 @@ async function unseenOn(driver: MobilewrightDriver): Promise<Unseen[]> {
 /** The actions that tap their element, on its center or at a place of it */
 const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']
 
+/** Those of them that type into the element after the tap */
+const TYPES: readonly string[] = ['fill', 'clear']
+
 /** What to do about an element covered */
 const COVERED_HINT =
   'Bring it out first: scroll it up into the open, or put the keyboard away (device.pressButton BACK, ' +
   'act press BACK in a session); or tap another part of it, tap({ position })'
 
-/** A tap of an action on its element goes nowhere when something else is on the point it taps, and
- *  fails as covered, before it taps: a clickable node drawn over the element, which would take the
- *  tap, or the keyboard, which the tree does not show, read only while a text field has focus, as
- *  the keyboard shows for one. Else the tap lands on that, a button over a form's last field say,
- *  and a fill types into the field focused before (review of Pond's pages) */
+/** A tap or a long press of an action on its element fails as covered, before it acts, where
+ *  something else is on its point: the keyboard, which the tree does not show and is over
+ *  everything, read only while a text field has focus, as the keyboard shows for one; and for a
+ *  fill or a clear, a clickable node drawn over the field in the tree, which would take the tap
+ *  while the text went into the field focused before, as a bar over a form's last field did
+ *  (review of Pond's pages). Not for a tap or a long press: an elevation lifts a node over the
+ *  ones after it, which the tree does not say, and a tap that worked would fail */
 function tapUncovered(
   driver: MobilewrightDriver,
   hook: Hook,
   keyboardOf: () => Promise<Bounds | null>,
 ): void {
-  const tap = driver.tap.bind(driver)
-  driver.tap = async (x, y) => {
+  const check = async (x: number, y: number) => {
     const tree = hook.lastTree
-    const node = tree && hook.tapping?.node(tree)
-    if (tree === null || node === undefined || node === null) return tap(x, y)
+    const tapping = hook.tapping
+    const node = tree && tapping?.node(tree)
+    if (tree === null || tapping === undefined || node === undefined || node === null) return
     const fail = (said: string) =>
       new TurtleError(
         'ASSERTION_FAILED',
-        `${hook.tapping!.code}: covered: the point it taps, (${x},${y}), is ${said}`,
-        {
-          hint: COVERED_HINT,
-          data: { kind: 'mismatch', action: hook.tapping!.code, reason: said },
-        },
+        `${tapping.code}: covered: the point it taps, (${x},${y}), is ${said}`,
+        { hint: COVERED_HINT, data: { kind: 'mismatch', action: tapping.code, reason: said } },
       )
-    const over = drawnOver(tree, node, { x, y })
+    const over = tapping.types ? drawnOver(tree, node, { x, y }) : undefined
     if (over !== undefined) {
       const { bounds } = over
       throw fail(
@@ -760,7 +763,16 @@ function tapUncovered(
         )
       }
     }
+  }
+  const tap = driver.tap.bind(driver)
+  driver.tap = async (x, y) => {
+    await check(x, y)
     return tap(x, y)
+  }
+  const longPress = driver.longPress.bind(driver)
+  driver.longPress = async (x, y, duration) => {
+    await check(x, y)
+    return longPress(x, y, duration)
   }
 }
 

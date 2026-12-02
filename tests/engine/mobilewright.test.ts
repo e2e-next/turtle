@@ -819,14 +819,13 @@ const BAR = node({
   raw: { clickable: true },
 })
 
-test("a tap or a fill whose point a clickable node drawn over the element holds fails as covered, naming it, before it taps; one drawn under it, or the element's own child, is no cover", async () => {
+test("a fill or a clear whose point a clickable node drawn over the field holds fails as covered, naming it, before it taps; one drawn under it, or the field's own child, is no cover; a tap or a long press goes as before, as the tree does not say what an elevation lifts", async () => {
   const { driver, device } = await fakeDevice(screenOf(FIELD_B, BAR))
   const { screen } = wrap({ device })
 
   for (const act of [
     () => screen.getByTestId('field_b').fill('29928'),
-    () => screen.getByTestId('field_b').tap(),
-    () => screen.getByTestId('field_b').tap({ position: { x: 0.5, y: 0.9 } }),
+    () => screen.getByTestId('field_b').clear(),
   ]) {
     const error = await act().then(
       () => assert.fail('it acted'),
@@ -835,21 +834,28 @@ test("a tap or a fill whose point a clickable node drawn over the element holds 
     assert.equal(error.code, 'ASSERTION_FAILED')
     assert.match(
       error.message,
-      /^getByTestId\('field_b'\)\.(?:fill|tap)\(\): covered: the point it taps, \(540,\d+\), is on id=bar_a \(0,1750,1080,300\), drawn over it, which would take the tap$/,
+      /^getByTestId\('field_b'\)\.(?:fill|clear)\(\): covered: the point it taps, \(540,1863\), is on id=bar_a \(0,1750,1080,300\), drawn over it, which would take the tap$/,
     )
     assert.match(error.hint ?? '', /scroll/)
   }
   assert.deepEqual(driver.calls, [])
+  // A toolbar raised by its elevation over a later clickable view reads the same in the tree
+  await screen.getByTestId('field_b').tap()
+  await screen.getByTestId('field_b').longPress()
+  assert.deepEqual(
+    (driver.calls as unknown[][]).map(([call]) => call),
+    ['tap', 'longPress'],
+  )
 
   const under = await fakeDevice(screenOf(BAR, FIELD_B))
   await wrap({ device: under.device }).screen.getByTestId('field_b').fill('29928')
   assert.deepEqual(under.driver.calls[0], ['tap', 540, 1863])
   const inside = await fakeDevice(screenOf({ ...FIELD_B, children: [{ ...BAR, children: [] }] }))
-  await wrap({ device: inside.device }).screen.getByTestId('field_b').tap()
-  assert.deepEqual(inside.driver.calls, [['tap', 540, 1863]])
+  await wrap({ device: inside.device }).screen.getByTestId('field_b').fill('29928')
+  assert.deepEqual(inside.driver.calls[0], ['tap', 540, 1863])
 })
 
-test('a tap or a fill whose point the keyboard holds, with a text field focused, fails as covered by it, by its frame the window manager gives; with the keyboard down, or the point above it, it taps', async () => {
+test('a tap, a long press or a fill whose point the keyboard holds, with a text field focused, fails as covered by it, by its frame the window manager gives; with the keyboard down, or the point above it, it taps', async () => {
   const focused = { ...FIELD_B, isFocused: true }
   const high = node({
     ...FIELD_B,
@@ -874,6 +880,19 @@ test('a tap or a fill whose point the keyboard holds, with a text field focused,
       () => assert.fail('it filled'),
       (error: unknown) => error as TurtleError,
     )
+  // The keyboard is over everything: a tap and a long press under it fail too
+  const others: string[] = []
+  for (const act of [
+    () => screen.getByTestId('field_b').tap(),
+    () => screen.getByTestId('field_b').longPress(),
+  ]) {
+    others.push(
+      await act().then(
+        () => 'acted',
+        (error: unknown) => (error as TurtleError).message,
+      ),
+    )
+  }
   await screen.getByTestId('field_a').fill('Portland')
   shown = false
   await screen.getByTestId('field_b').fill('29928')
@@ -883,8 +902,10 @@ test('a tap or a fill whose point the keyboard holds, with a text field focused,
     error.message,
     /^getByTestId\('field_b'\)\.fill\(\): covered: the point it taps, \(540,1863\), is under the keyboard \(0,1394,1080,1006\), which the screen's tree does not show$/,
   )
+  assert.match(others[0]!, /\.tap\(\): covered: .* under the keyboard/)
+  assert.match(others[1]!, /\.longPress\(\): covered: .* under the keyboard/)
   assert.deepEqual(
-    driver.calls.filter(([call]) => call === 'tap'),
+    driver.calls.filter(([call]) => call === 'tap' || call === 'longPress'),
     [
       ['tap', 540, 663],
       ['tap', 540, 1863],
