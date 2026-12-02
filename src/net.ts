@@ -126,7 +126,8 @@ export interface Net {
   request(target: string | number): NetRequest
   /** The requests expect() counts with toHaveLength and toHaveCount */
   requests(filter?: RequestFilter): NetRequests
-  /** Makes an endpoint go wrong; only the fields of this kind change. The rule is the case's */
+  /** Makes an endpoint go wrong in this one way, in place of a fault before it: otherwise the key
+   *  answers as it did before, by its own rule, a wider one or the mode. The rule is the case's */
   fault(key: string, kind: FaultKind, opts?: FaultOptions): Promise<void>
 }
 
@@ -395,6 +396,52 @@ function faultFields(kind: FaultKind, { ms, status, body = {} }: FaultOptions): 
   }
 }
 
+/** A rule key's parts, as tunnel reads them: a host of `*` is none, any host's */
+function keyParts(key: string): { method: string; host: string; path: string } | undefined {
+  const match = /^([^:]+):([^/]*)(\/.*)$/.exec(key)
+  if (match === null) return undefined
+  const [, method, host, path] = match as unknown as [string, string, string, string]
+  return { method: method.toUpperCase(), host: host === '*' ? '' : host.toLowerCase(), path }
+}
+
+/** tunnel's wildcard, `*`, which crosses `/`; a pattern without one is literal */
+const globMatches = (pattern: string, value: string) =>
+  pattern.includes('*')
+    ? new RegExp(`^${pattern.split('*').map(escapeRegExp).join('.*')}$`, 's').test(value)
+    : pattern === value
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The rule that answers a key's requests, of the rules but its own, as tunnel picks one: the
+ *  path exact over a wildcard one, then a host exact over a wildcard host over none, then the
+ *  longer key. A key with `*` in it is taken as written, a request's path */
+function answering(key: string, rules: Rule[]): Rule | undefined {
+  const wanted = keyParts(key)
+  if (wanted === undefined) return undefined
+  const rank = ({ host, path, key }: { host: string; path: string; key: string }) => [
+    path.includes('*') ? 0 : 1,
+    host === '' ? 0 : host.includes('*') ? 1 : 2,
+    [...key].length,
+  ]
+  let best: { rule: Rule; rank: number[] } | undefined
+  for (const rule of rules) {
+    const parts = keyParts(rule.key)
+    if (parts === undefined || rule.key === key || rule.enabled === false) continue
+    if (parts.method !== wanted.method) continue
+    if (parts.host !== '' && !globMatches(parts.host, wanted.host)) continue
+    if (!globMatches(parts.path, wanted.path)) continue
+    const now = rank({ ...parts, key: rule.key })
+    if (best === undefined || outranks(now, best.rank)) best = { rule, rank: now }
+  }
+  return best?.rule
+}
+
+/** a > b at the first place they differ */
+function outranks(a: number[], b: number[]): boolean {
+  const at = a.findIndex((n, i) => n !== b[i])
+  return at !== -1 && a[at]! > b[at]!
+}
+
 /** A row of GET /requests?each=1, as far as turtle reads it */
 export interface Row {
   seq: number
@@ -417,14 +464,18 @@ export class CaseNet implements Net {
   readonly since: number
   /** What restore() puts back */
   readonly touched: Touched = {}
+  /** Each key's rule as it was before the first fault on it, which the next fault starts from */
+  readonly faulted: Touched
   readonly #root: string
   /** The last seq as the step running now started: request() and requests() count from there */
   #stepSince: number
   /** By the headers tunnel redacts, which it is asked for once */
   #redaction: Promise<Redaction> | undefined
 
-  constructor(adminUrl: string, root: string, since: number) {
+  /** `faulted`: a session's, whose faults outlive the net of one call */
+  constructor(adminUrl: string, root: string, since: number, faulted: Touched = {}) {
     this.adminUrl = adminUrl
+    this.faulted = { ...faulted }
     this.#root = root
     this.since = since
     this.#stepSince = since
@@ -451,14 +502,43 @@ export class CaseNet implements Net {
     return applied
   }
 
+  /** A fault takes the place of the one before it on the key: it starts from the key's rule as it
+   *  was before the first, and on a key with no rule of its own, from what answered it then, the
+   *  wider rule that did or the mode. A delay so lets the request through as it went, where a rule
+   *  of tunnel's defaults would answer it from the recordings (a 404 with none), and a status
+   *  fault's answer does not stay under a delay */
   async fault(key: string, kind: FaultKind, opts: FaultOptions = {}): Promise<void> {
     const fields = faultFields(kind, opts)
     const before = await rulesNow(this.adminUrl)
+    const has = before.some((rule) => rule.key === key)
+    const own = Object.hasOwn(this.faulted, key)
+      ? this.faulted[key]!
+      : (before.find((rule) => rule.key === key) ?? null)
+    let from: object
+    if (own !== null) from = own
+    else {
+      const wider = answering(key, before)
+      if (wider !== undefined) {
+        const { key: _, description: __, ...rest } = wider
+        from = rest
+      } else {
+        const { default_mode } = await call<{ default_mode: string }>(
+          this.adminUrl,
+          'GET',
+          '/config',
+        )
+        from = { mode: default_mode }
+      }
+      // The rule an earlier fault made goes, so that none of its fields stay
+      if (has) await call(this.adminUrl, 'DELETE', `/mocks?${new URLSearchParams({ key })}`)
+    }
     const { mock } = await call<{ mock: Rule }>(this.adminUrl, 'PATCH', '/mocks', {
+      ...from,
       key,
       ...fields,
     })
     this.#touch([mock.key], before)
+    if (!Object.hasOwn(this.faulted, key)) this.faulted[key] = own
   }
 
   async wait(key: string, opts: WaitOptions = {}): Promise<number[]> {

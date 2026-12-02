@@ -3326,6 +3326,11 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
     '{"error":"down"}',
   )
   const status = await send('GET', '/items')
+  // A delay in its place answers as the rule did before the session's fault, held
+  await json(cwd, on, 'fault', ITEMS, 'delay', '--ms', '300')
+  started = Date.now()
+  const passed = await send('GET', '/items')
+  const held = Date.now() - started
   const refused = await Promise.all(
     [
       [PHONE, 'delay'],
@@ -3353,13 +3358,15 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
     `await net.fault('${ITEMS}', 'status', { status: 503, body: { error: 'down' } })`,
   )
   assert.equal(status, 503)
+  assert.equal(passed, 200)
+  assert.ok(held >= 250, `${held} ms`)
   assert.deepEqual(refused, ['USAGE', 'USAGE', 'USAGE', 'USAGE', 'USAGE'])
   assert.match(closed.out, /put back the rules its faults changed/)
   assert.deepEqual(await tunnel.listRules(ITEMS), itemsBefore)
   assert.deepEqual(await tunnel.listRules(PHONE), phoneBefore)
   assert.deepEqual(
     transcript(cwd, id).flatMap(({ fault, ok }) => (fault && ok ? [fault.kind] : [])),
-    ['delay', 'clear', 'status'],
+    ['delay', 'clear', 'status', 'delay'],
   )
 })
 

@@ -736,6 +736,58 @@ test('fault makes an endpoint go wrong, and restore puts back what it had', asyn
   await restoreRules(adminUrl, { [LIST_TWO]: null })
 })
 
+test('a fault starts from what answered the key before any fault: a wider rule, or the mode', async () => {
+  // A server of the App's, every POST under the host passed to it, as a live setup has it
+  const server = createHttpServer((_, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"live":true}')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  after(() => server.close())
+  const target = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const WIDE = `POST:${HOST}/*`
+  await tunnel.setRule({ key: WIDE, mode: 'passthrough', target })
+  const before = await rules()
+  const net = await caseNet()
+  const ORDERS = `POST:${HOST}/orders`
+  const timed = async () => {
+    const started = performance.now()
+    const status = await send('POST', '/orders', { body: {} })
+    return { status, held: performance.now() - started >= 200 }
+  }
+
+  // A key with no rule of its own: the delay passes it on as the wider rule did
+  await net.fault(ORDERS, 'delay', { ms: 200 })
+  assert.deepEqual(await timed(), { status: 200, held: true })
+  // A delay after a status fault takes its place, and a status after a delay
+  await net.fault(ORDERS, 'status', { status: 500 })
+  assert.deepEqual(await timed(), { status: 500, held: false })
+  await net.fault(ORDERS, 'delay', { ms: 200 })
+  assert.deepEqual(await timed(), { status: 200, held: true })
+  // No rule answers it: the mode does, replay here, which has nothing recorded
+  await net.fault(`POST:${HOST}/elsewhere`.replace(HOST, 'other.example.test'), 'delay', {
+    ms: 10,
+  })
+  assert.equal((await rules())[`POST:other.example.test/elsewhere`]?.mode, 'replay')
+
+  await net.restore()
+  assert.deepEqual(await rules(), before)
+  await restoreRules(adminUrl, { [WIDE]: null })
+})
+
+test('a fault on a key with a rule of its own keeps the rule but for the fault', async () => {
+  await tunnel.setRule({ key: LIST_TWO, mode: 'json', json_response: { mine: true } })
+  const net = await caseNet()
+  await net.fault(LIST_TWO, 'status', { status: 503 })
+  await net.fault(LIST_TWO, 'delay', { ms: 50 })
+  const now = (await rules())[LIST_TWO]
+  assert.deepEqual(
+    [now?.mode, now?.json_response, now?.status_code, now?.response_delay],
+    ['json', { mine: true }, 200, 0.05],
+  )
+  await net.restore()
+  await restoreRules(adminUrl, { [LIST_TWO]: null })
+})
+
 // ---- The network matchers
 
 /** The runner's timeout here, in ms */

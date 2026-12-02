@@ -1957,7 +1957,7 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
         status: wholeOf('status', args.status),
         body: typeof args.body === 'string' ? jsonBody(args.body) : args.body,
       }
-      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0, faults)
       await net.fault(key, kind as FaultKind, opts)
       const touched = { ...now.network?.touched }
       for (const [changed, before] of Object.entries(net.touched)) {
