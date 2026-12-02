@@ -1013,7 +1013,7 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
 /** How mobilecli says its agent on the device took the call and gave no answer in time (its
  *  android_rpc.go): with the device online, the App frozen on its main thread, which an action or
  *  a dump waits on, or a device too slow for it */
-const AGENT_TIMED_OUT = /\bagent timed out on port \d+ after \S+/
+export const AGENT_TIMED_OUT = /\bagent timed out on port \d+ after \S+/
 
 /** mobilecli's agent timing out, as APP_NOT_RESPONDING with what it said; `hint` is what to do
  *  about the App. Anything else is not one: undefined. Whether the device is online is the

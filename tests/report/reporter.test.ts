@@ -719,7 +719,11 @@ test('a failure of the environment is exit code 4, before a timeout: its own cod
       }),
     ],
   ])
-  assert.deepEqual([froze?.cases[0]?.failure?.code, froze?.exitCode], ['APP_NOT_RESPONDING', 4])
+  // No step's evidence says adb still answered: the device's, as triage has it, CI's to retry
+  assert.deepEqual(
+    [froze?.cases[0]?.failure?.code, froze?.cases[0]?.failure?.triage.code, froze?.exitCode],
+    [null, 'DEVICE_NOT_READY', 4],
+  )
 
   // A code of its own
   const own = project()

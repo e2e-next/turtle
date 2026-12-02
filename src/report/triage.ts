@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
 import type { Exchange } from '../contracts.ts'
-import { escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
+import { AGENT_TIMED_OUT, escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import { hasRole, isTextField, roleName, suggest } from '../engine/tree.ts'
 import type { Role, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
@@ -582,14 +582,22 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     const reason = `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`
     return verdict('environment', reason, null, code)
   }
-  // mobilecli's agent timed out on the App, with no dialog of the system's yet to say so
-  if (code === 'APP_NOT_RESPONDING') {
-    return verdict(
-      'app',
-      `设备上的代理等 App 超时了，App 可能卡住了，也可能是设备太慢：${firstLine(message)}（run.json）`,
-      null,
-      code,
-    )
+  // mobilecli's agent timed out, with no dialog of the system's yet to say so: the App frozen where
+  // adb still read its log as the step ended, the device gone where it read none
+  if (AGENT_TIMED_OUT.test(message)) {
+    return evidence.logs !== undefined
+      ? verdict(
+          'app',
+          `设备上的代理等 App 超时了，adb 还读得到 App 的日志（logs.txt），设备在线：App 卡住了，也可能是设备太慢：${firstLine(message)}（run.json）`,
+          null,
+          'APP_NOT_RESPONDING',
+        )
+      : verdict(
+          'environment',
+          `设备上的代理超时了，这一步也没读到 App 的日志，设备可能掉线了：${firstLine(message)}（run.json）`,
+          null,
+          'DEVICE_NOT_READY',
+        )
   }
   // Outside a step, Playwright writes an error with its name first
   if (NOT_IN_FOREGROUND.test(message.replace(/^\w*Error: /, ''))) {

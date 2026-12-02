@@ -23,7 +23,7 @@ import { type AiUsage, aiUsage } from '../ai/command.ts'
 import type { SyncState } from '../case/sync.ts'
 import type { TurtleMetadata } from '../config.ts'
 import type { CaseResult, Gate } from '../contracts.ts'
-import { appNotResponding, deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
+import { deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
@@ -162,12 +162,13 @@ function caseOf(test: TestCase) {
 }
 
 /** A failure's code: its own, else DEVICE_NOT_READY for the plain error Mobilewright gives when no
- *  device answers, or APP_NOT_RESPONDING for mobilecli's agent timing out on the App. Not for an App that did not come to the foreground, which may have crashed:
- *  triage tells, from its log. Outside a step, Playwright writes an error with its name first */
+ *  device answers. Not for an App that did not come to the foreground, which may have crashed,
+ *  nor for mobilecli's agent timing out, the App frozen or the device gone: triage tells, from the
+ *  App's log. Outside a step, Playwright writes an error with its name first */
 function codeOf(code: ErrorCode | null, message: string): ErrorCode | null {
   const error = new Error(message.replace(/^\w*Error: /, ''))
   if (code !== null || NOT_IN_FOREGROUND.test(error.message)) return code
-  return deviceNotReady(error, '')?.code ?? appNotResponding(error, '')?.code ?? null
+  return deviceNotReady(error, '')?.code ?? null
 }
 
 /** A case on the console: a line, then a line for each step it ran, with its error under the step

@@ -1160,6 +1160,26 @@ test("an App that crashed is APP_CRASHED, however the device or the tunnel faile
   assert.equal(triage(outside, undefined).code, 'DEVICE_NOT_READY')
 })
 
+test("mobilecli's agent timing out is the App's, APP_NOT_RESPONDING, where adb still read its log at the step's end: the device answered; with no log read it is the device's, DEVICE_NOT_READY; a crash in the log is APP_CRASHED", () => {
+  const frozen: Failure = {
+    step: 2,
+    code: null,
+    message:
+      'RpcError: failed to tap on device emulator-5554: agent timed out on port 52821 after 10s',
+    expect: null,
+  }
+
+  const app = triage(frozen, stepDir({ logs: '11-10 01:30:00.100  4242  4242 D Demo: started\n' }))
+  const device = triage(frozen, stepDir({}))
+  const outside = triage({ ...frozen, step: null }, undefined)
+
+  assert.deepEqual([app.category, app.code], ['app', 'APP_NOT_RESPONDING'])
+  assert.match(app.reason, /logs\.txt/)
+  assert.deepEqual([device.category, device.code], ['environment', 'DEVICE_NOT_READY'])
+  assert.equal(outside.code, 'DEVICE_NOT_READY')
+  assert.equal(triage(frozen, stepDir({ logs: CRASH })).code, 'APP_CRASHED')
+})
+
 test("a step that ended with the system's bars alone in its tree, a page that is loading say, is not put down to the App's having removed what was looked for: the triage says the tree has no node of the App's, that it may be loading or not the App, and to look at the screenshot; so does a failure no rule decides (stage 2, G3)", () => {
   const NAV_BAR = ['framelayout id=navigation_bar_frame (0,2274,1080,126)']
   const bare = stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...NAV_BAR] })
