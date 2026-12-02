@@ -374,9 +374,10 @@ const COMMANDS: readonly Command[] = [
       'checked, selected, focused, attribute; above, below, leftOf, rightOf, inside, the ' +
       'expected the other element: a ref, id=testID or text=text; size --min-width dp ' +
       '--min-height dp; texts \'["a","b"]\' --item id=testID: a list read to its end; or [-s S] ' +
-      '<status|json|header|query|requests> ' +
+      '<status|json|header|query|requests|item> ' +
       '<METHOD:host/path> <expected> [--header name] [--timeout ms]: the requests sent since the ' +
-      'session opened, or since its last verdict or finding; or [-s S] --ai "question" [--scope eN]: the ' +
+      'session opened, or since its last verdict or finding, item the JSON of one item of an ' +
+      'array in their JSON bodies, as an analytics SDK uploads its events; or [-s S] --ai "question" [--scope eN]: the ' +
       "judge's verdict on the screen now, or with --scope eN on that part of it",
     options: {
       ...SESSION,

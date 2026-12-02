@@ -121,17 +121,18 @@ export const TOOLS: readonly Tool[] = [
             'header',
             'query',
             'requests',
+            'item',
           ],
         },
         ref: {
           type: 'string',
           description:
-            'An eN ref from the last observe; for status, json, header, query and requests, a request key, METHOD:host/path',
+            'An eN ref from the last observe; for status, json, header, query, requests and item, a request key, METHOD:host/path',
         },
         expected: {
           type: ['string', 'integer'],
           description:
-            "What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests; for above, below, leftOf, rightOf and inside, the other element: an eN ref, id=testID or text=text; for texts, the items' texts in order, as a JSON array",
+            "What text, containText, value, count and attribute compare with; the status, the JSON of json and query, the header value, the number of requests; for item, the JSON of one item of an array in the JSON bodies of the requests, any of them, as an analytics SDK uploads its events; for above, below, leftOf, rightOf and inside, the other element: an eN ref, id=testID or text=text; for texts, the items' texts in order, as a JSON array",
         },
         item: {
           type: 'string',

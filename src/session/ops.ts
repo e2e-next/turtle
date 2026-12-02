@@ -56,7 +56,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from '../settings.ts'
-import { createExpect, type Tier0Failure } from '../expect.ts'
+import { createExpect, type Runner, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
@@ -1311,6 +1311,7 @@ const REQUEST_MATCHERS: Record<string, [string, ...('header' | 'expected')[]]> =
   header: ['toHaveHeader', 'header', 'expected'],
   query: ['toHaveQuery', 'expected'],
   requests: ['toHaveLength', 'expected'],
+  item: ['toHaveItem', 'expected'],
 }
 
 /** A rule key, METHOD:[host]/path, as tunnel and net.request() take it */
@@ -1411,13 +1412,16 @@ function attributesOf(node: ViewNode): string[] {
 
 /** turtle's expect outside a run: Playwright's default timeout, as a case has it when the config
  *  sets none. A session asserts on refs, never softly, so neither Playwright's runner nor its
- *  expect is loaded */
-const outsideRun = createExpect({
-  timeout: () => 5_000,
-  failSoftly: (error) => {
-    throw error
-  },
-})
+ *  expect is loaded. `log` takes what each matcher compared */
+const expectOutsideRun = (log?: Runner['log']) =>
+  createExpect({
+    timeout: () => 5_000,
+    failSoftly: (error) => {
+      throw error
+    },
+    log,
+  })
+const outsideRun = expectOutsideRun()
 
 /** expect --ai: the judge turtle.config.ts names, on the screen as it is now, as expect.ai() asks
  *  it in a case, in a task directory of the session's; the verdict, and the line of code. A verdict
@@ -1506,12 +1510,14 @@ async function expectRequest(
 ): Promise<Output> {
   const [name, ...takes] = REQUEST_MATCHERS[args.matcher!]!
   const given = args.ref
+  // On net.requests(): a count, and an item in any of the requests
+  const many = args.matcher === 'requests' || args.matcher === 'item'
   // One request by its seq, as `turtle requests` lists them (iter-1): a count takes a key
-  const bySeq = given !== undefined && SEQ.test(given) && args.matcher !== 'requests'
+  const bySeq = given !== undefined && SEQ.test(given) && !many
   if (given === undefined || !(KEY.test(given) || bySeq)) {
     throw usage(
       `expect ${args.matcher} takes a request key, METHOD:host/path as a scenario writes it` +
-        `${args.matcher === 'requests' ? '' : ', or the seq of one request'}, not ${given ?? 'nothing'}`,
+        `${many ? '' : ', or the seq of one request'}, not ${given ?? 'nothing'}`,
     )
   }
   const key = given
@@ -1522,7 +1528,7 @@ async function expectRequest(
   const values = takes.map((take) => {
     if (take === 'header') return args.header
     const expected = String(args.expected)
-    if (args.matcher === 'json' || args.matcher === 'query') {
+    if (args.matcher === 'json' || args.matcher === 'query' || args.matcher === 'item') {
       let parsed: unknown
       try {
         parsed = JSON.parse(expected)
@@ -1550,25 +1556,27 @@ async function expectRequest(
   // The seqs the matcher read last, passed or failed, rather than those of a read after it
   let seqs: number[] = []
   const requests = net.requests({ key })
-  const matcherOf =
-    args.matcher === 'requests'
-      ? new NetRequests({ key }, requests.exchange, async () => (seqs = await requests.read()))
-      : new NetRequest(target, async () => {
-          const exchange = await net.request(target).read()
-          seqs = exchange === null ? [] : [exchange.seq]
-          return exchange
-        })
-  const on =
-    args.matcher === 'requests'
-      ? `net.requests(${literal({ key })})`
-      : `net.request(${literal(target)})`
+  const matcherOf = many
+    ? new NetRequests({ key }, requests.exchange, async () => (seqs = await requests.read()))
+    : new NetRequest(target, async () => {
+        const exchange = await net.request(target).read()
+        seqs = exchange === null ? [] : [exchange.seq]
+        return exchange
+      })
+  const on = many ? `net.requests(${literal({ key })})` : `net.request(${literal(target)})`
   const timeout = timeoutOf(args.timeout)
   values.push(...(timeout === undefined ? [] : [{ timeout }]))
   const code =
     `await expect(${on}).${name}(${values.map(literal).join(', ')})` +
     (bySeq ? ` // seq ${target}: this session's alone; a case names the request by its key` : '')
   more.expect = { code }
-  const matchers = outsideRun(matcherOf as never) as unknown as Record<
+  // An item that holds is in one request of those read: the one the matcher logs
+  let holdsIn: number | undefined
+  const expectHere =
+    args.matcher === 'item'
+      ? expectOutsideRun(({ assertion }) => void (holdsIn = assertion?.seq))
+      : outsideRun
+  const matchers = expectHere(matcherOf as never) as unknown as Record<
     string,
     (...values: unknown[]) => Promise<void>
   >
@@ -1578,7 +1586,8 @@ async function expectRequest(
   try {
     await matchers[name]!(...values)
   } finally {
-    if (typeof target === 'string' && args.matcher !== 'requests') {
+    if (holdsIn !== undefined) seqs = [holdsIn]
+    if (typeof target === 'string' && !many) {
       const all = await net
         .requests({ key: target })
         .read()

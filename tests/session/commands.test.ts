@@ -3538,6 +3538,133 @@ test("a request matcher that does not hold fails as a case's does, ASSERTION_FAI
   assert.match(notKey.error.message, /request key/)
 })
 
+const EVENTS = 'POST:api.example.test/events'
+
+/** requestsSession(), with a rule that answers EVENTS: the uploads of an analytics SDK */
+async function eventsSession() {
+  const opened = await requestsSession()
+  await tunnel.setRule({ key: EVENTS, mode: 'json', json_response: {} })
+  after(() => tunnel.deleteRule(EVENTS))
+  return opened
+}
+
+/** An event as an analytics SDK batches it: its properties a string that holds JSON */
+const event = (name: string, properties: Record<string, unknown>) => ({
+  event: name,
+  properties: JSON.stringify(properties),
+})
+
+test('expect item finds an item of an array in the JSON bodies of the requests a key matches in the window, any of them, and echoes toHaveItem; expect json reads a field that holds JSON by its content', async () => {
+  const { cwd, on, id } = await eventsSession()
+  const drivers = on.state.drivers.length
+  await send('POST', '/events', [event('item_opened', { tab: 'tab_one', position: 2 })])
+  await send('POST', '/events', [event('list_shown', { tab: 'tab_two' })])
+  const [first, second] = (await json(cwd, on, 'requests', '--key', EVENTS)).data.requests.map(
+    ({ seq }: { seq: number }) => seq,
+  )
+
+  const found = await turtle(
+    cwd,
+    on,
+    'expect',
+    'item',
+    EVENTS,
+    '{"event":"item_opened","properties":{"position":2}}',
+  )
+  const timed = await turtle(
+    cwd,
+    on,
+    'expect',
+    'item',
+    EVENTS,
+    '{"event":"list_shown"}',
+    '--timeout',
+    '3000',
+  )
+  const body = await json(cwd, on, 'expect', 'json', EVENTS, '[{"properties":{"tab":"tab_two"}}]')
+
+  assert.deepEqual(
+    [found, timed].map(({ code, out }) => [code, out]),
+    [
+      [
+        0,
+        `await expect(net.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'item_opened', properties: { position: 2 } })\n`,
+      ],
+      [
+        0,
+        `await expect(net.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'list_shown' }, { timeout: 3000 })\n`,
+      ],
+    ],
+  )
+  assert.equal(body.error, undefined)
+  assert.equal(
+    body.data.code,
+    `await expect(net.request('${EVENTS}')).toHaveJson([{ properties: { tab: 'tab_two' } }])`,
+  )
+  // The request the item was in
+  const lines = transcript(cwd, id).filter(({ op }) => op === 'expect')
+  assert.deepEqual(
+    lines.map(({ expect }) => [expect!.seqs, expect!.matched]),
+    [
+      [[first], undefined],
+      [[second], undefined],
+      [[second], [first, second]],
+    ],
+  )
+  assert.equal(on.state.drivers.length, drivers)
+})
+
+test('expect item that does not hold fails as in a case, with the items it read, and keeps every request it read; one given what is no JSON, or a seq, is USAGE; after a finding, what came before is not read', async () => {
+  const { cwd, on, id } = await eventsSession()
+  await send('POST', '/events', [event('list_shown', { tab: 'tab_two' })])
+  await send('POST', '/events', [event('list_shown', { tab: 'tab_two' })])
+  const seqs = (await json(cwd, on, 'requests', '--key', EVENTS)).data.requests.map(
+    ({ seq }: { seq: number }) => seq,
+  )
+
+  const wrong = await json(
+    cwd,
+    on,
+    'expect',
+    'item',
+    EVENTS,
+    '{"event":"item_opened"}',
+    '--timeout',
+    '200',
+  )
+  const notJson = await json(cwd, on, 'expect', 'item', EVENTS, '{event')
+  const bySeq = await json(cwd, on, 'expect', 'item', String(seqs[0]), '{"event":"list_shown"}')
+  await json(cwd, on, 'finding', 'the list was shown twice')
+  const gone = await json(
+    cwd,
+    on,
+    'expect',
+    'item',
+    EVENTS,
+    '{"event":"list_shown"}',
+    '--timeout',
+    '200',
+  )
+
+  assert.deepEqual([wrong.code, wrong.error.code], [1, 'ASSERTION_FAILED'])
+  assert.equal(wrong.error.data.matcher, 'toHaveItem')
+  assert.equal(wrong.error.data.locator, `net.requests({ key: '${EVENTS}' })`)
+  assert.match(
+    wrong.error.message,
+    /: got 2 items in 2 requests, none with these fields: \{"event":"list_shown"\} ×2 after 200 ms$/,
+  )
+  const [failed] = transcript(cwd, id).filter(({ op, ok }) => op === 'expect' && !ok)
+  assert.deepEqual(failed!.expect!.seqs, seqs)
+  assert.deepEqual([notJson.code, notJson.error.code], [2, 'USAGE'])
+  assert.deepEqual([bySeq.code, bySeq.error.code], [2, 'USAGE'])
+  assert.match(bySeq.error.message, /^expect item takes a request key/)
+  assert.deepEqual(
+    [gone.code, gone.error.code, gone.error.data.kind],
+    [1, 'ASSERTION_FAILED', 'not-found'],
+  )
+  assert.match(gone.error.message, /: nothing matched after 200 ms$/)
+})
+
 test('a request matcher in a session of a project with no tunnel is CONFIG_INVALID', async () => {
   const { cwd, on } = await opened()
 
