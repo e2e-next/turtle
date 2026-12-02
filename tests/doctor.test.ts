@@ -33,6 +33,9 @@ import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/f
 import { FakeDriver } from './support/fake-driver.ts'
 
 setLogSink(() => {})
+// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
+// with that one otherwise, the user's own (ca-management)
+process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 const { adminUrl } = tunnel

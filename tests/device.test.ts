@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { X509Certificate } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, beforeEach, test } from 'node:test'
 import type { DeviceInfo } from '@mobilewright/protocol'
@@ -21,6 +21,9 @@ import { avdName, devices } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 
 setLogSink(() => {})
+// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
+// with that one otherwise, the user's own (ca-management)
+process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 
@@ -161,7 +164,7 @@ test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and 
     'AA:BB:CC:DD:EE:FF:00:11': '2026-12-01T09:00:00.000Z',
   })
   // Another tunnel that signs with the same CA, as every tunnel of a machine does
-  const other = await startTunnel({ proxyHost: '127.0.0.1', caDir: tunnel.configDir })
+  const other = await startTunnel({ proxyHost: '127.0.0.1', caDir: dirname(tunnel.caFile) })
   after(() => other.stop())
 
   for (const [adminUrl, port] of [

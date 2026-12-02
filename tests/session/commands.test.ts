@@ -303,6 +303,9 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
 
 // A tunnel for the sessions that apply a scenario, in this process
 setLogSink(() => {})
+// The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
+// with that one otherwise, the user's own (ca-management)
+process.env.TUNNEL_CA_DIR = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 // What a session keeps of a device and tunnel's CA as it closes: not in the user's own directory

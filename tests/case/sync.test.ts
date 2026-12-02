@@ -469,7 +469,12 @@ async function closedUrl(): Promise<string> {
 
 test("a net key outside the scenario is looked up in the recordings of the config's session; with no tunnel, one warning says they were not", async (t) => {
   setLogSink(() => {})
-  const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+  // Its CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs with
+  // that one otherwise, the user's own (ca-management)
+  const tunnel = await startTunnel({
+    proxyHost: '127.0.0.1',
+    caDir: mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-')),
+  })
   t.after(() => tunnel.stop())
   const RECORDED = 'GET:api.example.test/users/me'
   await tunnel.setRule({ key: RECORDED, mode: 'json', json_response: { id: 1 } })
