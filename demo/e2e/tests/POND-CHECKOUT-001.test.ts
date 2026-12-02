@@ -34,10 +34,8 @@ test.case('POND-CHECKOUT-001', async ({ app, screen, step, net }) => {
     await screen.getByPlaceholder('City', { exact: true }).fill('Portland')
   })
   await step(8, async () => {
-    // With a full on-screen keyboard up, Postcode can sit under the Place order bar, so that a tap
-    // at its middle lands on the bar and the text goes on into City. A tap on the title, outside
-    // the fields, puts the keyboard away first (BACK would leave the page if it were already down)
-    await screen.getByTestId('checkout_title').tap()
+    // Checkout keeps the field being typed and the next one above the Place order bar while the
+    // keyboard is up, so Postcode is reached where it is
     await screen.getByPlaceholder('Postcode', { exact: true }).fill('97214')
     await expect(submit).toBeEnabled()
   })
