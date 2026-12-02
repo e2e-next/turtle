@@ -16,7 +16,7 @@ import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import * as android from './android.ts'
-import { Hook } from './hook.ts'
+import { Hook, type Unseen } from './hook.ts'
 import { drawnOver, isTextField } from './tree.ts'
 import type {
   ActionOptions,
@@ -150,6 +150,12 @@ export function densityOf(locator: Locator): Promise<number> {
   return TurtleLocator.density(locator)
 }
 
+/** What `read` reads of a locator's device with the device's own visibility, which a visibility
+ *  matcher reads with */
+export function seeing<T>(locator: Locator, read: () => Promise<T>): Promise<T> {
+  return TurtleLocator.seeing(locator, read)
+}
+
 /** A call as code, `fill('Ada')`: its arguments as literals, without the ones left out */
 const callCode = (method: string, args: unknown[]): string =>
   `${method}(${args
@@ -220,6 +226,17 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     const one = locator as TurtleLocator
     const tree = await one.#read()
     return [one.#matching(tree).nodes, other.#matching(tree).nodes]
+  }
+
+  /** What `read` reads with the device's own visibility: a visibility matcher's */
+  static async seeing<T>(locator: Locator, read: () => Promise<T>): Promise<T> {
+    const { hook } = locator as TurtleLocator
+    hook.visibility += 1
+    try {
+      return await read()
+    } finally {
+      hook.visibility -= 1
+    }
   }
 
   /** The density of a locator's device (iter-3) */
@@ -546,6 +563,7 @@ export function wrap({
     },
   )
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
+  if (info(device).platform === 'android') hook.hidden = () => unseenOn(device.driver)
   tapUncovered(device.driver, hook, async () =>
     info(device).platform === 'android'
       ? android.keyboard(adb, await android.serialOf(adb, device.id))
@@ -640,6 +658,50 @@ function keepSwipesOnScreen(
 /** From one tap of tap({ times }) to the next, in ms: within a double tap's time, 300 ms, and past
  *  the 40 ms below which Android takes a second tap for the same one */
 const TAP_INTERVAL = 100
+
+/** A node of the tree mobilecli's Android agent reads, in the raw dump: what the tree leaves out of
+ *  it, whether the node is visible to the user, false for a view drawn at alpha 0, is there */
+interface RawNode {
+  class?: string
+  'resource-id'?: string
+  visible?: boolean
+  rect?: ViewNode['bounds']
+  children?: RawNode[]
+}
+
+/** The nodes mobilecli's agent says the user cannot see, from its raw dump (mobilecli 1.0.22 reads
+ *  isVisibleToUser and drops it from the tree it hands on). None where the driver has no such
+ *  call, or the dump is not the agent's JSON, as uiautomator's XML it falls back to */
+async function unseenOn(driver: MobilewrightDriver): Promise<Unseen[]> {
+  const { call } = driver as unknown as {
+    call?: (method: string, params: object) => Promise<unknown>
+  }
+  if (call === undefined) return []
+  const { rawData } = ((await call.call(driver, 'device.dump.ui', { format: 'raw' })) ?? {}) as {
+    rawData?: unknown
+  }
+  let hierarchy: RawNode[]
+  try {
+    hierarchy = (JSON.parse(String(rawData)) as { hierarchy?: RawNode[] }).hierarchy ?? []
+  } catch {
+    return []
+  }
+  const unseen: Unseen[] = []
+  const visit = (nodes: RawNode[]) => {
+    for (const node of nodes) {
+      if (node.visible === false && node.rect !== undefined) {
+        unseen.push({
+          type: node.class ?? '',
+          identifier: node['resource-id'] ?? '',
+          bounds: node.rect,
+        })
+      }
+      visit(node.children ?? [])
+    }
+  }
+  visit(hierarchy)
+  return unseen
+}
 
 /** The actions that tap their element, on its center or at a place of it */
 const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']

@@ -891,6 +891,57 @@ test('a layout matcher that does not hold fails with both bounds, 2 px off being
   )
 })
 
+test("toBeHidden and toBeVisible on Android go by the agent's own visibility, which mobilecli's tree leaves out: a view drawn at alpha 0 the agent says is not visible to the user is hidden; one it says is, or with no raw tree to read, as the tree has it", async () => {
+  const hidden = item({
+    type: 'android.widget.LinearLayout',
+    bounds: { x: 0, y: 626, width: 1080, height: 1551 },
+  })
+  const raw = (visible: boolean) => ({
+    rawData: JSON.stringify({
+      hierarchy: [
+        {
+          class: 'android.widget.FrameLayout',
+          'resource-id': '',
+          visible: true,
+          rect: { x: 0, y: 0, width: 1080, height: 2400 },
+          children: [
+            {
+              class: 'android.widget.LinearLayout',
+              'resource-id': 'com.example:id/it',
+              visible,
+              rect: { x: 0, y: 626, width: 1080, height: 1551 },
+              children: [],
+            },
+          ],
+        },
+      ],
+    }),
+  })
+  let shown = false
+  const at = await setup(screenOf(hidden))
+  const asked: unknown[] = []
+  Object.assign(at.driver, {
+    call: async (method: string, params: unknown) => {
+      asked.push([method, params])
+      return raw(shown)
+    },
+  })
+
+  await at.expect(at.it).toBeHidden()
+  await assert.rejects(at.expect(at.it).toBeVisible(), /got hidden after/)
+  shown = true
+  await at.expect(at.it).toBeVisible()
+  assert.deepEqual(asked[0], ['device.dump.ui', { format: 'raw' }])
+  // Other matchers read the tree alone
+  const before = asked.length
+  await at.expect(at.it).toHaveCount(1)
+  assert.equal(asked.length, before)
+
+  // A driver with no raw tree: the tree's visibility, as before
+  const plain = await setup(screenOf(hidden))
+  await plain.expect(plain.it).toBeVisible()
+})
+
 /** expect on a device with the density given, as wm density says it, showing one element `width`
  *  px wide */
 async function sized(width: number, said = 'Physical density: 420\n') {

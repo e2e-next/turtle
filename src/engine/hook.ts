@@ -27,6 +27,29 @@ export interface Handled {
   interrupt: string
 }
 
+/** A node the device does not show: its class, its resource id, '' for none, and its bounds */
+export interface Unseen {
+  type: string
+  identifier: string
+  bounds: ViewNode['bounds']
+}
+
+/** The tree with the nodes that are among `unseen`, by class, id and bounds, hidden: a copy */
+function hide(tree: ViewNode[], unseen: Unseen[]): ViewNode[] {
+  if (unseen.length === 0) return tree
+  const same = (a: ViewNode['bounds'], b: ViewNode['bounds']) =>
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  const copy = (nodes: ViewNode[]): ViewNode[] =>
+    nodes.map((node) => {
+      const id = node.identifier ?? ''
+      const gone = unseen.some(
+        (one) => one.type === node.type && one.identifier === id && same(one.bounds, node.bounds),
+      )
+      return { ...node, ...(gone && { isVisible: false }), children: copy(node.children) }
+    })
+  return copy(tree)
+}
+
 export class Hook {
   /** The last tree read from the device since resetStep(), which a failure reports without reading
    *  again: a step that read nothing has none, rather than the step before's */
@@ -51,6 +74,12 @@ export class Hook {
    *  inside a case's action, and the case's again once the handler's ends */
   tapping: { node: (tree: ViewNode[]) => ViewNode | undefined; code: string } | undefined =
     undefined
+  /** Above 0 while a visibility matcher reads: each read then marks hidden what `hidden` says the
+   *  device does not show, which mobilecli's tree leaves out on Android (review of Pond's pages) */
+  visibility = 0
+  /** What reads the nodes the device does not show, as class, id and bounds: none where the
+   *  driver cannot say */
+  hidden: (() => Promise<Unseen[]>) | undefined = undefined
   /** Why every read fails from now on, one under way as well, and no step starts: the case's
    *  timeout cut the step short, and its body, which Playwright leaves running, would go on
    *  polling the device, or go on to the next step, while the fixtures are torn down */
@@ -207,7 +236,10 @@ export class Hook {
 
   async #dump(): Promise<ViewNode[]> {
     const started = performance.now()
-    const tree = await this.#original()
+    let tree = await this.#original()
+    if (this.visibility > 0 && this.hidden !== undefined) {
+      tree = hide(tree, await this.hidden().catch(() => []))
+    }
     this.dumps += 1
     this.dumpMs += performance.now() - started
     this.lastTree = tree

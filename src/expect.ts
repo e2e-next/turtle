@@ -10,7 +10,7 @@ import type { Done } from './engine/hook.ts'
 // Not through engine/index.ts, which loads Playwright: a session asserts without it, and a case
 // hands in Playwright's runner, with its expect
 import type { expect as playwrightExpect } from './engine/index.ts'
-import { densityOf, escapeInvisible, literal, nodesWith } from './engine/mobilewright.ts'
+import { densityOf, escapeInvisible, literal, nodesWith, seeing } from './engine/mobilewright.ts'
 import { isTextField } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
 import { fromCaller, TurtleError } from './errors.ts'
@@ -202,6 +202,9 @@ interface Spec {
   other?: Locator
   /** What a matcher reads once before its reads: the density, for a size in dp (iter-3) */
   prepare?(): Promise<void>
+  /** Whether it reads the device's own visibility, which the tree lacks on Android: a visibility
+   *  matcher's, at the cost of a second read of the screen */
+  visibility?: true
   /** `node` is the element a one-element matcher reads: the visible match, or with none visible
    *  the first match, as the façade's queries read it; `other`, the other element so read */
   read(nodes: ViewNode[], node: ViewNode | undefined, other?: ViewNode): Reading
@@ -483,6 +486,7 @@ class Assertions implements LocatorAssertions {
       expected: 'visible',
       state: true,
       one: true,
+      visibility: true,
       read: (_, node) =>
         node === undefined
           ? { pass: false, actual: null }
@@ -497,6 +501,7 @@ class Assertions implements LocatorAssertions {
       expected: 'hidden',
       state: true,
       one: false,
+      visibility: true,
       read: (nodes) => {
         const visible = nodes.some((node) => node.isVisible)
         return {
@@ -822,7 +827,12 @@ class Assertions implements LocatorAssertions {
       const readAt = performance.now()
       const [nodes, others] =
         spec.other === undefined
-          ? [await this.#locator.nodes(), []]
+          ? [
+              spec.visibility
+                ? await seeing(this.#locator, () => this.#locator.nodes())
+                : await this.#locator.nodes(),
+              [],
+            ]
           : await nodesWith(this.#locator, spec.other)
       const elapsed = performance.now() - started
       const visible = nodes.filter((node) => node.isVisible)
