@@ -262,7 +262,7 @@ const COMMANDS: readonly Command[] = [
     name: 'device',
     summary:
       "prepare [--project p]: point the device's proxy at tunnel, and put tunnel's CA in its " +
-      'Downloads, to install from Settings',
+      'Downloads, to install from Settings, unless turtle knows the device to trust it',
     options: { project: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args }) =>

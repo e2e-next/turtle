@@ -1,19 +1,22 @@
 // turtle device prepare through main(), in process: a project directory of the test's own, a phone
 // faked at adb's command line and in mobilecli's listing, and a real tunnel started in this process,
-// whose proxy port and CA the device is pointed at.
+// whose proxy port and CA the device is pointed at. What turtle has seen the device decrypt is in a
+// directory of each test's own, for XDG_CONFIG_HOME.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { X509Certificate } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { after, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
+import { trustFile } from '../src/ca-trust.ts'
 import { main } from '../src/cli.ts'
 import { proxyFor } from '../src/device.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
-import type { Health } from '../src/net.ts'
+import { type Health, tunnelHealth } from '../src/net.ts'
 import { avdName, devices } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 
@@ -30,6 +33,20 @@ const PIXEL: DeviceInfo = {
   state: 'online',
 }
 const TUNNELS = `10.0.2.2:${tunnel.proxyPort}`
+const { ca_fingerprint: FINGERPRINT } = await tunnelHealth(tunnel.adminUrl)
+const CERTS = '/data/misc/user/0/cacerts-added'
+/** adb on a phone's user build, which it keeps out of the user certificates */
+const UNREADABLE = { [`-s ${SERIAL} shell ls ${CERTS}`]: new Error('Permission denied') }
+
+beforeEach(() => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+})
+
+/** What turtle has seen the Pixel decrypt through, as a case or a session left it */
+function saw(fingerprint: string, at: string): void {
+  mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
+  writeFileSync(trustFile(), JSON.stringify({ [PIXEL.id]: { fingerprint, at } }))
+}
 const GET_PROXY = `-s ${SERIAL} shell settings get global http_proxy`
 
 /** A project directory: turtle.config.ts as defineConfig returns it, with one project on a Pixel 8
@@ -59,19 +76,22 @@ function project({
 }
 
 /** The emulator at adb's command line, its proxy as given: each call, and the file pushed to it,
- *  read as the push finds it */
-function emulator(proxy: string) {
+ *  read as the push finds it. It has no user certificate, which adb reads, save for `more` */
+function emulator(proxy: string, more: Record<string, string | Buffer | Error> = {}) {
   const calls: string[] = []
   const pushed: Buffer[] = []
-  const answers: Record<string, string> = {
+  const answers: Record<string, string | Buffer | Error> = {
     devices: devices(`${SERIAL} device`),
     [`-s ${SERIAL} emu avd name`]: avdName('Pixel_8_API_35'),
     [GET_PROXY]: `${proxy}\n`,
+    ...more,
   }
   const adb: Adb = async (args) => {
     calls.push(args.join(' '))
     if (args[2] === 'push') pushed.push(readFileSync(args[3]!))
-    return Buffer.from(answers[args.join(' ')] ?? '')
+    const answer = answers[args.join(' ')] ?? ''
+    if (answer instanceof Error) throw answer
+    return Buffer.from(answer)
   }
   return { adb, calls, pushed }
 }
@@ -121,10 +141,117 @@ test("a proxy that is tunnel's already is left as it is; tunnel's CA goes to Dow
   assert.match(out, new RegExp(`^proxy: ${TUNNELS}, tunnel's already: left as it is$`, 'm'))
   assert.match(
     out,
+    /^ca: tunnel's CA is not among the device's user certificates: it is in \/sdcard\/Download\/tunnel-ca\.pem$/m,
+  )
+  assert.ok(out.includes(`SHA-256 ${FINGERPRINT}`), out)
+  assert.match(
+    out,
     /Settings > Security > Encryption & credentials > Install a certificate > CA certificate/,
   )
   assert.match(out, /Security & privacy > More security & privacy/)
   assert.match(out.trimEnd().split('\n').at(-1)!, /npx turtle doctor/)
+})
+
+test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and no steps: the line says since when, in another project and on another tunnel of this machine's CA as well (ca-management)", async () => {
+  saw(FINGERPRINT, '2026-11-30T08:15:00.000Z')
+  // Another tunnel that signs with the same CA, as every tunnel of a machine does
+  const other = await startTunnel({ proxyHost: '127.0.0.1', caDir: tunnel.configDir })
+  after(() => other.stop())
+
+  for (const [adminUrl, port] of [
+    [tunnel.adminUrl, tunnel.proxyPort],
+    [other.adminUrl, other.proxyPort],
+  ] as const) {
+    const phone = emulator(`10.0.2.2:${port}`, UNREADABLE)
+
+    const text = await turtle(project({ net: { adminUrl } }), phone.adb, 'device', 'prepare')
+    const { data } = JSON.parse(
+      (await turtle(project({ net: { adminUrl } }), phone.adb, 'device', 'prepare', '--json')).out,
+    )
+
+    assert.deepEqual([text.code, text.err], [0, ''])
+    assert.deepEqual(phone.pushed, [])
+    assert.equal(
+      phone.calls.some((call) => call.includes(' push ')),
+      false,
+    )
+    assert.match(
+      text.out,
+      new RegExp(
+        `^ca: tunnel decrypted its HTTPS through this CA, ${FINGERPRINT.slice(0, 11)}…, last on 2026-11-30: nothing to install$`,
+        'm',
+      ),
+    )
+    assert.doesNotMatch(text.out, /Install|Download|doctor/)
+    assert.deepEqual(data.ca, {
+      trusted: true,
+      by: 'seen',
+      fingerprint: FINGERPRINT,
+      at: '2026-11-30T08:15:00.000Z',
+    })
+  }
+})
+
+test("a device whose user certificates adb reads, tunnel's among them, gets none either (ca-management)", async () => {
+  const der = new X509Certificate(readFileSync(tunnel.caFile)).raw
+  const phone = emulator(TUNNELS, {
+    [`-s ${SERIAL} shell ls ${CERTS}`]: '6dcac88d.0\n',
+    [`-s ${SERIAL} exec-out cat ${CERTS}/6dcac88d.0`]: der,
+  })
+
+  const { out } = await turtle(project(), phone.adb, 'device', 'prepare')
+
+  assert.deepEqual(phone.pushed, [])
+  assert.match(
+    out,
+    new RegExp(
+      `^ca: tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, is among its user certificates: nothing to install$`,
+      'm',
+    ),
+  )
+})
+
+test('a device turtle cannot tell of gets the CA, and the steps with why: it has not been seen to decrypt on this machine, or the CA has changed since it was; and the whole fingerprint, with where the device shows its own, for one that has it already (ca-management)', async () => {
+  const unseen = emulator(TUNNELS, UNREADABLE)
+
+  const first = await turtle(project(), unseen.adb, 'device', 'prepare')
+
+  assert.deepEqual(unseen.pushed, [readFileSync(tunnel.caFile)])
+  assert.match(
+    first.out,
+    /^ca: turtle cannot tell whether the device trusts tunnel's CA: adb cannot read its certificates, and tunnel has decrypted no HTTPS of it on this machine yet$/m,
+  )
+  assert.match(first.out, /^Installed already\? /m)
+  assert.ok(first.out.includes(`SHA-256 ${FINGERPRINT}`), first.out)
+  assert.match(first.out, /Trusted credentials > User/)
+  assert.match(first.out, /nothing to install/)
+  assert.match(first.out, /^Else install it on the device: Settings > Security/m)
+  assert.match(first.out.trimEnd().split('\n').at(-1)!, /npx turtle doctor/)
+
+  saw('AA:BB:CC:DD:EE:FF:00:11', '2026-11-27T10:00:00.000Z')
+  const changed = emulator(TUNNELS, UNREADABLE)
+  const second = await turtle(project(), changed.adb, 'device', 'prepare')
+  const { data } = JSON.parse(
+    (await turtle(project(), changed.adb, 'device', 'prepare', '--json')).out,
+  )
+
+  assert.deepEqual(changed.pushed.length, 2)
+  assert.match(
+    second.out,
+    new RegExp(
+      `^ca: this machine's CA has changed: the device last decrypted HTTPS through AA:BB:CC:DD…, on 2026-11-27, and tunnel's is now ${FINGERPRINT.slice(0, 11)}…$`,
+      'm',
+    ),
+  )
+  assert.ok(second.out.includes(`SHA-256 ${FINGERPRINT}`), second.out)
+  assert.match(second.out, /Install a certificate > CA certificate/)
+  assert.deepEqual(data.ca, {
+    trusted: false,
+    pushed: '/sdcard/Download/tunnel-ca.pem',
+    reason: 'changed',
+    fingerprint: FINGERPRINT,
+    was: { fingerprint: 'AA:BB:CC:DD:EE:FF:00:11', at: '2026-11-27T10:00:00.000Z' },
+  })
 })
 
 test("a device net.devices gives a tunnel of its own is pointed at that one, and gets that one's CA: adminUrl's is not asked (stage 2)", async () => {
@@ -154,7 +281,12 @@ test("a proxy that is not tunnel's is set to tunnel's, the emulator's way to thi
     )
     const { data } = JSON.parse(out)
     assert.deepEqual(data.proxy, { was, now: TUNNELS, changed: true })
-    assert.deepEqual(data.ca, { pushed: '/sdcard/Download/tunnel-ca.pem' })
+    assert.deepEqual(data.ca, {
+      trusted: false,
+      pushed: '/sdcard/Download/tunnel-ca.pem',
+      reason: 'missing',
+      fingerprint: FINGERPRINT,
+    })
   }
 
   const phone = emulator(':0')

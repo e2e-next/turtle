@@ -3,9 +3,12 @@
 // install it from Settings, which a person takes. turtle does not drive Settings itself (plan,
 // Rollback, the first thing cut): Android 11 and later may want a screen lock set first, a change
 // to the system, and the one emulator turtle is tried on takes no change to its CA. Android only.
+// A device turtle knows to trust the CA gets none, and no steps (ca-management): a CA is installed
+// once, and a person is not asked for it again.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { compare, short, trustOf } from './ca-trust.ts'
 import { type Adb, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
@@ -92,6 +95,31 @@ export async function device(
   const now = changed ? proxyFor(serial, health) : was
   if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
 
+  // What turtle knows of the device and this CA decides: installed once, it is not asked for again
+  const fingerprint = health.ca_fingerprint
+  const trust = await trustOf(adb, serial, id, fingerprint)
+  const head = [
+    `${project.name}: ${serial}`,
+    changed
+      ? `proxy: was ${was}; set to ${now}, tunnel's`
+      : `proxy: ${now}, tunnel's already: left as it is`,
+  ]
+  const output = (ca: object, lines: string[]): Output => ({
+    data: { project: project.name, serial, proxy: { was, now, changed }, ca },
+    text: `${[...head, ...lines].join('\n')}\n`,
+  })
+  if (trust.by === 'read' && trust.trusted) {
+    return output({ trusted: true, by: 'read', fingerprint }, [
+      `ca: tunnel's CA, ${short(fingerprint)}, is among its user certificates: nothing to install`,
+    ])
+  }
+  if (trust.by === 'seen') {
+    return output({ trusted: true, by: 'seen', fingerprint, at: trust.at }, [
+      `ca: tunnel decrypted its HTTPS through this CA, ${short(fingerprint)}, last on ` +
+        `${trust.at.slice(0, 10)}: nothing to install`,
+    ])
+  }
+
   // adb pushes a file, which lives no longer than the push
   const pem = Buffer.from(await (await fetch(`${adminUrl}/ca.pem`)).arrayBuffer())
   const dir = mkdtempSync(join(tmpdir(), 'turtle-ca-'))
@@ -102,22 +130,38 @@ export async function device(
     rmSync(dir, { recursive: true, force: true })
   }
 
-  const lines = [
-    `${project.name}: ${serial}`,
-    changed
-      ? `proxy: was ${was}; set to ${now}, tunnel's`
-      : `proxy: ${now}, tunnel's already: left as it is`,
-    `ca: tunnel's CA is in ${DOWNLOADS}`,
-    ...INSTALL,
-    'Then check with npx turtle doctor',
-  ]
-  return {
-    data: {
-      project: project.name,
-      serial,
-      proxy: { was, now, changed },
-      ca: { pushed: DOWNLOADS },
-    },
-    text: `${lines.join('\n')}\n`,
+  if (trust.by === 'read') {
+    return output({ trusted: false, pushed: DOWNLOADS, reason: 'missing', fingerprint }, [
+      `ca: tunnel's CA is not among the device's user certificates: it is in ${DOWNLOADS}`,
+      ...INSTALL,
+      `To check it by eye, ${compare(fingerprint)}`,
+      'Then check with npx turtle doctor',
+    ])
   }
+  // adb may not read the device's certificates, and turtle has not seen it decrypt through this
+  // CA: it may have it all the same, installed before turtle kept what it saw, or by hand
+  const { was: seen } = trust
+  const [install = '', ...later] = INSTALL
+  return output(
+    {
+      trusted: false,
+      pushed: DOWNLOADS,
+      reason: seen ? 'changed' : 'unseen',
+      fingerprint,
+      ...(seen && { was: seen }),
+    },
+    [
+      seen
+        ? `ca: this machine's CA has changed: the device last decrypted HTTPS through ` +
+          `${short(seen.fingerprint)}, on ${seen.at.slice(0, 10)}, and tunnel's is now ` +
+          short(fingerprint)
+        : "ca: turtle cannot tell whether the device trusts tunnel's CA: adb cannot read its " +
+          'certificates, and tunnel has decrypted no HTTPS of it on this machine yet',
+      `Installed already? Then there is nothing to install: ${compare(fingerprint)}. The first ` +
+        'case or session whose App sends HTTPS through tunnel has turtle know it',
+      `Else ${install.charAt(0).toLowerCase()}${install.slice(1)}`,
+      ...later,
+      'npx turtle doctor says what turtle knows of it',
+    ],
+  )
 }
