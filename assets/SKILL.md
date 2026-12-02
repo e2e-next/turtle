@@ -890,7 +890,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
-| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`, `timeFormat: 12h` and `24h`, and `timeZone`, an IANA zone), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: the md stands, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
@@ -1259,7 +1259,8 @@ people who confirm it, it does not check. What a session needs to start from, `n
   automation tool, no taps at coordinates. A case cannot do what the session did that way, and a
   second UI automation tool takes the device's UiAutomation from turtle.
 - Change the device or its environment: clear the App's data, uninstall or reinstall it, log out,
-  change system settings, the proxy or certificates.
+  change system settings, the proxy or certificates. The settings `settings:` knows are the md's
+  to set.
 - Commit `.turtle/`, which holds logins, or `runs/`.
 - Wait with `sleep`, `setTimeout` or a loop, in a case or around one; in a session, only where the
   behavior itself names how long.
@@ -1325,7 +1326,10 @@ network: scenarios/cart.scenario.json
   from `turtle.config.ts`, the only projects a run runs it on (every project without it); `status: draft` while it has no ts yet; `network`, a scenario file,
   relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel;
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
-  `run` and `session open --case` set before the App starts and put back after. An md you write
+  `run` and `session open --case` set before the App starts and put back after: `animations: off`
+  or `on`; `timeFormat: 12h` or `24h`, the device's clock; `timeZone`, an IANA zone such as
+  `Asia/Tokyo`, with the automatic zone off while it is set. A setting the person's case changes
+  half way, the zone before a cold start say, makes two cases, one for each value. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case
   it is written from, as they name it, `QA 用例表第 12 行`; and `reviewed`, empty till the person
@@ -1347,6 +1351,13 @@ network: scenarios/cart.scenario.json
   one request a line. For an event an SDK uploads in batches, the upload's method and path, the
   event's name, and its properties with their values: `POST /batch carries coupon_applied with
   screen equal to "cart"`.
+- **A case drives one device.** A person's test case of two devices, one account handling the same
+  record on both, the server's state the result, is written for one: the other device's part is
+  the scenario's, a rule that answers as the server does once that device has acted, the record
+  handled already say, and the md checks what this App sends and shows then. Whether the server
+  keeps one result and no duplicate is not on this device's screen or in its requests: no step
+  checks it, and what you hand over at checkpoint 2, and the summary, name that part of the
+  person's case as not tested.
 - **A value one step takes for a later one**, a name the screen shows that a later step looks for:
   the step that reads it records it by a name in braces, `记下第一张卡的名字（记为 {A}）`, in
   English `note the first name (as {A})`, in brackets; a later step uses `{A}`. `lint` errors on a

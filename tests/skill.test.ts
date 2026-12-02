@@ -12,6 +12,7 @@ import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import { escapeInvisible } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES } from '../src/errors.ts'
+import { SETTINGS } from '../src/settings.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
@@ -268,6 +269,20 @@ test("the Errors table has the DEVICE_NOT_READY row of a device in another langu
   assert.ok(row, 'no DEVICE_NOT_READY row for the locale')
   assert.match(row, /`deviceLocale`/)
   assert.match(row, /environment and preconditions/)
+})
+
+test("Writing a case md names the settings settings.ts knows, and a setting changed half way is two cases; a case drives one device, and the part of a person's two-device case only the server shows is named as not tested (qa-pilot-issues)", () => {
+  for (const name of Object.keys(SETTINGS))
+    assert.match(GUIDE, new RegExp(`\`${name}(: |\`)`), name)
+  assert.match(GUIDE, /`timeFormat: 12h` or `24h`/)
+  assert.match(GUIDE, /`timeZone`, an IANA zone such as\s+`Asia\/Tokyo`/)
+  assert.match(GUIDE, /changes\s+half way, the zone before a cold start say, makes two cases/)
+  const bullet = GUIDE.slice(GUIDE.indexOf('- **A case drives one device.**'))
+  assert.match(
+    bullet.slice(0, bullet.indexOf('\n- ')),
+    /the other device's part is\s+the scenario's/,
+  )
+  assert.match(bullet.slice(0, bullet.indexOf('\n- ')), /as not tested/)
 })
 
 test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {
