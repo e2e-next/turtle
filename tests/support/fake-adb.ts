@@ -40,6 +40,24 @@ export function topResumed(component: string, task = 848): string {
   return `    topResumedActivity=ActivityRecord{d5963b6 u0 ${component} t${task}}\n`
 }
 
+/** The line turtle reads the screen with */
+export const SCREEN_READ =
+  'dumpsys power | grep mWakefulness=; dumpsys activity activities | grep KeyguardShowing=; true'
+
+/** What that read finds, as API 37 writes it: a phone in use is `screenState()`, one off and locked
+ *  `screenState('Dozing', true)` */
+export function screenState(wakefulness = 'Awake', locked = false): string {
+  const number = { Asleep: 0, Awake: 1, Dreaming: 2, Dozing: 3 }[wakefulness] ?? 1
+  return [
+    `  mWakefulness=${wakefulness}`,
+    `mWakefulness=${number}`,
+    `    isKeyguardShowing=${locked}`,
+    `    mKeyguardShowing=${locked}`,
+    `   KeyguardShowing=${locked} AodShowing=${locked} KeyguardGoingAway=false DismissalRequested=false  Occluded=false`,
+    '',
+  ].join('\n')
+}
+
 /** What `am stack list` says of these tasks, top to bottom, each its id and its root, the
  *  activity that started it, `com.example.app/com.example.app.Main` say: a root task each, as API
  *  35 lists a task in full screen, cut down to the lines turtle reads */

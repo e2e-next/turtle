@@ -1,6 +1,7 @@
 // turtle run (A§6.6): the selection as Playwright's command line, and Playwright's test runner in a
 // process of its own, on the turtle.config.ts here, which is itself the Playwright config (A§4.12).
-// turtle's reporter reports the run, and its run.json says how the run ends (A§7.7).
+// turtle's reporter reports the run, and its run.json says how the run ends (A§7.7). The monitor
+// of the directory shows the run as it goes: one is started where there is none (run-monitor).
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, matchesGlob, relative, resolve } from 'node:path'
@@ -9,6 +10,7 @@ import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
+import { appendEvent } from './report/events.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
 import { version } from './version.ts'
@@ -242,7 +244,8 @@ function failed(run: RunRecord, data: RunSummary, cwd: string): TurtleError {
 /** Runs the selected cases, in `cwd`, where turtle.config.ts is, and returns run.json in brief: the
  *  run's directory, which the cases write their evidence in, and how they went. A run that fails
  *  throws it as its data. `adb` and `driver` reach the devices, as the CLI's do, and `stdin` is
- *  what --affected - reads */
+ *  what --affected - reads. `monitor` resolves with the address of the directory's monitor, which
+ *  it starts where there is none: without it, as in a test, the run has none */
 export async function run(
   options: RunOptions,
   {
@@ -252,6 +255,7 @@ export async function run(
     adb,
     driver,
     stdin = () => readFileSync(0, 'utf8'),
+    monitor,
   }: {
     launch: Launch
     json: boolean
@@ -259,6 +263,7 @@ export async function run(
     adb?: Adb
     driver?: () => Driver
     stdin?: () => string
+    monitor?: (cwd: string) => Promise<string>
   },
 ): Promise<RunSummary | { runDir: string }> {
   const selected = [
@@ -385,6 +390,17 @@ export async function run(
   const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
   const runDir = runDirectory(config.metadata.turtle.runs)
   writeFileSync(join(runDir, 'sync.json'), `${JSON.stringify(states, null, 2)}\n`)
+  // The run's first event, with this process, which is there for as long as the run is
+  appendEvent(runDir, { type: 'run-start', pid: process.pid, options: { ...options } })
+  // On stderr, as stdout may be the JSON envelope's. A monitor that does not start takes nothing
+  // from the run
+  if (monitor !== undefined) {
+    try {
+      process.stderr.write(`turtle: the run is live at ${await monitor(cwd)}\n`)
+    } catch (error) {
+      process.stderr.write(`turtle: no monitor for the run: ${(error as Error).message}\n`)
+    }
+  }
   const env: Record<string, string> = {
     MOBILEWRIGHT_DISABLE_TELEMETRY: '1',
     TURTLE_RUN_DIR: runDir,

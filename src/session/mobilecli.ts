@@ -35,7 +35,7 @@ function probe(port: number): Promise<'listening' | 'refused' | 'unknown'> {
 const listening = async (port: number) => (await probe(port)) === 'listening'
 
 /** Only ESRCH says the process is gone: a sandbox answers EPERM for one it did not start */
-function alive(pid: number, kill: typeof process.kill): boolean {
+export function alive(pid: number, kill: typeof process.kill): boolean {
   try {
     kill(pid, 0)
     return true
