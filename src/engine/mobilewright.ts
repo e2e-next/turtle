@@ -17,6 +17,7 @@ import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import * as android from './android.ts'
 import { Hook } from './hook.ts'
+import { drawnOver, isTextField } from './tree.ts'
 import type {
   ActionOptions,
   App,
@@ -418,6 +419,13 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     // While this one waits, an interrupt's handler can act, and a case that left out an await can
     // start another action: each aims on, and takes its own aim back
     this.hook.aims.add(aim)
+    const outer = this.hook.tapping
+    if (TAPS.includes(name)) {
+      this.hook.tapping = {
+        node: (read) => queryAll(read, internals(target).strategy)[0],
+        code: `${this.code}.${name}()`,
+      }
+    }
     try {
       return await action(target)
     } catch (error) {
@@ -427,6 +435,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
       throw this.#gaveUp(name, target, error, performance.now() - started)
     } finally {
       this.hook.aims.delete(aim)
+      this.hook.tapping = outer
     }
   }
 
@@ -533,6 +542,11 @@ export function wrap({
     },
   )
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
+  tapUncovered(device.driver, hook, async () =>
+    info(device).platform === 'android'
+      ? android.keyboard(adb, await android.serialOf(adb, device.id))
+      : null,
+  )
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {
     screen,
@@ -617,6 +631,76 @@ function keepSwipesOnScreen(
     const margin = size * SWIPE_MARGIN
     return swipe(direction, { ...opts, distance: room > 2 * margin ? room - margin : room / 2 })
   }
+}
+
+/** The actions that tap their element, on its center or at a place of it */
+const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']
+
+/** What to do about an element covered */
+const COVERED_HINT =
+  'Bring it out first: scroll it up into the open, or put the keyboard away (device.pressButton BACK, ' +
+  'act press BACK in a session); or tap another part of it, tap({ position })'
+
+/** A tap of an action on its element goes nowhere when something else is on the point it taps, and
+ *  fails as covered, before it taps: a clickable node drawn over the element, which would take the
+ *  tap, or the keyboard, which the tree does not show, read only while a text field has focus, as
+ *  the keyboard shows for one. Else the tap lands on that, a button over a form's last field say,
+ *  and a fill types into the field focused before (review of Pond's pages) */
+function tapUncovered(
+  driver: MobilewrightDriver,
+  hook: Hook,
+  keyboardOf: () => Promise<Bounds | null>,
+): void {
+  const tap = driver.tap.bind(driver)
+  driver.tap = async (x, y) => {
+    const tree = hook.lastTree
+    const node = tree && hook.tapping?.node(tree)
+    if (tree === null || node === undefined || node === null) return tap(x, y)
+    const fail = (said: string) =>
+      new TurtleError(
+        'ASSERTION_FAILED',
+        `${hook.tapping!.code}: covered: the point it taps, (${x},${y}), is ${said}`,
+        {
+          hint: COVERED_HINT,
+          data: { kind: 'mismatch', action: hook.tapping!.code, reason: said },
+        },
+      )
+    const over = drawnOver(tree, node, { x, y })
+    if (over !== undefined) {
+      const { bounds } = over
+      throw fail(
+        `on ${nodeSaid(over)} (${bounds.x},${bounds.y},${bounds.width},${bounds.height}), drawn over it, which would take the tap`,
+      )
+    }
+    if (focusedField(tree)) {
+      const keyboard = await keyboardOf().catch(() => null)
+      if (keyboard !== null && y >= keyboard.y && y < keyboard.y + keyboard.height) {
+        throw fail(
+          `under the keyboard (${keyboard.x},${keyboard.y},${keyboard.width},${keyboard.height}), which the screen's tree does not show`,
+        )
+      }
+    }
+    return tap(x, y)
+  }
+}
+
+/** Whether a text field has focus, which the keyboard shows for */
+function focusedField(tree: ViewNode[]): boolean {
+  return tree.some(
+    (node) => (node.isFocused === true && isTextField(node)) || focusedField(node.children),
+  )
+}
+
+/** A node as a covered tap names it: its text, its label, its id, or its type */
+function nodeSaid(node: ViewNode): string {
+  const id = node.identifier?.replace(/^.*:id\//, '')
+  return node.text
+    ? `"${node.text}"`
+    : node.label
+      ? `label="${node.label}"`
+      : id
+        ? `id=${id}`
+        : node.type
 }
 
 /** Device makes the id public, and keeps the platform in the session connect() returned */

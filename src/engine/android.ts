@@ -97,6 +97,33 @@ async function belongsToApp(adb: Adb, serial: string, pkg: string, top: OnTop): 
   return new RegExp(`taskId=${top.task}: ([^\\s/]+)/`).exec(tasks)?.[1] === pkg
 }
 
+/** The line turtle reads the keyboard with: the window manager's insets source for the input
+ *  method, which the screen's tree does not show */
+export const KEYBOARD_READ = "dumpsys window | grep -e 'type=ime' -e ITYPE_IME"
+
+/** The keyboard's inset source as the window manager writes it: API 35's `InsetsSource id=3
+ *  type=ime frame=[0,1394][1080,2400] … visible=true`, and earlier ones' `InsetsSource: {mType=
+ *  ITYPE_IME, mFrame=[…][…], mVisible=true}` */
+const IME =
+  /InsetsSource\b[^\n]*?\b(?:type|mType)=(?:ime|ITYPE_IME)\b[^\n]*?\b(?:frame|mFrame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\][^\n]*?\b(?:visible|mVisible)=(true|false)/
+
+/** Where the keyboard is on the screen while it shows, in pixels: null while it does not, or where
+ *  the read fails */
+export async function keyboard(
+  adb: Adb,
+  serial: string,
+): Promise<{ x: number; y: number; width: number; height: number } | null> {
+  const lines = String(await adb(['-s', serial, 'shell', KEYBOARD_READ]).catch(() => ''))
+  for (const line of lines.split('\n')) {
+    const [, left, top, right, bottom, visible] = IME.exec(line) ?? []
+    if (visible === undefined) continue
+    const [x, y] = [Number(left), Number(top)]
+    const [width, height] = [Number(right) - x, Number(bottom) - y]
+    return visible === 'true' && width > 0 && height > 0 ? { x, y, width, height } : null
+  }
+  return null
+}
+
 /** What is in front, when it is not the App: its activity, or undefined where the read names none,
  *  and whether the App's process runs, which a crash or a stop ends. Null when the App is in front,
  *  its own activity or one in a task it started, as a permission prompt it asked for */

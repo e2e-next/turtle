@@ -469,6 +469,32 @@ export function popupAlone(
   return { x, y, width, height }
 }
 
+/** The clickable node drawn over `node` that `point` is on, the topmost: one after it in the tree,
+ *  outside its own subtree, as a later sibling of it or of an ancestor, or a later window, is
+ *  drawn over it. What a tap there reaches instead of the node. None when nothing covers it */
+export function drawnOver(
+  tree: ViewNode[],
+  node: ViewNode,
+  point: { x: number; y: number },
+): ViewNode | undefined {
+  let after = false
+  let found: ViewNode | undefined
+  const visit = (nodes: ViewNode[]) => {
+    for (const each of nodes) {
+      if (each === node) {
+        after = true
+        continue
+      }
+      const { x, y, width, height } = each.bounds
+      const on = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+      if (after && each.isVisible && clickable(each) && on) found = each
+      visit(each.children)
+    }
+  }
+  visit(tree)
+  return found
+}
+
 /** The deepest clickable node within `node` that `point` is on, but `node` itself: what takes a tap
  *  there, a child's button in a card say (iter-3). None when no clickable child is under it */
 export function coveringAt(node: ViewNode, point: { x: number; y: number }): ViewNode | undefined {

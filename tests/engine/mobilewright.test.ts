@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
-import type { Adb } from '../../src/engine/android.ts'
+import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
 import {
   connect,
@@ -761,6 +761,92 @@ test('a match that comes in ahead of the visible one while the action waits leav
   await wrap({ device }).screen.getByTestId('page_title').tap()
 
   assert.deepEqual(driver.calls, [['tap', 300, 340]])
+})
+
+/** A field low on the screen, and a clickable bar over its lower part, as a form's submit bar */
+const FIELD_B = node({
+  type: 'android.widget.EditText',
+  identifier: 'com.example:id/field_b',
+  bounds: { x: 0, y: 1800, width: 1080, height: 126 },
+})
+const BAR = node({
+  type: 'android.view.View',
+  identifier: 'com.example:id/bar_a',
+  bounds: { x: 0, y: 1750, width: 1080, height: 300 },
+  raw: { clickable: true },
+})
+
+test("a tap or a fill whose point a clickable node drawn over the element holds fails as covered, naming it, before it taps; one drawn under it, or the element's own child, is no cover", async () => {
+  const { driver, device } = await fakeDevice(screenOf(FIELD_B, BAR))
+  const { screen } = wrap({ device })
+
+  for (const act of [
+    () => screen.getByTestId('field_b').fill('29928'),
+    () => screen.getByTestId('field_b').tap(),
+    () => screen.getByTestId('field_b').tap({ position: { x: 0.5, y: 0.9 } }),
+  ]) {
+    const error = await act().then(
+      () => assert.fail('it acted'),
+      (error: unknown) => error as TurtleError,
+    )
+    assert.equal(error.code, 'ASSERTION_FAILED')
+    assert.match(
+      error.message,
+      /^getByTestId\('field_b'\)\.(?:fill|tap)\(\): covered: the point it taps, \(540,\d+\), is on id=bar_a \(0,1750,1080,300\), drawn over it, which would take the tap$/,
+    )
+    assert.match(error.hint ?? '', /scroll/)
+  }
+  assert.deepEqual(driver.calls, [])
+
+  const under = await fakeDevice(screenOf(BAR, FIELD_B))
+  await wrap({ device: under.device }).screen.getByTestId('field_b').fill('29928')
+  assert.deepEqual(under.driver.calls[0], ['tap', 540, 1863])
+  const inside = await fakeDevice(screenOf({ ...FIELD_B, children: [{ ...BAR, children: [] }] }))
+  await wrap({ device: inside.device }).screen.getByTestId('field_b').tap()
+  assert.deepEqual(inside.driver.calls, [['tap', 540, 1863]])
+})
+
+test('a tap or a fill whose point the keyboard holds, with a text field focused, fails as covered by it, by its frame the window manager gives; with the keyboard down, or the point above it, it taps', async () => {
+  const focused = { ...FIELD_B, isFocused: true }
+  const high = node({
+    ...FIELD_B,
+    identifier: 'com.example:id/field_a',
+    bounds: { x: 0, y: 600, width: 1080, height: 126 },
+  })
+  const ime = (visible: boolean) =>
+    `        InsetsSource id=3 type=ime frame=[0,1394][1080,2400] visibleFrame=[0,1394][1080,2400] visible=${visible} flags= sideHint=NONE boundingRects=null\n`
+  let shown = true
+  const { adb } = fakeAdb({ devices: devices('emulator-5554 device') })
+  const keyboard: Adb = async (args) =>
+    args.join(' ') === `-s emulator-5554 shell ${KEYBOARD_READ}`
+      ? Buffer.from(ime(shown))
+      : adb(args)
+  const { driver, device } = await fakeDevice(screenOf(high, focused))
+  const { screen } = wrap({ device, adb: keyboard })
+
+  const error = await screen
+    .getByTestId('field_b')
+    .fill('29928')
+    .then(
+      () => assert.fail('it filled'),
+      (error: unknown) => error as TurtleError,
+    )
+  await screen.getByTestId('field_a').fill('Portland')
+  shown = false
+  await screen.getByTestId('field_b').fill('29928')
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.match(
+    error.message,
+    /^getByTestId\('field_b'\)\.fill\(\): covered: the point it taps, \(540,1863\), is under the keyboard \(0,1394,1080,1006\), which the screen's tree does not show$/,
+  )
+  assert.deepEqual(
+    driver.calls.filter(([call]) => call === 'tap'),
+    [
+      ['tap', 540, 663],
+      ['tap', 540, 1863],
+    ],
+  )
 })
 
 test("a second visible match while the action waits is AMBIGUOUS_LOCATOR from the caller's line, and nothing is tapped", async () => {

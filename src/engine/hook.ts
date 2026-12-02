@@ -46,6 +46,11 @@ export class Hook {
    *  since two actions overlap where a case leaves out an await: each takes its own back once it
    *  ends, and the other's stays while that one waits */
   readonly aims = new Set<(tree: ViewNode[]) => void>()
+  /** The action under way that taps its element, as the driver's tap checks it: the element in a
+   *  tree, and the action as a case writes it. The last one to start, an interrupt's handler's
+   *  inside a case's action, and the case's again once the handler's ends */
+  tapping: { node: (tree: ViewNode[]) => ViewNode | undefined; code: string } | undefined =
+    undefined
   /** Why every read fails from now on, one under way as well, and no step starts: the case's
    *  timeout cut the step short, and its body, which Playwright leaves running, would go on
    *  polling the device, or go on to the next step, while the fixtures are torn down */
