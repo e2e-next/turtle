@@ -1548,6 +1548,25 @@ test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVIC
   assert.equal(deviceNotReady(new Error(first), 'Open the session again')?.hint, error.hint)
 })
 
+test("mobilecli's agent saying the device refused the touch it injected, on a tap or a swipe, is DEVICE_NOT_READY that says so, with what it said; an agent error of another kind is not (device-refused-event)", () => {
+  for (const verb of ['tap', 'swipe']) {
+    // As mobilecli says it, through Mobilewright's RpcError
+    const said =
+      `failed to ${verb} on device R58M41ABCDE: agent error -32603: device refused ` +
+      'MotionEvent { action=ACTION_UP, actionButton=0, id[0]=0, x[0]=540.0, y[0]=1200.0 }'
+
+    const error = deviceNotReady(new Error(said), 'Open the session again')
+
+    assert.ok(error instanceof TurtleError, verb)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(error.message, 'the device refused the touch mobilecli injected')
+    assert.deepEqual(error.data, { error: said })
+    assert.match(error.hint ?? '', /the device's doing, not the App's or the case's/)
+  }
+  const other = 'failed to tap on device R58M41ABCDE: agent error -32603: element not found'
+  assert.equal(deviceNotReady(new Error(other), 'Open the session again'), undefined)
+})
+
 test("mobilecli's dump of the screen that came back empty, as uiautomator's does now and then, is DEVICE_NOT_READY on any device; a dump that failed some other way is not", () => {
   const hint = 'Open the session again'
   for (const id of ['Pixel_8_API_35', 'R58M41ABCDE']) {

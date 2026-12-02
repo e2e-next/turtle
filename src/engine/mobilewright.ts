@@ -1021,6 +1021,11 @@ const OTHERWISE: [RegExp, string][] = [
 const NO_STATE_DIR =
   /(?:claim spawn lock|create daemon dir): mkdir .+: (?:operation not permitted|permission denied)/
 
+/** How mobilecli's agent says the device refused the input event it injected, a tap's or a swipe's
+ *  MotionEvent (agent error -32603): seen now and then on a Samsung's Android 17, never on a Pixel
+ *  (device-refused-event) */
+const REFUSED_EVENT = /: agent error -?\d+: device refused \w*Event\b/
+
 /** A failure of Mobilewright's driver, or of the mobilecli it runs, that means there is no device to
  *  talk to, as DEVICE_NOT_READY with what it said; `hint` is what to do about a device that stopped
  *  answering. Anything else, a bug of turtle's say, is not one: undefined */
@@ -1033,6 +1038,15 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
         'turtle drives the device through mobilecli, which keeps its lock and its daemon in ' +
         '~/.mobilecli: let it write there. Codex lets it with a permission profile: turtle init ' +
         '--codex writes one',
+      data,
+    })
+  }
+  if (REFUSED_EVENT.test(error.message)) {
+    return new TurtleError('DEVICE_NOT_READY', 'the device refused the touch mobilecli injected', {
+      hint:
+        "the device's doing, not the App's or the case's: it refused the event mobilecli's agent " +
+        'injected, as some devices do now and then. Do the action again; where it keeps refusing, ' +
+        'report it with the device, and do not work around it in the case',
       data,
     })
   }

@@ -2004,6 +2004,44 @@ test("mobilecli's agent timing out on an action, the device online, is APP_NOT_R
   assert.equal(readdirSync(dir).filter((file) => /^logs-anr-\d+\.txt$/.test(file)).length, 1)
 })
 
+test("the device refusing the touch mobilecli injects is DEVICE_NOT_READY in its JSON envelope, with mobilecli's words and the transcript's code, not Node's stack (device-refused-event)", async () => {
+  const { cwd, on, id } = await opened()
+  const said = (verb: string) =>
+    `failed to ${verb} on device Pixel_8_API_35: agent error -32603: device refused ` +
+    'MotionEvent { action=ACTION_UP, actionButton=0, id[0]=0, x[0]=540.0, y[0]=1200.0 }'
+  on.state.broken = (driver) => {
+    driver.tap = async () => {
+      throw new Error(said('tap'))
+    }
+    driver.swipe = async () => {
+      throw new Error(said('swipe'))
+    }
+  }
+
+  const tapped = await json(cwd, on, 'act', 'tap', '--id', 'tab_cart')
+  const swiped = await json(cwd, on, 'act', 'swipe', 'up')
+
+  for (const [verb, refused] of [
+    ['tap', tapped],
+    ['swipe', swiped],
+  ] as const) {
+    assert.equal(refused.code, 4, verb)
+    assert.equal(refused.error.code, 'DEVICE_NOT_READY')
+    assert.equal(refused.error.data.error, said(verb))
+    assert.equal(refused.error.message, 'the device refused the touch mobilecli injected')
+    assert.match(refused.error.hint, /the device's doing/)
+  }
+  assert.deepEqual(
+    transcript(cwd, id)
+      .filter(({ op }) => op === 'act')
+      .map(({ ok, code }) => [ok, code]),
+    [
+      [false, 'DEVICE_NOT_READY'],
+      [false, 'DEVICE_NOT_READY'],
+    ],
+  )
+})
+
 test("a call that reached the device says when the App is not in front: not running, as after a crash, or another App on top; a permission prompt in its own task is the App's", async () => {
   const { cwd, on } = await opened()
   const front = { activity: `${PKG}/.Login`, task: 848, running: true }

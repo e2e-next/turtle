@@ -265,6 +265,11 @@ test('a sandboxed Codex is sent to the profile init --codex writes, not to dange
 /** A section's text outside its code blocks, its lines run together as one */
 const prose = (heading: string) => section(heading).text.join(' ').replace(/\s+/g, ' ')
 
+test('the DEVICE_NOT_READY row names the device refusing the touch mobilecli injected (device-refused-event)', () => {
+  const row = GUIDE.split('\n').find((line) => line.startsWith('| `DEVICE_NOT_READY` |')) ?? ''
+  assert.match(row, /refused the touch mobilecli injected \(`device refused MotionEvent`/)
+})
+
 test("the Errors table has the DEVICE_NOT_READY row of a device in another language than the project's locale, with the data it has", () => {
   const row = section('Errors').text.find(
     (line) => line.startsWith('| `DEVICE_NOT_READY`') && line.includes('`locale`'),
