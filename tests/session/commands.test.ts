@@ -98,10 +98,17 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
     afterTap: undefined as ViewNode[] | undefined,
     broken: undefined as ((driver: FakeDriver) => void) | undefined,
     listed: [...OTHERS, PIXEL],
-    /** Every call's driver, in order */
+    /** Every call's driver, in order, and the port of the mobilecli server it was for */
     drivers: [] as FakeDriver[],
-    /** `running`, the pid of a server turtle started and cannot stop */
-    server: { ensured: [] as string[], stops: 0, running: undefined as number | undefined },
+    ports: [] as (number | undefined)[],
+    /** `port`, the one of the directory's server; `running`, the pid of a server turtle started
+     *  and cannot stop */
+    server: {
+      ensured: [] as string[],
+      port: 50_123,
+      stops: 0,
+      running: undefined as number | undefined,
+    },
   }
   const adb = fakeAdb({
     devices: devices('emulator-5554 device'),
@@ -118,7 +125,7 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
   })
   const deps = {
     adb: adb.adb,
-    driver: (): Driver => {
+    driver: (port?: number): Driver => {
       const driver = new FakeDriver(state.screen)
       driver.devices = state.listed
       driver.onTap = () => {
@@ -128,11 +135,13 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
       }
       state.broken?.(driver)
       state.drivers.push(driver)
+      state.ports.push(port)
       return driver as unknown as Driver
     },
     server: {
       ensure: async (dir: string) => {
         state.server.ensured.push(dir)
+        return state.server.port
       },
       stop: async () => {
         state.server.stops += 1
@@ -270,6 +279,43 @@ test("session open: the project's device, a mobilecli server, the App launched w
     text.out,
     /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\napp: com\.example\.app version unknown\n$/,
   )
+})
+
+test("each call of a session that reaches the device first makes sure of the project directory's mobilecli server, and connects to the port it is on; one that does not, a note say, neither", async () => {
+  const { cwd, on, id } = await opened()
+  await json(cwd, on, 'observe')
+  on.state.server.port = 50_124
+  await json(cwd, on, 'act', 'tap', CART_TAB)
+  await json(cwd, on, 'note', 'a note')
+
+  assert.deepEqual(on.state.server.ensured, Array(3).fill(join(cwd, '.turtle')))
+  // The first lists the devices, which mobilecli's command does, with no server
+  assert.deepEqual(on.state.ports, [undefined, 50_123, 50_123, 50_124])
+  assert.equal(transcript(cwd, id).length, 4)
+})
+
+test("session open --device takes that device of the project's online ones, by mobilecli's id, where it took the first listed; one that is not the project's, or not online, is DEVICE_NOT_READY naming the ones that are (device-selection)", async () => {
+  const cwd = project()
+  const on = phone()
+  const second = { ...PIXEL, id: 'Pixel_8_API_35_2', name: 'Pixel 8 API 35 2' }
+  // Listed first, the one session open took without --device
+  on.state.listed = [...OTHERS, second, PIXEL]
+
+  const picked = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  assert.equal(picked.code, 0)
+  assert.equal(sessionFile(cwd, picked.data.sessionId).device.id, 'Pixel_8_API_35')
+  assert.equal(on.state.drivers.at(-1)?.connected?.deviceId, 'Pixel_8_API_35')
+  await json(cwd, on, 'session', 'close')
+
+  for (const id of ['Pixel_7_API_34', 'Pixel_9']) {
+    const refused = await json(cwd, on, 'session', 'open', '--device', id)
+    assert.deepEqual([refused.code, refused.error.code], [4, 'DEVICE_NOT_READY'], id)
+    assert.equal(
+      refused.error.message,
+      `${id} is not an online device of project android-emu: Pixel_8_API_35_2, Pixel_8_API_35 are`,
+    )
+    assert.match(refused.error.hint, /turtle doctor/)
+  }
 })
 
 test('session open --attach leaves the App be; --snapshot puts the snapshot back first; the two together are USAGE', async () => {
@@ -419,10 +465,11 @@ test('session open --intent starts from what the intent says: its scenario appli
   )
   assert.equal(openedJson.data.appVersion, null)
   assert.equal(closedJson.data.settingsRestored, true)
+  // Put back the last set first
   assert.deepEqual(set.slice(3, 6), [
-    'put global animator_duration_scale 1.0',
-    'put global transition_animation_scale ',
     'put global window_animation_scale ',
+    'put global transition_animation_scale ',
+    'put global animator_duration_scale 1.0',
   ])
   assert.deepEqual(await tunnel.listRules(), [])
 
@@ -463,7 +510,10 @@ test("session open --case sets the device settings of the case's md, as turtle r
   )
   assert.deepEqual(
     [bad.error.code, bad.error.message],
-    ['CONFIG_INVALID', 'settings: no setting fontScale: turtle knows animations'],
+    [
+      'CONFIG_INVALID',
+      'settings: no setting fontScale: turtle knows animations, timeFormat, timeZone',
+    ],
   )
 })
 
@@ -1989,6 +2039,44 @@ test("mobilecli's agent timing out on an action, the device online, is APP_NOT_R
   assert.equal(readdirSync(dir).filter((file) => /^logs-anr-\d+\.txt$/.test(file)).length, 1)
 })
 
+test("the device refusing the touch mobilecli injects is DEVICE_NOT_READY in its JSON envelope, with mobilecli's words and the transcript's code, not Node's stack (device-refused-event)", async () => {
+  const { cwd, on, id } = await opened()
+  const said = (verb: string) =>
+    `failed to ${verb} on device Pixel_8_API_35: agent error -32603: device refused ` +
+    'MotionEvent { action=ACTION_UP, actionButton=0, id[0]=0, x[0]=540.0, y[0]=1200.0 }'
+  on.state.broken = (driver) => {
+    driver.tap = async () => {
+      throw new Error(said('tap'))
+    }
+    driver.swipe = async () => {
+      throw new Error(said('swipe'))
+    }
+  }
+
+  const tapped = await json(cwd, on, 'act', 'tap', '--id', 'tab_cart')
+  const swiped = await json(cwd, on, 'act', 'swipe', 'up')
+
+  for (const [verb, refused] of [
+    ['tap', tapped],
+    ['swipe', swiped],
+  ] as const) {
+    assert.equal(refused.code, 4, verb)
+    assert.equal(refused.error.code, 'DEVICE_NOT_READY')
+    assert.equal(refused.error.data.error, said(verb))
+    assert.equal(refused.error.message, 'the device refused the touch mobilecli injected')
+    assert.match(refused.error.hint, /the device's doing/)
+  }
+  assert.deepEqual(
+    transcript(cwd, id)
+      .filter(({ op }) => op === 'act')
+      .map(({ ok, code }) => [ok, code]),
+    [
+      [false, 'DEVICE_NOT_READY'],
+      [false, 'DEVICE_NOT_READY'],
+    ],
+  )
+})
+
 test("a call that reached the device says when the App is not in front: not running, as after a crash, or another App on top; a permission prompt in its own task is the App's", async () => {
   const { cwd, on } = await opened()
   const front = { activity: `${PKG}/.Login`, task: 848, running: true }
@@ -2653,6 +2741,43 @@ function runIn(cwd: string, on: Phone, launch: Launch, ...argv: string[]): Promi
   return main(argv, { stdout: drop(), stderr: drop() }, { cwd, launch, ...on.deps })
 }
 
+test("turtle run -s runs on the session's device and its project, where it names no device, workers or other project: a session open --device on the second of two devices runs its case there, not on the first listed (device-selection)", async () => {
+  const cwd = project()
+  const on = phone()
+  on.state.listed = [...OTHERS, { ...PIXEL, id: 'Pixel_8_API_35_2' }, PIXEL]
+  const { data } = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-NAV-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-NAV-001', async () => {})\n",
+  )
+  const launched: [readonly string[], Readonly<Record<string, string>>][] = []
+  const launch: Launch = (args, env) => {
+    launched.push([args, env])
+    return 0
+  }
+
+  assert.equal(
+    await runIn(cwd, on, launch, 'run', '--case', 'APP-NAV-001', '-s', data.sessionId),
+    0,
+  )
+  // --workers 1 is one device, as none is
+  const one = ['run', '--case', 'APP-NAV-001', '--workers', '1', '-s', data.sessionId]
+  assert.equal(await runIn(cwd, on, launch, ...one), 0)
+
+  const [[args, env]] = launched as [[readonly string[], Readonly<Record<string, string>>]]
+  assert.equal(env.TURTLE_DEVICE, 'Pixel_8_API_35')
+  assert.equal(launched[1]![1].TURTLE_DEVICE, 'Pixel_8_API_35')
+  assert.deepEqual(args.slice(args.indexOf('--project'), args.indexOf('--project') + 2), [
+    '--project',
+    'android-emu',
+  ])
+  // What the person gave is what the transcript keeps
+  assert.deepEqual(transcript(cwd, data.sessionId).find(({ op }) => op === 'run')?.args, {
+    case: 'APP-NAV-001',
+  })
+})
+
 test('turtle run -s records the run in the transcript, passed or failed, with its directory; an unknown session runs nothing', async () => {
   const { cwd, on, id } = await opened()
   // The ts --case asks for
@@ -2886,6 +3011,45 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
       'close true',
     ],
   )
+})
+
+test("an executor's session is on the mobilecli server of its run, whose port the run gives its executor in TURTLE_MOBILECLI_PORT: its calls start none, and its close stops none", async (t) => {
+  const was = process.env.TURTLE_MOBILECLI_PORT
+  process.env.TURTLE_MOBILECLI_PORT = '50555'
+  t.after(() => {
+    if (was === undefined) delete process.env.TURTLE_MOBILECLI_PORT
+    else process.env.TURTLE_MOBILECLI_PORT = was
+  })
+  const { cwd, on, id } = await executing(5)
+
+  await json(cwd, on, 'observe', '-s', id)
+  await json(cwd, on, 'act', '-s', id, 'tap', CART_TAB)
+  await json(cwd, on, 'session', 'close', '-s', id)
+
+  assert.deepEqual(on.state.ports, [50_555, 50_555])
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(on.state.server.stops, 0)
+})
+
+test("the last of a directory's sessions to close stops its server, though an executor's session is open there, which is on its run's (review)", async () => {
+  const { cwd, on, id } = await opened()
+  openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+
+  const closed = await json(cwd, on, 'session', 'close', '-s', id)
+
+  assert.equal(closed.data.serverStopped, true)
+  assert.equal(on.state.server.stops, 1)
 })
 
 test("an executor's observe gives what nothing else locates a ref by its place, which it can act on; a coding agent's gives none", async () => {
@@ -3444,7 +3608,7 @@ test("requests <seq> --path prints that field of the response's body whole, reda
   )
 })
 
-test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
+test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, echoing net.unfault(), and session close every rule its faults changed (iter-1)', async () => {
   const { cwd, on, id } = await requestsSession()
   const phoneBefore = await tunnel.listRules(PHONE)
   const itemsBefore = await tunnel.listRules(ITEMS)
@@ -3481,6 +3645,16 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
       [ITEMS, 'status', '--status', '503', '--body', '[1]'],
     ].map(async (argv) => (await json(cwd, on, 'fault', ...argv)).error?.code),
   )
+  // A key in another spelling is the same rule's, as tunnel reads it
+  await json(cwd, on, 'fault', PHONE, 'close')
+  const clearedSpelled = await json(
+    cwd,
+    on,
+    'fault',
+    PHONE.replace('api.example', 'API.Example'),
+    'clear',
+  )
+  const phoneAgain = await tunnel.listRules(PHONE)
   await json(cwd, on, 'finding', 'items down')
   const closed = await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
@@ -3492,7 +3666,7 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.match(report, /撤掉 `POST:api\.example\.test\/auth\/phone` 的故障（clear）/)
   assert.equal(delayed.out, `await net.fault('${PHONE}', 'delay', { ms: 400 })\n`)
   assert.ok(slow >= 350, `${slow} ms`)
-  assert.equal(cleared.out, `cleared the fault on ${PHONE}\n`)
+  assert.equal(cleared.out, `await net.unfault('${PHONE}')\n`)
   assert.deepEqual(phoneCleared, phoneBefore)
   assert.equal(
     down.data.code,
@@ -3507,7 +3681,13 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.deepEqual(await tunnel.listRules(PHONE), phoneBefore)
   assert.deepEqual(
     transcript(cwd, id).flatMap(({ fault, ok }) => (fault && ok ? [fault.kind] : [])),
-    ['delay', 'clear', 'status', 'delay'],
+    ['delay', 'clear', 'status', 'delay', 'close', 'clear'],
+  )
+  assert.equal(clearedSpelled.code, 0)
+  assert.deepEqual(phoneAgain, phoneBefore)
+  assert.equal(
+    transcript(cwd, id).find(({ fault }) => fault?.kind === 'clear')?.fault?.code,
+    `await net.unfault('${PHONE}')`,
   )
 })
 

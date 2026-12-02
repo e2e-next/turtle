@@ -124,8 +124,9 @@ export interface Net {
   readonly adminUrl: string
   /** The last seq of tunnel's log as the case started: { since: net.since } is the whole case */
   readonly since: number
-  /** Applies a scenario file, relative to turtle.config.ts as network: is. Its rules are the case's
-   *  till it ends, and every script starts over. Resolves with their keys */
+  /** Applies a scenario file, relative to turtle.config.ts as network: is. Each rule it names is
+   *  the file's, whole: no field a fault or an earlier scenario set on its key stays. Its rules are
+   *  the case's till it ends, and every script starts over. Resolves with their keys */
   apply(file: string): Promise<string[]>
   /** Waits for the requests a key matches, instead of a sleep; the seqs of those that came. Not as
    *  many as `count` in time is ASSERTION_FAILED */
@@ -138,6 +139,9 @@ export interface Net {
   /** Makes an endpoint go wrong in this one way, in place of a fault before it: otherwise the key
    *  answers as it did before, by its own rule, a wider one or the mode. The rule is the case's */
   fault(key: string, kind: FaultKind, opts?: FaultOptions): Promise<void>
+  /** Puts the key back as it was before the case's first fault on it: the scenario's rule, whole,
+   *  or what answered it then. A key the case made no fault on since it was applied is USAGE */
+  unfault(key: string): Promise<void>
 }
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
@@ -470,6 +474,19 @@ function faultFields(kind: FaultKind, { ms, status, body = {} }: FaultOptions): 
   }
 }
 
+/** A rule key as tunnel spells it, which its rules are listed by: the method in capitals, the host
+ *  in small letters, a `*` host left off, a port without leading zeros. One that does not read
+ *  stays as written, for tunnel to refuse */
+export function canonicalKey(key: string): string {
+  const match = /^([A-Za-z]+):([^/]*)(\/.*)$/.exec(key)
+  if (match === null) return key
+  const [, method, authority, path] = match as unknown as [string, string, string, string]
+  const port = /^(.*):(\d+)$/.exec(authority)
+  const host = (port === null ? authority : port[1]!).toLowerCase()
+  const at = port === null ? '' : `:${Number(port[2])}`
+  return `${method.toUpperCase()}:${host === '*' ? '' : host}${at}${path}`
+}
+
 /** A rule key's parts, as tunnel reads them: a host of `*` is none, any host's */
 function keyParts(key: string): { method: string; host: string; path: string } | undefined {
   const match = /^([^:]+):([^/]*)(\/.*)$/.exec(key)
@@ -579,13 +596,22 @@ export class CaseNet implements Net {
   async apply(file: string): Promise<string[]> {
     const scenario = readScenario(networkFile(this.#root, file))
     const before = await rulesNow(this.adminUrl)
-    const { applied } = await call<{ applied: string[] }>(
-      this.adminUrl,
-      'POST',
-      '/mocks/apply',
-      scenario,
-    )
+    const put = () => call<{ applied: string[] }>(this.adminUrl, 'POST', '/mocks/apply', scenario)
+    const { applied } = await put()
+    // Before anything else can fail: what each key had is what the end of the case puts back
     this.#touch(applied, before)
+    // tunnel merges a rule into the one its key had, whose fields the file leaves out stay: a
+    // fault's, an earlier scenario's. Those keys go and the file goes on again, so that each rule
+    // is the file's; applied spells the keys as tunnel does
+    const had = applied.filter((key) => before.some((rule) => rule.key === key))
+    if (had.length > 0) {
+      for (const key of had) {
+        await call(this.adminUrl, 'DELETE', `/mocks?${new URLSearchParams({ key })}`)
+      }
+      await put()
+    }
+    // The next fault on them starts from the file's rule, and there is none to undo
+    for (const key of applied) delete this.faulted[key]
     // tunnel's advice for every case: a script's state and a sequence replay's place start over,
     // or the case before answers this one's requests
     await call(this.adminUrl, 'POST', '/state/reset')
@@ -597,7 +623,9 @@ export class CaseNet implements Net {
    *  wider rule that did or the mode. A delay so lets the request through as it went, where a rule
    *  of tunnel's defaults would answer it from the recordings (a 404 with none), and a status
    *  fault's answer does not stay under a delay */
-  async fault(key: string, kind: FaultKind, opts: FaultOptions = {}): Promise<void> {
+  async fault(written: string, kind: FaultKind, opts: FaultOptions = {}): Promise<void> {
+    // As tunnel spells it, which its rules, apply() and unfault() go by
+    const key = canonicalKey(written)
     const fields = faultFields(kind, opts)
     const before = await rulesNow(this.adminUrl)
     const has = before.some((rule) => rule.key === key)
@@ -629,6 +657,15 @@ export class CaseNet implements Net {
     })
     this.#touch([mock.key], before)
     if (!Object.hasOwn(this.faulted, key)) this.faulted[key] = own
+  }
+
+  async unfault(written: string): Promise<void> {
+    const key = canonicalKey(written)
+    if (!Object.hasOwn(this.faulted, key)) {
+      throw usage(`net.unfault('${written}'): the case made no fault on ${written} to undo`)
+    }
+    await restoreRules(this.adminUrl, { [key]: this.faulted[key]! })
+    delete this.faulted[key]
   }
 
   async wait(key: string, opts: WaitOptions = {}): Promise<number[]> {

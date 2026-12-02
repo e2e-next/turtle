@@ -543,9 +543,17 @@ export interface Wrapped {
   hook: Hook
 }
 
+/** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, and the
+ *  taps checked for what covers their point */
+const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress'] as const
+
 /** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
- *  Mobilewright's (test.ts), on the same driver */
-const wrapped = new WeakMap<object, Wrapped>()
+ *  Mobilewright's (test.ts), on the same driver. With the driver's own properties the façade
+ *  replaced, as they were, for unwrap() */
+const wrapped = new WeakMap<
+  object,
+  { facade: Wrapped; own: [string, PropertyDescriptor | undefined][] }
+>()
 
 /** The façade over a device Mobilewright connected. Once per driver: a second hook would wrap the
  *  first, and count the trees the first one reuses as reads */
@@ -558,7 +566,14 @@ export function wrap({
   adb?: android.Adb
 }): Wrapped {
   const known = wrapped.get(device.driver)
-  if (known !== undefined) return known
+  if (known !== undefined) return known.facade
+  const own = REPLACED.map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(device.driver, name)] as [
+        string,
+        PropertyDescriptor | undefined,
+      ],
+  )
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
@@ -586,8 +601,22 @@ export function wrap({
     device: { info: () => info(device) },
     hook,
   }
-  wrapped.set(device.driver, facade)
+  wrapped.set(device.driver, { facade, own })
   return facade
+}
+
+/** Takes the façade off the driver, the methods it replaced as they were, so that the next wrap()
+ *  makes a new one, and a new hook: a run's driver is the worker's, from one case to the next
+ *  (concurrent-turtles), and the next case starts with none of the last one's interrupts, trees
+ *  or counts */
+export function unwrap(driver: object): void {
+  const known = wrapped.get(driver)
+  if (known === undefined) return
+  for (const [name, descriptor] of known.own) {
+    if (descriptor === undefined) delete (driver as Record<string, unknown>)[name]
+    else Object.defineProperty(driver, name, descriptor)
+  }
+  wrapped.delete(driver)
 }
 
 /** A position on an element, each share from 0 to 1, or USAGE (iter-3) */
@@ -920,6 +949,12 @@ export function mobilecliBinary(): string {
   return resolveMobilecliBinary()
 }
 
+/** Mobilewright's driver for the mobilecli server on the port of localhost; with none, on its
+ *  default, 12000. One that finds no server there starts one, and stops it once done with it */
+export function mobilecliDriver(port?: number): Driver {
+  return new MobilecliDriver(port === undefined ? {} : { url: `ws://localhost:${port}/ws` })
+}
+
 /** A session's connection to its device: one per CLI call */
 export interface Connection extends Wrapped {
   app: App
@@ -927,18 +962,18 @@ export interface Connection extends Wrapped {
   disconnect(): Promise<void>
 }
 
-/** Connects Mobilewright to the device, on mobilecli's server at its default URL, and hands on the
+/** Connects Mobilewright to the device, through mobilecli's server on the port, and hands on the
  *  façade over it and the hook. `driver` is for tests */
 export async function connect(
   device: DeviceSpec,
   app: AppTarget,
-  { adb, driver }: { adb?: android.Adb; driver?: Driver } = {},
+  { adb, driver, port }: { adb?: android.Adb; driver?: Driver; port?: number } = {},
 ): Promise<Connection> {
   const connected = await connectDevice({
     platform: device.platform,
     deviceId: device.id,
     deviceType: device.type,
-    driver,
+    driver: driver ?? mobilecliDriver(port),
   })
   return {
     ...wrap({ device: connected, adb }),
@@ -986,6 +1021,11 @@ const OTHERWISE: [RegExp, string][] = [
 const NO_STATE_DIR =
   /(?:claim spawn lock|create daemon dir): mkdir .+: (?:operation not permitted|permission denied)/
 
+/** How mobilecli's agent says the device refused the input event it injected, a tap's or a swipe's
+ *  MotionEvent (agent error -32603): seen now and then on a Samsung's Android 17, never on a Pixel
+ *  (device-refused-event) */
+const REFUSED_EVENT = /: agent error -?\d+: device refused \w*Event\b/
+
 /** A failure of Mobilewright's driver, or of the mobilecli it runs, that means there is no device to
  *  talk to, as DEVICE_NOT_READY with what it said; `hint` is what to do about a device that stopped
  *  answering. Anything else, a bug of turtle's say, is not one: undefined */
@@ -998,6 +1038,15 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
         'turtle drives the device through mobilecli, which keeps its lock and its daemon in ' +
         '~/.mobilecli: let it write there. Codex lets it with a permission profile: turtle init ' +
         '--codex writes one',
+      data,
+    })
+  }
+  if (REFUSED_EVENT.test(error.message)) {
+    return new TurtleError('DEVICE_NOT_READY', 'the device refused the touch mobilecli injected', {
+      hint:
+        "the device's doing, not the App's or the case's: it refused the event mobilecli's agent " +
+        'injected, as some devices do now and then. Do the action again; where it keeps refusing, ' +
+        'report it with the device, and do not work around it in the case',
       data,
     })
   }

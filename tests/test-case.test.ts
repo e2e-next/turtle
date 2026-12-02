@@ -16,12 +16,14 @@ import {
   caseIdOf,
   createStep,
   declareCase,
+  deviceFixture,
   facadeFirst,
   launchTarget,
   extendedTimeout,
   outsideSteps,
   pathInfo,
 } from '../src/test.ts'
+import { fakeDevice, screenOf } from './support/fake-driver.ts'
 
 const MD = `---
 id: DEMO-001
@@ -396,6 +398,18 @@ test("the device fixture's value has the façade's members first, and the rest f
   assert.equal(device.screen, 'the screen of emulator-5554')
   // Bound to Mobilewright's device, as its own fixtures call them
   assert.equal(startRecording(), 'recording on emulator-5554')
+})
+
+test("the device fixture takes the façade off the driver once the case is done: a run's driver goes on to the worker's next case, which gets a façade and a hook of its own", async () => {
+  const { device, driver } = await fakeDevice(screenOf())
+  let during: boolean | undefined
+
+  await deviceFixture({ device }, async () => {
+    during = Object.hasOwn(driver, 'getViewHierarchy')
+  })
+
+  assert.equal(during, true)
+  assert.equal(Object.hasOwn(driver, 'getViewHierarchy'), false)
 })
 
 test("the App is the project's bundleId, launched with the project's launchActivity, and its snapshots are the config's", () => {

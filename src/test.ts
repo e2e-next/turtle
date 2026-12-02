@@ -4,7 +4,7 @@
 // evidence in the run's directory.
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import type { Screen as MwScreen } from '@mobilewright/core'
+import type { Device as MwDevice, Screen as MwScreen } from '@mobilewright/core'
 import { agentAct } from './ai/act.ts'
 import { type AiStep, inStep } from './ai/step.ts'
 import { recordCase } from './ca-trust.ts'
@@ -20,6 +20,7 @@ import {
   test as mobilewright,
   type Screen,
   serialOf,
+  unwrap,
   wrap,
   wrapApp,
 } from './engine/index.ts'
@@ -222,6 +223,16 @@ export function facadeFirst<T extends object>(facade: object, device: T): T {
   })
 }
 
+/** The device fixture: the façade first, on Mobilewright's device, and off its driver once the case
+ *  is done, as a run's driver goes on to the worker's next case (concurrent-turtles) */
+export async function deviceFixture(
+  { device }: { device: MwDevice },
+  use: (device: MwDevice) => Promise<void>,
+): Promise<void> {
+  await use(facadeFirst(wrap({ device }).device, device))
+  unwrap(device.driver)
+}
+
 /** The App of the project a test runs in: the bundleId of its use, the launchActivity turtle keeps,
  *  and the snapshots */
 export function launchTarget(
@@ -315,9 +326,7 @@ const playwright = mobilewright.extend<Fixtures>({
     },
     { auto: true },
   ],
-  device: async ({ device }, use) => {
-    await use(facadeFirst(wrap({ device }).device, device))
-  },
+  device: deviceFixture,
   // On Mobilewright's screen fixture, which keeps its screenshot of a failure. Its type is
   // Mobilewright's screen, where a case gets the façade: test.case declares that
   screen: async ({ screen: _mobilewright, device }, use) => {

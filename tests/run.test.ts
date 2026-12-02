@@ -2,6 +2,7 @@
 // nothing starts.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
@@ -277,7 +279,7 @@ test("--stop-at-failure runs no flaky case again: Playwright's --retries is the 
   assert.equal((await launchOf({ all: true })).env.TURTLE_STOP_AT_FAILURE, undefined)
 })
 
-test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, the devices it found, and the last step', async () => {
+test('the environment: no telemetry, a directory under runs for this run, the evidence to keep, what ran it, the devices it found, the port of its mobilecli server, and the last step', async () => {
   const { env } = await launchOf({ all: true })
 
   assert.deepEqual(Object.keys(env), [
@@ -286,6 +288,7 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
     'TURTLE_EVIDENCE',
     'TURTLE_RUN_INFO',
     'TURTLE_DEVICES',
+    'TURTLE_MOBILECLI_PORT',
   ])
   // No Android project here: none
   assert.equal(env.TURTLE_DEVICES, '[]')
@@ -293,6 +296,21 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 
   assert.equal((await launchOf({ case: 'APP-NAV-001', 'to-step': '2' })).env.TURTLE_TO_STEP, '2')
+})
+
+test("each run has a mobilecli server of its own, on a port of localhost nothing listens on, not mobilecli's 12000: another run, or a session, stops none of it, nor it theirs", async (t) => {
+  const port = (launched: { env: Record<string, string | undefined> }) =>
+    Number(launched.env.TURTLE_MOBILECLI_PORT)
+  const first = port(await launchOf({ all: true }))
+  assert.ok(Number.isInteger(first) && first > 0 && first !== 12_000, String(first))
+
+  // The first run's server, still running, where mobilecli listens for localhost
+  const running = createServer().listen(first, '127.0.0.1')
+  await once(running, 'listening')
+  t.after(() => running.close())
+  const second = port(await launchOf({ all: true }))
+
+  assert.notEqual(second, first)
 })
 
 test("turtle's commit is read from its own checkout alone: a turtle installed as a package inside another repo says it is in none", () => {

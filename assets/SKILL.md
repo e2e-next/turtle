@@ -614,6 +614,15 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
   `count` in time is `ASSERTION_FAILED`. **`net.fault(key, kind, opts)`** makes an endpoint go wrong
   from the ts, `'status'` with `{ status: 500, body }`, `'delay'` with `{ ms }`, `'hang'`, `'close'`
   or `'garbage'`: only when the md says the endpoint fails and its scenario does not do it already.
+  A fault on a key takes the place of the one before it.
+- **The network comes back** ("恢复网络", "the server answers again"): **`net.unfault(key)`** puts
+  the key back as it was before the case's first fault on it, the scenario's rule whole, so that it
+  answers as the scenario does again; a key with no fault to undo is `USAGE`. Not a second
+  `net.fault(key, 'status', { status: 200 })`, which is another fault, with another body. In the
+  session, `npx turtle fault <key> clear` does the same, and prints that line.
+- **`net.apply(file)`** puts the case on another scenario mid-case: each rule the file names is
+  then the file's, whole, with nothing left of a fault or of an earlier scenario on its key, and
+  tunnel's state starts over. A key the file does not name keeps what it had.
 - **Redaction.** Before a matcher reads a request, and before the evidence keeps it, turtle blanks
   the values of sensitive names, a header's, a JSON key's or a query parameter's. A name is
   sensitive by its words, in any case, a plural as its singular: `password`, `passwd`, `secret`,
@@ -644,7 +653,7 @@ npx turtle lint [paths]                             check the case md files and 
                                                     without paths
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
 
-npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
+npx turtle session open [--project p] [--device id] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
     says the App's version and when it was installed: the build the session checks; and the
     device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's, what a
     time on the screen is read against. With --intent,
@@ -707,7 +716,8 @@ npx turtle requests [-s S] <seq> [--path a.b[0].c]   one of them with its respon
                                                     the response's body, whole, where the body printed is cut short
 npx turtle fault [-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] [--body JSON]
     makes the endpoint go wrong, as net.fault() in a case: delay --ms 3000, status --status 503
-npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was; session close puts back every rule
+npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was, as net.unfault() in a case;
+                                                    session close puts back every rule
 npx turtle scenario [-s S] <file>                    the session's network on another scenario: the rules the session
                                                     changed go back, the file's are applied and tunnel's state starts
                                                     over, the same file again too; the App is left as it is
@@ -735,8 +745,8 @@ npx turtle interrupts [-s S] [off <name> | on <name>]  the registry's entries, a
                                                     off turns one off for the calls after it, as interrupts.except()
                                                     in a case, and on turns it on again
 
-npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
-npx turtle run --tags a,b | --all | --affected <file> [--project p] [--workers n] [--evidence all|failures]
+npx turtle run --case <id> [--project p] [--device id] [--to-step n] [--stop-at-failure] [-s S]
+npx turtle run --tags a,b | --all | --affected <file> [--project p] [--device id | --workers n] [--evidence all|failures]
     --affected: the paths an App change touched, a line each, from a file, or - for stdin, which the
     affected map of turtle.config.ts turns into tags: the cases tagged p0 and those; the paths no
     glob matches are listed. --workers n: n devices of the project at once, each with its tunnel
@@ -841,6 +851,12 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   machine's CA, so a device installs none for it. `run
   --workers n` takes the first n devices of the project, which have to have the same App; a
   session takes the first, on its own tunnel. `doctor` checks each device against its own tunnel.
+- **One device of several**: `session open --device <id>` and `run --device <id>` take that device,
+  by the id `doctor`'s device line prints, where they take the first one listed. It has to be online
+  and one the project's device describes, of each project a run runs; else `DEVICE_NOT_READY`
+  names the ones that are. `run --device` is one device: no `--workers` above 1. Take the one the
+  person names; with none named, leave the flag out. `run -s <session>` runs on the session's
+  device and project, unless it names a device, `--workers` or another project.
 - **A login snapshot** saved on one emulator worked on another of the same system image and the
   same App build: log in once, save it, and every such device uses it. Not for an App that keeps
   its session encrypted by a key of the device's Keystore, EncryptedSharedPreferences or Tink say:
@@ -860,7 +876,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is `ASSERTION_FAILED` too, with the report above it | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: the md stands, as in Translating a case |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
-| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start, or the device's dump of the screen came back empty; or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
+| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
 | `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
@@ -870,10 +886,10 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `APP_NOT_RESPONDING` | 4 | The system's dialog that the App isn't responding (its buttons `aerr_close` and `aerr_wait`) was on the screen when the step ended: the App froze, or the device is too slow for it. The process may still be alive, and `logs.txt` may say nothing. Also mobilecli's agent timing out on an action or a read (`agent timed out on port …`), the device online. In a session, as for `APP_CRASHED`; a session call that reads the screen says too when the App is not in front, on a line `app: the App is not running, crashed or stopped: … is in front` or `app: the App is not in front: …`, and a check that fails says it after its own message | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze to come. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong, `run --workers n` with fewer devices of the project online, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
-| `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
+| `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. A `settings:` `timeZone` the device did not take names the zone the device has: the md's to fix, with a zone as the device's Settings > Date & time names it. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
-| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
+| `LINT_FAILED` | 5 | The md breaks a rule: `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `settings:` turtle does not know (it knows `animations: off` and `on`, `timeFormat: 12h` and `24h`, and `timeZone`, an IANA zone), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: the md stands, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
 | `JUDGE_UNAVAILABLE`, `NO_EXECUTOR` | 2 | `turtle.config.ts` names no `judge` for `expect.ai()`, or no `executor` for an `agent.act()` the replay cache does not have (or has, and no longer fits the screen); or the command did not start, or ended without writing its answer: `command.stderr.log` in the task's directory says why | The config is the person's: report it. `turtle init --claude` or `--codex` writes both |
@@ -1242,7 +1258,8 @@ people who confirm it, it does not check. What a session needs to start from, `n
   automation tool, no taps at coordinates. A case cannot do what the session did that way, and a
   second UI automation tool takes the device's UiAutomation from turtle.
 - Change the device or its environment: clear the App's data, uninstall or reinstall it, log out,
-  change system settings, the proxy or certificates.
+  change system settings, the proxy or certificates. The settings `settings:` knows are the md's
+  to set.
 - Commit `.turtle/`, which holds logins, or `runs/`.
 - Wait with `sleep`, `setTimeout` or a loop, in a case or around one; in a session, only where the
   behavior itself names how long.
@@ -1308,7 +1325,10 @@ network: scenarios/cart.scenario.json
   from `turtle.config.ts`, the only projects a run runs it on (every project without it); `status: draft` while it has no ts yet; `network`, a scenario file,
   relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel;
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
-  `run` and `session open --case` set before the App starts and put back after. An md you write
+  `run` and `session open --case` set before the App starts and put back after: `animations: off`
+  or `on`; `timeFormat: 12h` or `24h`, the device's clock; `timeZone`, an IANA zone such as
+  `Asia/Tokyo`, with the automatic zone off while it is set. A setting the person's case changes
+  half way, the zone before a cold start say, makes two cases, one for each value. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case
   it is written from, as they name it, `QA 用例表第 12 行`; and `reviewed`, empty till the person
@@ -1330,6 +1350,13 @@ network: scenarios/cart.scenario.json
   one request a line. For an event an SDK uploads in batches, the upload's method and path, the
   event's name, and its properties with their values: `POST /batch carries coupon_applied with
   screen equal to "cart"`.
+- **A case drives one device.** A person's test case of two devices, one account handling the same
+  record on both, the server's state the result, is written for one: the other device's part is
+  the scenario's, a rule that answers as the server does once that device has acted, the record
+  handled already say, and the md checks what this App sends and shows then. Whether the server
+  keeps one result and no duplicate is not on this device's screen or in its requests: no step
+  checks it, and what you hand over at checkpoint 2, and the summary, name that part of the
+  person's case as not tested.
 - **A value one step takes for a later one**, a name the screen shows that a later step looks for:
   the step that reads it records it by a name in braces, `记下第一张卡的名字（记为 {A}）`, in
   English `note the first name (as {A})`, in brackets; a later step uses `{A}`. `lint` errors on a

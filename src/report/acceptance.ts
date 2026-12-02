@@ -197,7 +197,8 @@ function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[])
   }
   if (line.op === 'fault' && line.fault) {
     const { key, kind, code: made } = line.fault
-    return made
+    // clear has net.unfault's line since net-fault-undo, and none before
+    return made && kind !== 'clear'
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
   }

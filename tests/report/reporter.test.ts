@@ -764,6 +764,28 @@ test("mobilecli's dump of the screen that came back empty fails a case as the de
   assert.equal(run?.exitCode, 4)
 })
 
+test("the device refusing the touch mobilecli injected fails a case as the device's: DEVICE_NOT_READY in run.json, triaged as the environment, exit code 4 (device-refused-event)", async () => {
+  const { root, runDir } = project()
+  const said =
+    'failed to tap on device R58M41ABCDE: agent error -32603: device refused ' +
+    'MotionEvent { action=ACTION_UP, actionButton=0, id[0]=0, x[0]=540.0, y[0]=1200.0 }'
+  caseJson(runDir, {
+    id: 'DEMO-002',
+    result: 'failed',
+    steps: [step(1, '冷启动 App', { ok: false })],
+    failure: { step: 1, code: null, message: said },
+  })
+
+  const { run } = await report(root, runDir, [[declared('DEMO-002'), outcome('failed')]])
+
+  const failure = run?.cases[0]?.failure
+  assert.deepEqual(
+    [failure?.code, failure?.triage.category, failure?.triage.code],
+    ['DEVICE_NOT_READY', 'environment', 'DEVICE_NOT_READY'],
+  )
+  assert.equal(run?.exitCode, 4)
+})
+
 test("a step a matcher of Playwright's expect failed, on a plain value, is ASSERTION_FAILED from its evidence on: case.json, run.json and triage's reason agree; exit code 1", async () => {
   const { root, runDir } = project()
   const evidence = new CaseEvidence({

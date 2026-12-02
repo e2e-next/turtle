@@ -12,6 +12,7 @@ import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import { escapeInvisible } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES } from '../src/errors.ts'
+import { SETTINGS } from '../src/settings.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
@@ -141,9 +142,18 @@ test('Commands names the commands of this version, and run takes --project', () 
     /^npx turtle expect .* texts .*--item/m,
     // run-monitor's
     /^npx turtle monitor\b/m,
+    // device-selection's
+    /^npx turtle session open \[--project p\] \[--device id\]/m,
+    /^npx turtle run --case <id> \[--project p\] \[--device id\]/m,
+    /^npx turtle run .*--affected <file> .*\[--device id \| --workers n\]/m,
   ]) {
     assert.match(commands, usage)
   }
+  assert.match(GUIDE, /`run -s <session>` runs on the session's\s+device and project/)
+  assert.match(
+    GUIDE,
+    /A `settings:` `timeZone` the device did not take names the zone the device has/,
+  )
 })
 
 test('each row of the Errors table names codes of errors.ts with their exit code, the codes of this version among them', () => {
@@ -201,6 +211,17 @@ test('the guide has the network matchers of expect.ts and the redaction they rea
   assert.ok(!GUIDE.includes('no network assertions'))
 })
 
+test("the guide says how the network coming back is translated: net.unfault(key), not a fault of status 200, and fault <key> clear in a session; and that net.apply makes each rule it names the file's (net-fault-undo)", () => {
+  const section = GUIDE.slice(GUIDE.indexOf('**The network comes back**'))
+  assert.ok(section.startsWith('**The network comes back** ("恢复网络"'), 'the bullet')
+  const bullet = section.slice(0, section.indexOf('\n- '))
+  assert.match(bullet, /`net\.unfault\(key\)`/)
+  assert.match(bullet, /Not a second\s+`net\.fault\(key, 'status', \{ status: 200 \}\)`/)
+  assert.match(bullet, /`npx turtle fault <key> clear` does the same, and prints that line/)
+  assert.match(GUIDE, /`net\.apply\(file\)`\*\* puts the case on another scenario mid-case/)
+  assert.match(GUIDE, /clear {5}its rule back as it was, as net\.unfault\(\) in a case/)
+})
+
 test('the guide says how an event an SDK uploads in batches is checked: toHaveItem in the step that makes it, waited for with a timeout, never a sleep; and expect item in a session', () => {
   const assertions = section('Assertions').text.join('\n')
   const rule = assertions.split('\n- ').find((item) => item.startsWith('**Events an SDK uploads'))
@@ -244,6 +265,11 @@ test('a sandboxed Codex is sent to the profile init --codex writes, not to dange
 /** A section's text outside its code blocks, its lines run together as one */
 const prose = (heading: string) => section(heading).text.join(' ').replace(/\s+/g, ' ')
 
+test('the DEVICE_NOT_READY row names the device refusing the touch mobilecli injected (device-refused-event)', () => {
+  const row = GUIDE.split('\n').find((line) => line.startsWith('| `DEVICE_NOT_READY` |')) ?? ''
+  assert.match(row, /refused the touch mobilecli injected \(`device refused MotionEvent`/)
+})
+
 test("the Errors table has the DEVICE_NOT_READY row of a device in another language than the project's locale, with the data it has", () => {
   const row = section('Errors').text.find(
     (line) => line.startsWith('| `DEVICE_NOT_READY`') && line.includes('`locale`'),
@@ -252,6 +278,20 @@ test("the Errors table has the DEVICE_NOT_READY row of a device in another langu
   assert.ok(row, 'no DEVICE_NOT_READY row for the locale')
   assert.match(row, /`deviceLocale`/)
   assert.match(row, /environment and preconditions/)
+})
+
+test("Writing a case md names the settings settings.ts knows, and a setting changed half way is two cases; a case drives one device, and the part of a person's two-device case only the server shows is named as not tested (qa-pilot-issues)", () => {
+  for (const name of Object.keys(SETTINGS))
+    assert.match(GUIDE, new RegExp(`\`${name}(: |\`)`), name)
+  assert.match(GUIDE, /`timeFormat: 12h` or `24h`/)
+  assert.match(GUIDE, /`timeZone`, an IANA zone such as\s+`Asia\/Tokyo`/)
+  assert.match(GUIDE, /changes\s+half way, the zone before a cold start say, makes two cases/)
+  const bullet = GUIDE.slice(GUIDE.indexOf('- **A case drives one device.**'))
+  assert.match(
+    bullet.slice(0, bullet.indexOf('\n- ')),
+    /the other device's part is\s+the scenario's/,
+  )
+  assert.match(bullet.slice(0, bullet.indexOf('\n- ')), /as not tested/)
 })
 
 test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {

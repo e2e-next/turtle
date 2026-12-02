@@ -19,6 +19,8 @@ import {
   type Driver,
   listDevices,
   literal,
+  mobilecliDriver,
+  unwrap,
   wrap,
   wrapApp,
 } from '../../src/engine/mobilewright.ts'
@@ -1083,6 +1085,28 @@ test('so does a stand-in that hands on to the device: the hook is one per driver
   assert.equal(wrap({ device: new Proxy(device, {}) }), wrap({ device }))
 })
 
+test("unwrap() takes the façade off the driver, the methods it replaced as they were: a driver kept from one case to the next, as a run's is, gets a new façade, whose hook alone reads the screen", async () => {
+  const { device, driver } = await fakeDevice(SETTINGS)
+  // One of the driver's own, which unwrap() puts back as it was; the others are its class's
+  const longPress = async () => {}
+  driver.longPress = longPress
+  const first = wrap({ device })
+  await driver.getViewHierarchy()
+
+  unwrap(device.driver)
+
+  for (const name of ['getViewHierarchy', 'swipe', 'tap'] as const) {
+    assert.equal(Object.hasOwn(driver, name), false, name)
+  }
+  assert.equal(driver.longPress, longPress)
+  const second = wrap({ device })
+  await driver.getViewHierarchy()
+  assert.notEqual(second, first)
+  assert.notEqual(second.hook, first.hook)
+  // A hook over the first would have read through it
+  assert.deepEqual([first.hook.dumps, second.hook.dumps, driver.reads], [1, 1, 2])
+})
+
 const PKG = 'com.example.app'
 /** The read of the activity in front, which the wait for the App launched makes on Android */
 const FRONT =
@@ -1403,6 +1427,14 @@ test('listDevices() is what the driver lists for the platform', async () => {
   assert.deepEqual(await listDevices('android', driver as unknown as Driver), [pixel])
 })
 
+test("mobilecliDriver() is Mobilewright's driver for the mobilecli server on the port of localhost; with none, on Mobilewright's default", () => {
+  // Mobilewright's own field: turtle's sessions and runs reach their servers by it (spec, Risks)
+  const url = (driver: Driver) => (driver as unknown as { serverUrl: string }).serverUrl
+
+  assert.equal(url(mobilecliDriver(50_123)), 'ws://localhost:50123/ws')
+  assert.equal(url(mobilecliDriver()), 'ws://localhost:12000/ws')
+})
+
 test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READY, with what it said; nothing else is", () => {
   const hint = 'Open the session again'
   for (const said of [
@@ -1514,6 +1546,25 @@ test('mobilecli kept out of its state directory, as a sandbox keeps it, is DEVIC
   // Before mobilecli has ever run, its directory is not there to put the lock in
   const first = 'create daemon dir: mkdir /Users/ada/.mobilecli: operation not permitted'
   assert.equal(deviceNotReady(new Error(first), 'Open the session again')?.hint, error.hint)
+})
+
+test("mobilecli's agent saying the device refused the touch it injected, on a tap or a swipe, is DEVICE_NOT_READY that says so, with what it said; an agent error of another kind is not (device-refused-event)", () => {
+  for (const verb of ['tap', 'swipe']) {
+    // As mobilecli says it, through Mobilewright's RpcError
+    const said =
+      `failed to ${verb} on device R58M41ABCDE: agent error -32603: device refused ` +
+      'MotionEvent { action=ACTION_UP, actionButton=0, id[0]=0, x[0]=540.0, y[0]=1200.0 }'
+
+    const error = deviceNotReady(new Error(said), 'Open the session again')
+
+    assert.ok(error instanceof TurtleError, verb)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(error.message, 'the device refused the touch mobilecli injected')
+    assert.deepEqual(error.data, { error: said })
+    assert.match(error.hint ?? '', /the device's doing, not the App's or the case's/)
+  }
+  const other = 'failed to tap on device R58M41ABCDE: agent error -32603: element not found'
+  assert.equal(deviceNotReady(new Error(other), 'Open the session again'), undefined)
 })
 
 test("mobilecli's dump of the screen that came back empty, as uiautomator's does now and then, is DEVICE_NOT_READY on any device; a dump that failed some other way is not", () => {

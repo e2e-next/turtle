@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from 'node:fs'
 import { type AddressInfo, createServer } from 'node:net'
@@ -28,6 +29,7 @@ import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { tunnelHealth } from '../src/net.ts'
 import { type RunInfo, run } from '../src/run.ts'
+import type { Running } from '../src/session/mobilecli.ts'
 import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
@@ -227,7 +229,9 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     node: 'v24.2.0',
     mobilecli: () => MOBILECLI,
     mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
-    serverPort: CLOSED,
+    legacyPort: CLOSED,
+    // No mobilecli server runs, as this machine's own processes have nothing to do with the test
+    servers: async () => [],
     home: homeWithGuide(),
     ...more,
   }
@@ -289,6 +293,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['screen', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
     ['uiautomation', 'ok'],
     ['tunnel', 'ok'],
     ['recordings', 'ok'],
@@ -324,6 +329,7 @@ test('a turtle.config.ts that does not load is blocked, CONFIG_INVALID: the chec
     ['adb', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
   ])
   assert.match(row(examined, 'config').detail, /no turtle\.config\.ts/)
   assert.equal(examined.text.trimEnd().split('\n').at(-1), 'blocked: config')
@@ -367,6 +373,7 @@ test('without its device online, doctor still runs: the device is blocked, and t
     ['device', 'blocked'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
+    ['servers', 'ok'],
     ['tunnel', 'ok'],
     ['recordings', 'ok'],
   ])
@@ -499,31 +506,98 @@ test('mobilecli that does not run, or cannot write its state directory, is block
   }
 })
 
-test("the mobilecli server: none with no session open is ok; none under an open session is degraded; turtle's left running with no session open is degraded, and kill stops it", async (t) => {
+test("the directory's mobilecli server: none is ok, with a session open too, whose next call starts one; one recorded says its pid and port; turtle's left running with no session open is degraded, and kill stops it, a pid file of before's too", async (t) => {
   const idle = await examine(deps(project()))
   assert.equal(row(idle, 'server').status, 'ok')
   assert.match(row(idle, 'server').detail, /session open starts one/)
 
   const opened = project()
   openSession(opened)
-  const slow = await examine(deps(opened))
-  assert.equal(slow.verdict, 'degraded')
-  assert.equal(row(slow, 'server').status, 'degraded')
-  assert.match(row(slow, 'server').detail, /500 ms/)
-  assert.match(row(slow, 'server').fix ?? '', /session close.*session open/)
-
-  const port = await listeningPort(t)
-  const fast = await examine(deps(opened, { serverPort: port }))
-  assert.equal(row(fast, 'server').status, 'ok')
+  const none = await examine(deps(opened))
+  assert.equal(row(none, 'server').status, 'ok')
+  assert.match(
+    row(none, 'server').detail,
+    /open, and no mobilecli server: the next call .* starts one/,
+  )
 
   // A pid that runs, as the server's, which is this process
+  const port = await listeningPort(t)
+  mkdirSync(join(opened, '.turtle'), { recursive: true })
+  const record = JSON.stringify({ pid: process.pid, port })
+  writeFileSync(join(opened, '.turtle', 'mobilecli.json'), record)
+  const running = await examine(deps(opened))
+  assert.equal(row(running, 'server').status, 'ok')
+  assert.match(row(running, 'server').detail, new RegExp(`pid ${process.pid}, on port ${port}$`))
+
   const left = project()
   mkdirSync(join(left, '.turtle'))
-  writeFileSync(join(left, '.turtle', 'mobilecli.pid'), `${process.pid}\n`)
-  const leftOver = await examine(deps(left, { serverPort: port }))
-  assert.equal(row(leftOver, 'server').status, 'degraded')
-  assert.match(row(leftOver, 'server').detail, new RegExp(`pid ${process.pid}`))
-  assert.match(row(leftOver, 'server').fix ?? '', new RegExp(`^kill ${process.pid}\\b`))
+  writeFileSync(join(left, '.turtle', 'mobilecli.json'), record)
+  const before = project()
+  mkdirSync(join(before, '.turtle'))
+  writeFileSync(join(before, '.turtle', 'mobilecli.pid'), `${process.pid}\n`)
+  for (const dir of [left, before]) {
+    const leftOver = await examine(deps(dir, { legacyPort: port }))
+    assert.equal(row(leftOver, 'server').status, 'degraded')
+    assert.match(row(leftOver, 'server').detail, new RegExp(`pid ${process.pid}`))
+    assert.match(row(leftOver, 'server').fix ?? '', new RegExp(`^kill ${process.pid}\\b`))
+  }
+})
+
+test("servers lists every mobilecli server on this machine and whose it is: this directory's sessions', another directory's, a run's; one no one has, which nothing will stop, is degraded, and kill stops it; one whose directory the system does not say is listed alone", async () => {
+  const [here, there, ran, broken] = [project(), project(), project(), project()]
+  for (const [dir, pid, port] of [
+    [here, 101, 50_101],
+    [there, 202, 50_202],
+  ] as const) {
+    mkdirSync(join(dir, '.turtle'), { recursive: true })
+    writeFileSync(join(dir, '.turtle', 'mobilecli.json'), JSON.stringify({ pid, port }))
+  }
+  // A record turtle cannot read, half a merge's say: whose its server is, doctor cannot tell
+  mkdirSync(join(broken, '.turtle'))
+  writeFileSync(join(broken, '.turtle', 'mobilecli.json'), '{')
+  // As lsof gives a directory: real, not through a link, as /var is on macOS
+  const real = (dir: string) => realpathSync(dir)
+  const table: Running[] = [
+    { pid: 101, port: 50_101, parent: null, cwd: real(here) },
+    { pid: 202, port: 50_202, parent: null, cwd: real(there) },
+    { pid: 303, port: 50_303, parent: 3_000, cwd: real(ran) },
+    { pid: 404, port: 12_000, parent: null, cwd: real(ran) },
+    { pid: 505, port: 50_505, parent: null, cwd: null },
+    { pid: 606, port: 50_606, parent: null, cwd: real(broken) },
+  ]
+
+  const all = await examine(deps(here, { servers: async () => table }))
+
+  const { status, detail, fix } = row(all, 'servers')
+  assert.equal(status, 'degraded')
+  for (const said of [
+    "pid 101 on port 50101: the sessions' of this directory",
+    `pid 202 on port 50202: the sessions' of ${real(there)}`,
+    `pid 303 on port 50303: a run's, pid 3000's, in ${real(ran)}`,
+    `pid 404 on port 12000: no one's, in ${real(ran)}`,
+    'pid 505 on port 50505, in a directory the system does not say',
+    `pid 606 on port 50606, in ${real(broken)}, whose .turtle/mobilecli.json turtle cannot read`,
+  ]) {
+    assert.ok(detail.includes(said), `${said}\nin ${detail}`)
+  }
+  assert.match(fix ?? '', /^kill 404\b/)
+  // Another tool's, which a person started by hand say, looks the same
+  assert.match(fix ?? '', /once sure no other tool uses it/)
+
+  const owned = await examine(
+    deps(here, { servers: async () => table.filter((s) => s.pid !== 404) }),
+  )
+  assert.equal(row(owned, 'servers').status, 'ok')
+  const none = await examine(deps(here))
+  assert.deepEqual(row(none, 'servers'), {
+    name: 'servers',
+    status: 'ok',
+    detail: 'no mobilecli server runs on this machine',
+  })
+  // A sandbox that keeps ps from the other processes
+  const sandboxed = await examine(deps(here, { servers: async () => null }))
+  assert.equal(row(sandboxed, 'servers').status, 'ok')
+  assert.match(row(sandboxed, 'servers').detail, /cannot read this machine's processes/)
 })
 
 test("another tool on UiAutomation is blocked, DEVICE_NOT_READY, which names it; mobilecli's own DeviceServer is not one", async () => {
@@ -597,6 +671,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
       'screen',
       'mobilecli',
       'server',
+      'servers',
       'uiautomation',
     ],
   )
@@ -1050,6 +1125,42 @@ test("turtle run checks the devices it takes before it starts anything, --worker
   })
   await run({ all: true }, { ...two, adb: held })
   assert.deepEqual(JSON.parse(found[1]!), ['Pixel_8_API_35'])
+})
+
+test("turtle run --device takes that device of the project's online ones alone: its checks, its tunnel, and TURTLE_DEVICE for the workers; one that is not one of them is DEVICE_NOT_READY, and --workers above 1 USAGE, before anything starts (device-selection)", async () => {
+  const envs: Readonly<Record<string, string>>[] = []
+  const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+    envs.push(env)
+    return 0
+  }
+  const cwd = project(false)
+  const two = { launch, json: false, cwd, driver: driverOf([PIXEL, PIXEL_2]) }
+  // The first listed, which a run takes without --device, held by another tool: it stops nothing
+  const held = adbOfTwo({ [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE })
+
+  await run({ all: true, device: 'Pixel_8_API_35_2' }, { ...two, adb: held })
+  assert.equal(envs[0]!.TURTLE_DEVICE, 'Pixel_8_API_35_2')
+  assert.deepEqual(JSON.parse(envs[0]!.TURTLE_DEVICES!), ['Pixel_8_API_35_2'])
+
+  await assert.rejects(
+    run({ all: true, device: 'Pixel_9' }, { ...two, adb: adbOfTwo() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.equal(
+        error.message,
+        'Pixel_9 is not an online device of project android-emu: Pixel_8_API_35, Pixel_8_API_35_2 are',
+      )
+      return true
+    },
+  )
+  await assert.rejects(
+    run({ all: true, device: 'Pixel_8_API_35', workers: '2' }, { ...two, adb: adbOfTwo() }),
+    (error) => error instanceof TurtleError && error.code === 'USAGE',
+  )
+  assert.equal(envs.length, 1)
+  await run({ all: true }, { ...two, adb: adbOfTwo() })
+  assert.equal(envs[1]!.TURTLE_DEVICE, undefined)
 })
 
 test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {

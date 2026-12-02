@@ -1,31 +1,53 @@
 // Device settings (iter-1): what a case md or an intent asks of the device besides the App, by a
 // name that says what it is rather than by a platform's key, so that an md Android and iOS share
 // keeps it, and lint knows each one. Set before the App starts, put back as they were after: a run
-// for each case, a session as it closes. animations alone so far: Android's three animation
-// scales, which its accessibility setting "Remove animations" turns to 0 together.
+// for each case, a session as it closes. animations: Android's three animation scales, which its
+// accessibility setting "Remove animations" turns to 0 together; timeFormat, its 12 or 24 hours;
+// timeZone, its zone, with the automatic one off, which would set it again (qa-pilot-issues).
 import type { Adb } from './engine/android.ts'
+import { TurtleError } from './errors.ts'
 
-/** A setting's values, and Android's keys and what each value writes to them */
+/** Where Android keeps the time zone, which is no settings key: read from its property, set
+ *  through the alarm service, as Settings > Date & time does */
+const ZONE = 'zone'
+
+/** A setting: the values it takes, a list, or `zone` for an IANA time zone; and what a value
+ *  writes on Android, in order, each where, a settings key as namespace/key or ZONE, and what */
 interface Setting {
-  values: Record<string, string>
-  android: { namespace: 'global' | 'secure' | 'system'; keys: string[] }
+  values: readonly string[] | typeof ZONE
+  android: (value: string) => [string, string][]
 }
+
+/** Android's three animation scales, which doctor reads too */
+export const SCALES = [
+  'animator_duration_scale',
+  'transition_animation_scale',
+  'window_animation_scale',
+]
 
 export const SETTINGS: Record<string, Setting> = {
   animations: {
-    values: { off: '0', on: '1' },
-    android: {
-      namespace: 'global',
-      keys: ['animator_duration_scale', 'transition_animation_scale', 'window_animation_scale'],
-    },
+    values: ['off', 'on'],
+    android: (value) => SCALES.map((key) => [`global/${key}`, value === 'off' ? '0' : '1']),
+  },
+  timeFormat: {
+    values: ['12h', '24h'],
+    android: (value) => [['system/time_12_24', value === '12h' ? '12' : '24']],
+  },
+  timeZone: {
+    values: ZONE,
+    android: (value) => [
+      ['global/auto_time_zone', '0'],
+      [ZONE, value],
+    ],
   },
 }
 
 /** The settings asked for, by name: `{ animations: 'off' }` */
 export type Settings = Record<string, string>
 
-/** What each key held before the settings were set, `global/animator_duration_scale` say: null for
- *  a key that had no value, which the device reads as its default */
+/** What each key held before the settings were set, `global/animator_duration_scale` say, and the
+ *  zone: null for a key that had no value, which the device reads as its default */
 export type Previous = Record<string, string | null>
 
 /** What is wrong with a `settings:` of the front matter */
@@ -33,6 +55,7 @@ export type SettingsProblem =
   | { kind: 'map' }
   | { kind: 'name'; name: string; known: string[] }
   | { kind: 'value'; name: string; given: string; values: string[] }
+  | { kind: 'zone'; name: string; given: string }
 
 /** What is wrong with a `settings:` of the front matter: not a map, a name turtle does not know, a
  *  value the setting does not take. None for a right one */
@@ -41,11 +64,24 @@ export function settingsProblems(value: unknown): SettingsProblem[] {
   return Object.entries(value).flatMap(([name, given]): SettingsProblem[] => {
     const setting = SETTINGS[name]
     if (setting === undefined) return [{ kind: 'name', name, known: Object.keys(SETTINGS) }]
-    const values = Object.keys(setting.values)
-    return values.includes(String(given))
-      ? []
-      : [{ kind: 'value', name, given: String(given), values }]
+    const value = String(given)
+    if (setting.values === ZONE) return isZone(value) ? [] : [{ kind: 'zone', name, given: value }]
+    const values = [...setting.values]
+    return values.includes(value) ? [] : [{ kind: 'value', name, given: value, values }]
   })
+}
+
+/** An IANA time zone, as Android names one: Area/City or UTC, which Intl knows, each part in its
+ *  capital. Not an offset, +08:00, which Intl takes and Android does not, nor asia/tokyo, which
+ *  Intl takes in any case and Android in this one */
+function isZone(value: string): boolean {
+  if (!/^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/.test(value)) return false
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** A problem as English says it, for the errors outside lint */
@@ -57,24 +93,42 @@ export function settingsMessage(problem: SettingsProblem): string {
       return `no setting ${problem.name}: turtle knows ${problem.known.join(', ')}`
     case 'value':
       return `${problem.name} takes ${problem.values.join(' or ')}, not ${problem.given}`
+    case 'zone':
+      return `${problem.name} takes an IANA time zone, as Europe/Paris, not ${problem.given}`
   }
 }
 
 const shell = (adb: Adb, serial: string, ...command: string[]) =>
   adb(['-s', serial, 'shell', ...command]).then((out) => String(out).trim())
 
-/** Each Android key a setting writes, `namespace/key`, and the value it writes there */
+/** Each place a setting writes, `namespace/key` or ZONE, and the value it writes there */
 function writes(settings: Settings): [string, string][] {
-  return Object.entries(settings).flatMap(([name, value]) => {
-    const { values, android } = SETTINGS[name]!
-    return android.keys.map((key): [string, string] => [
-      `${android.namespace}/${key}`,
-      values[value]!,
-    ])
-  })
+  return Object.entries(settings).flatMap(([name, value]) => SETTINGS[name]!.android(value))
 }
 
-/** Sets the settings on the device, each key read first: what the keys held, for restoreSettings */
+/** What a place holds: null for none */
+async function read(adb: Adb, serial: string, at: string): Promise<string | null> {
+  if (at === ZONE) {
+    const zone = await shell(adb, serial, 'getprop', 'persist.sys.timezone')
+    return zone === '' ? null : zone
+  }
+  const [namespace, key] = at.split('/') as [string, string]
+  const was = await shell(adb, serial, 'settings', 'get', namespace, key)
+  return was === 'null' ? null : was
+}
+
+/** Writes a value to a place, or, for null, takes the key's away: the zone has always one */
+async function write(adb: Adb, serial: string, at: string, value: string | null): Promise<void> {
+  if (at === ZONE) {
+    if (value !== null) await shell(adb, serial, 'cmd', 'alarm', 'set-timezone', value)
+    return
+  }
+  const [namespace, key] = at.split('/') as [string, string]
+  if (value === null) await shell(adb, serial, 'settings', 'delete', namespace, key)
+  else await shell(adb, serial, 'settings', 'put', namespace, key, value)
+}
+
+/** Sets the settings on the device, each place read first: what they held, for restoreSettings */
 export async function applySettings(
   adb: Adb,
   serial: string,
@@ -83,10 +137,17 @@ export async function applySettings(
   const previous: Previous = {}
   try {
     for (const [at, value] of writes(settings)) {
-      const [namespace, key] = at.split('/') as [string, string]
-      const was = await shell(adb, serial, 'settings', 'get', namespace, key)
-      previous[at] = was === 'null' ? null : was
-      await shell(adb, serial, 'settings', 'put', namespace, key, value)
+      previous[at] = await read(adb, serial, at)
+      await write(adb, serial, at, value)
+      // A zone the device does not know leaves its own: the case would run in it, and say nothing
+      const now = at === ZONE ? await read(adb, serial, at) : value
+      if (now !== value) {
+        throw new TurtleError(
+          'CONFIG_INVALID',
+          `the device did not take timeZone: ${value}: its zone is ${now ?? 'none'}`,
+          { hint: 'timeZone takes an IANA zone the device knows, as Settings > Date & time lists' },
+        )
+      }
     }
   } catch (error) {
     // The keys set so far go back before the failure is said (review 4): the device may not take
@@ -97,20 +158,16 @@ export async function applySettings(
   return previous
 }
 
-/** Puts the keys back as they were: a key that had no value loses the one set */
+/** Puts the places back as they were, the last set first: the zone while the automatic one is off
+ *  still, which may not take a zone once on. A key that had no value loses the one set */
 export async function restoreSettings(adb: Adb, serial: string, previous: Previous): Promise<void> {
-  for (const [at, was] of Object.entries(previous)) {
-    const [namespace, key] = at.split('/') as [string, string]
-    if (was === null) await shell(adb, serial, 'settings', 'delete', namespace, key)
-    else await shell(adb, serial, 'settings', 'put', namespace, key, was)
-  }
+  for (const [at, was] of Object.entries(previous).reverse()) await write(adb, serial, at, was)
 }
 
 /** Whether any of the animation scales is 0: a run or a session stopped before it put them back */
 export async function animationsOff(adb: Adb, serial: string): Promise<boolean> {
-  const { namespace, keys } = SETTINGS.animations!.android
-  for (const key of keys) {
-    if ((await shell(adb, serial, 'settings', 'get', namespace, key)) === '0') return true
+  for (const key of SCALES) {
+    if ((await shell(adb, serial, 'settings', 'get', 'global', key)) === '0') return true
   }
   return false
 }

@@ -5,7 +5,7 @@
 // of them before it starts: whether another tool holds UiAutomation on the device, whether its
 // screen is on and unlocked, and whether the device's language is the one the cases are written in.
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -34,14 +34,20 @@ import {
   serialOf,
   WAKE_UNLOCK,
 } from './engine/android.ts'
-import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
+import {
+  type DeviceSpec,
+  deviceNotReady,
+  type Driver,
+  listDevices,
+  mobilecliBinary,
+} from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import { type Health, type Row, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
-import { serverState } from './session/mobilecli.ts'
+import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
-import { animationsOff, SETTINGS } from './settings.ts'
+import { animationsOff, SCALES } from './settings.ts'
 import { compareVersions, readSkill, skillPlaces } from './skill.ts'
 import { version } from './version.ts'
 
@@ -73,8 +79,10 @@ export interface DoctorDeps {
   /** mobilecli's executable, as Mobilewright finds it, and the state directory it writes */
   mobilecli?: () => string
   mobilecliHome?: string
-  /** The mobilecli server's port, 12000 */
-  serverPort?: number
+  /** The port of the mobilecli server a pid file of before names: mobilecli's default, 12000 */
+  legacyPort?: number
+  /** The mobilecli servers on this machine, as its process table has them, unless a test fakes it */
+  servers?: () => Promise<Running[] | null>
   /** Where the user's skills are, the home directory unless a test gives another (iter-1) */
   home?: string
 }
@@ -159,19 +167,11 @@ async function mobilecli(binary: () => string, home: string): Promise<Found> {
   return ok(`${version}; it can write ${home}`)
 }
 
-/** The mobilecli server, which spares each call of a session half a second while it runs: a
- *  session starts it, and the last to close stops it */
-async function server(cwd: string, port: number | undefined): Promise<Found> {
-  const state = await serverState(join(cwd, '.turtle'), port)
+/** The mobilecli server of this directory's sessions, which spares each call half a second while it
+ *  runs: a call that reaches the device starts it, and the last session to close stops it */
+async function server(cwd: string, legacyPort: number | undefined): Promise<Found> {
+  const state = await serverState(join(cwd, '.turtle'), legacyPort)
   const open = listSessions(cwd).filter(({ closedAt }) => closedAt === null)
-  if (open.length > 0 && !state.listening) {
-    const sessions = `session${open.length === 1 ? '' : 's'} ${open.map(({ id }) => id).join(', ')}`
-    return degraded(
-      `${sessions} open, and no mobilecli server on port ${state.port}: each call takes about ` +
-        '500 ms longer',
-      'turtle session close, then turtle session open, which starts one',
-    )
-  }
   if (open.length === 0 && state.started !== null) {
     return degraded(
       `the mobilecli server turtle started, pid ${state.started}, runs with no session open`,
@@ -179,11 +179,51 @@ async function server(cwd: string, port: number | undefined): Promise<Found> {
         'the last session open closes',
     )
   }
-  if (state.listening) {
-    const whose = state.started === null ? '' : `, turtle's, pid ${state.started}`
-    return ok(`a mobilecli server on port ${state.port}${whose}`)
+  if (state.started !== null) {
+    return ok(`the sessions' mobilecli server, pid ${state.started}, on port ${state.port}`)
+  }
+  if (open.length > 0) {
+    const sessions = `session${open.length === 1 ? '' : 's'} ${open.map(({ id }) => id).join(', ')}`
+    return ok(`${sessions} open, and no mobilecli server: the next call to the device starts one`)
   }
   return ok('no mobilecli server, and no session open: turtle session open starts one')
+}
+
+/** Every mobilecli server on this machine, and whose it is: a directory's sessions', this one's or
+ *  another's, as the .turtle of the directory it runs in records it; a run's, whose Playwright
+ *  started it and runs; or no one's, which nothing will stop, a run's that was killed say. Each
+ *  turtle has one of its own (concurrent-turtles) */
+async function servers(cwd: string, read: () => Promise<Running[] | null>): Promise<Found> {
+  const running = await read()
+  if (running === null) {
+    return ok(
+      "cannot read this machine's processes here, as in a sandbox: doctor run outside it lists the mobilecli servers",
+    )
+  }
+  if (running.length === 0) return ok('no mobilecli server runs on this machine')
+  const here = realpathSync(cwd)
+  const unowned: number[] = []
+  const said = running.map(({ pid, port, parent, cwd: dir }) => {
+    const server = `pid ${pid} on port ${port}`
+    if (dir === null) return `${server}, in a directory the system does not say`
+    const where = dir === here ? 'this directory' : dir
+    let mine: number[]
+    try {
+      mine = startedIn(join(dir, '.turtle'))
+    } catch {
+      return `${server}, in ${where}, whose .turtle/mobilecli.json turtle cannot read`
+    }
+    if (mine.includes(pid)) return `${server}: the sessions' of ${where}`
+    if (parent !== null) return `${server}: a run's, pid ${parent}'s, in ${where}`
+    unowned.push(pid)
+    return `${server}: no one's, in ${where}`
+  })
+  const detail = `${running.length} mobilecli server${running.length === 1 ? '' : 's'}: ${said.join('; ')}`
+  if (unowned.length === 0) return ok(detail)
+  return degraded(
+    detail,
+    `kill ${unowned.join(' ')}, from outside any sandbox, once sure no other tool uses ${unowned.length === 1 ? 'it' : 'them'}: no session or run of turtle's will stop ${unowned.length === 1 ? 'it' : 'them'}`,
+  )
 }
 
 /** The tools known by their instrumentation's package */
@@ -370,10 +410,9 @@ async function animations(adb: Adb, serial: string, cwd: string): Promise<Found>
   if (listSessions(cwd).some(({ closedAt }) => closedAt === null)) {
     return ok(`${serial}: off, as a session open now may have set them`)
   }
-  const { namespace, keys } = SETTINGS.animations!.android
   return degraded(
     `${serial}: off, and no session is open: a run or a session stopped before it put them back`,
-    keys.map((key) => `adb -s ${serial} shell settings put ${namespace} ${key} 1`).join(' && '),
+    SCALES.map((key) => `adb -s ${serial} shell settings put global ${key} 1`).join(' && '),
   )
 }
 
@@ -537,7 +576,8 @@ export async function doctor(
       ),
     ),
   )
-  checks.push(await check('server', () => server(cwd, deps.serverPort)))
+  checks.push(await check('server', () => server(cwd, deps.legacyPort)))
+  checks.push(await check('servers', () => servers(cwd, deps.servers ?? runningServers)))
   for (const serial of serials.keys()) {
     checks.push(
       await check('uiautomation', async () => {
@@ -610,7 +650,8 @@ export async function doctor(
  *  case all the same. These are
  *  the checks: what else is wrong with a device, the run says as it does. They are the checks of
  *  the devices the run takes, `workers` of each project's, the first ones listed, as Mobilewright's
- *  pool gives them: a device beside them that is not ready stops nothing (stage 2). Fewer online
+ *  pool gives them, or the one `device` names, --device's, which has to be one of each project's
+ *  (device-selection): a device beside them that is not ready stops nothing (stage 2). Fewer online
  *  than `workers` is USAGE. Resolves with each Android project's devices the run takes that adb
  *  could read, by mobilecli's id and adb's serial */
 export async function assertDevicesReady(
@@ -618,6 +659,7 @@ export async function assertDevicesReady(
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
   workers = 1,
+  device?: string,
 ): Promise<Record<string, { id: string; serial: string }[]>> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
   const projects = config.projects.filter(
@@ -638,17 +680,22 @@ export async function assertDevicesReady(
     )
   })
   const online = (each: LoadedConfig['projects'][number]) => {
+    let named: DeviceSpec
     try {
-      // None online is what this says
-      deviceOf(listed, each)
+      // None online is what this says, and one --device names that is not of them
+      named = deviceOf(listed, each, device)
     } catch (error) {
       const { message, data } = error as TurtleError
       throw new TurtleError('DEVICE_NOT_READY', message, {
-        hint: 'Start the device the project names, as its emulator, or run turtle doctor',
+        hint:
+          device === undefined
+            ? 'Start the device the project names, as its emulator, or run turtle doctor'
+            : "turtle doctor lists each project's devices online, by the id --device takes; " +
+              'name the project with --project where the run has several',
         data,
       })
     }
-    return devicesOf(listed, each)
+    return device === undefined ? devicesOf(listed, each) : [named]
   }
   const held = async (id: string) => {
     const serial = await serialOf(adb, id)

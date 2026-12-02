@@ -31,7 +31,7 @@ const code = await main(
     cwd: cwd!,
     adb: fakeAdb().adb,
     driver: () => new FakeDriver(tree) as never,
-    server: { ensure: async () => {}, stop: async () => 'stopped' as const },
+    server: { ensure: async () => 50_123, stop: async () => 'stopped' as const },
     launch: () => 0,
   },
 )

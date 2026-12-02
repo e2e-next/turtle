@@ -62,6 +62,7 @@ import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
   CaseNet,
+  canonicalKey,
   type FaultKind,
   lastSeq,
   loadScenario,
@@ -94,9 +95,10 @@ export interface Output {
   text: string
 }
 
-/** The mobilecli server a session keeps up */
+/** The mobilecli server a session keeps up, the one of its project's directory */
 export interface Server {
-  ensure(dir: string): Promise<void>
+  /** Its port, once it runs */
+  ensure(dir: string): Promise<number>
   stop(dir: string): Promise<Stopped>
 }
 
@@ -105,8 +107,8 @@ export interface Deps {
   /** Where turtle.config.ts is, and .turtle with it */
   cwd: string
   adb: Adb
-  /** A driver for each connection: mobilecli's, unless a test fakes it */
-  driver?: () => Driver
+  /** A driver for each connection, to the server on the port: mobilecli's, unless a test fakes it */
+  driver?: (port?: number) => Driver
   /** The detached server of mobilecli.ts, unless a test fakes it */
   server?: Server
 }
@@ -251,9 +253,18 @@ async function call(
   let connection: Connection | undefined
   const device = async () => {
     const interrupts = await loadInterrupts(session.interrupts ?? undefined)
+    // An executor's session is on the server of its run, which gives its executor the port
+    const run = process.env.TURTLE_MOBILECLI_PORT
+    const port =
+      session.executor === undefined
+        ? await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+        : run === undefined
+          ? undefined
+          : Number(run)
     connection = await connect(session.device, session.app, {
       adb: deps.adb,
-      driver: deps.driver?.(),
+      driver: deps.driver?.(port),
+      port,
     })
     connection.hook.install(interrupts)
     // The entries the session turned off (iter-2)
@@ -484,9 +495,26 @@ export function devicesOf(listed: ListedDevice[], { use }: Project): DeviceSpec[
     .map(({ id, platform, type }) => ({ id, platform, type }))
 }
 
-/** The first device online that the project's device describes, as Mobilewright picks one */
-export function deviceOf(listed: ListedDevice[], project: Project): DeviceSpec {
-  const [found] = devicesOf(listed, project)
+/** The first device online that the project's device describes, as Mobilewright picks one; or
+ *  the one of them `id` names, mobilecli's id, which --device gives (device-selection) */
+export function deviceOf(listed: ListedDevice[], project: Project, id?: string): DeviceSpec {
+  const devices = devicesOf(listed, project)
+  if (id !== undefined && devices.length > 0) {
+    const named = devices.find((device) => device.id === id)
+    if (named !== undefined) return named
+    const ids = devices.map((device) => device.id)
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `${id} is not an online device of project ${project.name}: ${ids.join(', ')} ${ids.length === 1 ? 'is' : 'are'}`,
+      {
+        hint:
+          "--device takes mobilecli's id of a device the project's device describes, as turtle " +
+          "doctor's device line prints it: an emulator's AVD name, a phone's serial",
+        data: { device: id, devices: listed },
+      },
+    )
+  }
+  const [found] = devices
   if (found === undefined) {
     throw new TurtleError('DEVICE_NOT_READY', `no device of project ${project.name} is online`, {
       hint: 'mobilecli devices lists the devices online: start the one the project names',
@@ -523,6 +551,8 @@ export interface OpenParams {
   intent?: string
   snapshot?: string
   attach?: boolean
+  /** mobilecli's id of the device to take, of the project's online ones: else the first listed */
+  device?: string
 }
 
 /** session open: the project's device, in the language its cases are written in, a mobilecli
@@ -593,7 +623,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     settings: read?.settings != null,
   }
   // The device before the network: the session's tunnel is the one its device has (stage 2)
-  const device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
+  const device = deviceOf(
+    await listDevices(project.use.platform, deps.driver?.()),
+    project,
+    params.device,
+  )
   const net =
     scenario === null
       ? undefined
@@ -658,12 +692,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         )
       }
     }
-    await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+    const port = await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
     // Before the App starts, as a run's fixture sets them: Android's alone so far
     if (settings !== null && serial !== null) {
       setting = { applied: settings, previous: await applySettings(deps.adb, serial, settings) }
     }
-    const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
+    const connection = await connect(device, app, {
+      adb: deps.adb,
+      driver: deps.driver?.(port),
+      port,
+    })
     try {
       if (snapshot !== undefined) await connection.app.launch({ snapshot })
       else if (!params.attach) await connection.app.launch()
@@ -1999,7 +2037,8 @@ function wholeOf(name: string, given: number | string | undefined): number | und
 }
 
 /** fault (iter-1): makes an endpoint go wrong in the session, as net.fault() does in a case, and
- *  echoes that line of code; `clear` puts its rule back as it was before the session's fault.
+ *  echoes that line of code; `clear` puts its rule back as it was before the session's fault, as
+ *  net.unfault() does, and echoes that.
  *  session close puts back every rule the session changed. It reaches no device */
 export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<Output> {
   const more: Pick<Line, 'fault'> = {}
@@ -2019,14 +2058,17 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
       const now = findSession(deps.cwd, session.id, { closed: true })
       const faults = { ...now.network?.faults }
       if (kind === 'clear') {
-        if (!Object.hasOwn(faults, key)) {
+        // The faults are kept by the key as tunnel spells it
+        const spelled = canonicalKey(key)
+        if (!Object.hasOwn(faults, spelled)) {
           throw usage(`no fault of session ${session.id} on ${key} to clear`)
         }
-        await restoreRules(network.adminUrl, { [key]: faults[key]! })
-        delete faults[key]
+        await restoreRules(network.adminUrl, { [spelled]: faults[spelled]! })
+        delete faults[spelled]
         saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, faults } })
-        more.fault = { key, kind }
-        return { data: { key, cleared: true }, text: `cleared the fault on ${key}\n` }
+        const code = `await net.unfault(${literal(key)})`
+        more.fault = { key, kind, code }
+        return { data: { code, key, cleared: true }, text: `${code}\n` }
       }
       const opts = {
         ms: wholeOf('ms', args.ms),
@@ -2467,7 +2509,7 @@ export function interrupts({ sessionId, ...args }: InterruptsParams, deps: Deps)
       else off.delete(name)
       saveSession(deps.cwd, { ...now, except: [...off] })
       more.registry = { action, name }
-      // A case turns an entry off for the whole case: on has no code of its own, as fault clear
+      // A case turns an entry off for the whole case: on has no code of its own
       if (action === 'on') {
         return { data: { action, name }, text: `${name} handles its dialog again\n` }
       }
@@ -2763,8 +2805,10 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
       ? ', put back the rules of its scenario'
       : ', put back the rules its faults changed'
   saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
-  const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
-  // An executor's session is on the server of the run, which goes on using it
+  // An executor's session is on the server of the run, which goes on using it, and not on this one
+  const others = listSessions(deps.cwd).some(
+    ({ closedAt, executor }) => closedAt === null && executor === undefined,
+  )
   const server =
     others || session.executor !== undefined
       ? 'none'
@@ -2827,7 +2871,7 @@ export function report({ sessionId }: { sessionId?: string }, { cwd }: Pick<Deps
  *  transcript with whether it started Playwright */
 export function recordRun(
   { session, ...args }: RunOptions,
-  run: (launch: Launch) => Promise<Output>,
+  run: (launch: Launch, options: RunOptions) => Promise<Output>,
   { launch, ...deps }: Deps & { launch: Launch },
 ): Promise<Output> {
   const more = { started: false }
@@ -2835,5 +2879,22 @@ export function recordRun(
     more.started = true
     return launch(...given)
   }
-  return call(deps, session, 'run', { ...args }, async () => run(starting), more)
+  return call(
+    deps,
+    session,
+    'run',
+    { ...args },
+    async (opened) => run(starting, onSessionDevice({ session, ...args }, opened)),
+    more,
+  )
+}
+
+/** A run in a session goes on the session's device, and its project, where it names no device, no
+ *  workers and no other project: a session open --device on one device, and its run on the first
+ *  listed, would look at two (device-selection) */
+function onSessionDevice(options: RunOptions, { project, device }: Session): RunOptions {
+  const other = options.project !== undefined && options.project !== project
+  const workers = options.workers !== undefined && options.workers !== '1'
+  if (options.device !== undefined || workers || other) return options
+  return { ...options, project, device: device.id }
 }

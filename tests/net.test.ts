@@ -16,6 +16,7 @@ import { TurtleError } from '../src/errors.ts'
 import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
 import {
   type CaseNet,
+  canonicalKey,
   type Exchange,
   matchesPartly,
   NetRequests,
@@ -864,6 +865,78 @@ test('a fault on a key with a rule of its own keeps the rule but for the fault',
     ['json', { mine: true }, 200, 0.05],
   )
   await net.restore()
+  await restoreRules(adminUrl, { [LIST_TWO]: null })
+})
+
+test("unfault puts a key back as it was before the case's first fault on it: the scenario's rule whole, or none where a wider rule or the mode answered; a key with no fault is USAGE", async () => {
+  const scenario = { mocks: [{ key: LIST_TWO, mode: 'json', json_response: { tabs: [] } }] }
+  const net = await caseNet({ 's.json': json(scenario) }, 's.json')
+  const applied = await rules()
+
+  await net.fault(LIST_TWO, 'status', { status: 503 })
+  await net.fault(LIST_TWO, 'delay', { ms: 50 })
+  await net.fault(ITEMS, 'close')
+  await net.unfault(LIST_TWO)
+  await net.unfault(ITEMS)
+  assert.deepEqual(await rules(), applied)
+  assert.equal(await send('GET', '/list_two'), 200)
+  // Undone, a key has no fault to undo; the next fault starts from the scenario's rule again
+  await assert.rejects(net.unfault(LIST_TWO), failsWith('USAGE'))
+  await assert.rejects(net.unfault(EVENTS), failsWith('USAGE'))
+  await net.fault(LIST_TWO, 'status', { status: 500 })
+  await net.unfault(LIST_TWO)
+  assert.deepEqual(await rules(), applied)
+  // A key is the rule's however it is spelled: the method and the host in any case
+  const spelled = LIST_TWO.replace('GET', 'get').replace(HOST, HOST.toUpperCase())
+  await net.fault(spelled, 'status', { status: 500 })
+  await net.unfault(LIST_TWO)
+  assert.deepEqual(await rules(), applied)
+  await net.fault(LIST_TWO, 'close')
+  await net.unfault(spelled)
+  assert.deepEqual(await rules(), applied)
+
+  await net.restore()
+  assert.deepEqual(await rules(), {})
+})
+
+test('canonicalKey spells a key as tunnel does: the method in capitals, the host in small letters, a * host left off, a port without leading zeros; one that does not read as written', () => {
+  assert.equal(canonicalKey('get:API.Example.test/List'), 'GET:api.example.test/List')
+  assert.equal(canonicalKey('POST:*/a/*'), 'POST:/a/*')
+  assert.equal(canonicalKey('GET:api.example.test:0443/x'), 'GET:api.example.test:443/x')
+  assert.equal(canonicalKey('GET:/x'), 'GET:/x')
+  assert.equal(canonicalKey('nonsense'), 'nonsense')
+})
+
+test("apply makes each rule it names the file's, whole: no field a fault, an earlier scenario or a person set stays, and a fault after it starts from the file's rule", async () => {
+  await tunnel.setRule({ key: LIST_TWO, mode: 'json', json_response: {}, response_delay: 0.5 })
+  const before = await rules()
+  const files = {
+    'error.json': json({
+      mocks: [{ key: LIST_TWO, mode: 'json', json_response: { code: 1 }, status_code: 500 }],
+    }),
+    'ok.json': json({ mocks: [{ key: LIST_TWO, mode: 'json', json_response: { tabs: [] } }] }),
+  }
+  const net = await caseNet(files, 'error.json')
+  const rule = async () => {
+    const now = (await rules())[LIST_TWO]
+    return [now?.json_response, now?.status_code, now?.response_delay, now?.fault]
+  }
+  assert.deepEqual(await rule(), [{ code: 1 }, 500, 0, 'none'])
+
+  await net.apply('ok.json')
+  assert.deepEqual(await rule(), [{ tabs: [] }, 200, 0, 'none'])
+  await net.fault(LIST_TWO, 'close')
+  await net.fault(LIST_TWO.replace(HOST, HOST.toUpperCase()), 'delay', { ms: 50 })
+  await net.apply('ok.json')
+  assert.deepEqual(await rule(), [{ tabs: [] }, 200, 0, 'none'])
+  assert.equal(await send('GET', '/list_two'), 200)
+  await assert.rejects(net.unfault(LIST_TWO), failsWith('USAGE'))
+  await assert.rejects(net.unfault(LIST_TWO.replace(HOST, HOST.toUpperCase())), failsWith('USAGE'))
+  await net.fault(LIST_TWO, 'status', { status: 503 })
+  assert.deepEqual(await rule(), [{}, 503, 0, 'none'])
+
+  await net.restore()
+  assert.deepEqual(await rules(), before)
   await restoreRules(adminUrl, { [LIST_TWO]: null })
 })
 

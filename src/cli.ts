@@ -90,6 +90,7 @@ const SESSION = { session: { type: 'string', short: 's' } } as const
 interface SessionOptions {
   session?: string
   project?: string
+  device?: string
   case?: string
   scenario?: string
   intent?: string
@@ -180,13 +181,15 @@ const COMMANDS: readonly Command[] = [
     name: 'run',
     summary:
       'run cases: --case <id> | --tags a,b | --affected <file|-> | --all ' +
-      '[--project p] [--workers n] [--to-step n] [--stop-at-failure] [--evidence all|failures] [-s S]',
+      '[--project p] [--device id | --workers n] [--to-step n] [--stop-at-failure] ' +
+      '[--evidence all|failures] [-s S]',
     options: {
       case: { type: 'string' },
       tags: { type: 'string' },
       affected: { type: 'string' },
       all: { type: 'boolean' },
       project: { type: 'string' },
+      device: { type: 'string' },
       workers: { type: 'string' },
       'to-step': { type: 'string' },
       'stop-at-failure': { type: 'boolean' },
@@ -196,8 +199,8 @@ const COMMANDS: readonly Command[] = [
     run: async (values, { json, deps }) => {
       const options = values as RunOptions
       // turtle's reporter reports the run itself, on the terminal
-      const runs = async (launch: Launch) => ({
-        data: await run(options, {
+      const runs = async (launch: Launch, given: RunOptions = options) => ({
+        data: await run(given, {
           launch,
           json,
           cwd: deps.cwd,
@@ -271,10 +274,11 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'session',
     summary:
-      'open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] ' +
-      '[--attach] | list | close [-s S] | report [-s S]',
+      'open [--project p] [--device id] [--case id | --scenario file] [--intent file] ' +
+      '[--snapshot name] [--attach] | list | close [-s S] | report [-s S]',
     options: {
       project: { type: 'string' },
+      device: { type: 'string' },
       case: { type: 'string' },
       scenario: { type: 'string' },
       intent: { type: 'string' },
@@ -293,10 +297,11 @@ const COMMANDS: readonly Command[] = [
         intent,
         snapshot,
         attach,
+        device,
       } = values as SessionOptions
       if (rest.length === 0) {
         if (action === 'open') {
-          return ops.open({ project, case: id, scenario, intent, snapshot, attach }, deps)
+          return ops.open({ project, device, case: id, scenario, intent, snapshot, attach }, deps)
         }
         if (action === 'list') return ops.list(deps)
         if (action === 'close') return ops.close({ sessionId }, deps)
@@ -488,7 +493,8 @@ const COMMANDS: readonly Command[] = [
     summary:
       '[-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] ' +
       '[--body JSON]: make an endpoint go wrong, as net.fault() does in a case; or <key> clear: ' +
-      'its rule back as it was. session close puts back every rule the session changed',
+      'its rule back as it was, as net.unfault() does. session close puts back every rule the ' +
+      'session changed',
     options: {
       ...SESSION,
       ms: { type: 'string' },
