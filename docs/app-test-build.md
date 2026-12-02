@@ -34,7 +34,8 @@ That CA is installed on the device as a user certificate.
   own DNS, goes past tunnel, and nothing a case says of the network holds for it.
 - **Check:** `turtle doctor` has a `proxy` and a `ca` line for each device. Under replay, a
   request whose answer is empty in tunnel's log, and not decrypted, is one the App did not let
-  tunnel answer.
+  tunnel answer. [ca.md](ca.md) has what the `ca` line says, where the CA is and when a device
+  needs it again.
 
 ## 2. Its controls have testIDs
 

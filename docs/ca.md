@@ -1,0 +1,106 @@
+# tunnel's CA on a device
+
+turtle answers an App's requests with tunnel, a proxy that decrypts HTTPS with a certificate
+authority of its own. A device has to trust that CA, and a person installs it, once. This page says
+where the CA is, when a device needs it again, what `turtle doctor` and `turtle device prepare` say
+of it, and what to keep safe.
+
+## Installed once
+
+A device that has decrypted HTTPS through tunnel's CA once is not asked for it again, in any
+project on this machine, as long as tunnel signs with the same CA and the device still has it.
+
+"Installed" means more than the tap in Settings. All of these are needed, each once:
+
+- the CA is installed on the device as a user certificate (`turtle device prepare` puts the file in
+  Downloads and prints the steps);
+- the App's test build trusts user CAs and pins no certificate
+  ([app-test-build.md](app-test-build.md), section 1);
+- the device's proxy is tunnel's.
+
+What proves it is a request: one HTTPS request of the device that tunnel decrypted.
+
+## What turtle knows of a device
+
+`doctor`'s `ca` line and `device prepare` go by the same three things, the surest first.
+
+| What turtle has | `doctor`'s `ca` line | `device prepare` |
+| --- | --- | --- |
+| adb reads the device's user certificates, and tunnel's CA is among them | ok: `tunnel's CA is installed` | pushes nothing: `nothing to install` |
+| adb reads them, and it is not | degraded: `is not among its user certificates` | puts the CA in Downloads, with the steps |
+| adb cannot read them, and turtle saw tunnel decrypt the device's HTTPS through this CA | ok: `tunnel decrypted its HTTPS through this CA, …, last on <day>` | pushes nothing: `nothing to install` |
+| adb cannot read them, and turtle saw nothing, or saw another CA | degraded: `turtle cannot tell whether it trusts tunnel's CA` | puts the CA in Downloads, says why, and says what to do where it is installed already |
+
+adb reads the user certificates of an emulator image without Google Play. It reads none of a
+phone's user build or of a Play image, as a debuggable App's identity reads none either: there,
+turtle goes by what it saw.
+
+**What turtle saw.** As a case ends and as a session closes, turtle looks in tunnel's log for an
+HTTPS request tunnel decrypted since the case or the session began. Where there is one, it keeps
+the device's id with the CA's fingerprint and the time in `~/.config/turtle/devices.json`
+(`$XDG_CONFIG_HOME/turtle/devices.json` where that is set). The file is the machine's, not the
+project's: another project's turtle reads it. Deleting it loses nothing but what turtle knows; the
+next case or session writes it again.
+
+**"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
+installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
+eye meanwhile, compare the fingerprint `doctor` and `device prepare` print (SHA-256, whole) with
+the one the device shows: Settings > Security & privacy > More security & privacy > Encryption &
+credentials > Trusted credentials > User, then the certificate.
+
+In a sandbox that keeps turtle out of `~/.config/turtle`, nothing is kept, and every such device
+stays one turtle cannot tell of. `turtle init --codex` writes a permission profile that lets Codex
+write there.
+
+## Where the CA is
+
+tunnel keeps the CA as two files in its config directory: `ca.pem`, the certificate a device
+installs, and `ca-key.pem`, its private key. `npx tunnel ca info` prints the fingerprint, the day it
+expires and both paths; tunnel's health has the fingerprint, which turtle reads.
+
+With tunnel-use 3.0.1, which turtle uses, the CA goes with the config directory: a project's
+`.tunnel/` has one, a second tunnel started with `--config-dir` has another, and a directory that
+is deleted and made again has a new one. To keep one CA on a machine, copy `ca.pem` and
+`ca-key.pem` from the directory of the tunnel the devices already trust into the new directory
+before tunnel first starts there. Each device's own tunnel, where `net.devices` names them, takes
+the same two files.
+
+## When a device needs it again
+
+Three things, and nothing else, take the CA from a device that had it:
+
+1. **The device forgot it.** A factory reset; the certificate removed in Settings, or all of them
+   with Clear credentials; an emulator wiped, made anew, or put back to a snapshot from before the
+   install.
+2. **The machine's CA is another.** `npx tunnel ca reset`; the directory with `ca.pem` and
+   `ca-key.pem` deleted, or a new one started without them; a new machine; the CA expired, ten
+   years after it was made.
+3. **Another machine.** Each machine has a CA of its own, so a phone used from two machines
+   installs two. They live side by side on the device.
+
+`device prepare` says which it sees: a device it has not seen decrypt on this machine, or one that
+last decrypted through another CA, with both fingerprints.
+
+A team that wants one install for a phone that moves between machines can copy `ca.pem` and
+`ca-key.pem` to each machine's tunnel. That is a decision about the private key, below, and turtle
+does nothing for it.
+
+## The private key
+
+Whoever has `ca-key.pem` can read the HTTPS of every device that trusts this CA, on any network
+they share with it: the App under test, the browser, and every other App that trusts user CAs.
+
+- Keep it out of git. A project's `.tunnel/` is not committed; check that `.gitignore` has it
+  before the first commit.
+- Do not send it with the repository, in an archive of it, or to another person, unless sharing the
+  CA is what the team decided.
+- Use the devices that trust it for testing.
+- If it got out: `npx tunnel ca reset` makes a new CA, and every device removes the old one and
+  installs the new.
+
+## Taking the CA off a device
+
+When a device is no longer used for testing: Settings > Security & privacy > More security &
+privacy > Encryption & credentials > Trusted credentials > User, the certificate, then remove it.
+Clear credentials, on the same screen, removes every user certificate. Put its proxy back as well:
+`adb shell settings put global http_proxy :0`, or the Wi-Fi network's proxy to None.
