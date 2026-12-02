@@ -3507,6 +3507,16 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
       [ITEMS, 'status', '--status', '503', '--body', '[1]'],
     ].map(async (argv) => (await json(cwd, on, 'fault', ...argv)).error?.code),
   )
+  // A key in another spelling is the same rule's, as tunnel reads it
+  await json(cwd, on, 'fault', PHONE, 'close')
+  const clearedSpelled = await json(
+    cwd,
+    on,
+    'fault',
+    PHONE.replace('api.example', 'API.Example'),
+    'clear',
+  )
+  const phoneAgain = await tunnel.listRules(PHONE)
   await json(cwd, on, 'finding', 'items down')
   const closed = await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
@@ -3533,8 +3543,10 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.deepEqual(await tunnel.listRules(PHONE), phoneBefore)
   assert.deepEqual(
     transcript(cwd, id).flatMap(({ fault, ok }) => (fault && ok ? [fault.kind] : [])),
-    ['delay', 'clear', 'status', 'delay'],
+    ['delay', 'clear', 'status', 'delay', 'close', 'clear'],
   )
+  assert.equal(clearedSpelled.code, 0)
+  assert.deepEqual(phoneAgain, phoneBefore)
   assert.equal(
     transcript(cwd, id).find(({ fault }) => fault?.kind === 'clear')?.fault?.code,
     `await net.unfault('${PHONE}')`,

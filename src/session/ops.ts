@@ -61,6 +61,7 @@ import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
   CaseNet,
+  canonicalKey,
   type FaultKind,
   lastSeq,
   loadScenario,
@@ -2033,11 +2034,13 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
       const now = findSession(deps.cwd, session.id, { closed: true })
       const faults = { ...now.network?.faults }
       if (kind === 'clear') {
-        if (!Object.hasOwn(faults, key)) {
+        // The faults are kept by the key as tunnel spells it
+        const spelled = canonicalKey(key)
+        if (!Object.hasOwn(faults, spelled)) {
           throw usage(`no fault of session ${session.id} on ${key} to clear`)
         }
-        await restoreRules(network.adminUrl, { [key]: faults[key]! })
-        delete faults[key]
+        await restoreRules(network.adminUrl, { [spelled]: faults[spelled]! })
+        delete faults[spelled]
         saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, faults } })
         const code = `await net.unfault(${literal(key)})`
         more.fault = { key, kind, code }
