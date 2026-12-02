@@ -1,9 +1,10 @@
 // A Skill file as turtle reads it, its front matter by the one reader of every turtle md (iter-2)
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { compareVersions, readSkill } from '../src/skill.ts'
 
 /** A Skill file with this content, in a directory of its own */
@@ -26,6 +27,16 @@ test('readSkill reads a version in quotes, and a file with CRLF line ends, as it
   assert.deepEqual(readSkill(plain), { turtle: false, kind: 'guide', version: null })
   assert.equal(readSkill(other)?.turtle, false)
   assert.equal(readSkill(join(tmpdir(), 'no-such-skill.md')), null)
+})
+
+test("init's pointer, which says where to run npx turtle agents, is read as a pointer (app-repo-layout)", () => {
+  const pointer = fileURLToPath(new URL('../assets/templates/SKILL.md', import.meta.url))
+
+  assert.equal(readSkill(pointer)?.kind, 'pointer')
+  assert.match(
+    readFileSync(pointer, 'utf8'),
+    /^In the directory that holds `turtle\.config\.ts`, /m,
+  )
 })
 
 test('compareVersions orders x.y.z, then a prerelease before its release, and prereleases by their numbers; none is the oldest (iter-2)', () => {

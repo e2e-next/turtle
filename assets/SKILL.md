@@ -7,7 +7,9 @@ version: 0.7.0
 # turtle
 
 This guide is for the coding agent that translates and runs turtle cases. It describes this version
-of turtle and nothing else: a command it does not name does not exist yet.
+of turtle and nothing else: a command it does not name does not exist yet. Where
+`npx turtle --version`, in the project, says another version than this guide's, read the guide
+`npx turtle agents` prints there instead: it is that of the turtle the project pins.
 
 ## What turtle is
 
@@ -17,15 +19,13 @@ intents of a requirement or a person's own test cases, for a person to review (W
 You translate it into code in `tests/<id>.test.ts`, working against the App on a live device.
 `turtle run` then runs that code with no model involved, as often as anyone likes.
 
-Run every command from the directory that holds `turtle.config.ts`, as `npx turtle …`. Opened in
-another repository, the App's own say, find the cases repository first, the one with
-`turtle.config.ts`, `cases/` and `intents/`: ask the person when you do not know where it is,
-and run each command there, `cd <cases repository> && npx turtle …`. Read its `CLAUDE.md` or
-`AGENTS.md` first, which your agent does not load from another repository: what a project knows of
-itself, how its App is built, how its data is made, is there and nowhere in this guide. When you
-learn such a thing the hard way, propose to the person a line for that file.
+Run every command from the directory that holds `turtle.config.ts`, the project, as
+`npx turtle …`. Where the project is, at the end of this section, says how to find it, or start
+one in the App's own repository.
 
 ```
+package.json         the project's own, "type": "module", with turtle-use pinned in it
+.gitignore           .turtle/, runs/ and node_modules/: never committed; or *, for a project kept out of git
 turtle.config.ts     the config, which is also the Playwright config: the project, its device and App,
                      and the tunnel, the mock server the App's traffic goes through
 interrupts.ts        the App's interrupt registry: dialogs that can turn up anywhere, and what closes them
@@ -53,6 +53,72 @@ Three rules hold everywhere:
    to get a run green, and never reach for `expect.ai()` or `agent.act()` to get past one.
 3. **No sleeps.** Actions and `expect` wait by themselves; a case has no `setTimeout`, no polling
    loop, no fixed waits.
+
+### Where the project is
+
+A turtle project is the directory that holds `turtle.config.ts`. Run every command there, as
+`npx turtle …`: every path turtle takes or prints is relative to it. In a repository of cases it
+is the root; in the App's own repository it is a directory of it, `turtle/` unless the person
+names another, with everything of turtle's in it, its own `package.json` too.
+
+Find it before anything else:
+
+1. The directory you were opened in holds `turtle.config.ts`: the project is here.
+2. Otherwise look through the repository, with
+   `find . -maxdepth 3 -name turtle.config.ts -not -path '*/node_modules/*'`, not `git ls-files`:
+   a project kept out of git is in none. One: `cd` there. Several, or none: ask the person which,
+   whether it is in another repository, or whether to start one here.
+3. In another repository, run each command there, `cd <project> && npx turtle …`. Read its
+   `CLAUDE.md` or `AGENTS.md` first, which your agent does not load from another repository.
+
+What a project knows of itself, how its App is built, how its data is made, is in those files and
+nowhere in this guide. When you learn such a thing the hard way, propose to the person a line for
+that file.
+
+**Starting one in the App's repository**, once the person says to, at its root:
+
+```sh
+mkdir turtle && cd turtle
+printf '{ "private": true, "type": "module" }\n' > package.json
+npm i -D --save-exact <the turtle-use tarball>
+npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>' [--local]
+npx turtle doctor
+```
+
+- `package.json` comes before `npm i`: without one here, npm installs into the nearest one above,
+  the App's, and changes it. `"type": "module"` is what lets Node load the config; `npm init -y`
+  writes `commonjs`.
+- The tarball is the person's to give, a path: ask for it when you do not have it. It pins the
+  version, which a rebuild of turtle elsewhere does not change.
+- `--device-id <id>` in place of `--device-name` for one device by its id, a phone's;
+  `--locale <tag>` for cases written in another language than English; `--codex` for Codex, with
+  `--claude` or in its place.
+- Nothing of turtle goes outside this directory: the repository's own `package.json` and
+  `.gitignore` stay as they are. Every command after these runs here.
+
+Each value comes from somewhere you can read, never from what seems likely:
+
+| Value | Read it from | More than one |
+| --- | --- | --- |
+| the device | `npx mobilecli devices`, in the project: an emulator's `name`, a phone's `id` | ask the person which |
+| the App's id | the App's build files, `applicationId`, checked against the packages on the device | ask the person: flavors, a debug suffix |
+| the language | the language the cases are written in | ask the person |
+
+Copy a device's name or id from that list: never write one from memory or guess it. `doctor` then
+checks the rest, the device online, the App installed, its language. Once written, the config is
+the person's like any other: a change to it later, a tunnel or a second project, you propose and
+report.
+
+Ask the person once whether the project goes to git. Without `--local`, its config, cases and
+tests do, and `.turtle/`, `runs/` and `node_modules/` stay out; with `--local`, its `.gitignore` is
+`*` and none of it does. Tools that follow `.gitignore`, ripgrep and so most Grep tools, then skip
+the whole project, from inside it too: read its files by their paths, or search with `grep -r`.
+
+**Codex** reads the project's `.codex/config.toml`, which `init --codex` writes and which lets
+mobilecli write `~/.mobilecli`, only when it starts in the project's directory or below. Started
+at the repository's root, it has no such access, and nothing turtle does on the device works: ask
+the person to start Codex in the project's directory, or with the `-c` options `doctor`'s mobilecli
+check gives when it is blocked.
 
 ## Testing an App
 
@@ -567,8 +633,10 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 npx turtle agents                                   this guide
 npx turtle --help                                   every command and option
 
-npx turtle init [--claude] [--codex]               start a project here: config, registry, example md, and the Skill;
-                                                    an older turtle Skill is upgraded
+npx turtle init [--claude] [--codex] [--local]     start a project here: config, registry, example md, and the Skill;
+                                                    an older turtle Skill is upgraded; --local: all of it out of git
+npx turtle init [--bundle-id id] [--device-name name | --device-id id] [--locale tag]
+                                                    with these values in the config's project, from where you read them
 npx turtle init --user --claude|--codex             this guide in the user's skills, for every repository
 npx turtle doctor                                   whether turtle can work here, check by check: ready, degraded or blocked;
                                                     skill: the turtle Skills found and their versions

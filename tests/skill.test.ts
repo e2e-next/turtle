@@ -620,3 +620,42 @@ test('where the md and the screen disagree, the guide says one thing everywhere:
   assert.match(errors, /The screen contradicts the md: the md stands, as in Translating a case/)
   assert.match(errors, /The screen is not what the md says: the md stands, as for any assertion/)
 })
+
+test("What turtle is says where the project is: here, a directory of the repository, or another; how to start one in an App's repository, package.json before npm i, the tarball pinned, init's values; where each value comes from, asking when there are several, a device's id only copied; git asked once; Codex started in the project or with doctor's -c options; and to read the project's guide when its turtle is another version (app-repo-layout)", () => {
+  const what = section('What turtle is')
+  const text = prose('What turtle is')
+  const steps = what.code.find((code) => code.includes('npm i -D --save-exact'))!
+  const order = [
+    'mkdir turtle && cd turtle',
+    `printf '{ "private": true, "type": "module" }\\n' > package.json`,
+    'npm i -D --save-exact <',
+    'npx turtle init --claude --bundle-id <',
+    "--device-name '<",
+    'npx turtle doctor',
+  ].map((part) => steps.indexOf(part))
+
+  assert.ok(!order.includes(-1), steps)
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  )
+  assert.ok(!GUIDE.includes('find the cases repository first'))
+  for (const part of [
+    "find . -maxdepth 3 -name turtle.config.ts -not -path '*/node_modules/*'",
+    'Several, or none: ask the person',
+    'without one here, npm installs into the nearest one above',
+    '`--device-id <id>`',
+    '`npx mobilecli devices`',
+    'never write one from memory or guess it',
+    'Ask the person once whether the project goes to git',
+    '`--local`',
+    "start Codex in the project's directory",
+    "the `-c` options `doctor`'s mobilecli check gives",
+  ]) {
+    assert.ok(text.includes(part), part)
+  }
+  assert.match(text, /\| the device \| `npx mobilecli devices`.* \| ask /)
+  assert.match(text, /\| the App's id \| .* \| ask /)
+  const intro = GUIDE.slice(0, GUIDE.indexOf('## What turtle is'))
+  assert.match(intro, /`npx turtle --version`[^.]*another version[^.]*`npx turtle agents`/)
+})

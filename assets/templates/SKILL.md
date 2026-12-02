@@ -4,4 +4,4 @@ description: Test an App with turtle against a requirement's documents (a PRD, a
 version: 0.7.0
 ---
 
-Run `npx turtle agents` first, and follow the guide it prints.
+In the directory that holds `turtle.config.ts`, run `npx turtle agents` first, and follow the guide it prints.

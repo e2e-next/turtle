@@ -221,7 +221,11 @@ test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line
   )
   assert.match(front ?? '', /^version: \d+\.\d+\.\d+$/m)
   // A pointer, not a copy of the guide (spec, revision 7)
-  assert.equal(body?.trim(), 'Run `npx turtle agents` first, and follow the guide it prints.')
+  assert.equal(
+    body?.trim(),
+    'In the directory that holds `turtle.config.ts`, run `npx turtle agents` first, and follow the ' +
+      'guide it prints.',
+  )
   assert.match(out, /^created \.claude\/skills\/turtle\/SKILL\.md$/m)
   for (const path of ['.agents', '.codex', 'AGENTS.md']) {
     assert.equal(existsSync(join(cwd, path)), false, path)
