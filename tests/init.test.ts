@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -19,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { lintCase } from '../src/case/lint.ts'
 import { main } from '../src/cli.ts'
 import type { TurtleError } from '../src/errors.ts'
-import { loadConfig } from '../src/load-config.ts'
+import { type LoadedConfig, loadConfig } from '../src/load-config.ts'
 
 const template = (name: string) =>
   readFileSync(new URL(`../assets/templates/${name}`, import.meta.url), 'utf8')
@@ -273,6 +274,133 @@ test("--claude and --codex write that agent's judge and executor into turtle.con
     .filter((line) => line !== '')
     .map((line) => `  // ${line.slice(2)}`)
   assert.ok(plain.includes(commented.join('\n')))
+})
+
+/** A directory where turtle.config.ts loads: "type": "module", and this turtle as turtle-use */
+function loadable() {
+  const cwd = empty()
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  mkdirSync(join(cwd, 'node_modules'), { recursive: true })
+  symlinkSync(join(import.meta.dirname, '..'), join(cwd, 'node_modules', 'turtle-use'))
+  return cwd
+}
+
+/** What lint finds in the example case init wrote, against the projects of the config it wrote */
+const lintExample = (cwd: string, config: LoadedConfig) =>
+  lintCase(read(cwd, 'cases/EXAMPLE-001.md'), {
+    name: 'EXAMPLE-001',
+    projects: config.projects.map(({ name }) => name),
+    withoutLocale: [],
+    root: cwd,
+  })
+
+test("--bundle-id, --device-name and --locale go into the config's project, which loads with them and matches that name alone, ( . / and $ in it too; the example case lints against it; the next step is doctor alone", async () => {
+  const cwd = loadable()
+  const name = 'Pixel 8 (API 35) a.b/c $&'
+
+  const { code, out } = await turtle(
+    cwd,
+    'init',
+    '--bundle-id',
+    'com.example.app_two',
+    '--device-name',
+    name,
+    '--locale',
+    'en-US',
+  )
+
+  assert.equal(code, 0)
+  const config = await loadConfig(cwd)
+  const [project] = config.projects
+  assert.equal(project?.name, 'android-emu')
+  assert.equal(project?.use.bundleId, 'com.example.app_two')
+  assert.equal(project?.use.deviceType, 'emulator')
+  const pattern = project?.use.deviceName
+  assert.ok(pattern?.test(name), String(pattern))
+  for (const other of [`${name}1`, `x${name}`, name.replace('.', 'x'), 'Pixel 8']) {
+    assert.equal(pattern?.test(other), false, other)
+  }
+  assert.equal(config.metadata.turtle.projects['android-emu']?.locale, 'en-US')
+  assert.equal(read(cwd, 'cases/EXAMPLE-001.md'), template('EXAMPLE-001.md'))
+  assert.deepEqual(lintExample(cwd, config), [])
+  assert.equal(out.trimEnd().split('\n').at(-1), 'Next: run npx turtle doctor')
+})
+
+test("--device-id: the project is android-real with { type: 'real', id }, and the example case's devices follow it, which lints against it", async () => {
+  const cwd = loadable()
+
+  const { code } = await turtle(cwd, 'init', '--device-id', "device'1", '--bundle-id', 'a.b')
+
+  assert.equal(code, 0)
+  const config = await loadConfig(cwd)
+  const [project] = config.projects
+  assert.equal(project?.name, 'android-real')
+  assert.deepEqual(
+    [project?.use.deviceType, project?.use.deviceId, project?.use.deviceName],
+    ['real', "device'1", undefined],
+  )
+  assert.match(read(cwd, 'cases/EXAMPLE-001.md'), /^devices: \[android-real\]$/m)
+  assert.deepEqual(lintExample(cwd, config), [])
+})
+
+test('only --locale: that line alone changes, and the next step is still to change the project', async () => {
+  const cwd = empty()
+
+  const { code, out } = await turtle(cwd, 'init', '--locale', 'zh-Hans-CN')
+
+  assert.equal(code, 0)
+  assert.equal(
+    read(cwd, 'turtle.config.ts'),
+    template('turtle.config.ts').replace("locale: 'en',", "locale: 'zh-Hans-CN',"),
+  )
+  assert.match(out.trimEnd().split('\n').at(-1)!, /^Next: change the project/)
+})
+
+test('--device-name with --device-id, an empty one, an App id or language tag that is none, or any of them with --user: USAGE, and nothing written', async () => {
+  for (const argv of [
+    ['--device-name', 'A', '--device-id', 'B'],
+    ['--device-name', ''],
+    ['--device-id', ''],
+    ['--bundle-id', 'app'],
+    ['--bundle-id', 'com..app'],
+    ['--bundle-id', "com.example.app'"],
+    ['--locale', 'en_US'],
+    ['--locale', ''],
+    ['--user', '--claude', '--bundle-id', 'com.example.app'],
+  ]) {
+    const cwd = empty()
+    const home = empty()
+
+    const { code, err } = await turtleAt(cwd, home, 'init', ...argv)
+
+    assert.equal(code, 2, argv.join(' '))
+    assert.match(err, /^USAGE: /, argv.join(' '))
+    assert.deepEqual([readdirSync(cwd), readdirSync(home)], [[], []], argv.join(' '))
+  }
+})
+
+test('a config there already stays as it is, and init says which of the values it did not write', async () => {
+  const cwd = empty()
+  writeFileSync(join(cwd, 'turtle.config.ts'), 'mine\n')
+
+  const { code, out } = await turtle(
+    cwd,
+    'init',
+    '--bundle-id',
+    'com.example.app',
+    '--device-id',
+    'A1',
+  )
+
+  assert.equal(code, 0)
+  assert.equal(read(cwd, 'turtle.config.ts'), 'mine\n')
+  assert.match(
+    out,
+    /^skipped turtle\.config\.ts: it exists, and init overwrites nothing: --bundle-id, --device-id not written$/m,
+  )
+  // The example case goes by the config there, not by the values it did not write
+  assert.equal(read(cwd, 'cases/EXAMPLE-001.md'), template('EXAMPLE-001.md'))
+  assert.match(out.trimEnd().split('\n').at(-1)!, /^Next: change the project/)
 })
 
 test('beside a package.json that says "type": "commonjs", as npm 11\'s npm init -y writes it, init says what loading turtle.config.ts will say, to set "type": "module", before the next step; and leaves package.json as it is', async () => {

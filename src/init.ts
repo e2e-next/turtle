@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { TurtleError } from './errors.ts'
 import { commonjsHint } from './load-config.ts'
+import { LOCALE } from './locale.ts'
 import { compareVersions, readSkill, SKILL_PATHS } from './skill.ts'
 import { version } from './version.ts'
 
@@ -27,7 +28,19 @@ export interface InitOptions {
   user?: boolean
   /** The whole project out of git: .gitignore is * (app-repo-layout) */
   local?: boolean
+  /** The values of the config's project, in place of its placeholders (app-repo-layout) */
+  'bundle-id'?: string
+  'device-name'?: string
+  'device-id'?: string
+  locale?: string
 }
+
+/** The flags whose values init writes into the config's project */
+const VALUES = ['bundle-id', 'device-name', 'device-id', 'locale'] as const
+
+/** An App's id, an Android package or an iOS bundle id: parts of letters, digits, _ and -, two or
+ *  more, joined by . */
+const APP_ID = /^[\w-]+(?:\.[\w-]+)+$/
 
 /** Where each file goes in the project, and the template in assets/templates it copies */
 type Files = Record<string, string>
@@ -88,11 +101,73 @@ function withAi(config: string, agent: 'claude' | 'codex'): string {
   return config.replace(COMMENTED_AI, `${ai}\n`)
 }
 
-/** turtle init [--claude] [--codex] [--local] [--user], in the directory `cwd`; --user in `home` */
+/** The value flags given, as --names; USAGE where they cannot be written as they are */
+function checkValues(options: InitOptions): string[] {
+  const given = VALUES.filter((flag) => options[flag] !== undefined)
+  const usage = (message: string, hint: string) => new TurtleError('USAGE', message, { hint })
+  const flags = given.map((flag) => `--${flag}`)
+  if (given.length > 0 && options.user) {
+    throw usage(
+      `init --user takes no ${flags.join(', ')}`,
+      "they are the values of a project's config: run init in the project, without --user",
+    )
+  }
+  const device =
+    '--device-name for an emulator, by its name as mobilecli devices lists it; --device-id for ' +
+    'one device, by its id there'
+  if (options['device-name'] !== undefined && options['device-id'] !== undefined) {
+    throw usage('init takes --device-name or --device-id, not both', device)
+  }
+  for (const flag of ['device-name', 'device-id'] as const) {
+    if (options[flag] === '') throw usage(`--${flag} is empty`, device)
+  }
+  const bundleId = options['bundle-id']
+  if (bundleId !== undefined && !APP_ID.test(bundleId)) {
+    throw usage(
+      `--bundle-id ${JSON.stringify(bundleId)} is not an App's id`,
+      "the App's package name or bundle id: parts joined by ., as com.example.app",
+    )
+  }
+  const { locale } = options
+  if (locale !== undefined && !LOCALE.test(locale)) {
+    throw usage(
+      `--locale ${JSON.stringify(locale)} is not a language tag`,
+      "the UI language the cases are written in, as a BCP 47 tag: 'en' or 'en-US'",
+    )
+  }
+  return flags
+}
+
+/** The config's template with the values given in place of its placeholders: a device name as a
+ *  pattern that matches it alone, an id with the project renamed android-real */
+function withValues(config: string, options: InitOptions): string {
+  const { 'bundle-id': bundleId, 'device-name': name, 'device-id': id, locale } = options
+  // A function, since a string in place of a match reads $& and the like in it
+  const put = (text: string, from: string, to: string) => text.replace(from, () => to)
+  let out = config
+  const device = "device: { type: 'emulator', name: /Pixel/ },"
+  if (name !== undefined) {
+    const pattern = name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+    out = put(out, device, `device: { type: 'emulator', name: /^${pattern}$/ },`)
+  }
+  if (id !== undefined) {
+    out = put(out, device, `device: { type: 'real', id: '${id.replace(/[\\']/g, '\\$&')}' },`)
+    out = put(out, "name: 'android-emu',", "name: 'android-real',")
+  }
+  if (bundleId !== undefined)
+    out = put(out, "bundleId: 'com.example.app',", `bundleId: '${bundleId}',`)
+  if (locale !== undefined) out = put(out, "locale: 'en',", `locale: '${locale}',`)
+  return out
+}
+
+/** turtle init [--claude] [--codex] [--local] [--user] and the project's values, in the directory
+ *  `cwd`; --user in `home` */
 export function init(
-  { claude, codex, user, local }: InitOptions,
+  options: InitOptions,
   { cwd, home = homedir() }: { cwd: string; home?: string },
 ): Output {
+  const { claude, codex, user, local } = options
+  const values = checkValues(options)
   const data = {
     created: [] as string[],
     appended: [] as string[],
@@ -160,6 +235,17 @@ export function init(
   const files = { ...PROJECT, ...(claude && CLAUDE), ...(codex && CODEX) }
   // The judge and the executor of the agent named, Claude Code's of the two
   const agent = claude ? 'claude' : codex ? 'codex' : undefined
+  // The example case goes by the config there, which init leaves as it is
+  const configWritten = !existsSync(join(cwd, 'turtle.config.ts'))
+  const content = (path: string, template: string) => {
+    if (path === 'turtle.config.ts') {
+      return withValues(agent === undefined ? template : withAi(template, agent), options)
+    }
+    if (path === 'cases/EXAMPLE-001.md' && configWritten && options['device-id'] !== undefined) {
+      return template.replace('devices: [android-emu]', 'devices: [android-real]')
+    }
+    return template
+  }
   for (const [path, template] of Object.entries(files)) {
     const target = join(cwd, path)
     if (path === SKILL_PATHS.claude || path === SKILL_PATHS.codex) {
@@ -167,15 +253,13 @@ export function init(
       continue
     }
     if (existsSync(target)) {
-      skipped(path, 'it exists, and init overwrites nothing')
+      const unwritten =
+        path === 'turtle.config.ts' && values.length > 0 ? `: ${values.join(', ')} not written` : ''
+      skipped(path, `it exists, and init overwrites nothing${unwritten}`)
       continue
     }
     mkdirSync(dirname(target), { recursive: true })
-    const content = readFileSync(new URL(template, TEMPLATES), 'utf8')
-    writeFileSync(
-      target,
-      path === 'turtle.config.ts' && agent !== undefined ? withAi(content, agent) : content,
-    )
+    writeFileSync(target, content(path, readFileSync(new URL(template, TEMPLATES), 'utf8')))
     created(path)
   }
   for (const directory of DIRECTORIES) {
@@ -198,8 +282,14 @@ export function init(
   // What every command that reads turtle.config.ts would fail with, said before the first
   const commonjs = commonjsHint(cwd)
   if (commonjs !== undefined) lines.push(commonjs)
+  const filled =
+    configWritten &&
+    options['bundle-id'] !== undefined &&
+    (options['device-name'] !== undefined || options['device-id'] !== undefined)
   lines.push(
-    'Next: change the project in turtle.config.ts to your device and App, then run npx turtle doctor',
+    filled
+      ? 'Next: run npx turtle doctor'
+      : 'Next: change the project in turtle.config.ts to your device and App, then run npx turtle doctor',
   )
   return { data, text: `${lines.join('\n')}\n` }
 }

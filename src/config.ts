@@ -8,6 +8,7 @@ import type { PlaywrightTestConfig } from '@playwright/test'
 import { parseCase } from './case/load.ts'
 import { defineConfig as mobilewrightConfig } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
+import { LOCALE } from './locale.ts'
 
 export interface ProjectConfig {
   name: string
@@ -109,9 +110,6 @@ const JUDGE_TIMEOUT = 120_000
 const ACT_BUDGET = { actions: 15, timeoutMs: 300_000 }
 
 const PLATFORMS: readonly string[] = ['android', 'ios']
-
-/** A BCP 47 tag, as far as turtle reads one: subtags of letters and digits, joined by - */
-const LOCALE = /^[a-z\d]+(?:-[a-z\d]+)*$/i
 
 /** Playwright's 30 s is a web page's: a mobile case starts with a cold start of the App, which
  *  alone takes 15 to 20 s on the emulator it was measured on (spike-notes §2) */
