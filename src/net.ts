@@ -100,13 +100,20 @@ export class NetRequest {
   }
 }
 
-/** net.requests(): the seqs of the requests that match, oldest first, read afresh on each read */
+/** net.requests(): the seqs of the requests that match, oldest first, read afresh on each read;
+ *  and one of them by its seq, as net.request(seq) reads it, for toHaveItem */
 export class NetRequests {
   readonly filter: RequestFilter
+  readonly exchange: (seq: number) => Promise<Exchange | null>
   readonly read: () => Promise<number[]>
 
-  constructor(filter: RequestFilter, read: () => Promise<number[]>) {
+  constructor(
+    filter: RequestFilter,
+    exchange: (seq: number) => Promise<Exchange | null>,
+    read: () => Promise<number[]>,
+  ) {
     this.filter = filter
+    this.exchange = exchange
     this.read = read
   }
 }
@@ -125,7 +132,8 @@ export interface Net {
   wait(key: string, opts?: WaitOptions): Promise<number[]>
   /** The request expect() checks with toHaveStatus, toHaveJson, toHaveHeader, toHaveQuery */
   request(target: string | number): NetRequest
-  /** The requests expect() counts with toHaveLength and toHaveCount */
+  /** The requests expect() counts with toHaveLength and toHaveCount, and looks into with
+   *  toHaveItem */
   requests(filter?: RequestFilter): NetRequests
   /** Makes an endpoint go wrong in this one way, in place of a fault before it: otherwise the key
    *  answers as it did before, by its own rule, a wider one or the mode. The rule is the case's */
@@ -385,6 +393,28 @@ export function matchesPartly(expected: unknown, actual: unknown): boolean {
   return expected === actual
 }
 
+/** The items of a JSON body, as toHaveItem looks for one: an array's elements; an object's, those
+ *  of the arrays in its fields, at any depth of objects. Nothing within an item, nor in a string */
+export function itemsOf(body: unknown): unknown[] {
+  if (Array.isArray(body)) return body
+  if (isObject(body)) return Object.values(body).flatMap(itemsOf)
+  return []
+}
+
+/** What a failure shows of `actual` against `expected`: the fields `expected` names that it has, at
+ *  every depth, a string that holds JSON read as it where `expected` has an object or an array;
+ *  where `expected` has anything else, the value as it is */
+export function fieldsNamed(expected: unknown, actual: unknown): unknown {
+  if (typeof expected !== 'object' || expected === null) return actual
+  const value = typeof actual === 'string' ? (parsedJson(actual) ?? actual) : actual
+  if (!isObject(expected) || !isObject(value)) return value
+  return Object.fromEntries(
+    Object.entries(expected)
+      .filter(([key]) => Object.hasOwn(value, key))
+      .map(([key, wanted]) => [key, fieldsNamed(wanted, value[key])]),
+  )
+}
+
 /** Whether a query has these parameters, a value as text, which is how the log keeps them */
 export const hasQuery = (query: Record<string, string>, wanted: RequestFilter['query'] = {}) =>
   Object.entries(wanted).every(([name, value]) =>
@@ -596,7 +626,8 @@ export class CaseNet implements Net {
 
   requests(filter: RequestFilter = {}): NetRequests {
     const since = filter.since ?? this.#stepSince
-    return new NetRequests(filter, async () => {
+    const one = (seq: number) => this.#exchange(seq)
+    return new NetRequests(filter, one, async () => {
       let rows = await this.#rows({ ...filter, since })
       if (filter.query !== undefined) {
         // By the query as toHaveQuery reads it, redacted, so that the two find the same requests

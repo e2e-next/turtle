@@ -16,7 +16,9 @@ import { TurtleError } from '../src/errors.ts'
 import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
 import {
   type CaseNet,
+  type Exchange,
   matchesPartly,
+  NetRequests,
   openNet,
   prepareTunnel,
   restoreRules,
@@ -34,6 +36,7 @@ const { adminUrl } = tunnel
 const HOST = 'api.example.test'
 const LIST_TWO = `GET:${HOST}/list_two`
 const ITEMS = `PUT:${HOST}/item/*`
+const EVENTS = `POST:${HOST}/events`
 
 /** A project directory: turtle.config.ts's, with these files in it */
 function project(files: Record<string, string> = {}): string {
@@ -101,12 +104,13 @@ async function caseNet(files: Record<string, string> = {}, network: string | nul
   return net
 }
 
-/** Rules for the requests the matchers read: the list answers 200, items too */
+/** Rules for the requests the matchers read: the list answers 200, items and events too */
 async function seeded(): Promise<CaseNet> {
   const scenario = {
     mocks: [
       { key: LIST_TWO, mode: 'json', json_response: { tabs: [] } },
       { key: ITEMS, mode: 'json', json_response: {} },
+      { key: EVENTS, mode: 'json', json_response: {} },
     ],
   }
   return caseNet({ 'scenarios/seed.json': json(scenario) }, 'scenarios/seed.json')
@@ -1235,4 +1239,235 @@ test('a network matcher logs itself to the step under way as the case writes it,
   )
   assert.ok(logged[1]!.ms >= TIMEOUT)
   await net.restore()
+})
+
+/** An event as an analytics SDK batches it: its properties a string that holds JSON */
+const event = (name: string, properties: Record<string, unknown>) => ({
+  event: name,
+  properties: json(properties),
+})
+
+test('toHaveItem: one item of an array in the JSON bodies of the requests the filter matches, any of them, compared as toHaveJson compares', async () => {
+  const net = await seeded()
+  const { expect, logged } = matchers()
+  await send('POST', '/events', {
+    body: [
+      event('list_shown', { tab: 'tab_one' }),
+      event('item_opened', { tab: 'tab_one', position: 2 }),
+    ],
+  })
+  await send('POST', '/events', { body: [event('list_shown', { tab: 'tab_two' })] })
+  const [first] = await net.requests({ key: EVENTS }).read()
+  const events = net.requests({ key: EVENTS })
+
+  // In the request before the newest, its properties read as their JSON
+  await expect(events).toHaveItem({ event: 'item_opened', properties: { position: 2 } })
+  await expect(events).not.toHaveItem({ event: 'item_opened', properties: { position: 3 } })
+  assert.deepEqual(logged[0]!.assertion, {
+    matcher: 'toHaveItem',
+    target: `net.requests({ key: '${EVENTS}' })`,
+    expected: "{ event: 'item_opened', properties: { position: 2 } }",
+    actual: json(event('item_opened', { tab: 'tab_one', position: 2 })),
+    seq: first,
+  })
+  // An object's arrays, at any depth of objects
+  await send('POST', '/events', {
+    body: { app: 'demo', batch: { sent: 1, events: [event('item_opened', { tab: 'tab_three' })] } },
+  })
+  await expect(events).toHaveItem({ properties: { tab: 'tab_three' } })
+  // A filter's body picks the requests first
+  await expect(net.requests({ key: EVENTS, body: { app: 'demo' } })).not.toHaveItem({
+    event: 'list_shown',
+  })
+  await net.restore()
+})
+
+test('toHaveItem reads the requests of the step, or of the case with since: net.since, and waits for an upload that comes after it starts', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('POST', '/events', { body: [event('item_opened', { tab: 'tab_one' })] })
+  await net.stepStarted()
+
+  await assert.rejects(
+    expect(net.requests({ key: EVENTS })).toHaveItem({ event: 'item_opened' }),
+    failsWith('ASSERTION_FAILED'),
+  )
+  await expect(net.requests({ key: EVENTS, since: net.since })).toHaveItem({ event: 'item_opened' })
+
+  const holds = expect(net.requests({ key: EVENTS })).toHaveItem(
+    { event: 'list_shown', properties: { tab: 'tab_two' } },
+    { timeout: 2_000 },
+  )
+  setTimeout(
+    () => void send('POST', '/events', { body: [event('list_shown', { tab: 'tab_two' })] }),
+    150,
+  )
+  await holds
+  await net.restore()
+})
+
+test('toHaveItem fails saying what it read: nothing matched with no request, and .not fails too; with requests, the fields the expectation names of each item, the same once, the closest first', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  const events = net.requests({ key: EVENTS })
+  const locator = `net.requests({ key: '${EVENTS}' })`
+  const wanted = { event: 'item_opened', properties: { tab: 'tab_one' } }
+  const expected = "{ event: 'item_opened', properties: { tab: 'tab_one' } }"
+
+  await assert.rejects(
+    expect(events).toHaveItem(wanted),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'not-found',
+        matcher: 'toHaveItem',
+        expected,
+        actual: null,
+        locator,
+      })(error) &&
+      (error as Error).message ===
+        `expect(${locator}).toHaveItem(${expected}): nothing matched after 50 ms`,
+  )
+  await assert.rejects(
+    expect(events).not.toHaveItem(wanted),
+    failure('ASSERTION_FAILED', {
+      kind: 'not-found',
+      matcher: 'not.toHaveItem',
+      expected,
+      actual: null,
+      locator,
+    }),
+  )
+
+  await send('POST', '/events', {
+    body: [
+      event('list_shown', { tab: 'tab_two', position: 1 }),
+      event('list_shown', { tab: 'tab_two', position: 2 }),
+      event('item_opened', { tab: 'tab_two' }),
+      { event: 'item_opened' },
+    ],
+  })
+  await send('POST', '/events', { body: { note: 'no array' } })
+  await expect(events).not.toHaveItem(wanted)
+  const listed = [
+    { event: 'item_opened', properties: { tab: 'tab_two' } },
+    { event: 'item_opened' },
+    { event: 'list_shown', properties: { tab: 'tab_two' } },
+  ]
+  await assert.rejects(
+    expect(events).toHaveItem(wanted),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher: 'toHaveItem',
+        expected,
+        actual: json(listed),
+        locator,
+      })(error) &&
+      (error as Error).message ===
+        `expect(${locator}).toHaveItem(${expected}): got 4 items in 2 requests, none with these fields: ` +
+          `${json(listed[0])}; ${json(listed[1])}; ${json(listed[2])} ×2 after 50 ms`,
+  )
+
+  await send('POST', '/events', { body: [event('item_opened', { tab: 'tab_one' })] })
+  const seqs = await events.read()
+  await assert.rejects(
+    expect(events).not.toHaveItem(wanted),
+    (error: unknown) =>
+      failure('ASSERTION_FAILED', {
+        kind: 'mismatch',
+        matcher: 'not.toHaveItem',
+        expected,
+        actual: json(event('item_opened', { tab: 'tab_one' })),
+        locator,
+      })(error) &&
+      (error as Error).message.endsWith(
+        `: got ${json(event('item_opened', { tab: 'tab_one' }))} in request ${seqs.at(-1)} after 50 ms`,
+      ),
+  )
+  await net.restore()
+})
+
+test('toHaveItem lists 20 items at most, each cut at 200 characters, and says how many more; requests with no array in them say so', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  const events = net.requests({ key: EVENTS })
+
+  await send('POST', '/events', { body: { note: 'no array' } })
+  await assert.rejects(expect(events).toHaveItem({ event: 'item_opened' }), (error: unknown) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal((error.data as Tier0Failure).kind, 'mismatch')
+    assert.equal((error.data as Tier0Failure).actual, '[]')
+    assert.match(
+      error.message,
+      /: got 1 request, with no array's items in its JSON body after 50 ms$/,
+    )
+    return true
+  })
+
+  const many = Array.from({ length: 25 }, (_, i) => ({
+    event: `list_shown_${i}`,
+    tab: 'x'.repeat(300),
+  }))
+  await send('POST', '/events', { body: many })
+  await assert.rejects(
+    expect(events).toHaveItem({ event: 'item_opened', tab: 'tab_one' }),
+    (error: unknown) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      const actual = JSON.parse(String((error.data as Tier0Failure).actual)) as unknown[]
+      assert.equal(actual.length, 20)
+      assert.deepEqual(actual[0], many[0])
+      const listing = error.message.split(', none with these fields: ')[1]!
+      const entries = listing.split('; ')
+      assert.equal(entries.length, 21)
+      assert.ok(
+        entries.slice(0, 20).every((entry) => entry.length <= 200),
+        listing,
+      )
+      assert.ok(entries[0]!.endsWith('…'))
+      assert.match(entries[20]!, /^and 5 more after 50 ms$/)
+      return true
+    },
+  )
+  await net.restore()
+})
+
+test('expect.soft hands a failure of toHaveItem to the runner and goes on', async () => {
+  const net = await seeded()
+  const { expect, soft } = matchers()
+  await send('POST', '/events', { body: [event('list_shown', { tab: 'tab_one' })] })
+
+  await expect.soft(net.requests({ key: EVENTS })).toHaveItem({ event: 'item_opened' })
+  await expect.soft(net.requests({ key: EVENTS })).toHaveItem({ event: 'list_shown' })
+
+  assert.deepEqual(
+    soft.map((error) => [error.code, (error.data as Tier0Failure).matcher]),
+    [['ASSERTION_FAILED', 'toHaveItem']],
+  )
+  await net.restore()
+})
+
+test('toHaveItem reads each request once in a call, however many times it reads the log', async () => {
+  const { expect } = matchers()
+  const reads: number[] = []
+  const exchange = (seq: number) =>
+    ({
+      seq,
+      request: { body: [{ event: `list_shown_${seq}` }], body_encoding: 'json' },
+    }) as unknown as Exchange
+  let logReads = 0
+  const requests = new NetRequests(
+    { key: EVENTS },
+    async (seq) => {
+      reads.push(seq)
+      return exchange(seq)
+    },
+    async () => (++logReads < 3 ? [1] : [1, 2]),
+  )
+
+  await assert.rejects(
+    expect(requests).toHaveItem({ event: 'item_opened' }, { timeout: 400 }),
+    failsWith('ASSERTION_FAILED'),
+  )
+  assert.ok(logReads >= 4, `${logReads} reads of the log`)
+  assert.deepEqual(reads, [1, 2])
 })

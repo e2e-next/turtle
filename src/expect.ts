@@ -14,7 +14,15 @@ import { densityOf, escapeInvisible, literal, nodesWith, seeing } from './engine
 import { isTextField } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
 import { fromCaller, TurtleError } from './errors.ts'
-import { type Exchange, hasQuery, matchesPartly, NetRequest, NetRequests } from './net.ts'
+import {
+  type Exchange,
+  fieldsNamed,
+  hasQuery,
+  itemsOf,
+  matchesPartly,
+  NetRequest,
+  NetRequests,
+} from './net.ts'
 
 /** The least time from the start of one read to the next, in ms. A read takes 100 to 250 ms on a
  *  device, so there the next one follows at once */
@@ -138,12 +146,19 @@ export interface RequestAssertions {
   ): Promise<void>
 }
 
-/** On net.requests(): how many requests match */
+/** On net.requests(): how many requests match, and what is in them */
 export interface RequestsAssertions {
+  /** The opposite. toHaveItem's still needs a request: with none, .not.toHaveItem() fails too */
   readonly not: RequestsAssertions
   toHaveLength(length: number, opts?: MatcherOptions): Promise<void>
   /** At least min, at most max; one of them at least */
   toHaveCount(range: { min?: number; max?: number }, opts?: MatcherOptions): Promise<void>
+  /** One item at least, in the JSON bodies of all the requests that match, has these fields, as
+   *  toHaveJson compares them: a string that holds JSON by its content. An item is an element of
+   *  the body, where it is an array, or of the arrays in its fields, at any depth of objects: the
+   *  events an analytics SDK uploads in a batch, which may come in a request before the newest.
+   *  Each request read once; a failure lists the fields this names of each item read */
+  toHaveItem(item: object, opts?: MatcherOptions): Promise<void>
 }
 
 /** What expect takes from the test runner: Playwright's, which the tests of expect fake */
@@ -1090,6 +1105,30 @@ class RequestsMatchers implements RequestsAssertions {
     return this.#expect(opts, 'toHaveCount', [range], literal(range), holds)
   }
 
+  toHaveItem(item: object, opts?: MatcherOptions): Promise<void> {
+    const requests = this.#requests
+    // A request is in the log once it has its answer, and stays as it is: read once in this call
+    const itemsBySeq = new Map<number, unknown[]>()
+    const spec: NetSpec<{ seq: number; items: unknown[] }[]> = {
+      code: `net.requests(${literal(requests.filter)})`,
+      read: async () => {
+        const seqs = await requests.read()
+        const unread = seqs.filter((seq) => !itemsBySeq.has(seq))
+        const exchanges = await Promise.all(unread.map((seq) => requests.exchange(seq)))
+        unread.forEach((seq, i) => {
+          const request = exchanges[i]?.request
+          itemsBySeq.set(seq, request?.body_encoding === 'json' ? itemsOf(request.body) : [])
+        })
+        return seqs.map((seq) => ({ seq, items: itemsBySeq.get(seq)! }))
+      },
+      name: 'toHaveItem',
+      args: [item],
+      expected: literal(item),
+      judge: (read) => judgeItems(item, read),
+    }
+    return expectNet(spec, { ...this.#how, opts })
+  }
+
   /** None to count is not-found, as a screen's toHaveCount says of nothing on the screen */
   #expect(
     opts: MatcherOptions | undefined,
@@ -1112,6 +1151,77 @@ class RequestsMatchers implements RequestsAssertions {
       }),
     }
     return expectNet(spec, { ...this.#how, opts })
+  }
+}
+
+/** How many distinct items a failure of toHaveItem lists, and how long each may be */
+const ITEMS_LISTED = 20
+const ITEM_SHOWN = 200
+
+const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+/** toHaveItem on the items of the requests read: the first item that matches, by its request; else
+ *  the fields `item` names of each item, the same ones once, those with more of its fields right
+ *  first */
+function judgeItems(item: object, read: { seq: number; items: unknown[] }[]): NetReading {
+  if (read.length === 0) return { actual: null, shown: null, found: false }
+  for (const { seq, items } of read) {
+    const match = items.find((one) => matchesPartly(item, one))
+    if (match !== undefined) {
+      const actual = JSON.stringify(match)
+      return {
+        pass: true,
+        actual,
+        shown: `${escapeInvisible(actual)} in request ${seq}`,
+        found: true,
+        seq,
+      }
+    }
+  }
+  const all = read.flatMap(({ items }) => items)
+  const requests = counted(read.length, 'request')
+  if (all.length === 0) {
+    const where = read.length === 1 ? 'its JSON body' : 'their JSON bodies'
+    return {
+      pass: false,
+      actual: '[]',
+      shown: `${requests}, with no array's items in ${where}`,
+      found: true,
+    }
+  }
+  // Of the fields item names at its top, how many an item's fields, read as fieldsNamed reads
+  // them, have right
+  const right = (one: unknown) =>
+    Object.entries(item).filter(
+      ([key, value]) =>
+        typeof one === 'object' &&
+        one !== null &&
+        Object.hasOwn(one, key) &&
+        matchesPartly(value, (one as Record<string, unknown>)[key]),
+    ).length
+  const distinct = new Map<string, { fields: unknown; times: number; right: number }>()
+  for (const one of all) {
+    const fields = fieldsNamed(item, one)
+    const key = JSON.stringify(fields)
+    const seen = distinct.get(key)
+    if (seen) seen.times++
+    else distinct.set(key, { fields, times: 1, right: right(fields) })
+  }
+  // Stable: of the same number right, in the order read
+  const ranked = [...distinct.values()].sort((a, b) => b.right - a.right)
+  const listed = ranked.slice(0, ITEMS_LISTED)
+  const shown = listed.map(({ fields, times }) => {
+    const text = escapeInvisible(JSON.stringify(fields))
+    const cut = text.length > ITEM_SHOWN ? `${text.slice(0, ITEM_SHOWN - 1)}…` : text
+    return times === 1 ? cut : `${cut} ×${times}`
+  })
+  const more = ranked.length - listed.length
+  if (more > 0) shown.push(`and ${more} more`)
+  return {
+    pass: false,
+    actual: JSON.stringify(listed.map(({ fields }) => fields)),
+    shown: `${counted(all.length, 'item')} in ${requests}, none with these fields: ${shown.join('; ')}`,
+    found: true,
   }
 }
 

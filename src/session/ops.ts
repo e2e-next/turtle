@@ -1549,9 +1549,10 @@ async function expectRequest(
   const net = netOf(network, deps.cwd, network.since ?? 0)
   // The seqs the matcher read last, passed or failed, rather than those of a read after it
   let seqs: number[] = []
+  const requests = net.requests({ key })
   const matcherOf =
     args.matcher === 'requests'
-      ? new NetRequests({ key }, async () => (seqs = await net.requests({ key }).read()))
+      ? new NetRequests({ key }, requests.exchange, async () => (seqs = await requests.read()))
       : new NetRequest(target, async () => {
           const exchange = await net.request(target).read()
           seqs = exchange === null ? [] : [exchange.seq]
