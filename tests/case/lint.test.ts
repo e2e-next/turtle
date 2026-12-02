@@ -704,12 +704,16 @@ test("settings: a setting turtle does not know, or a value it does not take, is 
     edit('tags: [demo, p0]', `tags: [demo, p0]\nsettings:\n  ${settings}`, source)
 
   assert.deepEqual(lint(with_('animations: off')), [])
+  assert.deepEqual(lint(with_('timeFormat: 24h\n  timeZone: Asia/Tokyo')), [])
   assert.deepEqual(
     lint(with_('fontScale: 2')).map(({ line, rule, message }) => [line, rule, message]),
-    [[5, 'settings', '没有叫 fontScale 的设置：turtle 认得的有 animations']],
+    [[5, 'settings', '没有叫 fontScale 的设置：turtle 认得的有 animations、timeFormat、timeZone']],
   )
   assert.deepEqual(messages(lint(with_('animations: none', EN))), [
     'animations takes off or on, not none',
+  ])
+  assert.deepEqual(messages(lint(with_('timeZone: Mars/Base'))), [
+    'timeZone 要写 IANA 时区名，比如 Europe/Paris，不能是 Mars/Base',
   ])
   assert.deepEqual(messages(lint(edit('tags: [demo, p0]', 'tags: [demo, p0]\nsettings: off'))), [
     'settings 要写成"设置名: 值"的映射，比如 animations: off',

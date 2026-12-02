@@ -503,7 +503,10 @@ test("session open --case sets the device settings of the case's md, as turtle r
   )
   assert.deepEqual(
     [bad.error.code, bad.error.message],
-    ['CONFIG_INVALID', 'settings: no setting fontScale: turtle knows animations'],
+    [
+      'CONFIG_INVALID',
+      'settings: no setting fontScale: turtle knows animations, timeFormat, timeZone',
+    ],
   )
 })
 

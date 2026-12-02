@@ -36,7 +36,7 @@ import { type Health, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from 
 import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
-import { animationsOff, SETTINGS } from './settings.ts'
+import { animationsOff, SCALES } from './settings.ts'
 import { compareVersions, readSkill, skillPlaces } from './skill.ts'
 import { version } from './version.ts'
 
@@ -398,10 +398,9 @@ async function animations(adb: Adb, serial: string, cwd: string): Promise<Found>
   if (listSessions(cwd).some(({ closedAt }) => closedAt === null)) {
     return ok(`${serial}: off, as a session open now may have set them`)
   }
-  const { namespace, keys } = SETTINGS.animations!.android
   return degraded(
     `${serial}: off, and no session is open: a run or a session stopped before it put them back`,
-    keys.map((key) => `adb -s ${serial} shell settings put ${namespace} ${key} 1`).join(' && '),
+    SCALES.map((key) => `adb -s ${serial} shell settings put global ${key} 1`).join(' && '),
   )
 }
 

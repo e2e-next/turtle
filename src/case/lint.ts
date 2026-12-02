@@ -169,7 +169,9 @@ const ZH: Messages = {
       ? 'settings 要写成"设置名: 值"的映射，比如 animations: off'
       : problem.kind === 'name'
         ? `没有叫 ${problem.name} 的设置：turtle 认得的有 ${problem.known.join('、')}`
-        : `${problem.name} 只能是 ${problem.values.join(' 或 ')}，不能是 ${problem.given}`,
+        : problem.kind === 'zone'
+          ? `${problem.name} 要写 IANA 时区名，比如 Europe/Paris，不能是 ${problem.given}`
+          : `${problem.name} 只能是 ${problem.values.join(' 或 ')}，不能是 ${problem.given}`,
   openQuestions: (count) =>
     `不是草稿，"## 待确认" 下还有 ${count} 个问题：答完写进正文后删掉，或者标上 status: draft`,
   intent: (problem) => `意图读不出来：${problem}`,
