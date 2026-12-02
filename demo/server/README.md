@@ -18,10 +18,10 @@ The code is always **246810**. Tokens are fixed (`pond-u01` … `pond-u04`), so 
 
 | Phone | User | What it has |
 |---|---|---|
-| 555-0101 | u01 周小满 / Zhou Xiaoman | follows 6 people; 7 conversations, 3 with unread messages; cart with 2 items (¥258.00) |
-| 555-0102 | u02 陈屿 / Chen Yu | the other end of `c01`; does not follow u01, so liking u01 in recommendations is mutual |
-| 555-0103 | u03 林知夏 / Lin Zhixia | 30 works (two pages); follows u01, so u01 liking u03 is mutual |
-| 555-0104 | u04 何亦舟 / He Yizhou | the fresh account: empty bio, no interests, follows nobody, no conversations, empty cart |
+| 555-0101 | u01 Nora Whitfield | follows 6 people; 7 conversations, 3 with unread messages; cart with 2 items (¥258.00) |
+| 555-0102 | u02 Owen Kessler | the other end of `c01`; does not follow u01, so liking u01 in recommendations is mutual |
+| 555-0103 | u03 Clara Bennett | 30 works (two pages); follows u01, so u01 liking u03 is mutual |
+| 555-0104 | u04 Sam Patel | the fresh account: empty bio, no interests, follows nobody, no conversations, empty cart |
 
 The phone may be sent with or without the dash. u05–u24 post, sell and chat but do not sign in.
 

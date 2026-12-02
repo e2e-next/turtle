@@ -2,10 +2,10 @@
   {
     "id": "u01",
     "name": {
-      "zh": "周小满",
-      "en": "Zhou Xiaoman"
+      "zh": "诺拉·惠特菲尔德",
+      "en": "Nora Whitfield"
     },
-    "handle": "xiaoman.walks",
+    "handle": "nora.walks",
     "avatar": "avatar-01.webp",
     "bio": {
       "zh": "周末扫街，工作日手冲。只拍 Portra 400。",
@@ -30,10 +30,10 @@
   {
     "id": "u02",
     "name": {
-      "zh": "陈屿",
-      "en": "Chen Yu"
+      "zh": "欧文·凯斯勒",
+      "en": "Owen Kessler"
     },
-    "handle": "chenyu.clay",
+    "handle": "owen.clay",
     "avatar": "avatar-02.webp",
     "bio": {
       "zh": "在阳台上拉坯的人。杯子做得歪，但能装咖啡。",
@@ -56,10 +56,10 @@
   {
     "id": "u03",
     "name": {
-      "zh": "林知夏",
-      "en": "Lin Zhixia"
+      "zh": "克拉拉·贝内特",
+      "en": "Clara Bennett"
     },
-    "handle": "zhixia",
+    "handle": "clarabennett",
     "avatar": "avatar-03.webp",
     "bio": {
       "zh": "骑车去拍照，拍完回家浇多肉。",
@@ -85,10 +85,10 @@
   {
     "id": "u04",
     "name": {
-      "zh": "何亦舟",
-      "en": "He Yizhou"
+      "zh": "萨姆·帕特尔",
+      "en": "Sam Patel"
     },
-    "handle": "yizhou",
+    "handle": "sampatel",
     "avatar": "avatar-04.webp",
     "bio": {
       "zh": "",
@@ -103,10 +103,10 @@
   {
     "id": "u05",
     "name": {
-      "zh": "宋暖",
-      "en": "Song Nuan"
+      "zh": "露西·哈特",
+      "en": "Lucy Hart"
     },
-    "handle": "nuan.halfframe",
+    "handle": "lucy.halfframe",
     "avatar": "avatar-05.webp",
     "bio": {
       "zh": "半格相机爱好者，一卷拍七十二张。",
@@ -127,10 +127,10 @@
   {
     "id": "u06",
     "name": {
-      "zh": "温凯",
-      "en": "Wen Kai"
+      "zh": "马库斯·里德",
+      "en": "Marcus Reid"
     },
-    "handle": "kai.darkroom",
+    "handle": "marcus.darkroom",
     "avatar": "avatar-06.webp",
     "bio": {
       "zh": "家里卫生间改的暗房，周日冲卷。",
@@ -150,10 +150,10 @@
   {
     "id": "u07",
     "name": {
-      "zh": "乔一禾",
-      "en": "Qiao Yihe"
+      "zh": "埃莉·莫斯",
+      "en": "Ellie Moss"
     },
-    "handle": "yihe.square",
+    "handle": "ellie.square",
     "avatar": "avatar-07.webp",
     "bio": {
       "zh": "120 中画幅，方画幅，慢慢拍。",
@@ -172,10 +172,10 @@
   {
     "id": "u08",
     "name": {
-      "zh": "阿土",
-      "en": "Atu"
+      "zh": "本·霍利斯",
+      "en": "Ben Hollis"
     },
-    "handle": "atu.kiln",
+    "handle": "ben.kiln",
     "avatar": "avatar-08.webp",
     "bio": {
       "zh": "柴烧十年，窑在山上。",
@@ -195,10 +195,10 @@
   {
     "id": "u09",
     "name": {
-      "zh": "苏棠",
-      "en": "Su Tang"
+      "zh": "汉娜·普赖斯",
+      "en": "Hannah Price"
     },
-    "handle": "sutang.glaze",
+    "handle": "hannah.glaze",
     "avatar": "avatar-09.webp",
     "bio": {
       "zh": "釉色实验记录，失败的比成功的多。",
@@ -218,10 +218,10 @@
   {
     "id": "u10",
     "name": {
-      "zh": "罗森",
-      "en": "Luo Sen"
+      "zh": "利奥·卡特",
+      "en": "Leo Carter"
     },
-    "handle": "luosen.wheel",
+    "handle": "leo.wheel",
     "avatar": "avatar-10.webp",
     "bio": {
       "zh": "上班画图纸，下班捏泥巴。",
@@ -240,10 +240,10 @@
   {
     "id": "u11",
     "name": {
-      "zh": "叶青青",
-      "en": "Ye Qingqing"
+      "zh": "格雷丝·霍洛韦",
+      "en": "Grace Holloway"
     },
-    "handle": "qingqing.pots",
+    "handle": "grace.pots",
     "avatar": "avatar-11.webp",
     "bio": {
       "zh": "两百多盆多肉，名字都记得。",
@@ -264,10 +264,10 @@
   {
     "id": "u12",
     "name": {
-      "zh": "小石头",
-      "en": "Pebble"
+      "zh": "芬恩·阿彻",
+      "en": "Finn Archer"
     },
-    "handle": "pebble.garden",
+    "handle": "finn.garden",
     "avatar": "avatar-12.webp",
     "bio": {
       "zh": "专攻生石花，夏天最紧张。",
@@ -286,10 +286,10 @@
   {
     "id": "u13",
     "name": {
-      "zh": "唐果",
-      "en": "Tang Guo"
+      "zh": "罗茜·奎因",
+      "en": "Rosie Quinn"
     },
-    "handle": "tangguo.green",
+    "handle": "rosie.green",
     "avatar": "avatar-13.webp",
     "bio": {
       "zh": "窗台上的小森林。",
@@ -309,10 +309,10 @@
   {
     "id": "u14",
     "name": {
-      "zh": "赵一帆",
-      "en": "Zhao Yifan"
+      "zh": "达伦·布鲁克斯",
+      "en": "Darren Brooks"
     },
-    "handle": "yifan.rides",
+    "handle": "darren.rides",
     "avatar": "avatar-14.webp",
     "bio": {
       "zh": "通勤十二公里，周末绕湖一百公里。",
@@ -333,10 +333,10 @@
   {
     "id": "u15",
     "name": {
-      "zh": "马雅",
-      "en": "Maya Ma"
+      "zh": "埃米·埃利斯",
+      "en": "Amy Ellis"
     },
-    "handle": "maya.gravel",
+    "handle": "amy.gravel",
     "avatar": "avatar-15.webp",
     "bio": {
       "zh": "砾石路和野餐，一样都不能少。",
@@ -355,10 +355,10 @@
   {
     "id": "u16",
     "name": {
-      "zh": "老周",
-      "en": "Old Zhou"
+      "zh": "丹尼·肖",
+      "en": "Danny Shaw"
     },
-    "handle": "laozhou.steel",
+    "handle": "danny.steel",
     "avatar": "avatar-16.webp",
     "bio": {
       "zh": "钢架车修了三十年。",
@@ -377,10 +377,10 @@
   {
     "id": "u17",
     "name": {
-      "zh": "在城南一条老巷子里开了一间只卖手冲咖啡和自家小批量烘焙豆子的小咖啡馆的老板兼咖啡师阿杰",
-      "en": "Ajie, who runs a tiny pour-over bar down an old lane in the south of town"
+      "zh": "杰丝，在城南一条老巷子里开着一间小小的手冲咖啡吧，店里的每一颗豆子都是她自己亲手烘的",
+      "en": "Jess, who runs a tiny pour-over bar down an old lane and roasts every bean herself"
     },
-    "handle": "ajie.pourover",
+    "handle": "jess.pourover",
     "avatar": "avatar-17.webp",
     "bio": {
       "zh": "手冲、老唱片、下雨天。",
@@ -400,10 +400,10 @@
   {
     "id": "u18",
     "name": {
-      "zh": "白露",
-      "en": "Bai Lu"
+      "zh": "安德烈·华莱士",
+      "en": "Andre Wallace"
     },
-    "handle": "bailu.roast",
+    "handle": "andre.roast",
     "avatar": "avatar-18.webp",
     "bio": {
       "zh": "家用烘豆机，每周烘一锅。",
@@ -423,10 +423,10 @@
   {
     "id": "u19",
     "name": {
-      "zh": "方圆",
-      "en": "Fang Yuan"
+      "zh": "梅根·多伊尔",
+      "en": "Megan Doyle"
     },
-    "handle": "fangyuan.brew",
+    "handle": "megan.brew",
     "avatar": "avatar-19.webp",
     "bio": {
       "zh": "只喝浅烘，咖啡店地图收集者。",
@@ -445,10 +445,10 @@
   {
     "id": "u20",
     "name": {
-      "zh": "毛线阿姨",
-      "en": "Auntie Yarn"
+      "zh": "加雷思·布思",
+      "en": "Gareth Booth"
     },
-    "handle": "auntie.yarn",
+    "handle": "gareth.yarn",
     "avatar": "avatar-20.webp",
     "bio": {
       "zh": "织了四十年，最爱费尔岛。",
@@ -468,10 +468,10 @@
   {
     "id": "u21",
     "name": {
-      "zh": "许诺",
-      "en": "Xu Nuo"
+      "zh": "玛格丽特·邓恩",
+      "en": "Margaret Dunn"
     },
-    "handle": "xunuo.knits",
+    "handle": "margaret.knits",
     "avatar": "avatar-21.webp",
     "bio": {
       "zh": "地铁上织袜子，一站一圈。",
@@ -490,10 +490,10 @@
   {
     "id": "u22",
     "name": {
-      "zh": "陆可",
-      "en": "Lu Ke"
+      "zh": "弗兰克·莫里森",
+      "en": "Frank Morrison"
     },
-    "handle": "luke.stitch",
+    "handle": "frank.stitch",
     "avatar": "avatar-22.webp",
     "bio": {
       "zh": "刚学会钩针，正在钩第一只小熊。",
@@ -513,10 +513,10 @@
   {
     "id": "u23",
     "name": {
-      "zh": "甘棠",
-      "en": "Gan Tang"
+      "zh": "伊迪丝·罗",
+      "en": "Edith Rowe"
     },
-    "handle": "gantang.wool",
+    "handle": "edith.wool",
     "avatar": "avatar-23.webp",
     "bio": {
       "zh": "自己纺线，自己染色。",
@@ -537,10 +537,10 @@
   {
     "id": "u24",
     "name": {
-      "zh": "程橙",
-      "en": "Cheng Cheng"
+      "zh": "哈罗德·韦布",
+      "en": "Harold Webb"
     },
-    "handle": "chengcheng",
+    "handle": "haroldwebb",
     "avatar": "avatar-24.webp",
     "bio": {
       "zh": "给多肉织小毯子的人。",

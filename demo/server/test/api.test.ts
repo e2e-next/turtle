@@ -32,7 +32,7 @@ const put = (path: string, body: unknown, opts?: Opts) => api('PUT', path, { ...
 const post = (path: string, body: unknown, opts?: Opts) => api('POST', path, { ...opts, body });
 const del = (path: string, opts?: Opts) => api('DELETE', path, opts);
 
-const address = { name: 'Zhou Xiaoman', phone: '555-0101', line1: '12 Pond Lane', city: 'Riverside', postcode: '100001' };
+const address = { name: 'Nora Whitfield', phone: '555-0101', line1: '12 Pond Lane', city: 'Riverside', postcode: '92501' };
 
 describe('auth', () => {
   test('POST /auth/code: 204 for a seed phone, in any of its forms; 404 unknown_phone otherwise', async () => {
@@ -89,9 +89,9 @@ describe('language', () => {
     const en = await get('/users/u02', { lang: 'en' });
     const zh = await get('/users/u02', { lang: 'zh' });
     const other = await get('/users/u02', { lang: 'fr' });
-    assert.equal(en.body.name, 'Chen Yu');
-    assert.equal(zh.body.name, '陈屿');
-    assert.equal(other.body.name, '陈屿');
+    assert.equal(en.body.name, 'Owen Kessler');
+    assert.equal(zh.body.name, '欧文·凯斯勒');
+    assert.equal(other.body.name, '欧文·凯斯勒');
     const r = await fetch(`${base}/items/i01`, { headers: { authorization: 'Bearer pond-u01' } });
     assert.equal((await r.json()).title, '半格胶片相机');
   });
@@ -116,13 +116,13 @@ describe('me', () => {
   });
 
   test('PUT /me/profile changes what it is given', async () => {
-    const r = await put('/me/profile', { name: '  Xiaoman  ', bio: 'New bio', birthday: null, interests: ['film', 'knitting'] });
+    const r = await put('/me/profile', { name: '  Nora  ', bio: 'New bio', birthday: null, interests: ['film', 'knitting'] });
     assert.equal(r.status, 200);
-    assert.equal(r.body.name, 'Xiaoman');
+    assert.equal(r.body.name, 'Nora');
     assert.equal(r.body.bio, 'New bio');
     assert.equal(r.body.birthday, null);
     assert.deepEqual(r.body.interests, ['film', 'knitting']);
-    assert.equal((await get('/me', { lang: 'zh' })).body.name, 'Xiaoman');
+    assert.equal((await get('/me', { lang: 'zh' })).body.name, 'Nora');
   });
 
   test('PUT /me/profile: 422 invalid for an empty name or more than 5 interests, and nothing changes', async () => {
@@ -504,7 +504,7 @@ describe('prompts, images, reset', () => {
     assert.equal((await get('/posts/p01/comments')).body.items.length, 3);
     assert.equal((await get('/conversations/c01/messages')).body.items.length, 6);
     const me = (await get('/me')).body;
-    assert.equal(me.name, 'Zhou Xiaoman');
+    assert.equal(me.name, 'Nora Whitfield');
     assert.equal(me.settings.notifications.orders, true);
     assert.equal((await get('/users/u03')).body.followed_by_me, false);
     assert.equal((await get('/cart')).body.count, 3);
