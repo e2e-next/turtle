@@ -55,14 +55,14 @@ Spec §3.3's last column and the Shows column of `../TRAITS.md`, once each.
 | Item | Page | How | Result |
 |---|---|---|---|
 | A signed-in snapshot | Discover | `session open --project android-emu-b --snapshot u02` | `session d81431: android-emu-b on Pixel_8_API_35_B (emulator-5556)`; Discover showed signed in as u02 |
-| Swipe too short and fast does nothing | Discover | `act swipe --id discover_card right --distance 0.3 --duration 80`; `expect text --id discover_card_name "Zhou Xiaoman"` | passed: the card sprang back, no `POST …/action` |
+| Swipe too short and fast does nothing | Discover | `act swipe --id discover_card right --distance 0.3 --duration 80`; `expect text --id discover_card_name "Nora Whitfield"` | passed: the card sprang back, no `POST …/action` |
 | Swipe far enough, held, decides | Discover | `act swipe --id discover_card right --distance 0.8 --duration 600`; `expect json 'POST:api.pond.test/recommendations/*/action' '{"action":"like"}'` | passed; seq 2088 `POST …/recommendations/u01/action 200` |
 | A dialog that comes from an answer | Discover | after the like (u01 follows u02): `observe` | `discover_mutual` "You follow each other", a window of its own with its scrim |
 | Double tap | Discover | `act tap --id discover_card --at 0.5,0.2 --times 2` (three times, two sessions) | **failed (turtle)**: each time a single tap, opening the person's page (`GET /users/u05`), no like |
 | A tap that waits for a second | Discover | `act tap --id discover_card --at 0.5,0.2` | the person's page opened after the double-tap time |
 | `covered:` | Discover | `act tap --id discover_card` | `covered: the center of getByTestId('discover_card') is on id=discover_card_more …, a clickable child, which took the tap: --at x,y taps another part of the element` |
 | `--at` taps another part | Discover | `act tap --id discover_card --at 0.5,0.2` | opened the person's page, not More |
-| A network fault and the message it leaves | Discover (u01) | `fault 'POST:api.pond.test/recommendations/*/action' status --status 500`; `act tap --id discover_card_skip`; `expect visible --id discover_failed --timeout 3000`; `expect text --id discover_card_name "Lin Zhixia"` | passed; the card came back on top |
+| A network fault and the message it leaves | Discover (u01) | `fault 'POST:api.pond.test/recommendations/*/action' status --status 500`; `act tap --id discover_card_skip`; `expect visible --id discover_failed --timeout 3000`; `expect text --id discover_card_name "Clara Bennett"` | passed; the card came back on top |
 | First-run tip as an interrupt | Discover | `observe` on the first Discover of the session | `interrupted: discover-tip` |
 | A popup alone in the tree | Discover (fresh sign-in) | `interrupts off discover-tip`; `observe` | only `discover_tip`; `popup: the screen's tree has a window of 693x191 at (194,953) alone, a popup's …` |
 | Overflow menu pushes the screen out of the tree | Profile (u05) | `act tap --id profile_more`; `observe --full` | only `profile_menu`; `popup: … a window of 693x567 at (366,279) alone …` |
@@ -114,7 +114,7 @@ Spec §3.3's last column and the Shows column of `../TRAITS.md`, once each.
 | 500: an error dialog | Checkout | `fault 'POST:api.pond.test/orders' status --status 500`; tap; `expect text --id checkout_error_title "Your order didn't go through"` | passed |
 | Loading state, disabled fields | Checkout | `tunnel --base http://127.0.0.1:8102 set POST api.pond.test/orders --target http://127.0.0.1:8787 --delay 4`; Try again; `expect visible --id checkout_placing --timeout 2000`; `expect disabled --id checkout_name` | passed (with `turtle fault … delay` the order was answered 500, then 404: turtle issue) |
 | Success | Checkout | `expect visible --id checkout_success --timeout 10000`; `expect status 'POST:api.pond.test/orders' 201` | passed; "Order o1001, ¥176.00, is with the sellers now." |
-| Request body | Checkout | `expect json 'POST:api.pond.test/orders' '{"address":{"name":"Lin Qiao","phone":"5550102","line1":"8 Willow Lane","city":"Harbour Town","postcode":"200001"}}'` | passed |
+| Request body | Checkout | `expect json 'POST:api.pond.test/orders' '{"address":{"name":"Ivy Marsh","phone":"5550102","line1":"8 Willow Lane","city":"Harbour Town","postcode":"29928"}}'` | passed |
 | 409 handled apart from 500 | Checkout | `fault 'POST:api.pond.test/orders' status --status 409 --body '{"error":"out_of_stock","message":"Only 0 left of Stoneware succulent pots, set of three.","item_id":"i11"}'`; ENTER; `act tap --id checkout_error_confirm`; `expect visible --id cart_item_error` | "Not enough in stock", one button Back to cart; the error under the line |
 | Label and value rows | Settings | `expect text --id settings_phone_value "555-0102"`; `expect inside --id settings_name_value id=settings_profile` | passed |
 | A nested request body | Settings | `act tap --id settings_notify_likes`; `expect json 'PUT:api.pond.test/me/settings' '{"notifications":{"likes":false}}'`; `expect checked --id settings_notify_likes` | body passed; checked: `got unchecked` (the row, an `android.view.View`, reads its state) |

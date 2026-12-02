@@ -16,14 +16,14 @@ network: scenarios/order-fails.scenario.json
    Expect: the title is "Cart"
 3. Tap "Checkout"
    Expect: the title is "Delivery address" and "Place order" is disabled
-4. Type "Zhou Xiaoman" in "Full name"
+4. Type "Nora Whitfield" in "Full name"
 5. Type "555-0101" in "Phone number"
 6. Type "12 Willow Lane" in "Street and house number"
-7. Type "Hangzhou" in "City"
-8. Type "310012" in "Postcode"
+7. Type "Portland" in "City"
+8. Type "97214" in "Postcode"
    Expect: "Place order" is enabled
 9. Tap "Place order"
    Expect: a dialog says "Your order didn't go through"
 
 ## Network expectations
-- POST /orders is sent with address.city equal to "Hangzhou" in the body
+- POST /orders is sent with address.city equal to "Portland" in the body

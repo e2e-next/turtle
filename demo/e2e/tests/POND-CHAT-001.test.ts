@@ -1,4 +1,4 @@
-// turtle-lock: POND-CHAT-001 ctx=048fc4 s1=eaab10 s2=42fde1 s3=610a1c s4=de23c3 s5=20ea4e
+// turtle-lock: POND-CHAT-001 ctx=23f0da s1=eaab10 s2=42fde1 s3=1ace3e s4=de23c3 s5=20ea4e
 import { expect, test } from 'turtle-use'
 
 test.case('POND-CHAT-001', async ({ app, screen, step, net }) => {
@@ -16,8 +16,8 @@ test.case('POND-CHAT-001', async ({ app, screen, step, net }) => {
     await expect(screen.getByTestId('messages_title')).toHaveText('Messages')
   })
   await step(3, async () => {
-    await screen.getByText('Chen Yu', { exact: true }).tap()
-    await expect(screen.getByTestId('chat_name')).toHaveText('Chen Yu')
+    await screen.getByText('Owen Kessler', { exact: true }).tap()
+    await expect(screen.getByTestId('chat_name')).toHaveText('Owen Kessler')
     await expect(input).toHaveText('')
     await expect(send).toBeDisabled()
   })

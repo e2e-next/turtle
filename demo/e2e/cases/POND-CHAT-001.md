@@ -5,15 +5,15 @@ tags: [messages, chat, p0]
 devices: [android-emu]
 ---
 ## Preconditions
-- Signed in as u01 (the snapshot u01), who has a chat with Chen Yu
+- Signed in as u01 (the snapshot u01), who has a chat with Owen Kessler
 
 ## Steps
 1. Start Pond
    Expect: "Discover" is selected in the bottom bar
 2. Tap "Messages" in the bottom bar
    Expect: the title is "Messages"
-3. Tap the chat with "Chen Yu"
-   Expect: the chat's name is "Chen Yu", the input is empty and "Send" is disabled
+3. Tap the chat with "Owen Kessler"
+   Expect: the chat's name is "Owen Kessler", the input is empty and "Send" is disabled
 4. Type "Saturday at ten works for me" in the input
    Expect: "Send" is enabled
 5. Tap "Send"
