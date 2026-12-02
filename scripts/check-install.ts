@@ -6,12 +6,24 @@
 // user gets it. There the installed turtle --version has to print this version, turtle agents the
 // guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
 // has to find no error in the example case init wrote, which loads the config init wrote, through
-// the installed package. It prints a line for each check, exits 1 if one fails, and removes the
+// the installed package. Then, in a git repository of an App's, whose root has a package.json and
+// a .gitignore of its own, the guide's commands that start a project in turtle/, as the guide has
+// them but for doctor: the root has to stay as it was, turtle/ alone new, the installed turtle-use
+// a copy rather than a link, and lint has to pass there; with --local, git has to see nothing of
+// it (app-repo-layout). It prints a line for each check, exits 1 if one fails, and removes the
 // throwaway directory either way. It needs the network to fetch the dependencies.
 //
 // POSIX only: npx runs the installed turtle through its shebang.
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,12 +66,13 @@ try {
   // --no: should the install have left no turtle behind, npx would otherwise fetch the package of
   // that name, which is not this one. With it, npx takes an option after the command for its own,
   // --version included, but for those after --
-  const turtle = (...words: string[]) =>
+  const turtleIn = (cwd: string, ...words: string[]) =>
     spawnSync('npx', ['--no', '--', 'turtle', ...words], {
-      cwd: project,
+      cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit'],
     })
+  const turtle = (...words: string[]) => turtleIn(project, ...words)
 
   const said = turtle('--version')
   if (said.status === 0 && said.stdout === `${version}\n`) {
@@ -91,8 +104,81 @@ try {
   } else {
     fail(`npx turtle lint exited ${lint.status}: ${lint.stdout.trimEnd()}`)
   }
+
+  for (const local of [false, true]) inAppRepository(join(tmp, tarball.filename), local, turtleIn)
 } finally {
   rmSync(tmp, { recursive: true, force: true })
+}
+
+/** The guide's commands that start a project in the App's repository, its placeholders filled in
+ *  and doctor left out, which would look for the device */
+function startCommands(tarball: string, local: boolean): string {
+  const [, block = ''] = /```sh\n(mkdir turtle[\s\S]*?)```/.exec(GUIDE) ?? []
+  const filled = block
+    .replace('<the turtle-use tarball>', tarball)
+    .replace('<App id>', 'com.example.app')
+    .replace("'<emulator name>'", "'Pixel 9 (API 35)'")
+    .replace('[--local]', local ? '--local' : '')
+    .replace(/^npx turtle doctor\n/m, '')
+  if (/[<[]/.test(filled) || !filled.includes('npm i')) {
+    throw new Error(`the guide's commands are not what this script fills in:\n${block}`)
+  }
+  return filled
+}
+
+/** A git repository of an App's, its package.json and .gitignore committed, where the guide's
+ *  commands start a project in turtle/: what they leave is the checks' */
+function inAppRepository(
+  tarball: string,
+  local: boolean,
+  turtleIn: (cwd: string, ...words: string[]) => SpawnSyncReturns<string>,
+): void {
+  const label = local ? 'with --local' : 'without --local'
+  const repo = mkdtempSync(join(tmpdir(), 'turtle-check-install-app-'))
+  try {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' })
+    const rootFiles = {
+      'package.json': '{ "name": "app", "private": true, "type": "commonjs" }\n',
+      '.gitignore': 'build/\n',
+    }
+    for (const [path, text] of Object.entries(rootFiles)) writeFileSync(join(repo, path), text)
+    git('init', '-q')
+    git('add', '.')
+    git('-c', 'user.name=check', '-c', 'user.email=check@example.test', 'commit', '-q', '-m', 'app')
+
+    execFileSync('sh', ['-e', '-c', startCommands(tarball, local)], { cwd: repo, stdio: 'inherit' })
+
+    const project = join(repo, 'turtle')
+    const changed = Object.entries(rootFiles)
+      .filter(([path, text]) => readFileSync(join(repo, path), 'utf8') !== text)
+      .map(([path]) => path)
+    const status = git('status', '--porcelain', '--untracked-files=normal').trimEnd()
+    const expected = local ? '' : '?? turtle/'
+    if (changed.length === 0 && status === expected) {
+      pass(
+        `the guide's commands, ${label}: the root as it was, git status ${JSON.stringify(status)}`,
+      )
+    } else {
+      fail(`the guide's commands, ${label}: ${changed.join(', ')} changed, git status ${status}`)
+    }
+
+    const installed = join(project, 'node_modules', 'turtle-use')
+    if (existsSync(installed) && lstatSync(installed).isDirectory()) {
+      pass(`${label}: turtle/node_modules/turtle-use is a directory, the tarball's copy`)
+    } else {
+      fail(`${label}: turtle/node_modules/turtle-use is no directory`)
+    }
+
+    const lint = turtleIn(project, 'lint')
+    const summary = lint.stdout.trimEnd().split('\n').at(-1) ?? ''
+    if (lint.status === 0 && /\b0 errors\b/.test(summary)) {
+      pass(`${label}: npx turtle lint in turtle/: ${summary}`)
+    } else {
+      fail(`${label}: npx turtle lint in turtle/ exited ${lint.status}: ${lint.stdout.trimEnd()}`)
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
 }
 
 function pass(line: string): void {
