@@ -95,10 +95,17 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
     afterTap: undefined as ViewNode[] | undefined,
     broken: undefined as ((driver: FakeDriver) => void) | undefined,
     listed: [...OTHERS, PIXEL],
-    /** Every call's driver, in order */
+    /** Every call's driver, in order, and the port of the mobilecli server it was for */
     drivers: [] as FakeDriver[],
-    /** `running`, the pid of a server turtle started and cannot stop */
-    server: { ensured: [] as string[], stops: 0, running: undefined as number | undefined },
+    ports: [] as (number | undefined)[],
+    /** `port`, the one of the directory's server; `running`, the pid of a server turtle started
+     *  and cannot stop */
+    server: {
+      ensured: [] as string[],
+      port: 50_123,
+      stops: 0,
+      running: undefined as number | undefined,
+    },
   }
   const adb = fakeAdb({
     devices: devices('emulator-5554 device'),
@@ -115,7 +122,7 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
   })
   const deps = {
     adb: adb.adb,
-    driver: (): Driver => {
+    driver: (port?: number): Driver => {
       const driver = new FakeDriver(state.screen)
       driver.devices = state.listed
       driver.onTap = () => {
@@ -125,11 +132,13 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
       }
       state.broken?.(driver)
       state.drivers.push(driver)
+      state.ports.push(port)
       return driver as unknown as Driver
     },
     server: {
       ensure: async (dir: string) => {
         state.server.ensured.push(dir)
+        return state.server.port
       },
       stop: async () => {
         state.server.stops += 1
@@ -267,6 +276,19 @@ test("session open: the project's device, a mobilecli server, the App launched w
     text.out,
     /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\napp: com\.example\.app version unknown\n$/,
   )
+})
+
+test("each call of a session that reaches the device first makes sure of the project directory's mobilecli server, and connects to the port it is on; one that does not, a note say, neither", async () => {
+  const { cwd, on, id } = await opened()
+  await json(cwd, on, 'observe')
+  on.state.server.port = 50_124
+  await json(cwd, on, 'act', 'tap', CART_TAB)
+  await json(cwd, on, 'note', 'a note')
+
+  assert.deepEqual(on.state.server.ensured, Array(3).fill(join(cwd, '.turtle')))
+  // The first lists the devices, which mobilecli's command does, with no server
+  assert.deepEqual(on.state.ports, [undefined, 50_123, 50_123, 50_124])
+  assert.equal(transcript(cwd, id).length, 4)
 })
 
 test('session open --attach leaves the App be; --snapshot puts the snapshot back first; the two together are USAGE', async () => {
@@ -2851,6 +2873,24 @@ test("an executor's session observes, acts and takes screenshots, and nothing el
       'close true',
     ],
   )
+})
+
+test("an executor's session is on the mobilecli server of its run, whose port the run gives its executor in TURTLE_MOBILECLI_PORT: its calls start none, and its close stops none", async (t) => {
+  const was = process.env.TURTLE_MOBILECLI_PORT
+  process.env.TURTLE_MOBILECLI_PORT = '50555'
+  t.after(() => {
+    if (was === undefined) delete process.env.TURTLE_MOBILECLI_PORT
+    else process.env.TURTLE_MOBILECLI_PORT = was
+  })
+  const { cwd, on, id } = await executing(5)
+
+  await json(cwd, on, 'observe', '-s', id)
+  await json(cwd, on, 'act', '-s', id, 'tap', CART_TAB)
+  await json(cwd, on, 'session', 'close', '-s', id)
+
+  assert.deepEqual(on.state.ports, [50_555, 50_555])
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(on.state.server.stops, 0)
 })
 
 test("an executor's observe gives what nothing else locates a ref by its place, which it can act on; a coding agent's gives none", async () => {

@@ -217,7 +217,7 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     node: 'v24.2.0',
     mobilecli: () => MOBILECLI,
     mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
-    serverPort: CLOSED,
+    legacyPort: CLOSED,
     home: homeWithGuide(),
     ...more,
   }
@@ -484,31 +484,41 @@ test('mobilecli that does not run, or cannot write its state directory, is block
   }
 })
 
-test("the mobilecli server: none with no session open is ok; none under an open session is degraded; turtle's left running with no session open is degraded, and kill stops it", async (t) => {
+test("the directory's mobilecli server: none is ok, with a session open too, whose next call starts one; one recorded says its pid and port; turtle's left running with no session open is degraded, and kill stops it, a pid file of before's too", async (t) => {
   const idle = await examine(deps(project()))
   assert.equal(row(idle, 'server').status, 'ok')
   assert.match(row(idle, 'server').detail, /session open starts one/)
 
   const opened = project()
   openSession(opened)
-  const slow = await examine(deps(opened))
-  assert.equal(slow.verdict, 'degraded')
-  assert.equal(row(slow, 'server').status, 'degraded')
-  assert.match(row(slow, 'server').detail, /500 ms/)
-  assert.match(row(slow, 'server').fix ?? '', /session close.*session open/)
-
-  const port = await listeningPort(t)
-  const fast = await examine(deps(opened, { serverPort: port }))
-  assert.equal(row(fast, 'server').status, 'ok')
+  const none = await examine(deps(opened))
+  assert.equal(row(none, 'server').status, 'ok')
+  assert.match(
+    row(none, 'server').detail,
+    /open, and no mobilecli server: the next call .* starts one/,
+  )
 
   // A pid that runs, as the server's, which is this process
+  const port = await listeningPort(t)
+  mkdirSync(join(opened, '.turtle'), { recursive: true })
+  const record = JSON.stringify({ pid: process.pid, port })
+  writeFileSync(join(opened, '.turtle', 'mobilecli.json'), record)
+  const running = await examine(deps(opened))
+  assert.equal(row(running, 'server').status, 'ok')
+  assert.match(row(running, 'server').detail, new RegExp(`pid ${process.pid}, on port ${port}$`))
+
   const left = project()
   mkdirSync(join(left, '.turtle'))
-  writeFileSync(join(left, '.turtle', 'mobilecli.pid'), `${process.pid}\n`)
-  const leftOver = await examine(deps(left, { serverPort: port }))
-  assert.equal(row(leftOver, 'server').status, 'degraded')
-  assert.match(row(leftOver, 'server').detail, new RegExp(`pid ${process.pid}`))
-  assert.match(row(leftOver, 'server').fix ?? '', new RegExp(`^kill ${process.pid}\\b`))
+  writeFileSync(join(left, '.turtle', 'mobilecli.json'), record)
+  const before = project()
+  mkdirSync(join(before, '.turtle'))
+  writeFileSync(join(before, '.turtle', 'mobilecli.pid'), `${process.pid}\n`)
+  for (const dir of [left, before]) {
+    const leftOver = await examine(deps(dir, { legacyPort: port }))
+    assert.equal(row(leftOver, 'server').status, 'degraded')
+    assert.match(row(leftOver, 'server').detail, new RegExp(`pid ${process.pid}`))
+    assert.match(row(leftOver, 'server').fix ?? '', new RegExp(`^kill ${process.pid}\\b`))
+  }
 })
 
 test("another tool on UiAutomation is blocked, DEVICE_NOT_READY, which names it; mobilecli's own DeviceServer is not one", async () => {

@@ -920,6 +920,12 @@ export function mobilecliBinary(): string {
   return resolveMobilecliBinary()
 }
 
+/** Mobilewright's driver for the mobilecli server on the port of localhost; with none, on its
+ *  default, 12000. One that finds no server there starts one, and stops it once done with it */
+export function mobilecliDriver(port?: number): Driver {
+  return new MobilecliDriver(port === undefined ? {} : { url: `ws://localhost:${port}/ws` })
+}
+
 /** A session's connection to its device: one per CLI call */
 export interface Connection extends Wrapped {
   app: App
@@ -927,18 +933,18 @@ export interface Connection extends Wrapped {
   disconnect(): Promise<void>
 }
 
-/** Connects Mobilewright to the device, on mobilecli's server at its default URL, and hands on the
+/** Connects Mobilewright to the device, through mobilecli's server on the port, and hands on the
  *  façade over it and the hook. `driver` is for tests */
 export async function connect(
   device: DeviceSpec,
   app: AppTarget,
-  { adb, driver }: { adb?: android.Adb; driver?: Driver } = {},
+  { adb, driver, port }: { adb?: android.Adb; driver?: Driver; port?: number } = {},
 ): Promise<Connection> {
   const connected = await connectDevice({
     platform: device.platform,
     deviceId: device.id,
     deviceType: device.type,
-    driver,
+    driver: driver ?? mobilecliDriver(port),
   })
   return {
     ...wrap({ device: connected, adb }),

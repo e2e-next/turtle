@@ -1,21 +1,47 @@
 // The mobilecli server the session reaches the device through. Without one, Mobilewright starts a
 // server for each connection and stops it as the connection ends, half a second a CLI call
 // (spec, Design options). So a session starts one detached, which outlives the calls, and keeps
-// its pid in .turtle/: a server turtle did not start is someone else's, and stays.
+// its pid and port in .turtle/. The sessions of a project's directory share it, on a port of its
+// own: a server that another turtle uses, a run's or another directory's, stops as that one is
+// done with it, and would cut this one off (concurrent-turtles).
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
-import { join } from 'node:path'
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { type AddressInfo, connect, createServer } from 'node:net'
+import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../errors.ts'
 
-/** Where Mobilewright's driver looks for the server: ws://localhost:12000/ws */
-const PORT = 12_000
+/** Where Mobilewright's driver looks for the server unless told another: ws://localhost:12000/ws.
+ *  The one turtle started was there before each had a port of its own */
+const DEFAULT_PORT = 12_000
 /** As long as Mobilewright gives a server it starts */
 const START_TIMEOUT = 10_000
 const STOP_TIMEOUT = 3_000
 
+/** The server ensureServer() started, as { pid, port } */
+const recordFile = (dir: string) => join(dir, 'mobilecli.json')
+/** Its pid alone, on the default port, as turtle kept it before: read, never written, so that a
+ *  turtle of before, in the same directory, reads only its own */
 const pidFile = (dir: string) => join(dir, 'mobilecli.pid')
+
+/** A server ensureServer() started */
+interface Started {
+  pid: number
+  port: number
+}
+
+const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)
+
+/** The servers `dir` records, by the file that does: the one ensureServer() started, and the one
+ *  of a pid file of before, on `legacyPort` */
+function recorded(dir: string, legacyPort: number): [string, Started][] {
+  const found: [string, Started][] = []
+  const text = read(recordFile(dir))
+  if (text !== undefined) found.push([recordFile(dir), JSON.parse(text) as Started])
+  const pid = read(pidFile(dir))
+  if (pid !== undefined) found.push([pidFile(dir), { pid: Number(pid), port: legacyPort }])
+  return found
+}
 
 /** What a connection to the port meets. Only a refusal says that nothing listens: a sandbox
  *  without network fails every connection with EPERM, whatever listens */
@@ -44,12 +70,55 @@ export function alive(pid: number, kill: typeof process.kill): boolean {
   }
 }
 
-/** Starts `mobilecli server` on the port, detached, unless something listens there already, and
- *  returns once it listens. Its pid goes in `dir`, which is .turtle */
-export async function ensureServer(dir: string, binary: string, port = PORT): Promise<void> {
-  if (await listening(port)) return
+/** A port of localhost that nothing listens on now, as the system picks one */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, 'localhost', () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+/** Records the server, unless a record is there already: false then. Whole, by a link, so that a
+ *  call reading it meanwhile finds it or nothing */
+function record(dir: string, started: Started): boolean {
+  const temp = `${recordFile(dir)}.${started.pid}`
+  writeFileSync(temp, `${JSON.stringify(started)}\n`)
+  try {
+    linkSync(temp, recordFile(dir))
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  } finally {
+    rmSync(temp)
+  }
+}
+
+/** The port of the server that the sessions of `dir`, their .turtle, share: the one recorded there,
+ *  while it runs and listens; else one started now, detached, in the project's directory, on a
+ *  port nothing listens on, whose pid and port go in `dir` once it listens. Of two calls that
+ *  start one at once, the one that records it first keeps it, and the other stops its own */
+export async function ensureServer(dir: string, binary: string): Promise<number> {
+  const text = read(recordFile(dir))
+  if (text !== undefined) {
+    const { pid, port } = JSON.parse(text) as Started
+    if (alive(pid, process.kill) && (await listening(port))) return port
+    // Gone: dropped, unless another call has recorded its own since
+    if (read(recordFile(dir)) === text) rmSync(recordFile(dir), { force: true })
+  }
+  const port = await freePort().catch((error: Error) => {
+    throw new TurtleError('DEVICE_NOT_READY', 'found no port for the mobilecli server', {
+      hint: 'turtle starts the mobilecli server on a port of localhost: let it listen there',
+      data: { error: error.message },
+    })
+  })
   // A session of its own, so that the end of this process does not take the server along
   const child = spawn(binary, ['server', 'start', '--listen', `localhost:${port}`], {
+    cwd: dirname(dir),
     detached: true,
     stdio: 'ignore',
   })
@@ -69,22 +138,28 @@ export async function ensureServer(dir: string, binary: string, port = PORT): Pr
     await sleep(100)
   }
   mkdirSync(dir, { recursive: true })
-  writeFileSync(pidFile(dir), `${child.pid}\n`)
+  if (record(dir, { pid: child.pid!, port })) return port
+  // Another call's, recorded first
+  child.kill()
+  return ensureServer(dir, binary)
 }
 
 /** The server on the port, as doctor tells it: whether anything listens there, and the pid of the
  *  server ensureServer() started while it still runs, as stopServer() tells it */
 export interface ServerState {
-  port: number
+  /** The port of the server recorded: null with none */
+  port: number | null
   listening: boolean
   started: number | null
 }
 
-export async function serverState(dir: string, port = PORT): Promise<ServerState> {
+/** The server recorded in `dir`, or else the one of a pid file of before, on `legacyPort` */
+export async function serverState(dir: string, legacyPort = DEFAULT_PORT): Promise<ServerState> {
+  const [[, started] = []] = recorded(dir, legacyPort)
+  if (started === undefined) return { port: null, listening: false, started: null }
+  const { pid, port } = started
   const on = await probe(port)
   const listening = on === 'listening'
-  if (!existsSync(pidFile(dir))) return { port, listening, started: null }
-  const pid = Number(readFileSync(pidFile(dir), 'utf8'))
   return { port, listening, started: alive(pid, process.kill) && on !== 'refused' ? pid : null }
 }
 
@@ -92,14 +167,32 @@ export async function serverState(dir: string, port = PORT): Promise<ServerState
  *  could not stop it, which still runs with this pid */
 export type Stopped = 'stopped' | 'none' | { running: number }
 
-/** Stops the server ensureServer() started, if it did and it still runs. It asks the server, over
- *  mobilecli's own JSON-RPC, rather than sending it a signal: a sandbox keeps signals from a
- *  process another sandbox started, and each command of a Codex session has a sandbox of its own.
- *  The server has stopped once the port refuses connections, and only then does its pid file go,
- *  so that a server left running is still turtle's to stop. Resolves with what it did */
-export async function stopServer(dir: string, port = PORT, kill = process.kill): Promise<Stopped> {
-  if (!existsSync(pidFile(dir))) return 'none'
-  const pid = Number(readFileSync(pidFile(dir), 'utf8'))
+/** Stops the server ensureServer() started, if it did and it still runs, and the one a pid file of
+ *  before names, on `legacyPort`. It asks the server, over mobilecli's own JSON-RPC, rather than
+ *  sending it a signal: a sandbox keeps signals from a process another sandbox started, and each
+ *  command of a Codex session has a sandbox of its own. The server has stopped once the port
+ *  refuses connections, and only then does its record go, so that a server left running is still
+ *  turtle's to stop. Resolves with what it did */
+export async function stopServer(
+  dir: string,
+  kill = process.kill,
+  legacyPort = DEFAULT_PORT,
+): Promise<Stopped> {
+  const done: Stopped[] = []
+  for (const [file, started] of recorded(dir, legacyPort)) {
+    done.push(await stop(file, started, kill))
+  }
+  // One still running is for a person to stop
+  return (
+    done.find((each) => typeof each === 'object') ?? (done.includes('stopped') ? 'stopped' : 'none')
+  )
+}
+
+async function stop(
+  file: string,
+  { pid, port }: Started,
+  kill: typeof process.kill,
+): Promise<Stopped> {
   // Its process gone, or nothing on the port: what listens there now is someone else's
   const running = alive(pid, kill) && (await probe(port)) !== 'refused'
   if (running) {
@@ -114,6 +207,6 @@ export async function stopServer(dir: string, port = PORT, kill = process.kill):
       await sleep(50)
     }
   }
-  rmSync(pidFile(dir))
+  rmSync(file)
   return running ? 'stopped' : 'none'
 }

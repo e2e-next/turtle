@@ -93,9 +93,10 @@ export interface Output {
   text: string
 }
 
-/** The mobilecli server a session keeps up */
+/** The mobilecli server a session keeps up, the one of its project's directory */
 export interface Server {
-  ensure(dir: string): Promise<void>
+  /** Its port, once it runs */
+  ensure(dir: string): Promise<number>
   stop(dir: string): Promise<Stopped>
 }
 
@@ -104,8 +105,8 @@ export interface Deps {
   /** Where turtle.config.ts is, and .turtle with it */
   cwd: string
   adb: Adb
-  /** A driver for each connection: mobilecli's, unless a test fakes it */
-  driver?: () => Driver
+  /** A driver for each connection, to the server on the port: mobilecli's, unless a test fakes it */
+  driver?: (port?: number) => Driver
   /** The detached server of mobilecli.ts, unless a test fakes it */
   server?: Server
 }
@@ -250,9 +251,18 @@ async function call(
   let connection: Connection | undefined
   const device = async () => {
     const interrupts = await loadInterrupts(session.interrupts ?? undefined)
+    // An executor's session is on the server of its run, which gives its executor the port
+    const run = process.env.TURTLE_MOBILECLI_PORT
+    const port =
+      session.executor === undefined
+        ? await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+        : run === undefined
+          ? undefined
+          : Number(run)
     connection = await connect(session.device, session.app, {
       adb: deps.adb,
-      driver: deps.driver?.(),
+      driver: deps.driver?.(port),
+      port,
     })
     connection.hook.install(interrupts)
     // The entries the session turned off (iter-2)
@@ -657,12 +667,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         )
       }
     }
-    await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
+    const port = await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
     // Before the App starts, as a run's fixture sets them: Android's alone so far
     if (settings !== null && serial !== null) {
       setting = { applied: settings, previous: await applySettings(deps.adb, serial, settings) }
     }
-    const connection = await connect(device, app, { adb: deps.adb, driver: deps.driver?.() })
+    const connection = await connect(device, app, {
+      adb: deps.adb,
+      driver: deps.driver?.(port),
+      port,
+    })
     try {
       if (snapshot !== undefined) await connection.app.launch({ snapshot })
       else if (!params.attach) await connection.app.launch()

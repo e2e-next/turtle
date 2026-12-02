@@ -19,6 +19,7 @@ import {
   type Driver,
   listDevices,
   literal,
+  mobilecliDriver,
   wrap,
   wrapApp,
 } from '../../src/engine/mobilewright.ts'
@@ -1401,6 +1402,14 @@ test('listDevices() is what the driver lists for the platform', async () => {
   driver.devices = [pixel, { ...pixel, id: 'iPhone', name: 'iPhone', platform: 'ios' }]
 
   assert.deepEqual(await listDevices('android', driver as unknown as Driver), [pixel])
+})
+
+test("mobilecliDriver() is Mobilewright's driver for the mobilecli server on the port of localhost; with none, on Mobilewright's default", () => {
+  // Mobilewright's own field: turtle's sessions and runs reach their servers by it (spec, Risks)
+  const url = (driver: Driver) => (driver as unknown as { serverUrl: string }).serverUrl
+
+  assert.equal(url(mobilecliDriver(50_123)), 'ws://localhost:50123/ws')
+  assert.equal(url(mobilecliDriver()), 'ws://localhost:12000/ws')
 })
 
 test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READY, with what it said; nothing else is", () => {

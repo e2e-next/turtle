@@ -35,7 +35,7 @@ const TUNNEL = 'http://127.0.0.1:8001'
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
 
 const temp = mkdtempSync(join(tmpdir(), 'turtle-contract-'))
-/** Where the server's pid goes, as a session's .turtle has it */
+/** Where the server's pid and port go, as a session's .turtle has them */
 const serverDir = join(temp, '.turtle')
 let device: DeviceSpec
 let connection: Connection
@@ -94,8 +94,12 @@ before(async () => {
     'the contract tests take an Android emulator: mobilecli devices lists none online',
   )
   device = online
-  await ensureServer(serverDir, mobilecliBinary())
-  connection = await connect(device, { bundleId: SETTINGS, snapshots: join(temp, 'snapshots') })
+  const port = await ensureServer(serverDir, mobilecliBinary())
+  connection = await connect(
+    device,
+    { bundleId: SETTINGS, snapshots: join(temp, 'snapshots') },
+    { port },
+  )
   serial = await serialOf(adb, device.id)
   await home()
   // After the first read: mobilecli's server on the device holds an accessibility connection, which
