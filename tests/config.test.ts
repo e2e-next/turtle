@@ -256,6 +256,28 @@ test("net.devices maps a device's id to its own tunnel, each admin port's URL as
   }
 })
 
+test('net.redact names the JSON keys, headers and query parameters turtle redacts on top of its own: a list of names, or CONFIG_INVALID', () => {
+  const { metadata } = defineConfig({
+    net: { adminUrl: 'http://127.0.0.1:8001', redact: ['code', 'pin'] },
+    projects: [PROJECT],
+  })
+  assert.deepEqual(metadata?.turtle.net, {
+    adminUrl: 'http://127.0.0.1:8001',
+    redact: ['code', 'pin'],
+  })
+  for (const redact of ['code', [1], [''], null]) {
+    assert.throws(
+      () =>
+        defineConfig({
+          net: { adminUrl: 'http://127.0.0.1:8001', redact },
+          projects: [PROJECT],
+        } as unknown as TurtleConfig),
+      (error: TurtleError) => error.code === 'CONFIG_INVALID' && /^net\.redact/.test(error.message),
+      JSON.stringify(redact),
+    )
+  }
+})
+
 test('retries.flaky is how often a flaky case runs again, 1 by default, which test.case reads as Playwright collects; a number not whole or below 0 is CONFIG_INVALID (stage 2)', () => {
   defineConfig({ projects: [PROJECT] })
   assert.equal(process.env.TURTLE_FLAKY_RETRIES, '1')

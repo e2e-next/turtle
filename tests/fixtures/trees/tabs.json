@@ -278,7 +278,12 @@
                                             "isSelected": false,
                                             "isChecked": false,
                                             "isFocused": false,
-                                            "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
+                                            "bounds": {
+                                              "x": 891,
+                                              "y": 46,
+                                              "width": 39,
+                                              "height": 39
+                                            },
                                             "children": [],
                                             "raw": {
                                               "ref": "@e20",
@@ -286,7 +291,12 @@
                                               "label": "Wifi signal full.",
                                               "text": "",
                                               "identifier": "com.android.systemui:id/wifi_signal",
-                                              "rect": { "x": 891, "y": 46, "width": 39, "height": 39 }
+                                              "rect": {
+                                                "x": 891,
+                                                "y": 46,
+                                                "width": 39,
+                                                "height": 39
+                                              }
                                             }
                                           }
                                         ],

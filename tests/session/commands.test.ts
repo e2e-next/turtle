@@ -3143,6 +3143,26 @@ async function requestsSession() {
   return { cwd, on, id: data.sessionId as string }
 }
 
+test("a session redacts the names turtle.config.ts's net.redact gives, in what requests shows and a matcher reads", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl, redact: ['code'] })
+  const on = phone()
+  await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })
+  after(() => tunnel.deleteRule(PHONE))
+  await json(cwd, on, 'session', 'open')
+  await send('POST', '/auth/phone', { phone: '+15550100', code: '246810' })
+
+  const shown = await turtle(cwd, on, 'requests', '--key', PHONE)
+  const seq = (await json(cwd, on, 'requests', '--key', PHONE)).data.requests[0].seq
+  const one = await turtle(cwd, on, 'requests', String(seq))
+  const matched = await json(cwd, on, 'expect', 'json', PHONE, '{"code":"[REDACTED]"}')
+  await json(cwd, on, 'session', 'close')
+
+  assert.equal(shown.code, 0)
+  assert.doesNotMatch(one.out, /246810/)
+  assert.match(one.out, /"code":"\[REDACTED\]"/)
+  assert.equal(matched.error, undefined)
+})
+
 test('a key that matches more than one request reads the newest and says which it matched, as the report does; a seq reads the one it names, in code that says a case names it by its key (iter-1)', async () => {
   const { cwd, on, id } = await requestsSession()
   await send('POST', '/auth/phone', { phone: '+15550101' })

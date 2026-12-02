@@ -547,6 +547,24 @@ test('a header tunnel redacts reads [REDACTED]: no token gets out of the log', a
   await net.restore()
 })
 
+test("the names net.redact gives turtle.config.ts are redacted as turtle's own: a bare code, which turtle's words leave as a value a case asserts on", async () => {
+  const root = project()
+  const net = await openNet({ adminUrl, redact: ['code'] }, null, {
+    id: 'DEMO-001',
+    root,
+    device: 'Pixel_8_API_35',
+  })
+  assert.ok(net)
+  await send('POST', '/sign_in', { body: { phone: '5550100', code: '246810' } })
+
+  const exchange = await net.request(`POST:${HOST}/sign_in`).read()
+
+  assert.deepEqual(exchange?.request.body, { phone: '5550100', code: '[REDACTED]' })
+  const plain = await caseNet()
+  await send('POST', '/sign_in', { body: { code: 0 } })
+  assert.deepEqual((await plain.request(`POST:${HOST}/sign_in`).read())?.request.body, { code: 0 })
+})
+
 test("redaction() keeps tunnel's answer to GET /config, not a failure to get one: the next call asks again", async () => {
   let asked = 0
   const server = createHttpServer((request, response) => {

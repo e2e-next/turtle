@@ -525,7 +525,8 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
   `credential` or `cookie` anywhere in it (`passwordConfirm`, `secret_key`, `cookies`); `token`,
   `auth`, `session`, `authorization`, `signature` or `api key` where it ends, an `id` aside, or
   before `key`, `code` or `hash` (`access_token`, `sessionId`, `auth_code`); or it is one the
-  tunnel redacts. Any Bearer token or JWT goes wherever it is. These read `[REDACTED]`: never
+  tunnel redacts, or one `net.redact` in turtle.config.ts names (`redact: ['code']`: a bare `code`
+  is not sensitive by its words, since it is as often an error's). Any Bearer token or JWT goes wherever it is. These read `[REDACTED]`: never
   assert on them, and `toHaveJson({ token: '…' })` cannot pass. `author`, `authorId` and
   `tokens_left` are not sensitive: `auth` is only inside a word there, and `tokens` goes on to
   another. A failure's message is redacted the same way, so a `[REDACTED]` in it is turtle's, not

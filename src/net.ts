@@ -466,16 +466,24 @@ export class CaseNet implements Net {
   readonly touched: Touched = {}
   /** Each key's rule as it was before the first fault on it, which the next fault starts from */
   readonly faulted: Touched
+  readonly #redact: readonly string[]
   readonly #root: string
   /** The last seq as the step running now started: request() and requests() count from there */
   #stepSince: number
   /** By the headers tunnel redacts, which it is asked for once */
   #redaction: Promise<Redaction> | undefined
 
-  /** `faulted`: a session's, whose faults outlive the net of one call */
-  constructor(adminUrl: string, root: string, since: number, faulted: Touched = {}) {
+  /** `faulted`: a session's, whose faults outlive the net of one call; `redact`: net.redact's
+   *  names */
+  constructor(
+    adminUrl: string,
+    root: string,
+    since: number,
+    { faulted = {}, redact = [] }: { faulted?: Touched; redact?: readonly string[] } = {},
+  ) {
     this.adminUrl = adminUrl
     this.faulted = { ...faulted }
+    this.#redact = redact
     this.#root = root
     this.since = since
     this.#stepSince = since
@@ -618,11 +626,11 @@ export class CaseNet implements Net {
     return exchanges.filter((exchange) => exchange !== null)
   }
 
-  /** What redacts an exchange, and the App's log: turtle's sensitive names, and the headers
-   *  tunnel redacts. Kept once tunnel has said, and asked again after a call that failed */
+  /** What redacts an exchange, and the App's log: turtle's sensitive names, net.redact's, and the
+   *  headers tunnel redacts. Kept once tunnel has said, and asked again after a call that failed */
   redaction(): Promise<Redaction> {
     this.#redaction ??= call<{ redact_headers: string[] }>(this.adminUrl, 'GET', '/config').then(
-      ({ redact_headers }) => redaction(redact_headers),
+      ({ redact_headers }) => redaction([...redact_headers, ...this.#redact]),
       (error: unknown) => {
         this.#redaction = undefined
         throw error
@@ -705,7 +713,7 @@ export async function openNet(
     )
   }
   const adminUrl = tunnelFor(config, device)
-  const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl))
+  const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl), { redact: config.redact })
   // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)
   else await call(adminUrl, 'POST', '/state/reset')

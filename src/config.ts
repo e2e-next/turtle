@@ -28,6 +28,11 @@ export type NetConfig =
       /** The tunnel of each device that has one of its own, by mobilecli's id of the device: an
        *  emulator's AVD name, a phone's serial. A device not here goes through adminUrl's */
       devices?: Record<string, string>
+      /** Names whose values turtle takes out of what it reads of the network and the App's log,
+       *  on top of its own words and tunnel's redact_headers: a JSON key, a header, a query
+       *  parameter, a name in text. A bare `code` say, which turtle leaves alone since it is as
+       *  often an error's code that a case asserts on as a sign-in's */
+      redact?: string[]
     }
   | false
 
@@ -187,6 +192,7 @@ function check(config: TurtleConfig): void {
     throw invalid('net is { adminUrl, session? } or false')
   }
   if (net) checkNetDevices(net.devices)
+  if (net) checkNetRedact(net.redact)
   checkAffected(config.affected)
   // Playwright's retries: 2 would be every case's, which turtle has not: say so, not ignore it
   fieldsOf(
@@ -211,6 +217,17 @@ function check(config: TurtleConfig): void {
         'stats: { window: 20, staleDays: 14 }: the runs a case keeps, and the days to stale',
       )
     }
+  }
+}
+
+/** net.redact, where there is one: a list of names */
+function checkNetRedact(redact: unknown): void {
+  if (redact === undefined) return
+  if (!Array.isArray(redact) || !redact.every((name) => typeof name === 'string' && name !== '')) {
+    throw invalid(
+      `net.redact is a list of names, not ${JSON.stringify(redact)}`,
+      "net.redact: ['code']: the JSON keys, headers and query parameters whose values turtle takes out",
+    )
   }
 }
 

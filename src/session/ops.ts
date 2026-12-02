@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { dependenciesOf, questionsOf } from '../case/coverage.ts'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
+import type { NetConfig } from '../config.ts'
 // Not through engine/index.ts, which loads Playwright: that alone would take a third of a call's
 // 500 ms
 import {
@@ -65,6 +66,7 @@ import {
   NetRequests,
   openNet,
   restoreRules,
+  type Touched,
   tunnelFor,
 } from '../net.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
@@ -371,7 +373,9 @@ function withApp(app: NonNullable<Line['app']>, output: Output): Output {
 function logRedaction(session: Session, cwd: string): Promise<Redaction> {
   const { network } = session
   if (network === null) return Promise.resolve(redaction())
-  return new CaseNet(network.adminUrl, cwd, 0).redaction().catch(() => redaction())
+  return netOf(network, cwd, 0)
+    .redaction()
+    .catch(() => redaction())
 }
 
 /** The App's log since the session opened, redacted, in `file` of the session's directory, as a
@@ -563,6 +567,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         since: net.since,
         opened: net.since,
         initial: scenario,
+        ...redactOf(turtle.net),
       }
     : tunnel === false
       ? null
@@ -574,6 +579,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
             since,
             opened: since,
             initial: null,
+            ...redactOf(turtle.net),
           }),
           () => null,
         )
@@ -1430,6 +1436,19 @@ function tunnelOf(session: Session): NonNullable<Session['network']> {
   )
 }
 
+/** net.redact, kept in session.json since the calls after open read no turtle.config.ts */
+const redactOf = (net: NetConfig) => (net && net.redact ? { redact: net.redact } : {})
+
+/** A net of the session's tunnel for one call: its rules, its faults and the names to redact */
+function netOf(
+  network: NonNullable<Session['network']>,
+  cwd: string,
+  since: number,
+  faulted?: Touched,
+): CaseNet {
+  return new CaseNet(network.adminUrl, cwd, since, { faulted, redact: network.redact })
+}
+
 /** A network matcher on the requests tunnel logged since the session opened, or since its last
  *  verdict or finding: as a case's on net.request() or net.requests(), with the same message when
  *  it fails, and the line of code that makes it in a case. It reaches no device */
@@ -1481,7 +1500,7 @@ async function expectRequest(
     return number
   })
   const network = tunnelOf(session)
-  const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+  const net = netOf(network, deps.cwd, network.since ?? 0)
   // The seqs the matcher read last, passed or failed, rather than those of a read after it
   let seqs: number[] = []
   const matcherOf =
@@ -1824,7 +1843,7 @@ export function requests({ sessionId, ...args }: RequestsParams, deps: Deps): Pr
     args,
     async (session) => {
       const network = tunnelOf(session)
-      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      const net = netOf(network, deps.cwd, network.since ?? 0)
       if (args.path !== undefined && args.seq === undefined) {
         throw usage('requests --path takes a seq: the request whose response it reads')
       }
@@ -1957,7 +1976,7 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
         status: wholeOf('status', args.status),
         body: typeof args.body === 'string' ? jsonBody(args.body) : args.body,
       }
-      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0, faults)
+      const net = netOf(network, deps.cwd, network.since ?? 0, faults)
       await net.fault(key, kind as FaultKind, opts)
       const touched = { ...now.network?.touched }
       for (const [changed, before] of Object.entries(net.touched)) {
@@ -2007,7 +2026,7 @@ export function scenario({ sessionId, file }: ScenarioParams, deps: Deps): Promi
       // No scenario and no fault till the file's is on, whatever comes of it
       const between = now.network && { ...now.network, scenario: null, faults: {} }
       saveSession(deps.cwd, { ...now, network: between })
-      const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+      const net = netOf(network, deps.cwd, network.since ?? 0)
       let rules: string[]
       try {
         rules = await net.apply(file)
@@ -2181,7 +2200,7 @@ async function windowUnmatched(
   const { network } = session
   if (network === null) return undefined
   try {
-    const net = new CaseNet(network.adminUrl, deps.cwd, network.since ?? 0)
+    const net = netOf(network, deps.cwd, network.since ?? 0)
     const rows = await net.log({ since: network.since ?? 0, unmatched: true })
     const keys: Record<string, number> = {}
     for (const { method, host, path } of rows) {

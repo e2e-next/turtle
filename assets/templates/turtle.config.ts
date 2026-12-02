@@ -12,6 +12,8 @@ export default defineConfig({
   // A second device with a tunnel of its own, for turtle run --workers 2, goes in the same net:
   // the device's id as turtle doctor prints it, an emulator's AVD name, to that tunnel's admin port
   //   devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' },
+  // Names whose values turtle takes out of requests and logs, on top of its own: a sign-in's code
+  //   redact: ['code'],
 
   // What a change of the App touches, for turtle run --affected: a glob of the App repository's
   // paths to the tags of the cases. P0, the tag p0, always runs

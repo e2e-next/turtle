@@ -10,6 +10,8 @@ export default defineConfig({
     adminUrl: 'http://127.0.0.1:8100',
     session: 'default',
     devices: { Pixel_8_API_35_B: 'http://127.0.0.1:8102' },
+    // The sign-in's verification code, which turtle's own words leave alone
+    redact: ['code'],
   },
   projects: [
     {
