@@ -784,6 +784,8 @@ test("the CA: where adb reads the device's user certificates, tunnel's is among 
   assert.doesNotMatch(unknown.text, /no user CA is installed/)
   const fix = row(unknown, 'ca').fix ?? ''
   assert.match(fix, /a case or a session whose App sends HTTPS through tunnel settles it/)
+  // Where turtle keeps what it saw, which a sandbox may keep it out of (review M2)
+  assert.ok(fix.includes(`where turtle may write ${join(process.env.XDG_CONFIG_HOME!, 'turtle')};`))
   assert.ok(fix.includes(`SHA-256 ${FINGERPRINT}`), fix)
   assert.match(fix, /Trusted credentials > User/)
   assert.match(fix, /npx turtle device prepare/)

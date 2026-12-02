@@ -27,12 +27,13 @@ interface Output {
 const DOWNLOADS = '/sdcard/Download/tunnel-ca.pem'
 
 /** How a person installs it from there, on a device whose system is in English */
-const INSTALL = [
-  'Install it on the device: Settings > Security > Encryption & credentials > Install a ' +
-    'certificate > CA certificate, and pick tunnel-ca.pem in Download.',
+const STEPS =
+  'Settings > Security > Encryption & credentials > Install a certificate > CA certificate, and ' +
+  'pick tunnel-ca.pem in Download.'
+const ANDROID_13 =
   'On Android 13 and later, Security is Security & privacy > More security & privacy; Android ' +
-    'may ask for a screen lock first.',
-]
+  'may ask for a screen lock first.'
+const INSTALL = [`Install it on the device: ${STEPS}`, ANDROID_13]
 
 /** The proxy that sends a device's traffic through tunnel: an emulator reaches this machine at
  *  10.0.2.2, a phone at the machine's address on the network */
@@ -138,14 +139,12 @@ export async function device(
     return output({ trusted: false, pushed: DOWNLOADS, reason: 'missing', fingerprint }, [
       `ca: tunnel's CA is not among the device's user certificates: it is in ${DOWNLOADS}`,
       ...INSTALL,
-      `To check it by eye, ${compare(fingerprint)}`,
       'Then check with npx turtle doctor',
     ])
   }
   // adb may not read the device's certificates, and turtle has not seen it decrypt through this
   // CA: it may have it all the same, installed before turtle kept what it saw, or by hand
   const { was: seen } = trust
-  const [install = '', ...later] = INSTALL
   return output(
     {
       trusted: false,
@@ -163,8 +162,8 @@ export async function device(
           'certificates, and tunnel has decrypted no HTTPS of it on this machine yet',
       `Installed already? Then there is nothing to install: ${compare(fingerprint)}. The first ` +
         'case or session whose App sends HTTPS through tunnel has turtle know it',
-      `Else ${install.charAt(0).toLowerCase()}${install.slice(1)}`,
-      ...later,
+      `Else install it on the device: ${STEPS}`,
+      ANDROID_13,
       'npx turtle doctor says what turtle knows of it',
     ],
   )

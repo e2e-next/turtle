@@ -31,9 +31,9 @@ What proves it is a request: one HTTPS request of the device that tunnel decrypt
 | adb cannot read them, and turtle saw tunnel decrypt the device's HTTPS through this CA | ok: `tunnel decrypted its HTTPS through this CA, …, last on <day>` | pushes nothing: `nothing to install` |
 | adb cannot read them, and turtle saw nothing, or other CAs alone | degraded: `turtle cannot tell whether it trusts tunnel's CA` | puts the CA in Downloads, says why, and says what to do where it is installed already |
 
-adb reads the user certificates of an emulator image without Google Play. It reads none of a
-phone's user build or of a Play image, as a debuggable App's identity reads none either: there,
-turtle goes by what it saw.
+Where adb may read the user certificates, turtle goes by them. On a phone's user build and on a
+Play image it may not, and neither may a debuggable App's identity: there, turtle goes by what it
+saw.
 
 **What turtle saw.** As a case ends and as a session closes, turtle looks in tunnel's log for an
 HTTPS request tunnel decrypted since the case or the session began. Where there is one, it keeps
@@ -52,8 +52,10 @@ see: where several devices are used at once, give each a tunnel of its own with 
 **"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
 installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
 eye meanwhile, compare the fingerprint `doctor` and `device prepare` print (SHA-256, whole) with
-the one the device shows: Settings > Security & privacy > More security & privacy > Encryption &
-credentials > Trusted credentials > User, then the certificate.
+the one the device shows, then the certificate: on a Pixel, Settings > Security & privacy > More
+security & privacy > Encryption & credentials > Trusted credentials > User; on a Galaxy, Settings >
+Security and privacy > More security settings > View security certificates > User. Other makers
+name these screens otherwise.
 
 In a sandbox that keeps turtle out of `~/.config/turtle`, nothing is kept, and every such device
 stays one turtle cannot tell of. `turtle init --codex` writes a permission profile that lets Codex
@@ -113,12 +115,14 @@ they share with it: the App under test, the browser, and every other App that tr
 - Do not send it with the repository, in an archive of it, or to another person, unless sharing the
   CA is what the team decided.
 - Use the devices that trust it for testing.
-- If it got out: `npx tunnel ca reset` makes a new CA, and every device removes the old one and
-  installs the new.
+- If it got out: `npx tunnel ca reset` makes a new CA, in that tunnel's config directory alone.
+  Every directory that holds a copy of the old key needs the new one, or a reset of its own, and
+  every device removes the old CA and installs the new.
 
 ## Taking the CA off a device
 
-When a device is no longer used for testing: Settings > Security & privacy > More security &
-privacy > Encryption & credentials > Trusted credentials > User, the certificate, then remove it.
-Clear credentials, on the same screen, removes every user certificate. Put its proxy back as well:
+When a device is no longer used for testing, on a Pixel: Settings > Security & privacy > More
+security & privacy > Encryption & credentials > Trusted credentials > User, the certificate, then
+remove it. Clear credentials, on the Encryption & credentials screen, removes every user
+certificate. Put its proxy back as well:
 `adb shell settings put global http_proxy :0`, or the Wi-Fi network's proxy to None.

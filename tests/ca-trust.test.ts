@@ -113,7 +113,9 @@ test('what in the file turtle did not write reads as nothing seen, and is writte
   )
 })
 
-test('a directory turtle may not write, a sandbox say, and a tunnel that does not answer, fail nothing: nothing is kept', async () => {
+test('a directory turtle may not write, a sandbox say, and a tunnel that does not answer, fail nothing: nothing is kept', async (t) => {
+  // root writes where the mode says no one may, as in a CI container
+  if (process.getuid?.() === 0) return t.skip('run as root')
   const since = await lastSeq(tunnel.adminUrl)
   await tunnel.check('GET', 'https://api.example.test/feed')
   chmodSync(process.env.XDG_CONFIG_HOME!, 0o500)

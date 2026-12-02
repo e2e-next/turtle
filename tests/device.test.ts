@@ -144,7 +144,8 @@ test("a proxy that is tunnel's already is left as it is; tunnel's CA goes to Dow
     out,
     /^ca: tunnel's CA is not among the device's user certificates: it is in \/sdcard\/Download\/tunnel-ca\.pem$/m,
   )
-  assert.ok(out.includes(`SHA-256 ${FINGERPRINT}`), out)
+  // adb read its certificates: there is nothing to check by eye
+  assert.doesNotMatch(out, /SHA-256/)
   assert.match(
     out,
     /Settings > Security > Encryption & credentials > Install a certificate > CA certificate/,

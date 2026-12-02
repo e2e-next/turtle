@@ -7,9 +7,9 @@
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { compare, short, trustOf } from './ca-trust.ts'
+import { compare, short, trustFile, trustOf } from './ca-trust.ts'
 import {
   type Adb,
   assertScreenReady,
@@ -292,7 +292,8 @@ async function ca(
     : 'adb cannot read its certificates, and tunnel has decrypted no HTTPS of it on this machine yet'
   return degraded(
     `${serial}: turtle cannot tell whether it trusts tunnel's CA: ${why}`,
-    `a case or a session whose App sends HTTPS through tunnel settles it; or ` +
+    `a case or a session whose App sends HTTPS through tunnel settles it, where turtle may ` +
+      `write ${dirname(trustFile())}; or ` +
       `${compare(ca_fingerprint)}. Where it is not installed, npx turtle device prepare puts it ` +
       'on the device, with the steps',
   )

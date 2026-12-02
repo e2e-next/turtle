@@ -176,8 +176,9 @@ export async function trustOf(
 export const short = (fingerprint: string) => `${fingerprint.slice(0, 11)}…`
 
 /** How a person checks by eye, on a device whose system is in English: the whole fingerprint, and
- *  where the device shows that of each CA it has */
+ *  where the device shows that of each CA it has, on a Pixel and on a Galaxy */
 export const compare = (fingerprint: string) =>
-  `compare tunnel's CA, SHA-256 ${fingerprint}, with the one the device shows in Settings: ` +
-  'Security & privacy > More security & privacy > Encryption & credentials > Trusted ' +
-  'credentials > User'
+  `compare tunnel's CA, SHA-256 ${fingerprint}, with the one the device shows in Settings: on a ` +
+  'Pixel, Security & privacy > More security & privacy > Encryption & credentials > Trusted ' +
+  'credentials > User; on a Galaxy, Security and privacy > More security settings > View ' +
+  'security certificates > User'
