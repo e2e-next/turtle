@@ -68,3 +68,20 @@ copy, and a place with the layout; an id stays.
   App logs in once on each device.
 - **Check:** `turtle doctor` has an `app` line for each device; `turtle snapshot save <name>`
   saves one.
+
+## 4. Its analytics SDK uploads soon
+
+An analytics SDK keeps the events and sends them in batches, when it has enough, after a time, or
+when the App goes to the background. A case that checks an event, with `toHaveItem`, waits for
+the upload in the step that makes the event, up to its timeout: each such check takes as long as
+the SDK waits, and an SDK that uploads only in the background cannot be checked in a step that
+does not send the App there.
+
+- **Upload at once, or every few seconds.** In the test build, set the SDK's batch to one event, or
+  its flush interval to a few seconds; most SDKs take both as options at their start.
+- **Through tunnel.** The upload's host goes through the system's proxy and trusts tunnel's CA as
+  the App's own requests do (section 1): an SDK that pins its host, or has a client of its own, is
+  one turtle sees only as a CONNECT, and no event of it can be checked.
+- **Check:** in a session, do what makes an event, then `turtle requests --key <the upload's key>`:
+  the upload is listed within seconds, a `POST`, and `turtle requests <its seq>` shows the events
+  in its body.

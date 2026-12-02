@@ -130,7 +130,7 @@ test('Commands names the commands of this version, and run takes --project', () 
     /^npx turtle triage .*--last/m,
     /^npx turtle session open .*--case/m,
     /^npx turtle session open .*--scenario .*--intent/m,
-    /^npx turtle expect .*<status|json|header|query|requests>/m,
+    /^npx turtle expect .*<status\|json\|header\|query\|requests\|item>/m,
     /^npx turtle verdict /m,
     /^npx turtle finding /m,
     /^npx turtle run --case <id> .*--project/m,
@@ -192,12 +192,39 @@ test('the guide has the network matchers of expect.ts and the redaction they rea
     'toHaveQuery(',
     'toHaveLength(',
     'toHaveCount({',
+    'toHaveItem(',
   ]) {
     assert.ok(GUIDE.includes(matcher), matcher)
   }
   assert.ok(GUIDE.includes('net!'))
   assert.ok(GUIDE.includes('[REDACTED]'))
   assert.ok(!GUIDE.includes('no network assertions'))
+})
+
+test('the guide says how an event an SDK uploads in batches is checked: toHaveItem in the step that makes it, waited for with a timeout, never a sleep; and expect item in a session', () => {
+  const assertions = section('Assertions').text.join('\n')
+  const rule = assertions.split('\n- ').find((item) => item.startsWith('**Events an SDK uploads'))
+  assert.ok(rule, 'a rule on events an SDK uploads in batches')
+  for (const said of [
+    /toHaveItem\(/,
+    /\{ timeout/,
+    /since: net\.since/,
+    /the step whose action makes the event/,
+    /no sleep/i,
+    /expect item/,
+    /nothing matched/,
+    /none with these fields/,
+  ]) {
+    assert.match(rule, said)
+  }
+  // A string that holds JSON, by its content
+  assert.match(assertions, /the\s+string's JSON/)
+  assert.match(section('Translating a case').text.join('\n'), /npx turtle expect item /)
+  assert.match(
+    section('Verifying an intent').text.join('\n'),
+    /expect status\|json\|header\|query\|requests\|item/,
+  )
+  assert.match(section('Writing a case md').text.join('\n'), /an event an SDK uploads in batches/)
 })
 
 test('Translating a case opens the session on the case, and accepts the lock once the run passes', () => {

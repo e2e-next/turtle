@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.6.0
+version: 0.7.0
 ---
 
 # turtle
@@ -187,6 +187,9 @@ what the person has, and whether runnable cases are to be left behind.
      expectation of the md, with the key the scenario file writes. It reads the requests sent since
      the session opened and prints the line of code: copy it. In the case it reads those of the
      step, so a count, `expect requests`, can differ: check counts by running the case.
+   - `npx turtle expect item POST:track.example.com/batch '{"event":"coupon_applied"}' --timeout 60000`:
+     an event an analytics SDK uploads in batches, in any of the requests since the session opened
+     (Assertions, Network): copy the line, its timeout with it.
 5. **Write `tests/<id>.test.ts`** from the copied lines, as below.
 6. **Run it**: `npx turtle run --case <id> --stop-at-failure -s <session>`. When a step fails, the
    App stays on the screen where it failed: `npx turtle observe` shows what the step saw, and
@@ -495,6 +498,7 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 | at most 3 such requests | `await expect(net!.requests({ key: KEY })).toHaveCount({ max: 3 })` |
 | its query has no `cursor` at all | `await expect(net!.request(KEY)).toHaveQuery({ cursor: null })` |
 | no request with `tab=all` and no `cursor` | `await expect(net!.requests({ key: KEY, query: { tab: 'all', cursor: null } })).toHaveLength(0)` |
+| an event the SDK uploads, `coupon_applied` with `screen` equal to "cart" | `await expect(net!.requests({ key: KEY })).toHaveItem({ event: 'coupon_applied', properties: { screen: 'cart' } }, { timeout: 60_000 })` |
 
 - **A key is a rule key**, `METHOD:host/path`, as the scenario file writes it. `*` stands for any
   part of the host or of the path, and a key without a host, `PUT:/cart/items/*`, matches every
@@ -509,13 +513,37 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
 - **`net.requests(filter)`** counts the requests since the step began that match `{ key, host,
   body, query, unmatched }`; `{ since: net.since }` counts from the start of the case.
 - `toHaveJson` compares the fields it names, at any depth: an object's in part, an array's elements
-  one by one, all of them. `toHaveQuery` compares values as text, and the rest of the query is
+  one by one, all of them. Where it names an object or an array and the request has a string, the
+  string's JSON is compared: `{ properties: { screen: 'cart' } }` holds on a `properties` of
+  `'{"screen":"cart","coupons":1}'`; `net.requests({ body })` and `toHaveItem` compare so too.
+  `toHaveQuery` compares values as text, and the rest of the query is
   free; `null` is a parameter that is not there at all, where an empty one is there, and
   `net.requests({ query })` takes it so too. `toHaveHeader` takes the name in any case, and a string or a RegExp. `.not` still needs a
   request: with none, `.not.toHaveStatus(500)` fails too.
 - **The assertion goes in the step whose action sends the request.** A line of `## 网络期望` that
   names no step belongs to the step whose action triggers it. A failing network matcher prints what
   it read: `got {"action":3}`, or `nothing matched` when no such request came since the step began.
+- **Events an SDK uploads in batches.** An analytics SDK keeps the events and sends them together,
+  an array in one `POST`, when it has enough, after a time, or when the App goes to the background:
+  the event may be in any of the requests, not the newest. `toHaveItem(item)` on `net.requests({
+  key })` holds when one item in any of those requests has the fields `item` names, compared as
+  `toHaveJson` compares: an item is an element of the body, where it is an array, or of the arrays
+  in its fields. The event's name and properties come from the md, never from what was uploaded.
+  - It goes in the step whose action makes the event, with a `{ timeout }` long enough for the SDK
+    to upload. In the session, after the action, `npx turtle expect item <key> '<JSON>' --timeout
+    60000`, and copy the line it prints, the timeout with it. No sleep, and no loop of your own
+    over the requests.
+  - When the App uploads only after a later action, going to the background say, the md has that
+    step: the assertion goes there, over the whole case, `net.requests({ key, since: net.since })`.
+    With no such step and no upload in time, it is the test build's: report it under
+    `environment and preconditions`, and add no step.
+  - The requests are those that reached the tunnel since the step began, whenever the event
+    happened: an event an earlier step made and this one uploaded is read. When an earlier step
+    makes the same event with the same properties, name a property that tells the two apart.
+  - `nothing matched` is no upload in the time: check the timeout, and that `npx turtle requests`
+    lists the upload as a `POST`, decrypted. `none with these fields` lists what was uploaded,
+    the fields the expectation names of each item, the same ones once and the closest first:
+    compare them with the md.
 - **`net.wait(key, { count, timeout })`** waits for the requests in place of a sleep; fewer than
   `count` in time is `ASSERTION_FAILED`. **`net.fault(key, kind, opts)`** makes an endpoint go wrong
   from the ts, `'status'` with `{ status: 500, body }`, `'delay'` with `{ ms }`, `'hang'`, `'close'`
@@ -593,9 +621,10 @@ npx turtle expect [-s S] size <ref | --id testID | --text text> [--min-width dp]
 npx turtle expect [-s S] texts <ref | --id testID | --text text> '["A","B"]' --item id=testID
     the list's items' texts to its end, in order, as toHaveTexts(['A', 'B'], { item }): one pass,
     no --timeout
-npx turtle expect [-s S] <status|json|header|query|requests> <METHOD:host/path> <expected> [--header name] [--timeout ms]
+npx turtle expect [-s S] <status|json|header|query|requests|item> <METHOD:host/path> <expected> [--header name] [--timeout ms]
     the requests the App sent, as a case's net matchers check them: status takes the status, json
-    and query JSON, header the value with --header <name>, requests how many. A key that matches
+    and query JSON, header the value with --header <name>, requests how many, item the JSON of an
+    event an SDK uploads in batches, as toHaveItem, in any of the requests. A key that matches
     more than one request reads the newest, and says which seqs it matched: to check another, give
     its seq in place of the key (status 7676 200), which only this session knows
 npx turtle expect [-s S] --ai <question> [--scope eN]  the judge's verdict on the screen now, or on the part of it
@@ -901,8 +930,8 @@ The English headings, `## Scenario`, `## Objective` and `## Expected behavior`, 
 2. **One behavior at a time, in order**:
    - Get to where it shows by the user's path, as the intent or the requirement it cites describes
      it: `observe`, `act`.
-   - Check what it says: `expect` on the screen, `expect status|json|header|query|requests` on the
-     requests, `expect --ai` only where no matcher can say it (`--scope eN` for a part of the
+   - Check what it says: `expect` on the screen, `expect status|json|header|query|requests|item` on
+     the requests, `expect --ai` only where no matcher can say it (`--scope eN` for a part of the
      screen). A screenshot alone is no check. Something gone, a card passed: check it `visible`
      before the action, then `expect hidden --text "<its text>"` after it.
    - **Where things are and how big**: `expect above|below|leftOf|rightOf|inside <A> <B>`, B a ref,
@@ -1231,7 +1260,9 @@ network: scenarios/cart.scenario.json
   rule `ui-copy`, when a project it runs on (its `devices`, else every project) names no `locale`:
   nothing then checks that the device's language is the one its quotes are in.
 - A network expectation names the request, its method and path, and what its body or query holds,
-  one request a line.
+  one request a line. For an event an SDK uploads in batches, the upload's method and path, the
+  event's name, and its properties with their values: `POST /batch carries coupon_applied with
+  screen equal to "cart"`.
 - **A value one step takes for a later one**, a name the screen shows that a later step looks for:
   the step that reads it records it by a name in braces, `记下第一张卡的名字（记为 {A}）`, in
   English `note the first name (as {A})`, in brackets; a later step uses `{A}`. `lint` errors on a
