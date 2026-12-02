@@ -2012,7 +2012,8 @@ function wholeOf(name: string, given: number | string | undefined): number | und
 }
 
 /** fault (iter-1): makes an endpoint go wrong in the session, as net.fault() does in a case, and
- *  echoes that line of code; `clear` puts its rule back as it was before the session's fault.
+ *  echoes that line of code; `clear` puts its rule back as it was before the session's fault, as
+ *  net.unfault() does, and echoes that.
  *  session close puts back every rule the session changed. It reaches no device */
 export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<Output> {
   const more: Pick<Line, 'fault'> = {}
@@ -2038,8 +2039,9 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
         await restoreRules(network.adminUrl, { [key]: faults[key]! })
         delete faults[key]
         saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, faults } })
-        more.fault = { key, kind }
-        return { data: { key, cleared: true }, text: `cleared the fault on ${key}\n` }
+        const code = `await net.unfault(${literal(key)})`
+        more.fault = { key, kind, code }
+        return { data: { code, key, cleared: true }, text: `${code}\n` }
       }
       const opts = {
         ms: wholeOf('ms', args.ms),
@@ -2480,7 +2482,7 @@ export function interrupts({ sessionId, ...args }: InterruptsParams, deps: Deps)
       else off.delete(name)
       saveSession(deps.cwd, { ...now, except: [...off] })
       more.registry = { action, name }
-      // A case turns an entry off for the whole case: on has no code of its own, as fault clear
+      // A case turns an entry off for the whole case: on has no code of its own
       if (action === 'on') {
         return { data: { action, name }, text: `${name} handles its dialog again\n` }
       }

@@ -488,7 +488,8 @@ const COMMANDS: readonly Command[] = [
     summary:
       '[-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] ' +
       '[--body JSON]: make an endpoint go wrong, as net.fault() does in a case; or <key> clear: ' +
-      'its rule back as it was. session close puts back every rule the session changed',
+      'its rule back as it was, as net.unfault() does. session close puts back every rule the ' +
+      'session changed',
     options: {
       ...SESSION,
       ms: { type: 'string' },

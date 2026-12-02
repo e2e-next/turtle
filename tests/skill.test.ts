@@ -201,6 +201,17 @@ test('the guide has the network matchers of expect.ts and the redaction they rea
   assert.ok(!GUIDE.includes('no network assertions'))
 })
 
+test("the guide says how the network coming back is translated: net.unfault(key), not a fault of status 200, and fault <key> clear in a session; and that net.apply makes each rule it names the file's (net-fault-undo)", () => {
+  const section = GUIDE.slice(GUIDE.indexOf('**The network comes back**'))
+  assert.ok(section.startsWith('**The network comes back** ("恢复网络"'), 'the bullet')
+  const bullet = section.slice(0, section.indexOf('\n- '))
+  assert.match(bullet, /`net\.unfault\(key\)`/)
+  assert.match(bullet, /Not a second\s+`net\.fault\(key, 'status', \{ status: 200 \}\)`/)
+  assert.match(bullet, /`npx turtle fault <key> clear` does the same, and prints that line/)
+  assert.match(GUIDE, /`net\.apply\(file\)`\*\* puts the case on another scenario mid-case/)
+  assert.match(GUIDE, /clear {5}its rule back as it was, as net\.unfault\(\) in a case/)
+})
+
 test('the guide says how an event an SDK uploads in batches is checked: toHaveItem in the step that makes it, waited for with a timeout, never a sleep; and expect item in a session', () => {
   const assertions = section('Assertions').text.join('\n')
   const rule = assertions.split('\n- ').find((item) => item.startsWith('**Events an SDK uploads'))

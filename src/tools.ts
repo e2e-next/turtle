@@ -192,7 +192,7 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'fault',
     description:
-      'Make an endpoint go wrong in the session, as net.fault() does in a case, or clear the fault; session close puts every rule back.',
+      'Make an endpoint go wrong in the session, as net.fault() does in a case, or clear the fault, as net.unfault() does; session close puts every rule back.',
     parameters: {
       type: 'object',
       properties: {

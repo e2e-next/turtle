@@ -3470,7 +3470,7 @@ test("requests <seq> --path prints that field of the response's body whole, reda
   )
 })
 
-test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, and session close every rule its faults changed (iter-1)', async () => {
+test('turtle fault makes an endpoint go wrong in a session, echoing the net.fault() of a case; clear puts its rule back as it was, echoing net.unfault(), and session close every rule its faults changed (iter-1)', async () => {
   const { cwd, on, id } = await requestsSession()
   const phoneBefore = await tunnel.listRules(PHONE)
   const itemsBefore = await tunnel.listRules(ITEMS)
@@ -3518,7 +3518,7 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.match(report, /撤掉 `POST:api\.example\.test\/auth\/phone` 的故障（clear）/)
   assert.equal(delayed.out, `await net.fault('${PHONE}', 'delay', { ms: 400 })\n`)
   assert.ok(slow >= 350, `${slow} ms`)
-  assert.equal(cleared.out, `cleared the fault on ${PHONE}\n`)
+  assert.equal(cleared.out, `await net.unfault('${PHONE}')\n`)
   assert.deepEqual(phoneCleared, phoneBefore)
   assert.equal(
     down.data.code,
@@ -3534,6 +3534,10 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.deepEqual(
     transcript(cwd, id).flatMap(({ fault, ok }) => (fault && ok ? [fault.kind] : [])),
     ['delay', 'clear', 'status', 'delay'],
+  )
+  assert.equal(
+    transcript(cwd, id).find(({ fault }) => fault?.kind === 'clear')?.fault?.code,
+    `await net.unfault('${PHONE}')`,
   )
 })
 

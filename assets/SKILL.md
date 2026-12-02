@@ -614,6 +614,15 @@ test.case('SHOP-CART-002', async ({ app, screen, step, net }) => {
   `count` in time is `ASSERTION_FAILED`. **`net.fault(key, kind, opts)`** makes an endpoint go wrong
   from the ts, `'status'` with `{ status: 500, body }`, `'delay'` with `{ ms }`, `'hang'`, `'close'`
   or `'garbage'`: only when the md says the endpoint fails and its scenario does not do it already.
+  A fault on a key takes the place of the one before it.
+- **The network comes back** ("恢复网络", "the server answers again"): **`net.unfault(key)`** puts
+  the key back as it was before the case's first fault on it, the scenario's rule whole, so that it
+  answers as the scenario does again; a key with no fault to undo is `USAGE`. Not a second
+  `net.fault(key, 'status', { status: 200 })`, which is another fault, with another body. In the
+  session, `npx turtle fault <key> clear` does the same, and prints that line.
+- **`net.apply(file)`** puts the case on another scenario mid-case: each rule the file names is
+  then the file's, whole, with nothing left of a fault or of an earlier scenario on its key, and
+  tunnel's state starts over. A key the file does not name keeps what it had.
 - **Redaction.** Before a matcher reads a request, and before the evidence keeps it, turtle blanks
   the values of sensitive names, a header's, a JSON key's or a query parameter's. A name is
   sensitive by its words, in any case, a plural as its singular: `password`, `passwd`, `secret`,
@@ -707,7 +716,8 @@ npx turtle requests [-s S] <seq> [--path a.b[0].c]   one of them with its respon
                                                     the response's body, whole, where the body printed is cut short
 npx turtle fault [-s S] <METHOD:host/path> <hang|garbage|close|delay|status> [--ms n] [--status n] [--body JSON]
     makes the endpoint go wrong, as net.fault() in a case: delay --ms 3000, status --status 503
-npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was; session close puts back every rule
+npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was, as net.unfault() in a case;
+                                                    session close puts back every rule
 npx turtle scenario [-s S] <file>                    the session's network on another scenario: the rules the session
                                                     changed go back, the file's are applied and tunnel's state starts
                                                     over, the same file again too; the App is left as it is
