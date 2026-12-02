@@ -1954,6 +1954,59 @@ test("mobilecli's agent timing out on an action, the device online, is APP_NOT_R
   assert.equal(readdirSync(dir).filter((file) => /^logs-anr-\d+\.txt$/.test(file)).length, 1)
 })
 
+test("a call that reached the device says when the App is not in front: not running, as after a crash, or another App on top; a permission prompt in its own task is the App's", async () => {
+  const { cwd, on } = await opened()
+  const front = { activity: `${PKG}/.Login`, task: 848, running: true }
+  const away: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        const line = args.join(' ')
+        if (line.includes('topResumedActivity=')) {
+          return Buffer.from(topResumed(front.activity, front.task))
+        }
+        if (line.endsWith('am stack list')) {
+          return Buffer.from(`RootTask id=1\n  taskId=848: ${PKG}/.Login bounds=[0,0][1080,2400]\n`)
+        }
+        if (line.endsWith(`pidof ${PKG}`)) {
+          if (!front.running) throw new Error('adb: exit status 1')
+          return Buffer.from('4242\n')
+        }
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const home = 'com.android.launcher3/.uioverrides.QuickstepLauncher'
+  Object.assign(front, { activity: home, task: 1, running: false })
+  const crashed = await turtle(cwd, away, 'observe')
+  const missing = await json(cwd, away, 'expect', 'visible', '--text', 'Nobody', '--timeout', '100')
+  Object.assign(front, { activity: 'com.example.browser/.Main', task: 900, running: true })
+  const other = await json(cwd, away, 'observe')
+  // A permission prompt the App asked for, in the App's task
+  Object.assign(front, {
+    activity: 'com.android.permissioncontroller/.GrantPermissionsActivity',
+    task: 848,
+  })
+  const prompt = await turtle(cwd, away, 'observe')
+
+  assert.match(
+    crashed.out,
+    new RegExp(
+      `^app: the App is not running, crashed or stopped: ${home.replace(/\./g, '\\.')} is in front\\. `,
+      'm',
+    ),
+  )
+  assert.match(
+    missing.error.message,
+    /: the App is not running, crashed or stopped: com\.android\.launcher3/,
+  )
+  assert.match(missing.error.hint, /act launch/)
+  assert.equal(other.data.away, 'the App is not in front: com.example.browser/.Main is in front')
+  assert.doesNotMatch(prompt.out, /^app: /m)
+})
+
 test("the system's dialog for the App frozen is said by observe, and fails a check as APP_NOT_RESPONDING with the check's own failure as its cause; the App's log goes in logs.txt, and close finds a crash in it (iter-1)", async () => {
   const { cwd, on, id } = await opened()
   // The crash first, then more than the last 1000 lines a capture keeps (review 2)

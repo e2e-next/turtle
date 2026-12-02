@@ -16,6 +16,7 @@ import {
   type Adb,
   appIdentity,
   appLog,
+  away,
   checkLocale,
   languageOf,
   type DeviceTime,
@@ -296,6 +297,25 @@ async function call(
       if (failure !== undefined) failure = appFailure(app, failure)
       else output = withApp(app, output!)
     }
+    // The App gone from the front, crashed or behind another App: said where the call read the
+    // screen, and not at close alone (review of Pond's pages)
+    const { serial } = session.device
+    if (app === undefined && connection && serial !== null && session.executor === undefined) {
+      const gone = SCREEN_OPS.includes(op)
+        ? await away(deps.adb, serial, session.app.bundleId!)
+        : null
+      if (gone !== null) {
+        const said = awaySaid(gone)
+        if (failure instanceof TurtleError) {
+          Object.assign(failure, { message: `${failure.message}: ${said}`, hint: AWAY_HINT })
+        } else if (failure === undefined) {
+          output = {
+            data: isRecord(output!.data) ? { ...output!.data, away: said } : output!.data,
+            text: `${output!.text}app: ${said}. ${AWAY_HINT}\n`,
+          }
+        }
+      }
+    }
     if (failure !== undefined) throw numberedFailure(failure, no)
     return numbered(output!, no)
   } finally {
@@ -343,6 +363,22 @@ function numberedFailure(failure: unknown, no: number): unknown {
     Object.assign(failure, { data })
   }
   return failure
+}
+
+/** The calls that read the screen, after which the App not in front is said */
+const SCREEN_OPS: readonly string[] = ['observe', 'act', 'expect', 'screenshot']
+
+/** What to do about an App not in front */
+const AWAY_HINT =
+  "The screen is not the App's. act launch --resume brings it back as it was; logs has a crash, " +
+  'where it stopped'
+
+function awaySaid({ front, running }: { front: string | undefined; running: boolean }): string {
+  const what =
+    front === undefined ? 'turtle could not tell what is in front' : `${front} is in front`
+  return running
+    ? `the App is not in front: ${what}`
+    : `the App is not running, crashed or stopped: ${what}`
 }
 
 /** What each kind of the system's dialog is */
