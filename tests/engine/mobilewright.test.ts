@@ -581,6 +581,26 @@ test('tap({ times, interval }) taps the one place that many times, the element f
   assert.equal(driver.calls.length, 3)
 })
 
+test('tap({ times }) whose first tap fails rejects with that failure, after the taps sent, and leaves no rejection unhandled to end the process', async () => {
+  const { device, driver } = await fakeDevice(screenOf(LIKE))
+  const { screen } = wrap({ device })
+  const loose: unknown[] = []
+  const note = (reason: unknown) => void loose.push(reason)
+  process.on('unhandledRejection', note)
+  let taps = 0
+  driver.tap = async () => {
+    taps += 1
+    if (taps === 1) throw new Error('agent timed out on port 1 after 10s')
+  }
+
+  await assert.rejects(screen.getByText('Button A').tap({ times: 2 }), /agent timed out/)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  process.off('unhandledRejection', note)
+
+  assert.deepEqual(loose, [])
+  assert.equal(taps, 2)
+})
+
 test('tap({ times }) sends each tap 100 ms after the one before by default, not once that one is done: on a device whose tap takes 300 ms, two taps 100 ms apart are a double tap, where two 300 ms apart are two single ones', async () => {
   const { device, driver } = await fakeDevice(screenOf(LIKE))
   const { screen } = wrap({ device })

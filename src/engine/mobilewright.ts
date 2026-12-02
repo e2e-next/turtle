@@ -283,12 +283,22 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
         }
         // Each sent `interval` after the one before, not once that one is done: a tap's round trip
         // to the device, longer than a double tap's 300 ms on an emulator, would part them
-        const taps: Promise<void>[] = []
+        // Each settled as it is sent: one that fails while the next waits its interval would be
+        // a rejection nothing handles yet, which ends the process
+        const taps: Promise<PromiseSettledResult<void>>[] = []
         for (let tap = 0; tap < repeat.times; tap += 1) {
           if (tap > 0) await sleep(repeat.interval)
-          taps.push(internals(raw).driver.tap(at.x, at.y))
+          taps.push(
+            internals(raw)
+              .driver.tap(at.x, at.y)
+              .then(
+                (value) => ({ status: 'fulfilled', value }) as const,
+                (reason: unknown) => ({ status: 'rejected', reason }) as const,
+              ),
+          )
         }
-        await Promise.all(taps)
+        const failed = (await Promise.all(taps)).find((tap) => tap.status === 'rejected')
+        if (failed !== undefined) throw failed.reason
       }),
     )
   }
