@@ -187,7 +187,16 @@ test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and 
         'm',
       ),
     )
-    assert.doesNotMatch(text.out, /Install|Download|doctor/)
+    assert.doesNotMatch(text.out, /Install a certificate|npx turtle doctor/)
+    // What turtle saw may be older than a wipe: the way to the CA all the same (review I1)
+    assert.ok(
+      text.out.includes(
+        `Wiped, reset, or the certificate removed since? ANDROID_SERIAL=${SERIAL} npx tunnel ` +
+          `ca install --android --base ${adminUrl} puts the CA in Download, to install from ` +
+          'Settings as a CA certificate',
+      ),
+      text.out,
+    )
     assert.deepEqual(data.ca, {
       trusted: true,
       by: 'seen',

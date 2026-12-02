@@ -29,7 +29,7 @@ What proves it is a request: one HTTPS request of the device that tunnel decrypt
 | adb reads the device's user certificates, and tunnel's CA is among them | ok: `tunnel's CA is installed` | pushes nothing: `nothing to install` |
 | adb reads them, and it is not | degraded: `is not among its user certificates` | puts the CA in Downloads, with the steps |
 | adb cannot read them, and turtle saw tunnel decrypt the device's HTTPS through this CA | ok: `tunnel decrypted its HTTPS through this CA, …, last on <day>` | pushes nothing: `nothing to install` |
-| adb cannot read them, and turtle saw nothing, or saw another CA | degraded: `turtle cannot tell whether it trusts tunnel's CA` | puts the CA in Downloads, says why, and says what to do where it is installed already |
+| adb cannot read them, and turtle saw nothing, or other CAs alone | degraded: `turtle cannot tell whether it trusts tunnel's CA` | puts the CA in Downloads, says why, and says what to do where it is installed already |
 
 adb reads the user certificates of an emulator image without Google Play. It reads none of a
 phone's user build or of a Play image, as a debuggable App's identity reads none either: there,
@@ -38,9 +38,16 @@ turtle goes by what it saw.
 **What turtle saw.** As a case ends and as a session closes, turtle looks in tunnel's log for an
 HTTPS request tunnel decrypted since the case or the session began. Where there is one, it keeps
 the device's id with the CA's fingerprint and the time in `~/.config/turtle/devices.json`
-(`$XDG_CONFIG_HOME/turtle/devices.json` where that is set). The file is the machine's, not the
-project's: another project's turtle reads it. Deleting it loses nothing but what turtle knows; the
-next case or session writes it again.
+(`$XDG_CONFIG_HOME/turtle/devices.json` where that is set), each CA the device decrypted through,
+as a device keeps several. The file is the machine's, not the project's: another project's turtle
+reads it. Deleting it loses nothing but what turtle knows; the next case or session writes it
+again.
+
+tunnel's log does not say which device sent a request, so turtle keeps nothing where another device
+may have sent it: in a run, another of the run's devices on the same tunnel; in a session, another
+session of the same directory with another device on the same tunnel while it was open. A turtle in
+another directory that drives another device through the same tunnel at the same time, it cannot
+see: where several devices are used at once, give each a tunnel of its own with `net.devices`.
 
 **"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
 installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
@@ -78,8 +85,19 @@ Three things, and nothing else, take the CA from a device that had it:
 3. **Another machine.** Each machine has a CA of its own, so a phone used from two machines
    installs two. They live side by side on the device.
 
-`device prepare` says which it sees: a device it has not seen decrypt on this machine, or one that
-last decrypted through another CA, with both fingerprints.
+`device prepare` says which it sees: a device it has not seen decrypt on this machine, or one it
+saw decrypt through other CAs alone, the last of them named.
+
+**The first, turtle cannot see.** What it saw stays in `devices.json` after the device forgot the
+CA, and a device keeps its id through a wipe: `doctor` and `device prepare` say it trusts the CA,
+and its cases' HTTPS fails. For such a device, `device prepare` prints tunnel's own command, which
+puts the CA in Download again whatever turtle saw:
+
+```sh
+ANDROID_SERIAL=<serial> npx tunnel ca install --android --base <tunnel's admin URL>
+```
+
+Then install it from Settings as a CA certificate, as the first time.
 
 A team that wants one install for a phone that moves between machines can copy `ca.pem` and
 `ca-key.pem` to each machine's tunnel. That is a decision about the private key, below, and turtle

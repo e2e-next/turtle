@@ -117,6 +117,10 @@ export async function device(
     return output({ trusted: true, by: 'seen', fingerprint, at: trust.at }, [
       `ca: tunnel decrypted its HTTPS through this CA, ${short(fingerprint)}, last on ` +
         `${trust.at.slice(0, 10)}: nothing to install`,
+      // What turtle saw may be older than a wipe, which it cannot see (review I1)
+      `Wiped, reset, or the certificate removed since? ANDROID_SERIAL=${serial} npx tunnel ca ` +
+        `install --android --base ${adminUrl} puts the CA in Download, to install from Settings ` +
+        'as a CA certificate',
     ])
   }
 
