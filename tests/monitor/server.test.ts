@@ -1,5 +1,6 @@
-// turtle monitor on runs' directories made by hand: the list of the runs, a run followed as events
-// are added to it, the evidence it serves and what it refuses, and one monitor a directory. The
+// turtle monitor on runs' directories made by hand: the runs in their batches, every case with its
+// last result, a run followed as events are added to it, the evidence it serves and what it
+// refuses, and one monitor a directory. The
 // servers are real ones, on ports the system gives; the last test starts one as turtle run does.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -25,7 +26,7 @@ import {
   type Message,
   monitor,
   runningMonitor,
-  runsLister,
+  runsIndex,
   startMonitor,
 } from '../../src/monitor/server.ts'
 import type { RunEvent } from '../../src/report/events.ts'
@@ -77,13 +78,25 @@ const BEGIN: RunEvent = {
   ],
 }
 
+/** A case in run.json, as far as the monitor reads one: passed, its steps all run, unless said */
+const entry = (id: string, more: object = {}) => ({
+  id,
+  title: `Title of ${id}`,
+  project: 'android-emu',
+  result: 'passed',
+  steps: [{ n: 1 }, { n: 2 }],
+  failure: null,
+  dir: `${id}/android-emu`,
+  ...more,
+})
+
 /** run.json, as far as the monitor reads one */
-const report = (totals: object, exitCode: number): string =>
+const report = (totals: object, exitCode: number, cases: object[] = []): string =>
   JSON.stringify({
     startedAt: '2026-11-10T08:00:00.000Z',
     durationMs: 5_000,
     config: { workers: 1 },
-    cases: [],
+    cases,
     totals,
     errors: [],
     exitCode,
@@ -92,18 +105,21 @@ const report = (totals: object, exitCode: number): string =>
 const TOTALS = { cases: 2, passed: 1, 'passed-by-ai': 0, failed: 1, skipped: 0 }
 
 /** A page at the address: what it has been sent so far, `until` it is as many messages, 5 s at
- *  most, and what closes it */
-async function open(url: string) {
+ *  most, and what closes it. The runs, which come on every connection, are kept apart in `runs`
+ *  for a page that follows a run */
+async function open(url: string, { following = false } = {}) {
   const control = new AbortController()
   const response = await fetch(url, { signal: control.signal })
   const all: Message[] = []
+  const runs: Message[] = []
   const reading = (async () => {
     const decoder = new TextDecoder()
     let text = ''
     for await (const chunk of response.body!) {
       text += decoder.decode(chunk, { stream: true })
       for (let end = text.indexOf('\n\n'); end !== -1; end = text.indexOf('\n\n')) {
-        all.push(JSON.parse(text.slice('data: '.length, end)) as Message)
+        const message = JSON.parse(text.slice('data: '.length, end)) as Message
+        ;(following && message.kind === 'runs' ? runs : all).push(message)
         text = text.slice(end + 2)
       }
     }
@@ -120,7 +136,7 @@ async function open(url: string) {
     control.abort()
     return reading
   }
-  return { response, all, until, close }
+  return { response, all, runs, until, close }
 }
 
 /** A request with the headers given, which fetch does not let a caller set all of */
@@ -135,39 +151,276 @@ function plain(url: string, headers: Record<string, string>): Promise<number> {
   })
 }
 
-test('the list has the runs of the directory, the newest first, and nothing else that is there: one that is over with its totals, as its run.json has them now; one whose process is there, running; one whose process is gone, aborted; one made a moment ago, before its first event, running', () => {
+test('the index has the runs of the directory, the newest first, and nothing else that is there: one that is over with its totals and how each of its cases ended, as its run.json has them now; one whose process is there, running; one whose process is gone, aborted; one made a moment ago, before its first event, running. Each is of its batch, by what its first event says turtle run was given, or by its cases, and has its number in it', () => {
+  const failed = entry('DEMO-002', { result: 'failed', failure: { step: 2 } })
   const { runs } = project({
-    '2026-11-10T08-00-00/run.json': report(TOTALS, 1),
+    '2026-11-10T08-00-00/run.json': report(TOTALS, 1, [entry('DEMO-001'), failed]),
     '2026-11-10T09-00-00/events.jsonl': lines(STARTED(process.pid), BEGIN),
     '2026-11-10T10-00-00/events.jsonl': lines(STARTED(GONE), BEGIN),
     '2026-11-10T10-00-00-2/sync.json': '{}',
     'test-results/.last-run.json': '{}',
     'stats.json': '{}',
   })
-  const list = runsLister(runs, kill)
+  const index = runsIndex(runs, kill)
 
-  const none = { totals: null, exitCode: null }
-  assert.deepEqual(list(), [
-    { id: '2026-11-10T10-00-00-2', state: 'running', startedAt: '2026-11-10T10:00:00Z', ...none },
-    { id: '2026-11-10T10-00-00', state: 'aborted', startedAt: '2026-11-10T10:00:00Z', ...none },
-    { id: '2026-11-10T09-00-00', state: 'running', startedAt: '2026-11-10T09:00:00Z', ...none },
+  const none = { durationMs: null, totals: null, exitCode: null, partial: false, cases: [] }
+  const all = { batch: 'all@', label: '--all', single: false }
+  const [fresh, gone, live, over, ...rest] = index()
+  assert.deepEqual(rest, [])
+  assert.deepEqual(fresh, {
+    id: '2026-11-10T10-00-00-2',
+    state: 'running',
+    startedAt: '2026-11-10T10:00:00Z',
+    ...none,
+    batch: '',
+    label: '',
+    single: false,
+    n: null,
+  })
+  assert.deepEqual(gone, {
+    id: '2026-11-10T10-00-00',
+    state: 'aborted',
+    startedAt: '2026-11-10T10:00:00Z',
+    ...none,
+    ...all,
+    n: null,
+  })
+  assert.deepEqual(live, {
+    id: '2026-11-10T09-00-00',
+    state: 'running',
+    startedAt: '2026-11-10T09:00:00Z',
+    ...none,
+    ...all,
+    n: 1,
+  })
+  assert.match(over!.batch, /^set:[0-9a-f]{12}$/)
+  assert.deepEqual(
+    { ...over, batch: '' },
     {
       id: '2026-11-10T08-00-00',
       state: 'ended',
       startedAt: '2026-11-10T08:00:00Z',
+      durationMs: 5_000,
       totals: TOTALS,
       exitCode: 1,
+      batch: '',
+      label: '2 条用例（没记下选法）',
+      single: false,
+      partial: false,
+      n: 1,
+      cases: [
+        {
+          id: 'DEMO-001',
+          project: 'android-emu',
+          title: 'Title of DEMO-001',
+          result: 'passed',
+          step: null,
+        },
+        {
+          id: 'DEMO-002',
+          project: 'android-emu',
+          title: 'Title of DEMO-002',
+          result: 'failed',
+          step: 2,
+        },
+      ],
     },
-  ])
+  )
 
   // turtle triage writes a run's run.json again
   const again = join(runs, '2026-11-10T08-00-00', 'run.json')
-  writeFileSync(again, report({ ...TOTALS, passed: 2, failed: 0 }, 0))
+  writeFileSync(again, report({ ...TOTALS, passed: 2, failed: 0 }, 0, [entry('DEMO-001')]))
   utimesSync(again, new Date(), new Date(Date.now() + 5_000))
-  assert.deepEqual(list().at(-1)?.totals, { ...TOTALS, passed: 2, failed: 0 })
-  assert.equal(list().at(-1)?.exitCode, 0)
+  assert.deepEqual(index().at(-1)?.totals, { ...TOTALS, passed: 2, failed: 0 })
+  assert.deepEqual([index().at(-1)?.exitCode, index().at(-1)?.batch], [0, 'case:DEMO-001'])
 
-  assert.deepEqual(runsLister(join(runs, 'none'), kill)(), [])
+  assert.deepEqual(runsIndex(join(runs, 'none'), kill)(), [])
+})
+
+test('a run under --to-step is a trial: by its first event, which says what turtle run was given; and for a run from before turtle kept that, by its cases that passed, each with as many steps run, or all its md has where that is fewer, as the lock in its case.json counts them. A case that passed short of its md among others that ran further makes no trial', () => {
+  const lock = (steps: number) =>
+    JSON.stringify({
+      lock: Object.fromEntries([
+        ['ctx', 'c'],
+        ...Array.from({ length: steps }, (_, i) => [`s${i + 1}`, 'h']),
+      ]),
+    })
+  const one = report(TOTALS, 0, [entry('DEMO-001')])
+  const { runs } = project({
+    // Two of its md's three steps ran, and it passed
+    '2026-11-10T08-00-00/run.json': one,
+    '2026-11-10T08-00-00/DEMO-001/android-emu/case.json': lock(3),
+    // Both of its md's two
+    '2026-11-10T08-10-00/run.json': one,
+    '2026-11-10T08-10-00/DEMO-001/android-emu/case.json': lock(2),
+    // It failed in its second step of three: it ran as far as it could
+    '2026-11-10T08-20-00/run.json': report(TOTALS, 1, [
+      entry('DEMO-001', { result: 'failed', failure: { step: 2 } }),
+    ]),
+    '2026-11-10T08-20-00/DEMO-001/android-emu/case.json': lock(3),
+    // It left no case.json to count by
+    '2026-11-10T08-30-00/run.json': one,
+    // Several cases, one short of its md and one that ran further: its ts leaves a step out
+    '2026-11-10T08-32-00/run.json': report(TOTALS, 0, [
+      entry('DEMO-001'),
+      entry('DEMO-002', { steps: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }] }),
+    ]),
+    '2026-11-10T08-32-00/DEMO-001/android-emu/case.json': lock(3),
+    '2026-11-10T08-32-00/DEMO-002/android-emu/case.json': lock(4),
+    // Several cases, each stopped after its second step, or run through where it has one
+    '2026-11-10T08-34-00/run.json': report(TOTALS, 0, [
+      entry('DEMO-001'),
+      entry('DEMO-002'),
+      entry('DEMO-003', { steps: [{ n: 1 }] }),
+    ]),
+    '2026-11-10T08-34-00/DEMO-001/android-emu/case.json': lock(3),
+    '2026-11-10T08-34-00/DEMO-002/android-emu/case.json': lock(5),
+    '2026-11-10T08-34-00/DEMO-003/android-emu/case.json': lock(1),
+    // What it was given says: a trial, whatever ran
+    '2026-11-10T08-40-00/run.json': one,
+    '2026-11-10T08-40-00/events.jsonl': lines({
+      type: 'run-start',
+      pid: GONE,
+      options: { case: 'DEMO-001', 'to-step': '2', 'stop-at-failure': true },
+    }),
+    // And no trial, whatever the lock says
+    '2026-11-10T08-50-00/run.json': one,
+    '2026-11-10T08-50-00/events.jsonl': lines({
+      type: 'run-start',
+      pid: GONE,
+      options: { tags: 'qa', project: 'android-emu' },
+    }),
+    '2026-11-10T08-50-00/DEMO-001/android-emu/case.json': lock(3),
+  })
+
+  assert.deepEqual(
+    runsIndex(runs, kill)()
+      .toReversed()
+      .map(({ id, partial, batch, n }) => [
+        id.slice(11, 16),
+        partial,
+        batch.replace(/^set:.*/, 'set'),
+        n,
+      ]),
+    [
+      ['08-00', true, 'case:DEMO-001', null],
+      ['08-10', false, 'case:DEMO-001', 1],
+      ['08-20', false, 'case:DEMO-001', 2],
+      ['08-30', false, 'case:DEMO-001', 3],
+      ['08-32', false, 'set', 1],
+      ['08-34', true, 'set', null],
+      ['08-40', true, 'case:DEMO-001', null],
+      ['08-50', false, 'tags:qa@android-emu', 1],
+    ],
+  )
+})
+
+test('the monitor has every batch and every case of the directory, a case its md’s title and its last result, or none for one that never ran; and a batch by its key, with its runs and its table: every run there is, however many', async (t) => {
+  const qa = lines({ type: 'run-start', pid: GONE, options: { tags: 'qa' } })
+  const failed = entry('DEMO-002', { result: 'failed', failure: { step: 2 } })
+  const files: Record<string, string> = {
+    '2026-11-10T08-00-00/run.json': report(TOTALS, 1, [entry('DEMO-001'), failed]),
+    '2026-11-10T08-00-00/events.jsonl': qa,
+    '2026-11-10T08-10-00/run.json': report(TOTALS, 0, [entry('DEMO-001'), entry('DEMO-002')]),
+    '2026-11-10T08-10-00/events.jsonl': qa,
+  }
+  // More runs than a page of anything: each is there
+  for (let i = 0; i < 60; i += 1) {
+    files[`2026-11-09T08-${String(i).padStart(2, '0')}-00/run.json`] = report(TOTALS, 0, [
+      entry('DEMO-001'),
+    ])
+  }
+  const { cwd, runs } = project(files)
+  const cases = join(cwd, 'cases')
+  mkdirSync(cases)
+  for (const [id, title] of [
+    ['DEMO-001', 'Case one'],
+    ['DEMO-002', 'Case two'],
+    ['DEMO-009', 'Never run'],
+  ]) {
+    writeFileSync(
+      join(cases, `${id}.md`),
+      `---\nid: ${id}\ntitle: ${title}\n---\n## Steps\n1. Tap Tab One\n`,
+    )
+  }
+  writeFileSync(join(cases, 'notes.txt'), 'no case')
+  const up = await startMonitor({ cwd, runs, cases, port: 0, kill })
+  t.after(() => up.close())
+
+  const rows = (await (await fetch(`${up.url}/api/runs`)).json()) as { id: string }[]
+  assert.equal(rows.length, 62)
+  assert.ok(!('cases' in rows[0]!))
+
+  const all = (await (await fetch(`${up.url}/api/overview`)).json()) as {
+    cases: {
+      id: string
+      title: string
+      project: string | null
+      runs: number
+      last: { run: string; result: string } | null
+    }[]
+    batches: {
+      key: string
+      label: string
+      runs: number
+      cases: number
+      last: { id: string; n: number }
+    }[]
+  }
+  assert.deepEqual(
+    all.cases.map(({ id, title, project, runs: ran, last }) => [
+      id,
+      title,
+      project,
+      ran,
+      last?.result,
+      last?.run,
+    ]),
+    [
+      ['DEMO-001', 'Case one', 'android-emu', 62, 'passed', '2026-11-10T08-10-00'],
+      ['DEMO-002', 'Case two', 'android-emu', 2, 'passed', '2026-11-10T08-10-00'],
+      ['DEMO-009', 'Never run', null, 0, undefined, undefined],
+    ],
+  )
+  assert.deepEqual(
+    all.batches.map(({ key, label, runs: ran, cases: of, last }) => [
+      key,
+      label,
+      ran,
+      of,
+      last.id,
+      last.n,
+    ]),
+    [
+      ['tags:qa@', '--tags qa', 2, 2, '2026-11-10T08-10-00', 2],
+      ['case:DEMO-001', 'DEMO-001', 60, 1, '2026-11-09T08-59-00', 60],
+    ],
+  )
+
+  const found = (await (
+    await fetch(`${up.url}/api/batches/${encodeURIComponent('tags:qa@')}`)
+  ).json()) as {
+    label: string
+    runs: { n: number }[]
+    columns: { n: number }[]
+    cases: { id: string; cells: ({ result: string } | null)[] }[]
+  }
+  assert.deepEqual(
+    [found.label, found.runs.map(({ n }) => n), found.columns.map(({ n }) => n)],
+    ['--tags qa', [2, 1], [1, 2]],
+  )
+  assert.deepEqual(
+    found.cases.map(({ id, cells }) => [id, cells.map((past) => past?.result)]),
+    [
+      ['DEMO-001', ['passed', 'passed']],
+      ['DEMO-002', ['failed', 'passed']],
+    ],
+  )
+  assert.equal(
+    (await fetch(`${up.url}/api/batches/${encodeURIComponent('tags:other@')}`)).status,
+    404,
+  )
+  assert.equal((await fetch(`${up.url}/api/batches`)).status, 404)
 })
 
 test("the monitor answers on this machine alone, and only reads: its page, what it is the monitor of, the runs, and a run's files as text or as a picture; nothing outside a run's directory, no other method, and no page that reaches it by another name", async (t) => {
@@ -184,8 +437,21 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
 
   assert.match(up.url, /^http:\/\/127\.0\.0\.1:\d+$/)
   assert.deepEqual(await (await fetch(`${up.url}/api/info`)).json(), { turtle: version, cwd, runs })
+  // A run with no case is of no batch
   assert.deepEqual(await (await fetch(`${up.url}/api/runs`)).json(), [
-    { id: run, state: 'ended', startedAt: '2026-11-10T08:00:00Z', totals: TOTALS, exitCode: 1 },
+    {
+      id: run,
+      state: 'ended',
+      startedAt: '2026-11-10T08:00:00Z',
+      durationMs: 5_000,
+      totals: TOTALS,
+      exitCode: 1,
+      batch: '',
+      label: '',
+      single: false,
+      partial: false,
+      n: null,
+    },
   ])
   const page = await fetch(up.url)
   assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8')
@@ -229,7 +495,7 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
   assert.ok(!existsSync(join(cwd, '.turtle', 'monitor.json')))
 })
 
-test('a page following a run is sent the run whole, then its events, and then each case as it changes, as events are added to events.jsonl, till the run says it is over', async (t) => {
+test('a page following a run is sent, on one connection, the runs of the directory, the run whole, then its events, and then each case as it changes, as events are added to events.jsonl, till the run says it is over', async (t) => {
   const run = '2026-11-10T08-00-00'
   const { cwd, runs } = project({
     [`${run}/events.jsonl`]: lines(STARTED(process.pid), BEGIN),
@@ -238,10 +504,17 @@ test('a page following a run is sent the run whole, then its events, and then ea
   const up = await startMonitor({ cwd, runs, port: 0, kill })
   t.after(() => up.close())
 
-  const page = await open(`${up.url}/api/runs/${run}/stream`)
+  const page = await open(`${up.url}/api/runs/${run}/stream`, { following: true })
   t.after(() => page.close())
   assert.equal(page.response.headers.get('content-type'), 'text/event-stream; charset=utf-8')
   await page.until(2)
+  // On the same connection, and first: the runs of the directory, which a page has one way to
+  const [listed] = page.runs
+  assert.ok(listed?.kind === 'runs')
+  assert.deepEqual(
+    listed.runs.map(({ id, state, batch, n }) => [id, state, batch, n]),
+    [[run, 'running', 'all@', 1]],
+  )
   appendFileSync(
     events,
     lines(
@@ -304,7 +577,7 @@ test('a run whose process is gone before it said it was over is aborted, once wh
   const up = await startMonitor({ cwd, runs, port: 0, kill })
   t.after(() => up.close())
 
-  const page = await open(`${up.url}/api/runs/2026-11-10T09-00-00/stream`)
+  const page = await open(`${up.url}/api/runs/2026-11-10T09-00-00/stream`, { following: true })
   t.after(() => page.close())
   const gone = await page.until(3)
   const last = gone.at(-1)
@@ -318,7 +591,7 @@ test('a run whose process is gone before it said it was over is aborted, once wh
     ['run', 'log', 'run'],
   )
 
-  const before = await open(`${up.url}/api/runs/2026-11-10T08-00-00/stream`)
+  const before = await open(`${up.url}/api/runs/2026-11-10T08-00-00/stream`, { following: true })
   t.after(() => before.close())
   const [old] = await before.until(1)
   assert.ok(old?.kind === 'run')
@@ -335,10 +608,7 @@ test('the list is sent to a page as it is, and again when it changes: a run that
   await page.until(1)
   mkdirSync(join(runs, '2026-11-10T09-00-00'))
   writeFileSync(join(runs, '2026-11-10T09-00-00', 'events.jsonl'), lines(STARTED(process.pid)))
-  const all = (await page.until(2)) as unknown as {
-    kind: string
-    runs: { id: string; state: string }[]
-  }[]
+  const all = (await page.until(2)) as Extract<Message, { kind: 'runs' }>[]
 
   assert.deepEqual(
     all.map(({ kind, runs: rows }) => [kind, rows.map(({ id, state }) => `${id} ${state}`)]),
