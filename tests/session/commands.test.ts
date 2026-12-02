@@ -2664,6 +2664,39 @@ function runIn(cwd: string, on: Phone, launch: Launch, ...argv: string[]): Promi
   return main(argv, { stdout: drop(), stderr: drop() }, { cwd, launch, ...on.deps })
 }
 
+test("turtle run -s runs on the session's device and its project, where it names no device, workers or other project: a session open --device on the second of two devices runs its case there, not on the first listed (device-selection)", async () => {
+  const cwd = project()
+  const on = phone()
+  on.state.listed = [...OTHERS, { ...PIXEL, id: 'Pixel_8_API_35_2' }, PIXEL]
+  const { data } = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-NAV-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-NAV-001', async () => {})\n",
+  )
+  const launched: [readonly string[], Readonly<Record<string, string>>][] = []
+  const launch: Launch = (args, env) => {
+    launched.push([args, env])
+    return 0
+  }
+
+  assert.equal(
+    await runIn(cwd, on, launch, 'run', '--case', 'APP-NAV-001', '-s', data.sessionId),
+    0,
+  )
+
+  const [[args, env]] = launched as [[readonly string[], Readonly<Record<string, string>>]]
+  assert.equal(env.TURTLE_DEVICE, 'Pixel_8_API_35')
+  assert.deepEqual(args.slice(args.indexOf('--project'), args.indexOf('--project') + 2), [
+    '--project',
+    'android-emu',
+  ])
+  // What the person gave is what the transcript keeps
+  assert.deepEqual(transcript(cwd, data.sessionId).find(({ op }) => op === 'run')?.args, {
+    case: 'APP-NAV-001',
+  })
+})
+
 test('turtle run -s records the run in the transcript, passed or failed, with its directory; an unknown session runs nothing', async () => {
   const { cwd, on, id } = await opened()
   // The ts --case asks for

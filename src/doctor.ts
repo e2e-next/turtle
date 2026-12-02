@@ -662,7 +662,8 @@ export async function assertDevicesReady(
         hint:
           device === undefined
             ? 'Start the device the project names, as its emulator, or run turtle doctor'
-            : `turtle doctor lists each project's devices online, by the id --device takes`,
+            : "turtle doctor lists each project's devices online, by the id --device takes; " +
+              'name the project with --project where the run has several',
         data,
       })
     }

@@ -148,6 +148,7 @@ test('Commands names the commands of this version, and run takes --project', () 
   ]) {
     assert.match(commands, usage)
   }
+  assert.match(GUIDE, /`run -s <session>` runs on the session's\s+device and project/)
 })
 
 test('each row of the Errors table names codes of errors.ts with their exit code, the codes of this version among them', () => {

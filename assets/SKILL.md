@@ -856,7 +856,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   by the id `doctor`'s device line prints, where they take the first one listed. It has to be online
   and one the project's device describes, of each project a run runs; else `DEVICE_NOT_READY`
   names the ones that are. `run --device` is one device: no `--workers` above 1. Take the one the
-  person names; with none named, leave the flag out.
+  person names; with none named, leave the flag out. `run -s <session>` runs on the session's
+  device and project, unless it names a device, `--workers` or another project.
 - **A login snapshot** saved on one emulator worked on another of the same system image and the
   same App build: log in once, save it, and every such device uses it. Not for an App that keeps
   its session encrypted by a key of the device's Keystore, EncryptedSharedPreferences or Tink say:

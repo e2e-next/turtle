@@ -199,8 +199,8 @@ const COMMANDS: readonly Command[] = [
     run: async (values, { json, deps }) => {
       const options = values as RunOptions
       // turtle's reporter reports the run itself, on the terminal
-      const runs = async (launch: Launch) => ({
-        data: await run(options, {
+      const runs = async (launch: Launch, given: RunOptions = options) => ({
+        data: await run(given, {
           launch,
           json,
           cwd: deps.cwd,
