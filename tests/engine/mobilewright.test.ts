@@ -20,6 +20,7 @@ import {
   listDevices,
   literal,
   mobilecliDriver,
+  unwrap,
   wrap,
   wrapApp,
 } from '../../src/engine/mobilewright.ts'
@@ -1082,6 +1083,28 @@ test('so does a stand-in that hands on to the device: the hook is one per driver
   const { device } = await fakeDevice(SETTINGS)
 
   assert.equal(wrap({ device: new Proxy(device, {}) }), wrap({ device }))
+})
+
+test("unwrap() takes the façade off the driver, the methods it replaced as they were: a driver kept from one case to the next, as a run's is, gets a new façade, whose hook alone reads the screen", async () => {
+  const { device, driver } = await fakeDevice(SETTINGS)
+  // One of the driver's own, which unwrap() puts back as it was; the others are its class's
+  const longPress = async () => {}
+  driver.longPress = longPress
+  const first = wrap({ device })
+  await driver.getViewHierarchy()
+
+  unwrap(device.driver)
+
+  for (const name of ['getViewHierarchy', 'swipe', 'tap'] as const) {
+    assert.equal(Object.hasOwn(driver, name), false, name)
+  }
+  assert.equal(driver.longPress, longPress)
+  const second = wrap({ device })
+  await driver.getViewHierarchy()
+  assert.notEqual(second, first)
+  assert.notEqual(second.hook, first.hook)
+  // A hook over the first would have read through it
+  assert.deepEqual([first.hook.dumps, second.hook.dumps, driver.reads], [1, 1, 2])
 })
 
 const PKG = 'com.example.app'

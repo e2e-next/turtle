@@ -543,9 +543,17 @@ export interface Wrapped {
   hook: Hook
 }
 
+/** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, and the
+ *  taps checked for what covers their point */
+const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress'] as const
+
 /** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
- *  Mobilewright's (test.ts), on the same driver */
-const wrapped = new WeakMap<object, Wrapped>()
+ *  Mobilewright's (test.ts), on the same driver. With the driver's own properties the façade
+ *  replaced, as they were, for unwrap() */
+const wrapped = new WeakMap<
+  object,
+  { facade: Wrapped; own: [string, PropertyDescriptor | undefined][] }
+>()
 
 /** The façade over a device Mobilewright connected. Once per driver: a second hook would wrap the
  *  first, and count the trees the first one reuses as reads */
@@ -558,7 +566,14 @@ export function wrap({
   adb?: android.Adb
 }): Wrapped {
   const known = wrapped.get(device.driver)
-  if (known !== undefined) return known
+  if (known !== undefined) return known.facade
+  const own = REPLACED.map(
+    (name) =>
+      [name, Object.getOwnPropertyDescriptor(device.driver, name)] as [
+        string,
+        PropertyDescriptor | undefined,
+      ],
+  )
   const hook: Hook = new Hook(
     device.driver,
     () => screen,
@@ -586,8 +601,22 @@ export function wrap({
     device: { info: () => info(device) },
     hook,
   }
-  wrapped.set(device.driver, facade)
+  wrapped.set(device.driver, { facade, own })
   return facade
+}
+
+/** Takes the façade off the driver, the methods it replaced as they were, so that the next wrap()
+ *  makes a new one, and a new hook: a run's driver is the worker's, from one case to the next
+ *  (concurrent-turtles), and the next case starts with none of the last one's interrupts, trees
+ *  or counts */
+export function unwrap(driver: object): void {
+  const known = wrapped.get(driver)
+  if (known === undefined) return
+  for (const [name, descriptor] of known.own) {
+    if (descriptor === undefined) delete (driver as Record<string, unknown>)[name]
+    else Object.defineProperty(driver, name, descriptor)
+  }
+  wrapped.delete(driver)
 }
 
 /** A position on an element, each share from 0 to 1, or USAGE (iter-3) */

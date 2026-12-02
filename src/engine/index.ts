@@ -10,6 +10,7 @@ export {
   type AppTarget,
   escapeInvisible,
   literal,
+  unwrap,
   wrap,
   wrapApp,
   type Wrapped,
