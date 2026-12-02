@@ -5,6 +5,7 @@
 // accessibility setting "Remove animations" turns to 0 together; timeFormat, its 12 or 24 hours;
 // timeZone, its zone, with the automatic one off, which would set it again (qa-pilot-issues).
 import type { Adb } from './engine/android.ts'
+import { TurtleError } from './errors.ts'
 
 /** Where Android keeps the time zone, which is no settings key: read from its property, set
  *  through the alarm service, as Settings > Date & time does */
@@ -70,10 +71,11 @@ export function settingsProblems(value: unknown): SettingsProblem[] {
   })
 }
 
-/** An IANA time zone, as Android names one: Area/City or UTC, which Intl knows. Not an offset,
- *  +08:00, which Intl takes and Android does not */
+/** An IANA time zone, as Android names one: Area/City or UTC, which Intl knows, each part in its
+ *  capital. Not an offset, +08:00, which Intl takes and Android does not, nor asia/tokyo, which
+ *  Intl takes in any case and Android in this one */
 function isZone(value: string): boolean {
-  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/.test(value)) return false
+  if (!/^[A-Z][A-Za-z0-9_+-]*(\/[A-Z][A-Za-z0-9_+-]*)*$/.test(value)) return false
   try {
     new Intl.DateTimeFormat('en', { timeZone: value })
     return true
@@ -137,6 +139,15 @@ export async function applySettings(
     for (const [at, value] of writes(settings)) {
       previous[at] = await read(adb, serial, at)
       await write(adb, serial, at, value)
+      // A zone the device does not know leaves its own: the case would run in it, and say nothing
+      const now = at === ZONE ? await read(adb, serial, at) : value
+      if (now !== value) {
+        throw new TurtleError(
+          'CONFIG_INVALID',
+          `the device did not take timeZone: ${value}: its zone is ${now ?? 'none'}`,
+          { hint: 'timeZone takes an IANA zone the device knows, as Settings > Date & time lists' },
+        )
+      }
     }
   } catch (error) {
     // The keys set so far go back before the failure is said (review 4): the device may not take
@@ -147,10 +158,10 @@ export async function applySettings(
   return previous
 }
 
-/** Puts the places back as they were: a key that had no value loses the one set. The automatic
- *  time zone, where it was on, comes on before the zone is put back, which it detects again */
+/** Puts the places back as they were, the last set first: the zone while the automatic one is off
+ *  still, which may not take a zone once on. A key that had no value loses the one set */
 export async function restoreSettings(adb: Adb, serial: string, previous: Previous): Promise<void> {
-  for (const [at, was] of Object.entries(previous)) await write(adb, serial, at, was)
+  for (const [at, was] of Object.entries(previous).reverse()) await write(adb, serial, at, was)
 }
 
 /** Whether any of the animation scales is 0: a run or a session stopped before it put them back */

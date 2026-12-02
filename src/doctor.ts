@@ -328,7 +328,7 @@ async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise
         `${serial}: turtle cannot tell whether a user CA is installed: adb may not list the user ` +
           'certificates, and the system shows no "Certificate authority installed" notification, ' +
           'which some devices do not show at all',
-        "under replay, an HTTPS request of the App's that tunnel's log shows decrypted, with its " +
+        "an HTTPS request of the App's that tunnel's log shows decrypted, with its " +
           "path and answer, means tunnel's CA is installed; one that shows as a connect row alone " +
           `means it is not: ${INSTALL_CA}`,
       )

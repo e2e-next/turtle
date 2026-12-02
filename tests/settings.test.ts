@@ -9,6 +9,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from '../src/settings.ts'
+import { TurtleError } from '../src/errors.ts'
 import { fakeAdb } from './support/fake-adb.ts'
 
 const KEYS = ['animator_duration_scale', 'transition_animation_scale', 'window_animation_scale']
@@ -31,9 +32,10 @@ test('animations: off reads each of the three scales, then writes 0 to it; resto
   })
   assert.deepEqual(calls, [
     ...KEYS.flatMap((key) => [get(key), `-s emulator-5554 shell settings put global ${key} 0`]),
-    '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
-    '-s emulator-5554 shell settings put global transition_animation_scale 0.5',
+    // The last set first
     '-s emulator-5554 shell settings delete global window_animation_scale',
+    '-s emulator-5554 shell settings put global transition_animation_scale 0.5',
+    '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
   ])
 })
 
@@ -59,11 +61,11 @@ test('timeFormat: 12h or 24h writes system/time_12_24, read first; restore puts 
   ])
 })
 
-test('timeZone: an IANA zone turns the automatic time zone off, then sets the zone through the alarm service, each read first; restore puts each back (qa-pilot-issues)', async () => {
+test('timeZone: an IANA zone turns the automatic time zone off, then sets the zone through the alarm service, each read first, and reads the zone back; restore puts the zone back, then the automatic one (qa-pilot-issues)', async () => {
   const shell = '-s emulator-5554 shell'
   const { adb, calls } = fakeAdb({
     [`${shell} settings get global auto_time_zone`]: '1\n',
-    [`${shell} getprop persist.sys.timezone`]: 'Europe/London\n',
+    [`${shell} getprop persist.sys.timezone`]: ['Europe/London\n', 'Asia/Tokyo\n'],
   })
 
   const previous = await applySettings(adb, 'emulator-5554', { timeZone: 'Asia/Tokyo' })
@@ -75,8 +77,31 @@ test('timeZone: an IANA zone turns the automatic time zone off, then sets the zo
     `${shell} settings put global auto_time_zone 0`,
     `${shell} getprop persist.sys.timezone`,
     `${shell} cmd alarm set-timezone Asia/Tokyo`,
-    `${shell} settings put global auto_time_zone 1`,
+    `${shell} getprop persist.sys.timezone`,
     `${shell} cmd alarm set-timezone Europe/London`,
+    `${shell} settings put global auto_time_zone 1`,
+  ])
+})
+
+test('a zone the device does not take, its zone read back another, is CONFIG_INVALID, and what was set goes back first (qa-pilot-issues)', async () => {
+  const shell = '-s emulator-5554 shell'
+  const { adb, calls } = fakeAdb({
+    [`${shell} settings get global auto_time_zone`]: '1\n',
+    [`${shell} getprop persist.sys.timezone`]: 'Europe/London\n',
+  })
+
+  await assert.rejects(applySettings(adb, 'emulator-5554', { timeZone: 'Asia/Tokyo' }), (error) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'CONFIG_INVALID')
+    assert.equal(
+      error.message,
+      'the device did not take timeZone: Asia/Tokyo: its zone is Europe/London',
+    )
+    return true
+  })
+  assert.deepEqual(calls.slice(-2), [
+    `${shell} cmd alarm set-timezone Europe/London`,
+    `${shell} settings put global auto_time_zone 1`,
   ])
 })
 
@@ -91,7 +116,13 @@ test('animationsOff: any of the scales at 0', async () => {
 test('a settings: that is no map, names a setting turtle does not know, or gives a value the setting does not take, is a problem each', () => {
   assert.deepEqual(settingsProblems({ animations: 'off' }), [])
   assert.deepEqual(settingsProblems({ animations: 'on' }), [])
-  for (const zone of ['Asia/Tokyo', 'America/Argentina/Buenos_Aires', 'Etc/GMT+8', 'UTC']) {
+  for (const zone of [
+    'Asia/Tokyo',
+    'Asia/Kolkata',
+    'America/Argentina/Buenos_Aires',
+    'Etc/GMT+8',
+    'UTC',
+  ]) {
     assert.deepEqual(settingsProblems({ timeFormat: '12h', timeZone: zone }), [], zone)
   }
   assert.deepEqual(
@@ -101,6 +132,7 @@ test('a settings: that is no map, names a setting turtle does not know, or gives
       ...settingsProblems({ fontScale: '2', animations: 'none' }),
       ...settingsProblems({ timeFormat: 24, timeZone: 'Mars/Base' }),
       ...settingsProblems({ timeZone: '+08:00' }),
+      ...settingsProblems({ timeZone: 'asia/tokyo' }),
     ].map(settingsMessage),
     [
       "settings is a map of a setting's name to its value, as animations: off",
@@ -110,6 +142,7 @@ test('a settings: that is no map, names a setting turtle does not know, or gives
       'timeFormat takes 12h or 24h, not 24',
       'timeZone takes an IANA time zone, as Europe/Paris, not Mars/Base',
       'timeZone takes an IANA time zone, as Europe/Paris, not +08:00',
+      'timeZone takes an IANA time zone, as Europe/Paris, not asia/tokyo',
     ],
   )
 })
@@ -125,7 +158,7 @@ test('a setting that fails half way puts back the keys it set before the failure
   await assert.rejects(applySettings(adb, 'emulator-5554', { animations: 'off' }), failure)
 
   assert.deepEqual(calls.slice(-2), [
-    '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
     '-s emulator-5554 shell settings put global transition_animation_scale 1.0',
+    '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
   ])
 })

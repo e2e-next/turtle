@@ -459,10 +459,11 @@ test('session open --intent starts from what the intent says: its scenario appli
   )
   assert.equal(openedJson.data.appVersion, null)
   assert.equal(closedJson.data.settingsRestored, true)
+  // Put back the last set first
   assert.deepEqual(set.slice(3, 6), [
-    'put global animator_duration_scale 1.0',
-    'put global transition_animation_scale ',
     'put global window_animation_scale ',
+    'put global transition_animation_scale ',
+    'put global animator_duration_scale 1.0',
   ])
   assert.deepEqual(await tunnel.listRules(), [])
 
