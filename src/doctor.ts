@@ -125,7 +125,7 @@ const WRITABLE =
   '~/.mobilecli: let it write there. Codex lets it with a permission profile: codex ' +
   '-c default_permissions="turtle" -c \'permissions.turtle.extends=":workspace"\' ' +
   "-c 'permissions.turtle.network.enabled=true' " +
-  '-c \'permissions.turtle.filesystem={"~/.mobilecli"="write"}\''
+  '-c \'permissions.turtle.filesystem={"~/.mobilecli"="write","~/.config/turtle"="write"}\''
 
 /** mobilecli runs, and can write its state directory, as it does on every call */
 async function mobilecli(binary: () => string, home: string): Promise<Found> {

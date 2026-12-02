@@ -240,12 +240,16 @@ test("--codex: the same Skill in .agents/skills, the line in AGENTS.md, and mobi
   assert.equal(code, 0)
   assert.equal(read(cwd, '.agents/skills/turtle/SKILL.md'), template('SKILL.md'))
   assert.equal(read(cwd, 'AGENTS.md'), `${POINTER}\n`)
-  // The profile T11b runs Codex with: the workspace, the network, and ~/.mobilecli to write
+  // The profile T11b runs Codex with: the workspace, the network, and ~/.mobilecli to write; and
+  // ~/.config/turtle, where turtle keeps which devices trust tunnel's CA (ca-management)
   const config = read(cwd, '.codex/config.toml')
   assert.match(config, /^default_permissions = "turtle"$/m)
   assert.match(config, /^\[permissions\.turtle\]\nextends = ":workspace"$/m)
   assert.match(config, /^\[permissions\.turtle\.network\]\nenabled = true$/m)
-  assert.match(config, /^\[permissions\.turtle\.filesystem\]\n"~\/\.mobilecli" = "write"$/m)
+  assert.match(
+    config,
+    /^\[permissions\.turtle\.filesystem\]\n"~\/\.mobilecli" = "write"\n"~\/\.config\/turtle" = "write"$/m,
+  )
   assert.match(out, /^created \.agents\/skills\/turtle\/SKILL\.md$/m)
   assert.match(out, /^created AGENTS\.md$/m)
   assert.match(out, /^created \.codex\/config\.toml$/m)

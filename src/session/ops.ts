@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { recordSeen } from '../ca-trust.ts'
 import { dependenciesOf, questionsOf } from '../case/coverage.ts'
 import { readIntent } from '../case/intent.ts'
 import { readCase } from '../case/load.ts'
@@ -2747,6 +2748,12 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
         return `, but could not put back the device settings: ${said}`
       },
     )
+  }
+  // What the session showed of the device and tunnel's CA, for doctor and device prepare: all of
+  // it, from where it opened
+  const read = session.network?.opened ?? session.network?.since
+  if (session.network && read !== undefined) {
+    await recordSeen(session.network.adminUrl, read, session.device.id)
   }
   // With the tunnel gone, the session stays open, to close once it is back
   // A session that changed no rule, no scenario and no fault, closes with its tunnel gone as well

@@ -479,7 +479,12 @@ test('mobilecli that does not run, or cannot write its state directory, is block
   const unwritable = await examine(deps(project(), { mobilecliHome: home }))
   assert.equal(row(unwritable, 'mobilecli').status, 'blocked')
   assert.match(row(unwritable, 'mobilecli').detail, /cannot write/)
-  for (const advice of [/~\/\.mobilecli/, /permissions\.turtle\.filesystem/]) {
+  // turtle's own directory with it, where it keeps which devices trust tunnel's CA (ca-management)
+  for (const advice of [
+    /~\/\.mobilecli/,
+    /permissions\.turtle\.filesystem/,
+    /"~\/\.config\/turtle"="write"/,
+  ]) {
     assert.match(row(unwritable, 'mobilecli').fix ?? '', advice)
   }
 })

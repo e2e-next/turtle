@@ -218,6 +218,14 @@ export async function lastSeq(adminUrl: string): Promise<number> {
   return (await call<{ last_seq: number }>(adminUrl, 'GET', '/requests?last=1')).last_seq
 }
 
+/** Whether tunnel decrypted an HTTPS request after `since`: one it read and answered, which only
+ *  a client that trusts its CA sends (ca-management) */
+export async function decryptedSince(adminUrl: string, since: number): Promise<boolean> {
+  const path = `/requests?each=1&since=${since}`
+  const { requests } = await call<{ requests: Row[] }>(adminUrl, 'GET', path)
+  return requests.some(({ kind, scheme }) => kind === 'http' && scheme === 'https')
+}
+
 async function rulesNow(adminUrl: string): Promise<Rule[]> {
   return (await call<{ mocks: Rule[] }>(adminUrl, 'GET', '/mocks')).mocks
 }
@@ -502,6 +510,9 @@ export interface Row {
   /** The key of the rule that answered, null when the global mode did */
   matched_by?: string | null
   mode?: string | null
+  /** http for a request tunnel read and answered, connect for a tunnel it did not decrypt */
+  kind?: string
+  scheme?: string
 }
 
 /** The net of a case, or of a session opened on one */

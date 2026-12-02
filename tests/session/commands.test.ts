@@ -22,9 +22,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
+import { seenOf } from '../../src/ca-trust.ts'
 import { main } from '../../src/cli.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
+import { tunnelHealth } from '../../src/net.ts'
 import type { Launch } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import type { Session } from '../../src/session/state.ts'
@@ -303,6 +305,8 @@ test('session open --attach leaves the App be; --snapshot puts the snapshot back
 setLogSink(() => {})
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
+// What a session keeps of a device and tunnel's CA as it closes: not in the user's own directory
+process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
 const LIST_TWO = 'GET:api.example.test/list_two'
 const MINE = 'GET:api.example.test/mine'
 
@@ -671,6 +675,32 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
   const plain = await json(cwd, on, 'session', 'open', '--case', 'DEMO-001')
   assert.equal(sessionFile(cwd, plain.data.sessionId).network?.adminUrl, own.adminUrl)
   await json(cwd, on, 'session', 'close')
+})
+
+test("session close keeps that the device trusts tunnel's CA where tunnel decrypted an HTTPS request since the session opened, with or without a scenario; a session that saw none keeps nothing (ca-management)", async () => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIST_SCENARIO)
+  await tunnel.decrypt('api.example.test')
+  // Before any session: none of them saw it
+  await tunnel.check('GET', 'https://api.example.test/mine')
+
+  const none = phone()
+  await turtle(cwd, none, 'session', 'open')
+  await turtle(cwd, none, 'session', 'close')
+  assert.equal(seenOf('Pixel_8_API_35'), undefined)
+
+  const { ca_fingerprint: fingerprint } = await tunnelHealth(tunnel.adminUrl)
+  for (const open of [[], ['--case', 'DEMO-NET']]) {
+    process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+    const on = phone()
+    await turtle(cwd, on, 'session', 'open', ...open)
+    await tunnel.check('GET', 'https://api.example.test/mine')
+    const closed = await turtle(cwd, on, 'session', 'close')
+
+    assert.equal(closed.code, 0)
+    assert.equal(seenOf('Pixel_8_API_35')?.fingerprint, fingerprint)
+  }
 })
 
 test('session open --case says what it applied; session close says it put it back', async () => {
