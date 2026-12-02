@@ -190,7 +190,13 @@ async function servers(cwd: string, read: () => Promise<Running[] | null>): Prom
     const server = `pid ${pid} on port ${port}`
     if (dir === null) return `${server}, in a directory the system does not say`
     const where = dir === here ? 'this directory' : dir
-    if (startedIn(join(dir, '.turtle')).includes(pid)) return `${server}: the sessions' of ${where}`
+    let mine: number[]
+    try {
+      mine = startedIn(join(dir, '.turtle'))
+    } catch {
+      return `${server}, in ${where}, whose .turtle/mobilecli.json turtle cannot read`
+    }
+    if (mine.includes(pid)) return `${server}: the sessions' of ${where}`
     if (parent !== null) return `${server}: a run's, pid ${parent}'s, in ${where}`
     unowned.push(pid)
     return `${server}: no one's, in ${where}`
@@ -199,7 +205,7 @@ async function servers(cwd: string, read: () => Promise<Running[] | null>): Prom
   if (unowned.length === 0) return ok(detail)
   return degraded(
     detail,
-    `kill ${unowned.join(' ')}, from outside any sandbox: no session or run of turtle's will stop ${unowned.length === 1 ? 'it' : 'them'}`,
+    `kill ${unowned.join(' ')}, from outside any sandbox, once sure no other tool uses ${unowned.length === 1 ? 'it' : 'them'}: no session or run of turtle's will stop ${unowned.length === 1 ? 'it' : 'them'}`,
   )
 }
 

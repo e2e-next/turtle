@@ -388,6 +388,10 @@ export async function run(
     if (app !== undefined) info.apps[name] = app
   }
 
+  // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and
+  // stops as the run ends: one another run or a session started, and stops, is not this run's to
+  // use (concurrent-turtles). Before the run's directory, so that one with no port leaves none
+  const port = await freePort()
   const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
   const runDir = runDirectory(config.metadata.turtle.runs)
   writeFileSync(join(runDir, 'sync.json'), `${JSON.stringify(states, null, 2)}\n`)
@@ -414,10 +418,7 @@ export async function run(
         .map(({ id }) => id),
     ),
   }
-  // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and
-  // stops as the run ends: one another run or a session started, and stops, is not this run's to
-  // use (concurrent-turtles)
-  env.TURTLE_MOBILECLI_PORT = String(await freePort())
+  env.TURTLE_MOBILECLI_PORT = String(port)
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
   // Playwright's --retries=0 is the project's: a flaky case's own group would run it again
   if (options['stop-at-failure']) env[STOP_AT_FAILURE] = '1'

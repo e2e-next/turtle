@@ -2893,6 +2893,27 @@ test("an executor's session is on the mobilecli server of its run, whose port th
   assert.equal(on.state.server.stops, 0)
 })
 
+test("the last of a directory's sessions to close stops its server, though an executor's session is open there, which is on its run's (review)", async () => {
+  const { cwd, on, id } = await opened()
+  openExecutor(cwd, {
+    project: 'android-emu',
+    device: {
+      id: 'Pixel_8_API_35',
+      platform: 'android',
+      type: 'emulator',
+      serial: 'emulator-5554',
+    },
+    app: { bundleId: PKG, launchActivity: '.Login', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: REGISTRY,
+    actions: 5,
+  })
+
+  const closed = await json(cwd, on, 'session', 'close', '-s', id)
+
+  assert.equal(closed.data.serverStopped, true)
+  assert.equal(on.state.server.stops, 1)
+})
+
 test("an executor's observe gives what nothing else locates a ref by its place, which it can act on; a coding agent's gives none", async () => {
   const { cwd, on, id } = await executing(5)
   const outline = (await json(cwd, on, 'observe', '-s', id)).data.outline as string

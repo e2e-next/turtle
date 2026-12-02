@@ -43,15 +43,23 @@ interface Started {
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : undefined)
 
-/** The servers `dir` records, by the file that does: the one ensureServer() started, and the one
- *  of a pid file of before, on `legacyPort` */
-function recorded(dir: string, legacyPort: number): [string, Started][] {
-  const found: [string, Started][] = []
+/** A record of a server: its file, the text read from it, and the server */
+type Entry = [file: string, text: string, started: Started]
+
+/** The servers `dir` records: the one ensureServer() started, and the one of a pid file of before,
+ *  on `legacyPort` */
+function recorded(dir: string, legacyPort: number): Entry[] {
+  const found: Entry[] = []
   const text = read(recordFile(dir))
-  if (text !== undefined) found.push([recordFile(dir), JSON.parse(text) as Started])
+  if (text !== undefined) found.push([recordFile(dir), text, JSON.parse(text) as Started])
   const pid = read(pidFile(dir))
-  if (pid !== undefined) found.push([pidFile(dir), { pid: Number(pid), port: legacyPort }])
+  if (pid !== undefined) found.push([pidFile(dir), pid, { pid: Number(pid), port: legacyPort }])
   return found
+}
+
+/** Drops the record read as `text`, unless another call has put its own in place since */
+function drop(file: string, text: string): void {
+  if (read(file) === text) rmSync(file, { force: true })
 }
 
 /** What a connection to the port meets. Only a refusal says that nothing listens: a sandbox
@@ -70,6 +78,11 @@ function probe(port: number): Promise<'listening' | 'refused' | 'unknown'> {
 }
 
 const listening = async (port: number) => (await probe(port)) === 'listening'
+
+/** Whether a server recorded has gone: its process, or anything on its port. A port that a sandbox
+ *  keeps this process from does not say, and the server is taken to run on */
+const gone = async ({ pid, port }: Started, kill: typeof process.kill, reach: typeof probe) =>
+  !alive(pid, kill) || (await reach(port)) === 'refused'
 
 /** Only ESRCH says the process is gone: a sandbox answers EPERM for one it did not start */
 export function alive(pid: number, kill: typeof process.kill): boolean {
@@ -120,16 +133,16 @@ function record(dir: string, started: Started): boolean {
 }
 
 /** The port of the server that the sessions of `dir`, their .turtle, share: the one recorded there,
- *  while it runs and listens; else one started now, detached, in the project's directory, on a
- *  port nothing listens on, whose pid and port go in `dir` once it listens. Of two calls that
- *  start one at once, the one that records it first keeps it, and the other stops its own */
-export async function ensureServer(dir: string, binary: string): Promise<number> {
+ *  till it has gone; else one started now, detached, in the project's directory, on a port nothing
+ *  listens on, whose pid and port go in `dir` once it listens. Of two calls that start one at
+ *  once, the one that records it first keeps it, and the other stops its own. `reach` is how a
+ *  connection to a port goes, unless a test fakes a sandbox's */
+export async function ensureServer(dir: string, binary: string, reach = probe): Promise<number> {
   const text = read(recordFile(dir))
   if (text !== undefined) {
-    const { pid, port } = JSON.parse(text) as Started
-    if (alive(pid, process.kill) && (await listening(port))) return port
-    // Gone: dropped, unless another call has recorded its own since
-    if (read(recordFile(dir)) === text) rmSync(recordFile(dir), { force: true })
+    const started = JSON.parse(text) as Started
+    if (!(await gone(started, process.kill, reach))) return started.port
+    drop(recordFile(dir), text)
   }
   const port = await freePort()
   // A session of its own, so that the end of this process does not take the server along
@@ -157,26 +170,23 @@ export async function ensureServer(dir: string, binary: string): Promise<number>
   if (record(dir, { pid: child.pid!, port })) return port
   // Another call's, recorded first
   child.kill()
-  return ensureServer(dir, binary)
+  return ensureServer(dir, binary, reach)
 }
 
-/** The server on the port, as doctor tells it: whether anything listens there, and the pid of the
- *  server ensureServer() started while it still runs, as stopServer() tells it */
+/** The server recorded, as doctor tells it: its port, and its pid while it still runs, as
+ *  stopServer() tells it */
 export interface ServerState {
   /** The port of the server recorded: null with none */
   port: number | null
-  listening: boolean
   started: number | null
 }
 
 /** The server recorded in `dir`, or else the one of a pid file of before, on `legacyPort` */
 export async function serverState(dir: string, legacyPort = DEFAULT_PORT): Promise<ServerState> {
-  const [[, started] = []] = recorded(dir, legacyPort)
-  if (started === undefined) return { port: null, listening: false, started: null }
+  const [[, , started] = []] = recorded(dir, legacyPort)
+  if (started === undefined) return { port: null, started: null }
   const { pid, port } = started
-  const on = await probe(port)
-  const listening = on === 'listening'
-  return { port, listening, started: alive(pid, process.kill) && on !== 'refused' ? pid : null }
+  return { port, started: (await gone(started, process.kill, probe)) ? null : pid }
 }
 
 /** A mobilecli server running on this machine, as its process table has it */
@@ -248,7 +258,7 @@ async function directories(pids: number[]): Promise<Map<number, string>> {
 /** The pids of the servers ensureServer() started that `dir`, a project's .turtle, records, and the
  *  one of a pid file of before */
 export function startedIn(dir: string): number[] {
-  return recorded(dir, DEFAULT_PORT).map(([, { pid }]) => pid)
+  return recorded(dir, DEFAULT_PORT).map(([, , { pid }]) => pid)
 }
 
 /** What stopServer() did: stopped the server turtle started; found none of turtle's running; or
@@ -267,22 +277,17 @@ export async function stopServer(
   legacyPort = DEFAULT_PORT,
 ): Promise<Stopped> {
   const done: Stopped[] = []
-  for (const [file, started] of recorded(dir, legacyPort)) {
-    done.push(await stop(file, started, kill))
-  }
+  for (const record of recorded(dir, legacyPort)) done.push(await stop(record, kill))
   // One still running is for a person to stop
   return (
     done.find((each) => typeof each === 'object') ?? (done.includes('stopped') ? 'stopped' : 'none')
   )
 }
 
-async function stop(
-  file: string,
-  { pid, port }: Started,
-  kill: typeof process.kill,
-): Promise<Stopped> {
+async function stop([file, text, started]: Entry, kill: typeof process.kill): Promise<Stopped> {
+  const { pid, port } = started
   // Its process gone, or nothing on the port: what listens there now is someone else's
-  const running = alive(pid, kill) && (await probe(port)) !== 'refused'
+  const running = !(await gone(started, kill, probe))
   if (running) {
     const deadline = performance.now() + STOP_TIMEOUT
     await fetch(`http://localhost:${port}/rpc`, {
@@ -295,6 +300,7 @@ async function stop(
       await sleep(50)
     }
   }
-  rmSync(file)
+  // Another call may have found it going meanwhile, and recorded one of its own: that one stays
+  drop(file, text)
   return running ? 'stopped' : 'none'
 }

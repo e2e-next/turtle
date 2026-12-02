@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
@@ -37,10 +38,10 @@ function executable(script: string): string {
   return file
 }
 
-/** mobilecli's server: JSON-RPC on /rpc, where server.shutdown answers, then ends the process, and
- *  any other method answers with the directory it runs in. A stubborn one answers it and goes on.
- *  With a log, each server started writes its port there */
-const fake = (stubborn: boolean, log?: string) =>
+/** mobilecli's server: JSON-RPC on /rpc, where server.shutdown answers, then ends the process,
+ *  `exitAfter` ms later, and any other method answers with the directory it runs in. A stubborn one
+ *  answers it and goes on. With a log, each server started writes its port there */
+const fake = (stubborn: boolean, log?: string, exitAfter = 0) =>
   executable(
     [
       "import { appendFileSync } from 'node:fs'",
@@ -53,7 +54,7 @@ const fake = (stubborn: boolean, log?: string) =>
       '    const { id, method } = JSON.parse(body)',
       "    const result = { status: 'ok', cwd: process.cwd() }",
       "    response.end(JSON.stringify({ jsonrpc: '2.0', id, result }), () => {",
-      `      if (method === 'server.shutdown' && !${stubborn}) process.exit()`,
+      `      if (method === 'server.shutdown' && !${stubborn}) setTimeout(() => process.exit(), ${exitAfter})`,
       '    })',
       '  })',
       "}).listen(port, '127.0.0.1', () => {",
@@ -64,6 +65,8 @@ const fake = (stubborn: boolean, log?: string) =>
 
 const FAKE = fake(false)
 const STUBBORN = fake(true)
+/** One that takes a while to go once asked to stop, as a server with devices to let go of may */
+const SLOW = fake(false, undefined, 800)
 
 /** kill() as a sandbox answers it for a process that another sandbox started */
 const eperm = (): never => {
@@ -219,6 +222,38 @@ test("a server that goes on when asked to stop: stopServer() resolves with its p
   assert.deepEqual(recorded(dir), { pid, port })
   assert.deepEqual(stopped, { running: pid })
   assert.ok(await listening(port))
+})
+
+test("a recorded server whose port this process cannot reach, as in a sandbox without network, is still the directory's: ensureServer() gives its port, keeps its record, and starts none (review)", async () => {
+  const dir = turtleDir()
+  const file = join(dir, 'mobilecli.json')
+  // This process stands in for the server, as it runs
+  writeFileSync(file, JSON.stringify({ pid: process.pid, port: 50_321 }))
+  const before = readFileSync(file, 'utf8')
+  // A mobilecli that cannot start: a server started would fail the call
+  const none = join(dirOf(), 'no-mobilecli')
+
+  assert.equal(await ensureServer(dir, none, async () => 'unknown'), 50_321)
+  assert.equal(readFileSync(file, 'utf8'), before)
+})
+
+test("a record another call put in place while stopServer() waited for the server to go is that call's: stopServer() leaves it; and one dropped meanwhile is no error (review)", async (t) => {
+  for (const replaced of [true, false]) {
+    const dir = turtleDir()
+    const file = join(dir, 'mobilecli.json')
+    await ensureServer(dir, SLOW)
+    stopAfter(t, dir)
+
+    const stopping = stopServer(dir)
+    // The server asked to stop, and still going
+    await sleep(300)
+    const theirs = JSON.stringify({ pid: process.pid, port: 50_322 })
+    if (replaced) writeFileSync(file, theirs)
+    else rmSync(file)
+
+    assert.equal(await stopping, 'stopped')
+    assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : null, replaced ? theirs : null)
+  }
 })
 
 test("a record whose process is gone is stale: stopServer() drops it, and asks nothing of the server on the port, which is someone else's", async (t) => {

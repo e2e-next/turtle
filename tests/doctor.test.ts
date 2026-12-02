@@ -529,7 +529,7 @@ test("the directory's mobilecli server: none is ok, with a session open too, who
 })
 
 test("servers lists every mobilecli server on this machine and whose it is: this directory's sessions', another directory's, a run's; one no one has, which nothing will stop, is degraded, and kill stops it; one whose directory the system does not say is listed alone", async () => {
-  const [here, there, ran] = [project(), project(), project()]
+  const [here, there, ran, broken] = [project(), project(), project(), project()]
   for (const [dir, pid, port] of [
     [here, 101, 50_101],
     [there, 202, 50_202],
@@ -537,6 +537,9 @@ test("servers lists every mobilecli server on this machine and whose it is: this
     mkdirSync(join(dir, '.turtle'), { recursive: true })
     writeFileSync(join(dir, '.turtle', 'mobilecli.json'), JSON.stringify({ pid, port }))
   }
+  // A record turtle cannot read, half a merge's say: whose its server is, doctor cannot tell
+  mkdirSync(join(broken, '.turtle'))
+  writeFileSync(join(broken, '.turtle', 'mobilecli.json'), '{')
   // As lsof gives a directory: real, not through a link, as /var is on macOS
   const real = (dir: string) => realpathSync(dir)
   const table: Running[] = [
@@ -545,6 +548,7 @@ test("servers lists every mobilecli server on this machine and whose it is: this
     { pid: 303, port: 50_303, parent: 3_000, cwd: real(ran) },
     { pid: 404, port: 12_000, parent: null, cwd: real(ran) },
     { pid: 505, port: 50_505, parent: null, cwd: null },
+    { pid: 606, port: 50_606, parent: null, cwd: real(broken) },
   ]
 
   const all = await examine(deps(here, { servers: async () => table }))
@@ -557,10 +561,13 @@ test("servers lists every mobilecli server on this machine and whose it is: this
     `pid 303 on port 50303: a run's, pid 3000's, in ${real(ran)}`,
     `pid 404 on port 12000: no one's, in ${real(ran)}`,
     'pid 505 on port 50505, in a directory the system does not say',
+    `pid 606 on port 50606, in ${real(broken)}, whose .turtle/mobilecli.json turtle cannot read`,
   ]) {
     assert.ok(detail.includes(said), `${said}\nin ${detail}`)
   }
   assert.match(fix ?? '', /^kill 404\b/)
+  // Another tool's, which a person started by hand say, looks the same
+  assert.match(fix ?? '', /once sure no other tool uses it/)
 
   const owned = await examine(
     deps(here, { servers: async () => table.filter((s) => s.pid !== 404) }),

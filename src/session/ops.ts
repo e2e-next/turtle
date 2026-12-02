@@ -2774,8 +2774,10 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
       ? ', put back the rules of its scenario'
       : ', put back the rules its faults changed'
   saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
-  const others = listSessions(deps.cwd).some(({ closedAt }) => closedAt === null)
-  // An executor's session is on the server of the run, which goes on using it
+  // An executor's session is on the server of the run, which goes on using it, and not on this one
+  const others = listSessions(deps.cwd).some(
+    ({ closedAt, executor }) => closedAt === null && executor === undefined,
+  )
   const server =
     others || session.executor !== undefined
       ? 'none'
