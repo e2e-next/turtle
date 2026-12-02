@@ -13,7 +13,8 @@ import type { Locator, Role, Screen, ViewNode } from './types.ts'
 export type LocatorLevel = (
   | { testId: string }
   | { placeholder: string }
-  | { role: Role; name: string }
+  // A slider's or a progress bar's without its name: its value is its state, no name
+  | { role: Role; name?: string }
   | { text: string }
   // By the node's type, for an executor's session alone, where nothing else locates the node
   | { type: string }
@@ -151,6 +152,10 @@ export const hasRole = (node: ViewNode, role: Role): boolean =>
  *  controls, and text locators for text */
 const NAMED_ROLES = (Object.keys(ROLE_TYPE_MAP) as Role[]).filter((role) => role !== 'text')
 
+/** The roles whose value is their state, a slider's place say, which a name they lack does not
+ *  stand in for */
+const STATE_ROLES: Role[] = ['slider', 'progressbar']
+
 /** The roles that take their name from their content, the text inside a Compose button
  *  (query-engine.js, which does not export it) */
 const CONTENT_NAMED = new Set<Role>([
@@ -197,7 +202,10 @@ function call(level: LocatorLevel): { strategy: LocatorStrategy; code: string } 
   if ('role' in level) {
     return {
       strategy: { kind: 'role', value: level.role, name: level.name },
-      code: `getByRole(${literal(level.role)}, ${literal({ name: level.name })})`,
+      code:
+        level.name === undefined
+          ? `getByRole(${literal(level.role)})`
+          : `getByRole(${literal(level.role)}, ${literal({ name: level.name })})`,
     }
   }
   if ('type' in level) {
@@ -310,7 +318,9 @@ function suggester(
 
   return (node, ancestors) => {
     const id = shortId(node)
-    const text = node.text ?? node.label ?? node.value
+    const stateful = STATE_ROLES.filter((role) => roles.get(node)?.includes(role))
+    // A slider's value is where it is now, as text: a ref by it finds nothing once it moves
+    const text = node.text ?? node.label ?? (stateful.length > 0 ? undefined : node.value)
     const anchor = anchorOf(ancestors)
     const candidates: Candidate[] = []
     if (id !== undefined) {
@@ -322,6 +332,7 @@ function suggester(
     for (const role of roles.get(node) ?? []) {
       const name = roleName(node, role)
       if (name !== '') candidates.push({ own: { role, name } })
+      else if (stateful.includes(role)) candidates.push({ own: { role } })
     }
     if (text) candidates.push({ own: { text } })
     if (text && anchor !== undefined) candidates.push({ anchor: anchor.id, own: { text } })
@@ -418,7 +429,7 @@ function apply(on: Screen | Locator, level: LocatorLevel): Locator {
       : 'placeholder' in level
         ? on.getByPlaceholder(level.placeholder, { exact: true })
         : 'role' in level
-          ? on.getByRole(level.role, { name: level.name })
+          ? on.getByRole(level.role, level.name === undefined ? undefined : { name: level.name })
           : 'type' in level
             ? (on as unknown as ByType).getByType(level.type)
             : on.getByText(level.text, { exact: true })

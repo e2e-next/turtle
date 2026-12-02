@@ -695,8 +695,8 @@ test('Compose: a control by its role and the name its text gives it, a text by t
     // A text field without a label is labelled by its children, not by what was typed in it
     e20: "getByRole('textfield', { name: 'Up to ¥' })",
     e21: "getByText('Up to ¥', { exact: true })",
-    // getByText reads the value when there is no text or label, the field's 40 first
-    e22: "getByText('40', { exact: true }).nth(1)",
+    // A slider by its role, not by its value, which moves, and which the field beside it shows too
+    e22: "getByRole('slider')",
     e23: "getByText('In stock only', { exact: true }).nth(0)",
     e24: "getByRole('switch', { name: 'In stock only' })",
     e25: "getByRole('button', { name: 'Reset' })",
@@ -708,6 +708,14 @@ test('Compose: a control by its role and the name its text gives it, a text by t
     locator: [{ role: 'textfield', name: 'Up to ¥' }],
     code: "getByRole('textfield', { name: 'Up to ¥' })",
   })
+  // The slider's ref still finds it once its value has moved
+  const moved = structuredClone(COMPOSE)
+  const seekbar = (nodes: ViewNode[]): ViewNode | undefined =>
+    nodes
+      .flatMap((node) => (node.type.endsWith('SeekBar') ? [node] : [seekbar(node.children)]))
+      .find((node) => node !== undefined)
+  seekbar(moved)!.value = '2000'
+  assert.deepEqual(outline(moved).refs.e22, result.refs.e22)
 })
 
 test("a field's hint is in its line, placeholder=, and a field with nothing but a hint is listed", () => {
@@ -792,7 +800,7 @@ test('with no locator that is unique, the first one picks the node with nth() an
     'e67',
     'e70',
   ])
-  assert.deepEqual(ambiguous(outline(COMPOSE)), ['e5', 'e19', 'e22', 'e23'])
+  assert.deepEqual(ambiguous(outline(COMPOSE)), ['e5', 'e19', 'e23'])
   assert.deepEqual(outline(VIEWS).refs.e41, {
     locator: [{ testId: 'messages_row_reply', nth: 1 }],
     code: "getByTestId('messages_row_reply').nth(1)",
