@@ -3,8 +3,9 @@
 #   scripts/tunnel.sh live a     api.pond.test goes to the Pond server on 127.0.0.1:8787
 #   scripts/tunnel.sh replay a   no such rule: the host answers only from recordings and cases' rules
 #   scripts/tunnel.sh stop a
-# Device a: admin 8100, proxy 8990. Device b: admin 8102, proxy 8992. Each keeps its config, CA,
-# state and recordings in .tunnel/<device>, which git ignores.
+# Device a: admin 8100, proxy 8990. Device b: admin 8102, proxy 8992. Each keeps its config, state
+# and recordings in .tunnel/<device>, which git ignores; both sign with the machine's CA, in
+# ~/.config/tunnel.
 set -eu
 cd "$(dirname "$0")/.."
 mode=${1:-live}

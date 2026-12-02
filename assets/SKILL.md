@@ -836,10 +836,9 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   try's, and the reports mark it passed, or failed still, after its retries.
 - **Several devices**: `turtle.config.ts`'s `net.devices` gives a device its own tunnel, by the id
   `doctor`'s device line prints, an emulator's AVD name or a phone's serial; a device not in it
-  goes through `net.adminUrl`'s. Each such tunnel is the person's to start, with the same CA, its
-  own ports and config directory, and the recordings of the first: `tunnel serve --data-dir` from
-  tunnel 3.1.0 on; 3.0.1, turtle's, has no such option, and its recordings directory is linked to
-  the first's. `run
+  goes through `net.adminUrl`'s. Each such tunnel is the person's to start, with its own ports and
+  config directory and the recordings of the first, `tunnel serve --data-dir`; it signs with the
+  machine's CA, so a device installs none for it. `run
   --workers n` takes the first n devices of the project, which have to have the same App; a
   session takes the first, on its own tunnel. `doctor` checks each device against its own tunnel.
 - **A login snapshot** saved on one emulator worked on another of the same system image and the

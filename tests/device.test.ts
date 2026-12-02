@@ -4,9 +4,17 @@
 // directory of each test's own, for XDG_CONFIG_HOME.
 import assert from 'node:assert/strict'
 import { X509Certificate } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, beforeEach, test } from 'node:test'
 import type { DeviceInfo } from '@mobilewright/protocol'
@@ -163,8 +171,8 @@ test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and 
     [FINGERPRINT]: '2026-11-30T08:15:00.000Z',
     'AA:BB:CC:DD:EE:FF:00:11': '2026-12-01T09:00:00.000Z',
   })
-  // Another tunnel that signs with the same CA, as every tunnel of a machine does
-  const other = await startTunnel({ proxyHost: '127.0.0.1', caDir: dirname(tunnel.caFile) })
+  // Another tunnel, in a directory of its own: it signs with the machine's CA, as every tunnel does
+  const other = await startTunnel({ proxyHost: '127.0.0.1' })
   after(() => other.stop())
 
   for (const [adminUrl, port] of [
@@ -334,6 +342,34 @@ test('an iOS project is USAGE: device prepare is Android only in this version, a
   assert.equal(code, 2)
   assert.match(err, /^USAGE: .*Android/m)
   assert.deepEqual(phone.calls, [])
+})
+
+test("every tunnel of the machine signs with its one CA, whatever its config directory, a deleted one too; one started where a project kept a CA of its own, on a machine with none yet, takes that one over (ca-management, tunnel's one-ca-per-machine)", async () => {
+  const signs = async (configDir: string, caDir?: string) => {
+    const started = await startTunnel({ proxyHost: '127.0.0.1', configDir, caDir })
+    try {
+      return (await tunnelHealth(started.adminUrl)).ca_fingerprint
+    } finally {
+      await started.stop()
+    }
+  }
+  const project = mkdtempSync(join(tmpdir(), 'turtle-project-tunnel-'))
+  const another = mkdtempSync(join(tmpdir(), 'turtle-project-tunnel-'))
+  assert.equal(await signs(project), FINGERPRINT)
+  assert.equal(await signs(another), FINGERPRINT)
+  rmSync(project, { recursive: true })
+  mkdirSync(project)
+  assert.equal(await signs(project), FINGERPRINT)
+
+  // A project's .tunnel that an older tunnel gave a CA of its own, and a machine with no CA yet
+  const older = mkdtempSync(join(tmpdir(), 'turtle-older-ca-'))
+  const theirs = await signs(mkdtempSync(join(tmpdir(), 'turtle-project-tunnel-')), older)
+  const kept = mkdtempSync(join(tmpdir(), 'turtle-project-tunnel-'))
+  for (const file of ['ca.pem', 'ca-key.pem']) copyFileSync(join(older, file), join(kept, file))
+  const machine = mkdtempSync(join(tmpdir(), 'turtle-tunnel-ca-'))
+  assert.notEqual(theirs, FINGERPRINT)
+  assert.equal(await signs(kept, machine), theirs)
+  assert.equal(new X509Certificate(readFileSync(join(machine, 'ca.pem'))).fingerprint256, theirs)
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

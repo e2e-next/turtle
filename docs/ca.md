@@ -63,16 +63,23 @@ write there.
 
 ## Where the CA is
 
-tunnel keeps the CA as two files in its config directory: `ca.pem`, the certificate a device
-installs, and `ca-key.pem`, its private key. `npx tunnel ca info` prints the fingerprint, the day it
-expires and both paths; tunnel's health has the fingerprint, which turtle reads.
+tunnel keeps the CA as two files: `ca.pem`, the certificate a device installs, and `ca-key.pem`,
+its private key. `npx tunnel ca info` prints the fingerprint, the day it expires and both paths;
+tunnel's health has the fingerprint, which turtle reads.
 
-With tunnel-use 3.0.1, which turtle uses, the CA goes with the config directory: a project's
-`.tunnel/` has one, a second tunnel started with `--config-dir` has another, and a directory that
-is deleted and made again has a new one. To keep one CA on a machine, copy `ca.pem` and
-`ca-key.pem` from the directory of the tunnel the devices already trust into the new directory
-before tunnel first starts there. Each device's own tunnel, where `net.devices` names them, takes
-the same two files.
+There is one CA a machine. It lives in the user's config directory, `~/.config/tunnel/`
+(`$XDG_CONFIG_HOME/tunnel/`), whatever config directory a tunnel runs with: every project's
+`.tunnel/`, every `--config-dir`, and each device's own tunnel where `net.devices` names them, sign
+with it. tunnel makes it the first time it is needed and leaves it there; deleting a project's
+`.tunnel/` does not take it away.
+
+- **A project that had a CA of its own**, from an older tunnel, in `.tunnel/`: the first tunnel
+  started on a machine with no CA yet takes that one over as the machine's, so the devices that
+  trust it install nothing. Once the machine has a CA, a project's own is no longer signed with;
+  where it differs, tunnel says so at each start with both fingerprints. Delete the project's two
+  files to stop that, or keep signing with them: `npx tunnel serve --ca-dir .tunnel`.
+- **Another place**: `--ca-dir <dir>` on `tunnel serve`, or `TUNNEL_CA_DIR`, keeps the CA there; a
+  CI image built with one CA points at it.
 
 ## When a device needs it again
 
@@ -81,9 +88,9 @@ Three things, and nothing else, take the CA from a device that had it:
 1. **The device forgot it.** A factory reset; the certificate removed in Settings, or all of them
    with Clear credentials; an emulator wiped, made anew, or put back to a snapshot from before the
    install.
-2. **The machine's CA is another.** `npx tunnel ca reset`; the directory with `ca.pem` and
-   `ca-key.pem` deleted, or a new one started without them; a new machine; the CA expired, ten
-   years after it was made.
+2. **The machine's CA is another.** `npx tunnel ca reset`; `ca.pem` and `ca-key.pem` deleted
+   from `~/.config/tunnel/`; a tunnel started with another `--ca-dir` or `TUNNEL_CA_DIR`; the CA
+   expired, ten years after it was made.
 3. **Another machine.** Each machine has a CA of its own, so a phone used from two machines
    installs two. They live side by side on the device.
 
@@ -102,22 +109,23 @@ ANDROID_SERIAL=<serial> npx tunnel ca install --android --base <tunnel's admin U
 Then install it from Settings as a CA certificate, as the first time.
 
 A team that wants one install for a phone that moves between machines can copy `ca.pem` and
-`ca-key.pem` to each machine's tunnel. That is a decision about the private key, below, and turtle
-does nothing for it.
+`ca-key.pem` into each machine's `~/.config/tunnel/`. That is a decision about the private key,
+below, and turtle does nothing for it.
 
 ## The private key
 
 Whoever has `ca-key.pem` can read the HTTPS of every device that trusts this CA, on any network
 they share with it: the App under test, the browser, and every other App that trusts user CAs.
 
-- Keep it out of git. A project's `.tunnel/` is not committed; check that `.gitignore` has it
-  before the first commit.
+- Keep it out of git. It is in `~/.config/tunnel/`, outside every project; a project's `.tunnel/`
+  that an older tunnel gave a CA of its own still holds a key, and is not committed: check that
+  `.gitignore` has it, or delete its two CA files.
 - Do not send it with the repository, in an archive of it, or to another person, unless sharing the
   CA is what the team decided.
 - Use the devices that trust it for testing.
-- If it got out: `npx tunnel ca reset` makes a new CA, in that tunnel's config directory alone.
-  Every directory that holds a copy of the old key needs the new one, or a reset of its own, and
-  every device removes the old CA and installs the new.
+- If it got out: `npx tunnel ca reset` makes a new CA for the machine. Every other machine that
+  holds a copy of the old key needs the new one, or a reset of its own, and every device removes
+  the old CA and installs the new.
 
 ## Taking the CA off a device
 
