@@ -120,6 +120,10 @@ function checkValues(options: InitOptions): string[] {
   }
   for (const flag of ['device-name', 'device-id'] as const) {
     if (options[flag] === '') throw usage(`--${flag} is empty`, device)
+    // It would end the pattern or the string it is written in, and the config would not load
+    if (/[\n\r\u2028\u2029]/.test(options[flag] ?? '')) {
+      throw usage(`--${flag} has a line break: give the name or id of one device`, device)
+    }
   }
   const bundleId = options['bundle-id']
   if (bundleId !== undefined && !APP_ID.test(bundleId)) {

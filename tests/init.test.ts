@@ -360,11 +360,15 @@ test('only --locale: that line alone changes, and the next step is still to chan
   assert.match(out.trimEnd().split('\n').at(-1)!, /^Next: change the project/)
 })
 
-test('--device-name with --device-id, an empty one, an App id or language tag that is none, or any of them with --user: USAGE, and nothing written', async () => {
+test('--device-name with --device-id, an empty one or one with a line break, an App id or language tag that is none, or any of them with --user: USAGE, and nothing written', async () => {
   for (const argv of [
     ['--device-name', 'A', '--device-id', 'B'],
     ['--device-name', ''],
     ['--device-id', ''],
+    // Two lines of mobilecli devices, say: a line break ends the pattern or the string it goes in
+    ['--device-name', 'Pixel A\nPixel B'],
+    ['--device-name', 'Pixel A\u2028'],
+    ['--device-id', 'device-1\r'],
     ['--bundle-id', 'app'],
     ['--bundle-id', 'com..app'],
     ['--bundle-id', "com.example.app'"],
