@@ -59,7 +59,8 @@ export interface RequestFilter {
   /** Only the requests logged after this seq: by default the step's start, or the case's before
    *  its first step. net.since is the case's */
   since?: number
-  /** Fields of the JSON body, at any depth, compared as toHaveJson compares them */
+  /** Fields of the JSON body, at any depth, compared as toHaveJson compares them: a field that
+   *  holds JSON in a string by its content, where this has an object or an array */
   body?: Record<string, unknown>
   /** Query parameters with these values; the rest of the query is free. null is a parameter that
    *  is not there at all (stage 2) */
@@ -348,9 +349,24 @@ function readScenario(file: string): object {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** A string's JSON, or undefined for a string that holds none */
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
 /** Whether `actual` has what `expected` has: an object's fields, at every depth, as many as it
- *  names; an array's elements one by one, every one; any other value equal */
+ *  names; an array's elements one by one, every one; any other value equal. Where `expected` has
+ *  an object or an array and `actual` a string, the string's JSON, as an App's analytics SDK sends
+ *  an event's properties: none for a string that holds none */
 export function matchesPartly(expected: unknown, actual: unknown): boolean {
+  if (typeof expected === 'object' && expected !== null && typeof actual === 'string') {
+    const parsed = parsedJson(actual)
+    return parsed !== undefined && matchesPartly(expected, parsed)
+  }
   if (Array.isArray(expected)) {
     return (
       Array.isArray(actual) &&

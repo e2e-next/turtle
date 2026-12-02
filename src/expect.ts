@@ -122,8 +122,9 @@ export interface RequestAssertions {
   /** The status tunnel answered the request with */
   toHaveStatus(status: number, opts?: MatcherOptions): Promise<void>
   /** The JSON body the App sent has these fields: an object's in part, at any depth, an array's
-   *  elements one by one, every one of them, any other value equal. As redacted: a sensitive
-   *  key's value reads [REDACTED] */
+   *  elements one by one, every one of them, any other value equal. Where this has an object or an
+   *  array and the body a string, the string's JSON: { props: { tab: 'all' } } holds on a props
+   *  of '{"tab":"all"}'. As redacted: a sensitive key's value reads [REDACTED] */
   toHaveJson(json: object, opts?: MatcherOptions): Promise<void>
   /** A header the App sent, by its name in any case. A sensitive one reads [REDACTED]: tunnel's,
    *  or one with a word such as cookie or secret anywhere in its name, or such as token or auth

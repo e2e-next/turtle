@@ -14,7 +14,14 @@ import { setLogSink, startTunnel } from 'tunnel-use'
 import { defineConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
-import { type CaseNet, openNet, prepareTunnel, restoreRules, tunnelFor } from '../src/net.ts'
+import {
+  type CaseNet,
+  matchesPartly,
+  openNet,
+  prepareTunnel,
+  restoreRules,
+  tunnelFor,
+} from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 
 setLogSink(() => {})
@@ -510,6 +517,54 @@ test('requests() takes fields of the JSON body and of the query, in part', async
   assert.equal(await count({ key: LIST_TWO, query: { tab: 'all' } }), 2)
   assert.equal(await count({ key: LIST_TWO, query: { tab: 'all', cursor: 'page-2', n: 20 } }), 1)
   assert.equal(await count({ key: LIST_TWO, query: { cursor: 'page-3' } }), 0)
+
+  await net.restore()
+})
+
+test('a string that holds JSON is compared by its content where the expectation has an object or an array there; where it has a string, as a string', () => {
+  const props = json({ tab: 'tab_one', position: 2 })
+  assert.ok(matchesPartly({ props: { tab: 'tab_one' } }, { props }))
+  assert.ok(matchesPartly({ props: { tab: 'tab_one', position: 2 } }, { props }))
+  assert.ok(!matchesPartly({ props: { tab: 'tab_two' } }, { props }))
+  // A string in a string, and an array in one
+  assert.ok(
+    matchesPartly({ outer: { inner: { tab: 'tab_one' } } }, { outer: json({ inner: props }) }),
+  )
+  assert.ok(matchesPartly({ ids: ['a', 'b'] }, { ids: json(['a', 'b']) }))
+  assert.ok(!matchesPartly({ ids: ['a'] }, { ids: json(['a', 'b']) }))
+  // A string that holds no JSON, or JSON of another kind, has none of the fields
+  assert.ok(!matchesPartly({ props: { tab: 'tab_one' } }, { props: 'tab=tab_one' }))
+  assert.ok(!matchesPartly({ props: { tab: 'tab_one' } }, { props: 'null' }))
+  assert.ok(!matchesPartly({ ids: ['a'] }, { ids: json({ 0: 'a' }) }))
+  // A string, a number, null expected: equal, as before
+  assert.ok(matchesPartly({ props }, { props }))
+  assert.ok(!matchesPartly({ props: json({ position: 2, tab: 'tab_one' }) }, { props }))
+  assert.ok(!matchesPartly({ n: 2 }, { n: '2' }))
+  assert.ok(!matchesPartly({ n: null }, { n: 'null' }))
+})
+
+test('toHaveJson, .not.toHaveJson and requests({ body }) read a field that holds JSON by its content', async () => {
+  const net = await seeded()
+  const { expect } = matchers()
+  await send('PUT', '/item/1', {
+    body: { action: 2, props: json({ tab: 'tab_one', position: 2 }) },
+  })
+  const item = net.request(ITEMS)
+
+  await expect(item).toHaveJson({ action: 2, props: { tab: 'tab_one' } })
+  await expect(item).not.toHaveJson({ props: { tab: 'tab_two' } })
+  await assert.rejects(
+    expect(item).not.toHaveJson({ props: { position: 2 } }),
+    failsWith('ASSERTION_FAILED'),
+  )
+  assert.equal(
+    (await net.requests({ key: ITEMS, body: { props: { position: 2 } } }).read()).length,
+    1,
+  )
+  assert.equal(
+    (await net.requests({ key: ITEMS, body: { props: { position: 3 } } }).read()).length,
+    0,
+  )
 
   await net.restore()
 })
