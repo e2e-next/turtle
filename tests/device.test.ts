@@ -27,6 +27,7 @@ import type { Driver } from '../src/engine/mobilewright.ts'
 import { type Health, tunnelHealth } from '../src/net.ts'
 import { avdName, devices } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
+import { refuseCertificate } from './support/refuse-certificate.ts'
 
 setLogSink(() => {})
 // The tunnels' CA, a directory of this test's own: a tunnel-use that keeps one CA a machine signs
@@ -370,6 +371,69 @@ test("every tunnel of the machine signs with its one CA, whatever its config dir
   assert.notEqual(theirs, FINGERPRINT)
   assert.equal(await signs(kept, machine), theirs)
   assert.equal(new X509Certificate(readFileSync(join(machine, 'ca.pem'))).fingerprint256, theirs)
+})
+
+test("a handshake refused since the last HTTPS its tunnel decrypted puts the CA in Download again, where turtle saw the device decrypt, with the reason; where adb reads the CA among its certificates, nothing goes, and the line says the App's causes; a refusal on a tunnel another device online goes through is no device's (ca-management, tunnel's tls-refusals-in-admin-api)", async (t) => {
+  // A tunnel of the test's own, whose log no other test reads
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const proxy = `10.0.2.2:${own.proxyPort}`
+  saw({ [FINGERPRINT]: '2026-11-30T08:15:00.000Z' })
+  await own.check('GET', 'https://api.example.test/feed')
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+
+  const seen = emulator(proxy, UNREADABLE)
+  const text = await turtle(cwd, seen.adb, 'device', 'prepare')
+  assert.deepEqual([text.code, text.err], [0, ''])
+  assert.deepEqual(seen.pushed, [readFileSync(tunnel.caFile)])
+  assert.match(
+    text.out,
+    /ca: tunnel decrypted its HTTPS through this CA, last on 2026-11-30; since, api\.example\.test refused tunnel's certificate at .*: the device does not trust tunnel's CA, or the App's test build trusts no user CA/,
+  )
+  assert.match(text.out, /Not on the device any more\? Install it: /)
+  const { data } = JSON.parse(
+    (await turtle(cwd, emulator(proxy, UNREADABLE).adb, 'device', 'prepare', '--json')).out,
+  )
+  assert.deepEqual(data.ca, {
+    trusted: false,
+    pushed: '/sdcard/Download/tunnel-ca.pem',
+    reason: 'refused',
+    fingerprint: FINGERPRINT,
+    refused: 'api.example.test',
+  })
+
+  // adb reads tunnel's CA among the device's certificates: nothing to put there, the App's causes
+  const read = emulator(proxy, {
+    [`-s ${SERIAL} shell ls ${CERTS}`]: '6dcac88d.0\n',
+    [`-s ${SERIAL} exec-out cat ${CERTS}/6dcac88d.0`]: new X509Certificate(
+      readFileSync(tunnel.caFile),
+    ).raw,
+  })
+  const installed = await turtle(cwd, read.adb, 'device', 'prepare')
+  assert.deepEqual(read.pushed, [])
+  assert.match(
+    installed.out,
+    /is among its user certificates: nothing to install\nYet api\.example\.test refused .*: the App's test build trusts no user CA/,
+  )
+
+  // Another device online on that one tunnel: the refusal may be its
+  const listing = (): Driver => {
+    const fake = new FakeDriver()
+    fake.devices = [PIXEL, { ...PIXEL, id: 'Pixel_8_API_35_2', name: 'Pixel 8 API 35 2' }]
+    return fake as unknown as Driver
+  }
+  const shared = emulator(proxy, UNREADABLE)
+  const sharing = await turtleWith(listing, cwd, shared.adb, 'device', 'prepare')
+  assert.deepEqual([sharing.code, shared.pushed], [0, []])
+  assert.match(sharing.out, /nothing to install/)
+
+  // HTTPS decrypted since: what the refusal said is over
+  await own.check('GET', 'https://api.example.test/feed')
+  const after = emulator(proxy, UNREADABLE)
+  assert.match((await turtle(cwd, after.adb, 'device', 'prepare')).out, /nothing to install/)
+  assert.deepEqual(after.pushed, [])
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

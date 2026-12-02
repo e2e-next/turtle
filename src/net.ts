@@ -226,6 +226,21 @@ export async function decryptedSince(adminUrl: string, since: number): Promise<b
   return requests.some(({ kind, scheme }) => kind === 'http' && scheme === 'https')
 }
 
+/** The last handshake a client refused on the tunnel at adminUrl, where tunnel decrypted no HTTPS
+ *  after it (tunnel's tls_failed rows, ca-management); none where its log cannot be read */
+export async function lastRefusal(adminUrl: string): Promise<Row | undefined> {
+  try {
+    const { requests } = await call<{ requests: Row[] }>(adminUrl, 'GET', '/requests?each=1')
+    for (const row of requests.toReversed()) {
+      if (row.kind === 'http' && row.scheme === 'https') return undefined
+      if (row.kind === 'tls_failed') return row
+    }
+  } catch {
+    // No log to read is no refusal to tell of
+  }
+  return undefined
+}
+
 async function rulesNow(adminUrl: string): Promise<Rule[]> {
   return (await call<{ mocks: Rule[] }>(adminUrl, 'GET', '/mocks')).mocks
 }
@@ -510,9 +525,12 @@ export interface Row {
   /** The key of the rule that answered, null when the global mode did */
   matched_by?: string | null
   mode?: string | null
-  /** http for a request tunnel read and answered, connect for a tunnel it did not decrypt */
+  /** http for a request tunnel read and answered, connect for a tunnel it did not decrypt,
+   *  tls_failed for a handshake that failed, most often the client refusing tunnel's certificate */
   kind?: string
   scheme?: string
+  /** What OpenSSL said of a tls_failed row */
+  error?: string | null
 }
 
 /** The net of a case, or of a session opened on one */

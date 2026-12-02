@@ -49,6 +49,16 @@ session of the same directory with another device on the same tunnel while it wa
 another directory that drives another device through the same tunnel at the same time, it cannot
 see: where several devices are used at once, give each a tunnel of its own with `net.devices`.
 
+**A refused certificate.** tunnel logs a handshake whose client refused its certificate. Where the
+last such refusal in the device's tunnel came after the last HTTPS it decrypted, and no other device
+checked goes through that tunnel, the `ca` line is degraded whatever turtle saw before: it names the
+host and the time, and the causes: the device does not trust tunnel's CA (removed, or the device
+wiped), or the App's test build trusts no user CA or pins its server's certificate
+([app-test-build.md](app-test-build.md), section 1). Where adb reads the CA among the device's
+certificates, only the App's causes are left, and `device prepare` pushes nothing; where turtle saw
+the device decrypt before, it puts the CA in Downloads again, `reason: refused`. HTTPS decrypted
+after the refusal ends it.
+
 **"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
 installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
 eye meanwhile, compare the fingerprint `doctor` and `device prepare` print (SHA-256, whole) with

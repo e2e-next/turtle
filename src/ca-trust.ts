@@ -10,7 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { NetConfig } from './config.ts'
 import type { Adb } from './engine/android.ts'
-import { decryptedSince, tunnelFor, tunnelHealth } from './net.ts'
+import { decryptedSince, type Row, tunnelFor, tunnelHealth } from './net.ts'
 import { listSessions, type Session } from './session/state.ts'
 
 /** A device seen decrypting through a CA */
@@ -173,6 +173,20 @@ export async function trustOf(
 }
 
 /** A fingerprint as a line has room for it: its first four bytes */
+const BUILD =
+  "the App's test build trusts no user CA, or pins its server's certificate " +
+  '(docs/app-test-build.md, section 1)'
+
+/** A refusal tunnel logged: by whom and when, and why it may be, the App's two causes alone where
+ *  the device is known to have the CA */
+export function refused({ host, time }: Row, installed: boolean): string {
+  const at = time === undefined ? '' : ` at ${time.slice(0, 19).replace('T', ' ')}`
+  return (
+    `${host} refused tunnel's certificate${at}, and tunnel decrypted no HTTPS after it: ` +
+    (installed ? BUILD : `the device does not trust tunnel's CA, or ${BUILD}`)
+  )
+}
+
 export const short = (fingerprint: string) => `${fingerprint.slice(0, 11)}…`
 
 /** How a person checks by eye, on a device whose system is in English: the whole fingerprint, and

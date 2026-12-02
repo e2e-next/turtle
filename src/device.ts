@@ -8,12 +8,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { compare, short, trustOf } from './ca-trust.ts'
+import { compare, refused, short, trustOf } from './ca-trust.ts'
 import { type Adb, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { type Health, tunnelFor, tunnelHealth } from './net.ts'
+import { type Health, lastRefusal, tunnelFor, tunnelHealth } from './net.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -99,6 +99,10 @@ export async function device(
   // What turtle knows of the device and this CA decides: installed once, it is not asked for again
   const fingerprint = health.ca_fingerprint
   const trust = await trustOf(adb, serial, id, fingerprint)
+  // A handshake refused since the last HTTPS tunnel decrypted, where no other device online goes
+  // through this tunnel
+  const alone = listed.every((other) => other.id === id || tunnelFor(net, other.id) !== adminUrl)
+  const refusal = alone ? await lastRefusal(adminUrl) : undefined
   const head = [
     `${project.name}: ${serial}`,
     changed
@@ -110,11 +114,15 @@ export async function device(
     text: `${[...head, ...lines].join('\n')}\n`,
   })
   if (trust.by === 'read' && trust.trusted) {
-    return output({ trusted: true, by: 'read', fingerprint }, [
-      `ca: tunnel's CA, ${short(fingerprint)}, is among its user certificates: nothing to install`,
-    ])
+    return output(
+      { trusted: true, by: 'read', fingerprint, ...(refusal && { refused: refusal.host }) },
+      [
+        `ca: tunnel's CA, ${short(fingerprint)}, is among its user certificates: nothing to install`,
+        ...(refusal ? [`Yet ${refused(refusal, true)}`] : []),
+      ],
+    )
   }
-  if (trust.by === 'seen') {
+  if (trust.by === 'seen' && refusal === undefined) {
     return output({ trusted: true, by: 'seen', fingerprint, at: trust.at }, [
       `ca: tunnel decrypted its HTTPS through this CA, ${short(fingerprint)}, last on ` +
         `${trust.at.slice(0, 10)}: nothing to install`,
@@ -135,6 +143,18 @@ export async function device(
     rmSync(dir, { recursive: true, force: true })
   }
 
+  if (trust.by === 'seen') {
+    return output(
+      { trusted: false, pushed: DOWNLOADS, reason: 'refused', fingerprint, refused: refusal!.host },
+      [
+        `ca: tunnel decrypted its HTTPS through this CA, last on ${trust.at.slice(0, 10)}; since, ` +
+          `${refused(refusal!, false)}. The CA is in ${DOWNLOADS}`,
+        `Not on the device any more? Install it: ${STEPS}`,
+        ANDROID_13,
+        'Then check with npx turtle doctor',
+      ],
+    )
+  }
   if (trust.by === 'read') {
     return output({ trusted: false, pushed: DOWNLOADS, reason: 'missing', fingerprint }, [
       `ca: tunnel's CA is not among the device's user certificates: it is in ${DOWNLOADS}`,

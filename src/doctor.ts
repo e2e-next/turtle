@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { compare, short, trustFile, trustOf } from './ca-trust.ts'
+import { compare, refused, short, trustFile, trustOf } from './ca-trust.ts'
 import {
   type Adb,
   assertScreenReady,
@@ -26,7 +26,15 @@ import {
 import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
-import { type Health, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
+import {
+  type Health,
+  lastRefusal,
+  type Row,
+  tunnelFor,
+  tunnelHealth,
+  tunnelSessions,
+  tunnelsOf,
+} from './net.ts'
 import { serverState } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
@@ -264,22 +272,33 @@ const INSTALL_CA =
 
 /** Whether the device trusts tunnel's CA, by what turtle knows (ca-management): its user
  *  certificates where adb may read them, else what turtle saw tunnel decrypt of it. With neither
- *  turtle cannot tell, which is not that none is installed */
+ *  turtle cannot tell, which is not that none is installed. A handshake refused since the last
+ *  HTTPS its tunnel decrypted says that something does not, where the tunnel is the device's alone */
 async function ca(
   adb: Adb,
   serial: string,
   device: string,
   { ca_fingerprint }: Health,
+  refusal: Row | undefined,
 ): Promise<Found> {
   const trust = await trustOf(adb, serial, device, ca_fingerprint)
-  if (trust.by === 'read') {
-    return trust.trusted
-      ? ok(`${serial}: tunnel's CA is installed`)
-      : degraded(
-          `${serial}: tunnel's CA, ${short(ca_fingerprint)}, is not among its user certificates`,
-          INSTALL_CA,
-        )
+  if (trust.by === 'read' && !trust.trusted) {
+    return degraded(
+      `${serial}: tunnel's CA, ${short(ca_fingerprint)}, is not among its user certificates`,
+      INSTALL_CA,
+    )
   }
+  if (refusal !== undefined) {
+    const installed = trust.by === 'read'
+    return degraded(
+      `${serial}: ${installed ? "tunnel's CA is installed, but " : ''}${refused(refusal, installed)}`,
+      installed
+        ? 'a test build that trusts user CAs and pins nothing'
+        : `npx turtle device prepare puts the CA on the device again, with the steps; or a test ` +
+            'build that trusts user CAs and pins nothing',
+    )
+  }
+  if (trust.by === 'read') return ok(`${serial}: tunnel's CA is installed`)
   if (trust.by === 'seen') {
     return ok(
       `${serial}: tunnel decrypted its HTTPS through this CA, ${short(ca_fingerprint)}, last on ` +
@@ -541,10 +560,19 @@ export async function doctor(
     }
     for (const [serial, id] of serials) {
       // A tunnel that does not answer: its own check says so
-      const tunnel = healths.get(tunnelFor(net, id))
+      const adminUrl = tunnelFor(net, id)
+      const tunnel = healths.get(adminUrl)
       if (tunnel === undefined) continue
+      // A refusal in its log is this device's where no other device found goes through it
+      const alone = [...serials.values()].every(
+        (other) => other === id || tunnelFor(net, other) !== adminUrl,
+      )
       checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
-      checks.push(await check('ca', () => ca(adb, serial, id, tunnel)))
+      checks.push(
+        await check('ca', async () =>
+          ca(adb, serial, id, tunnel, alone ? await lastRefusal(adminUrl) : undefined),
+        ),
+      )
     }
   }
 
