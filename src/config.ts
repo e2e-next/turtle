@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
 import { parseCase } from './case/load.ts'
-import { defineConfig as mobilewrightConfig } from './engine/index.ts'
+import { mobilecliDriver, defineConfig as mobilewrightConfig } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
 import { LOCALE } from './locale.ts'
 
@@ -395,6 +395,10 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
   process.env[FLAKY_RETRIES] = String(config.retries?.flaky ?? 1)
 
   const { timeouts = {} } = config
+  // turtle run's mobilecli server, on its own port: Mobilewright's device pool starts it through
+  // this driver as the run starts and stops it as the run ends, and each worker, which reads this
+  // config again, connects to it. Without turtle run, Mobilewright's own on 12000 (concurrent-turtles)
+  const port = process.env.TURTLE_MOBILECLI_PORT
   // A case runs on the projects its md's devices names: the others never collect it, so that no
   // run takes their devices for it
   const off = casesOff(
@@ -411,6 +415,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     use: { actionTimeout: timeouts.action },
     // Mobilewright's defineConfig runs it after its device pool's (A§6.10)
     ...(turtle.net !== false && { globalSetup: NET_SETUP }),
+    ...(port !== undefined && { driver: mobilecliDriver(Number(port)) }),
     metadata: { turtle },
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({
       name,

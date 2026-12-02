@@ -13,6 +13,7 @@ import { loadConfig } from './load-config.ts'
 import { appendEvent } from './report/events.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
+import { freePort } from './session/mobilecli.ts'
 import { version } from './version.ts'
 
 /** turtle run's options, by the names of its flags */
@@ -413,6 +414,10 @@ export async function run(
         .map(({ id }) => id),
     ),
   }
+  // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and
+  // stops as the run ends: one another run or a session started, and stops, is not this run's to
+  // use (concurrent-turtles)
+  env.TURTLE_MOBILECLI_PORT = String(await freePort())
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
   // Playwright's --retries=0 is the project's: a flaky case's own group would run it again
   if (options['stop-at-failure']) env[STOP_AT_FAILURE] = '1'

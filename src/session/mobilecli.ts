@@ -70,12 +70,22 @@ export function alive(pid: number, kill: typeof process.kill): boolean {
   }
 }
 
-/** A port of localhost that nothing listens on now, as the system picks one */
-function freePort(): Promise<number> {
+/** A port of localhost that nothing listens on now, as the system picks one: for a mobilecli server,
+ *  a session's or a run's. On 127.0.0.1, where mobilecli listens for localhost, and not ::1, where
+ *  Node would: a port taken on the one may be free on the other. DEVICE_NOT_READY where nothing may
+ *  listen, as in a sandbox that keeps it from the network */
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer()
-    server.once('error', reject)
-    server.listen(0, 'localhost', () => {
+    server.once('error', (error) =>
+      reject(
+        new TurtleError('DEVICE_NOT_READY', 'found no port for the mobilecli server', {
+          hint: 'turtle starts the mobilecli server on a port of localhost: let it listen there',
+          data: { error: error.message },
+        }),
+      ),
+    )
+    server.listen(0, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo
       server.close(() => resolve(port))
     })
@@ -110,12 +120,7 @@ export async function ensureServer(dir: string, binary: string): Promise<number>
     // Gone: dropped, unless another call has recorded its own since
     if (read(recordFile(dir)) === text) rmSync(recordFile(dir), { force: true })
   }
-  const port = await freePort().catch((error: Error) => {
-    throw new TurtleError('DEVICE_NOT_READY', 'found no port for the mobilecli server', {
-      hint: 'turtle starts the mobilecli server on a port of localhost: let it listen there',
-      data: { error: error.message },
-    })
-  })
+  const port = await freePort()
   // A session of its own, so that the end of this process does not take the server along
   const child = spawn(binary, ['server', 'start', '--listen', `localhost:${port}`], {
     cwd: dirname(dir),

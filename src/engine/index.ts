@@ -10,6 +10,7 @@ export {
   type AppTarget,
   escapeInvisible,
   literal,
+  mobilecliDriver,
   unwrap,
   wrap,
   wrapApp,
