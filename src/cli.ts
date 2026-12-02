@@ -90,6 +90,7 @@ const SESSION = { session: { type: 'string', short: 's' } } as const
 interface SessionOptions {
   session?: string
   project?: string
+  device?: string
   case?: string
   scenario?: string
   intent?: string
@@ -271,10 +272,11 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'session',
     summary:
-      'open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] ' +
-      '[--attach] | list | close [-s S] | report [-s S]',
+      'open [--project p] [--device id] [--case id | --scenario file] [--intent file] ' +
+      '[--snapshot name] [--attach] | list | close [-s S] | report [-s S]',
     options: {
       project: { type: 'string' },
+      device: { type: 'string' },
       case: { type: 'string' },
       scenario: { type: 'string' },
       intent: { type: 'string' },
@@ -293,10 +295,11 @@ const COMMANDS: readonly Command[] = [
         intent,
         snapshot,
         attach,
+        device,
       } = values as SessionOptions
       if (rest.length === 0) {
         if (action === 'open') {
-          return ops.open({ project, case: id, scenario, intent, snapshot, attach }, deps)
+          return ops.open({ project, device, case: id, scenario, intent, snapshot, attach }, deps)
         }
         if (action === 'list') return ops.list(deps)
         if (action === 'close') return ops.close({ sessionId }, deps)

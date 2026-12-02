@@ -494,9 +494,26 @@ export function devicesOf(listed: ListedDevice[], { use }: Project): DeviceSpec[
     .map(({ id, platform, type }) => ({ id, platform, type }))
 }
 
-/** The first device online that the project's device describes, as Mobilewright picks one */
-export function deviceOf(listed: ListedDevice[], project: Project): DeviceSpec {
-  const [found] = devicesOf(listed, project)
+/** The first device online that the project's device describes, as Mobilewright picks one; or
+ *  the one of them `id` names, mobilecli's id, which --device gives (device-selection) */
+export function deviceOf(listed: ListedDevice[], project: Project, id?: string): DeviceSpec {
+  const devices = devicesOf(listed, project)
+  if (id !== undefined && devices.length > 0) {
+    const named = devices.find((device) => device.id === id)
+    if (named !== undefined) return named
+    const ids = devices.map((device) => device.id)
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `${id} is not an online device of project ${project.name}: ${ids.join(', ')} ${ids.length === 1 ? 'is' : 'are'}`,
+      {
+        hint:
+          "--device takes mobilecli's id of a device the project's device describes, as turtle " +
+          "doctor's device line prints it: an emulator's AVD name, a phone's serial",
+        data: { device: id, devices: listed },
+      },
+    )
+  }
+  const [found] = devices
   if (found === undefined) {
     throw new TurtleError('DEVICE_NOT_READY', `no device of project ${project.name} is online`, {
       hint: 'mobilecli devices lists the devices online: start the one the project names',
@@ -533,6 +550,8 @@ export interface OpenParams {
   intent?: string
   snapshot?: string
   attach?: boolean
+  /** mobilecli's id of the device to take, of the project's online ones: else the first listed */
+  device?: string
 }
 
 /** session open: the project's device, in the language its cases are written in, a mobilecli
@@ -603,7 +622,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     settings: read?.settings != null,
   }
   // The device before the network: the session's tunnel is the one its device has (stage 2)
-  const device = deviceOf(await listDevices(project.use.platform, deps.driver?.()), project)
+  const device = deviceOf(
+    await listDevices(project.use.platform, deps.driver?.()),
+    project,
+    params.device,
+  )
   const net =
     scenario === null
       ? undefined

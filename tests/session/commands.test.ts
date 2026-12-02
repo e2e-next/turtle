@@ -291,6 +291,30 @@ test("each call of a session that reaches the device first makes sure of the pro
   assert.equal(transcript(cwd, id).length, 4)
 })
 
+test("session open --device takes that device of the project's online ones, by mobilecli's id, where it took the first listed; one that is not the project's, or not online, is DEVICE_NOT_READY naming the ones that are (device-selection)", async () => {
+  const cwd = project()
+  const on = phone()
+  const second = { ...PIXEL, id: 'Pixel_8_API_35_2', name: 'Pixel 8 API 35 2' }
+  // Listed first, the one session open took without --device
+  on.state.listed = [...OTHERS, second, PIXEL]
+
+  const picked = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  assert.equal(picked.code, 0)
+  assert.equal(sessionFile(cwd, picked.data.sessionId).device.id, 'Pixel_8_API_35')
+  assert.equal(on.state.drivers.at(-1)?.connected?.deviceId, 'Pixel_8_API_35')
+  await json(cwd, on, 'session', 'close')
+
+  for (const id of ['Pixel_7_API_34', 'Pixel_9']) {
+    const refused = await json(cwd, on, 'session', 'open', '--device', id)
+    assert.deepEqual([refused.code, refused.error.code], [4, 'DEVICE_NOT_READY'], id)
+    assert.equal(
+      refused.error.message,
+      `${id} is not an online device of project android-emu: Pixel_8_API_35_2, Pixel_8_API_35 are`,
+    )
+    assert.match(refused.error.hint, /turtle doctor/)
+  }
+})
+
 test('session open --attach leaves the App be; --snapshot puts the snapshot back first; the two together are USAGE', async () => {
   const cwd = project()
   const on = phone()
