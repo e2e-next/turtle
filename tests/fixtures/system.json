@@ -29,7 +29,7 @@
       "why": "Compose Material 3's pane title of a ModalBottomSheet (m3c_bottom_sheet_pane_title)"
     },
     {
-      "text": "Hangzhou",
+      "text": "Portland",
       "why": "Typed into checkout's City when checkout-form.json was captured (SOURCES.md): an invented address, as Pond's own case POND-CHECKOUT-001 types"
     }
   ],

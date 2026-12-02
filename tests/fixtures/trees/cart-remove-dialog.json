@@ -19,24 +19,6 @@
   },
   {
     "type": "android.widget.FrameLayout",
-    "identifier": "com.android.systemui:id/container",
-    "isVisible": true,
-    "isEnabled": true,
-    "isSelected": false,
-    "isChecked": false,
-    "isFocused": false,
-    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
-    "children": [],
-    "raw": {
-      "ref": "@e2",
-      "type": "android.widget.FrameLayout",
-      "text": "",
-      "identifier": "com.android.systemui:id/container",
-      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
-    }
-  },
-  {
-    "type": "android.widget.FrameLayout",
     "identifier": "com.android.systemui:id/status_bar_container",
     "isVisible": true,
     "isEnabled": true,
@@ -97,9 +79,9 @@
                         "children": [
                           {
                             "type": "android.widget.TextView",
-                            "label": "10:24 PM",
+                            "label": "11:09 AM",
                             "identifier": "com.android.systemui:id/clock",
-                            "text": "10:24",
+                            "text": "11:09",
                             "isVisible": true,
                             "isEnabled": true,
                             "isSelected": false,
@@ -108,10 +90,10 @@
                             "bounds": { "x": 42, "y": 45, "width": 125, "height": 43 },
                             "children": [],
                             "raw": {
-                              "ref": "@e9",
+                              "ref": "@e8",
                               "type": "android.widget.TextView",
-                              "label": "10:24 PM",
-                              "text": "10:24",
+                              "label": "11:09 AM",
+                              "text": "11:09",
                               "identifier": "com.android.systemui:id/clock",
                               "rect": { "x": 42, "y": 45, "width": 125, "height": 43 }
                             }
@@ -147,7 +129,7 @@
                                     "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
                                     "children": [],
                                     "raw": {
-                                      "ref": "@e12",
+                                      "ref": "@e11",
                                       "type": "android.widget.ImageView",
                                       "label": "Android System notification: Certificate authority installed",
                                       "text": "",
@@ -156,7 +138,7 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e11",
+                                  "ref": "@e10",
                                   "type": "android.view.ViewGroup",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/notificationIcons",
@@ -165,7 +147,7 @@
                               }
                             ],
                             "raw": {
-                              "ref": "@e10",
+                              "ref": "@e9",
                               "type": "android.widget.FrameLayout",
                               "text": "",
                               "identifier": "com.android.systemui:id/notification_icon_area",
@@ -174,7 +156,7 @@
                           }
                         ],
                         "raw": {
-                          "ref": "@e8",
+                          "ref": "@e7",
                           "type": "android.widget.LinearLayout",
                           "text": "",
                           "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
@@ -183,7 +165,7 @@
                       }
                     ],
                     "raw": {
-                      "ref": "@e7",
+                      "ref": "@e6",
                       "type": "android.widget.FrameLayout",
                       "text": "",
                       "identifier": "com.android.systemui:id/status_bar_start_side_content",
@@ -192,7 +174,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e6",
+                  "ref": "@e5",
                   "type": "android.widget.FrameLayout",
                   "text": "",
                   "identifier": "com.android.systemui:id/status_bar_start_side_container",
@@ -210,7 +192,7 @@
                 "bounds": { "x": 468, "y": 1, "width": 122, "height": 131 },
                 "children": [],
                 "raw": {
-                  "ref": "@e13",
+                  "ref": "@e12",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "com.android.systemui:id/cutout_space_view",
@@ -299,7 +281,7 @@
                                             "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
                                             "children": [],
                                             "raw": {
-                                              "ref": "@e21",
+                                              "ref": "@e20",
                                               "type": "android.widget.ImageView",
                                               "label": "Wifi signal full.",
                                               "text": "",
@@ -309,7 +291,7 @@
                                           }
                                         ],
                                         "raw": {
-                                          "ref": "@e20",
+                                          "ref": "@e19",
                                           "type": "android.widget.FrameLayout",
                                           "text": "",
                                           "identifier": "com.android.systemui:id/wifi_combo",
@@ -318,7 +300,7 @@
                                       }
                                     ],
                                     "raw": {
-                                      "ref": "@e19",
+                                      "ref": "@e18",
                                       "type": "android.widget.LinearLayout",
                                       "text": "",
                                       "identifier": "com.android.systemui:id/wifi_group",
@@ -327,7 +309,7 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e18",
+                                  "ref": "@e17",
                                   "type": "android.widget.FrameLayout",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/wifi_combo",
@@ -336,7 +318,7 @@
                               },
                               {
                                 "type": "android.widget.FrameLayout",
-                                "label": "Phone signal full.",
+                                "label": "Phone two bars.",
                                 "identifier": "com.android.systemui:id/mobile_combo",
                                 "isVisible": true,
                                 "isEnabled": true,
@@ -366,7 +348,7 @@
                                         "bounds": { "x": 930, "y": 46, "width": 39, "height": 39 },
                                         "children": [],
                                         "raw": {
-                                          "ref": "@e24",
+                                          "ref": "@e23",
                                           "type": "android.widget.ImageView",
                                           "text": "",
                                           "identifier": "com.android.systemui:id/mobile_signal",
@@ -375,7 +357,7 @@
                                       }
                                     ],
                                     "raw": {
-                                      "ref": "@e23",
+                                      "ref": "@e22",
                                       "type": "android.widget.LinearLayout",
                                       "text": "",
                                       "identifier": "com.android.systemui:id/mobile_group",
@@ -384,9 +366,9 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e22",
+                                  "ref": "@e21",
                                   "type": "android.widget.FrameLayout",
-                                  "label": "Phone signal full.",
+                                  "label": "Phone two bars.",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/mobile_combo",
                                   "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
@@ -394,7 +376,7 @@
                               }
                             ],
                             "raw": {
-                              "ref": "@e17",
+                              "ref": "@e16",
                               "type": "android.widget.LinearLayout",
                               "text": "",
                               "identifier": "com.android.systemui:id/statusIcons",
@@ -413,7 +395,7 @@
                             "bounds": { "x": 985, "y": 49, "width": 20, "height": 34 },
                             "children": [],
                             "raw": {
-                              "ref": "@e25",
+                              "ref": "@e24",
                               "type": "android.widget.LinearLayout",
                               "label": "Battery 100 percent.",
                               "text": "",
@@ -423,7 +405,7 @@
                           }
                         ],
                         "raw": {
-                          "ref": "@e16",
+                          "ref": "@e15",
                           "type": "android.widget.LinearLayout",
                           "text": "",
                           "identifier": "com.android.systemui:id/system_icons",
@@ -432,7 +414,7 @@
                       }
                     ],
                     "raw": {
-                      "ref": "@e15",
+                      "ref": "@e14",
                       "type": "android.widget.LinearLayout",
                       "text": "",
                       "identifier": "com.android.systemui:id/status_bar_end_side_content",
@@ -441,7 +423,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e14",
+                  "ref": "@e13",
                   "type": "android.widget.FrameLayout",
                   "text": "",
                   "identifier": "com.android.systemui:id/status_bar_end_side_container",
@@ -450,7 +432,7 @@
               }
             ],
             "raw": {
-              "ref": "@e5",
+              "ref": "@e4",
               "type": "android.widget.LinearLayout",
               "text": "",
               "identifier": "com.android.systemui:id/status_bar_contents",
@@ -459,7 +441,7 @@
           }
         ],
         "raw": {
-          "ref": "@e4",
+          "ref": "@e3",
           "type": "android.widget.FrameLayout",
           "text": "",
           "identifier": "com.android.systemui:id/status_bar",
@@ -469,7 +451,7 @@
       }
     ],
     "raw": {
-      "ref": "@e3",
+      "ref": "@e2",
       "type": "android.widget.FrameLayout",
       "text": "",
       "identifier": "com.android.systemui:id/status_bar_container",
@@ -517,7 +499,7 @@
                 "bounds": { "x": 126, "y": 963, "width": 422, "height": 67 },
                 "children": [],
                 "raw": {
-                  "ref": "@e29",
+                  "ref": "@e28",
                   "type": "android.widget.TextView",
                   "text": "Remove this item?",
                   "identifier": "cart_remove_title",
@@ -536,7 +518,7 @@
                 "bounds": { "x": 126, "y": 1072, "width": 828, "height": 177 },
                 "children": [],
                 "raw": {
-                  "ref": "@e30",
+                  "ref": "@e29",
                   "type": "android.widget.TextView",
                   "text": "35mm black-and-white film, single roll will leave your cart. You can add it again from the market.",
                   "identifier": "cart_remove_text",
@@ -564,7 +546,7 @@
                     "bounds": { "x": 261, "y": 1346, "width": 129, "height": 59 },
                     "children": [],
                     "raw": {
-                      "ref": "@e32",
+                      "ref": "@e31",
                       "type": "android.widget.TextView",
                       "text": "Keep it",
                       "rect": { "x": 261, "y": 1346, "width": 129, "height": 59 }
@@ -572,7 +554,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e31",
+                  "ref": "@e30",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "cart_remove_keep",
@@ -601,7 +583,7 @@
                     "bounds": { "x": 681, "y": 1346, "width": 148, "height": 59 },
                     "children": [],
                     "raw": {
-                      "ref": "@e34",
+                      "ref": "@e33",
                       "type": "android.widget.TextView",
                       "text": "Remove",
                       "rect": { "x": 681, "y": 1346, "width": 148, "height": 59 }
@@ -609,7 +591,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e33",
+                  "ref": "@e32",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "cart_remove_confirm",
@@ -619,7 +601,7 @@
               }
             ],
             "raw": {
-              "ref": "@e28",
+              "ref": "@e27",
               "type": "android.view.View",
               "text": "",
               "identifier": "cart_remove_dialog",
@@ -629,7 +611,7 @@
           }
         ],
         "raw": {
-          "ref": "@e27",
+          "ref": "@e26",
           "type": "android.view.View",
           "text": "",
           "rect": { "x": 0, "y": 0, "width": 1080, "height": 2400 },
@@ -638,7 +620,7 @@
       }
     ],
     "raw": {
-      "ref": "@e26",
+      "ref": "@e25",
       "type": "android.widget.FrameLayout",
       "text": "",
       "identifier": "android:id/content",

@@ -19,24 +19,6 @@
   },
   {
     "type": "android.widget.FrameLayout",
-    "identifier": "com.android.systemui:id/container",
-    "isVisible": true,
-    "isEnabled": true,
-    "isSelected": false,
-    "isChecked": false,
-    "isFocused": false,
-    "bounds": { "x": 0, "y": 0, "width": 1080, "height": 132 },
-    "children": [],
-    "raw": {
-      "ref": "@e2",
-      "type": "android.widget.FrameLayout",
-      "text": "",
-      "identifier": "com.android.systemui:id/container",
-      "rect": { "x": 0, "y": 0, "width": 1080, "height": 132 }
-    }
-  },
-  {
-    "type": "android.widget.FrameLayout",
     "identifier": "com.android.systemui:id/status_bar_container",
     "isVisible": true,
     "isEnabled": true,
@@ -97,9 +79,9 @@
                         "children": [
                           {
                             "type": "android.widget.TextView",
-                            "label": "10:24 PM",
+                            "label": "11:08 AM",
                             "identifier": "com.android.systemui:id/clock",
-                            "text": "10:24",
+                            "text": "11:08",
                             "isVisible": true,
                             "isEnabled": true,
                             "isSelected": false,
@@ -108,10 +90,10 @@
                             "bounds": { "x": 42, "y": 45, "width": 125, "height": 43 },
                             "children": [],
                             "raw": {
-                              "ref": "@e9",
+                              "ref": "@e8",
                               "type": "android.widget.TextView",
-                              "label": "10:24 PM",
-                              "text": "10:24",
+                              "label": "11:08 AM",
+                              "text": "11:08",
                               "identifier": "com.android.systemui:id/clock",
                               "rect": { "x": 42, "y": 45, "width": 125, "height": 43 }
                             }
@@ -147,7 +129,7 @@
                                     "bounds": { "x": 167, "y": 1, "width": 58, "height": 131 },
                                     "children": [],
                                     "raw": {
-                                      "ref": "@e12",
+                                      "ref": "@e11",
                                       "type": "android.widget.ImageView",
                                       "label": "Android System notification: Certificate authority installed",
                                       "text": "",
@@ -156,7 +138,7 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e11",
+                                  "ref": "@e10",
                                   "type": "android.view.ViewGroup",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/notificationIcons",
@@ -165,7 +147,7 @@
                               }
                             ],
                             "raw": {
-                              "ref": "@e10",
+                              "ref": "@e9",
                               "type": "android.widget.FrameLayout",
                               "text": "",
                               "identifier": "com.android.systemui:id/notification_icon_area",
@@ -174,7 +156,7 @@
                           }
                         ],
                         "raw": {
-                          "ref": "@e8",
+                          "ref": "@e7",
                           "type": "android.widget.LinearLayout",
                           "text": "",
                           "identifier": "com.android.systemui:id/status_bar_start_side_except_heads_up",
@@ -183,7 +165,7 @@
                       }
                     ],
                     "raw": {
-                      "ref": "@e7",
+                      "ref": "@e6",
                       "type": "android.widget.FrameLayout",
                       "text": "",
                       "identifier": "com.android.systemui:id/status_bar_start_side_content",
@@ -192,7 +174,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e6",
+                  "ref": "@e5",
                   "type": "android.widget.FrameLayout",
                   "text": "",
                   "identifier": "com.android.systemui:id/status_bar_start_side_container",
@@ -210,7 +192,7 @@
                 "bounds": { "x": 468, "y": 1, "width": 122, "height": 131 },
                 "children": [],
                 "raw": {
-                  "ref": "@e13",
+                  "ref": "@e12",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "com.android.systemui:id/cutout_space_view",
@@ -299,7 +281,7 @@
                                             "bounds": { "x": 891, "y": 46, "width": 39, "height": 39 },
                                             "children": [],
                                             "raw": {
-                                              "ref": "@e21",
+                                              "ref": "@e20",
                                               "type": "android.widget.ImageView",
                                               "label": "Wifi signal full.",
                                               "text": "",
@@ -309,7 +291,7 @@
                                           }
                                         ],
                                         "raw": {
-                                          "ref": "@e20",
+                                          "ref": "@e19",
                                           "type": "android.widget.FrameLayout",
                                           "text": "",
                                           "identifier": "com.android.systemui:id/wifi_combo",
@@ -318,7 +300,7 @@
                                       }
                                     ],
                                     "raw": {
-                                      "ref": "@e19",
+                                      "ref": "@e18",
                                       "type": "android.widget.LinearLayout",
                                       "text": "",
                                       "identifier": "com.android.systemui:id/wifi_group",
@@ -327,7 +309,7 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e18",
+                                  "ref": "@e17",
                                   "type": "android.widget.FrameLayout",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/wifi_combo",
@@ -336,7 +318,7 @@
                               },
                               {
                                 "type": "android.widget.FrameLayout",
-                                "label": "Phone one bar.",
+                                "label": "Phone three bars.",
                                 "identifier": "com.android.systemui:id/mobile_combo",
                                 "isVisible": true,
                                 "isEnabled": true,
@@ -366,7 +348,7 @@
                                         "bounds": { "x": 930, "y": 46, "width": 39, "height": 39 },
                                         "children": [],
                                         "raw": {
-                                          "ref": "@e24",
+                                          "ref": "@e23",
                                           "type": "android.widget.ImageView",
                                           "text": "",
                                           "identifier": "com.android.systemui:id/mobile_signal",
@@ -375,7 +357,7 @@
                                       }
                                     ],
                                     "raw": {
-                                      "ref": "@e23",
+                                      "ref": "@e22",
                                       "type": "android.widget.LinearLayout",
                                       "text": "",
                                       "identifier": "com.android.systemui:id/mobile_group",
@@ -384,9 +366,9 @@
                                   }
                                 ],
                                 "raw": {
-                                  "ref": "@e22",
+                                  "ref": "@e21",
                                   "type": "android.widget.FrameLayout",
-                                  "label": "Phone one bar.",
+                                  "label": "Phone three bars.",
                                   "text": "",
                                   "identifier": "com.android.systemui:id/mobile_combo",
                                   "rect": { "x": 930, "y": 37, "width": 39, "height": 58 }
@@ -394,7 +376,7 @@
                               }
                             ],
                             "raw": {
-                              "ref": "@e17",
+                              "ref": "@e16",
                               "type": "android.widget.LinearLayout",
                               "text": "",
                               "identifier": "com.android.systemui:id/statusIcons",
@@ -413,7 +395,7 @@
                             "bounds": { "x": 985, "y": 49, "width": 20, "height": 34 },
                             "children": [],
                             "raw": {
-                              "ref": "@e25",
+                              "ref": "@e24",
                               "type": "android.widget.LinearLayout",
                               "label": "Battery 100 percent.",
                               "text": "",
@@ -423,7 +405,7 @@
                           }
                         ],
                         "raw": {
-                          "ref": "@e16",
+                          "ref": "@e15",
                           "type": "android.widget.LinearLayout",
                           "text": "",
                           "identifier": "com.android.systemui:id/system_icons",
@@ -432,7 +414,7 @@
                       }
                     ],
                     "raw": {
-                      "ref": "@e15",
+                      "ref": "@e14",
                       "type": "android.widget.LinearLayout",
                       "text": "",
                       "identifier": "com.android.systemui:id/status_bar_end_side_content",
@@ -441,7 +423,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e14",
+                  "ref": "@e13",
                   "type": "android.widget.FrameLayout",
                   "text": "",
                   "identifier": "com.android.systemui:id/status_bar_end_side_container",
@@ -450,7 +432,7 @@
               }
             ],
             "raw": {
-              "ref": "@e5",
+              "ref": "@e4",
               "type": "android.widget.LinearLayout",
               "text": "",
               "identifier": "com.android.systemui:id/status_bar_contents",
@@ -459,7 +441,7 @@
           }
         ],
         "raw": {
-          "ref": "@e4",
+          "ref": "@e3",
           "type": "android.widget.FrameLayout",
           "text": "",
           "identifier": "com.android.systemui:id/status_bar",
@@ -469,7 +451,7 @@
       }
     ],
     "raw": {
-      "ref": "@e3",
+      "ref": "@e2",
       "type": "android.widget.FrameLayout",
       "text": "",
       "identifier": "com.android.systemui:id/status_bar_container",
@@ -517,7 +499,7 @@
                 "bounds": { "x": 63, "y": 185, "width": 63, "height": 63 },
                 "children": [],
                 "raw": {
-                  "ref": "@e29",
+                  "ref": "@e28",
                   "type": "android.view.View",
                   "label": "Back",
                   "text": "",
@@ -526,7 +508,7 @@
               }
             ],
             "raw": {
-              "ref": "@e28",
+              "ref": "@e27",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_back",
@@ -546,7 +528,7 @@
             "bounds": { "x": 444, "y": 183, "width": 192, "height": 67 },
             "children": [],
             "raw": {
-              "ref": "@e30",
+              "ref": "@e29",
               "type": "android.widget.TextView",
               "text": "Settings",
               "identifier": "settings_title",
@@ -574,7 +556,7 @@
                 "bounds": { "x": 438, "y": 342, "width": 205, "height": 205 },
                 "children": [],
                 "raw": {
-                  "ref": "@e32",
+                  "ref": "@e31",
                   "type": "android.widget.ImageView",
                   "label": "Your photo",
                   "text": "",
@@ -583,7 +565,7 @@
               }
             ],
             "raw": {
-              "ref": "@e31",
+              "ref": "@e30",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_avatar",
@@ -593,39 +575,39 @@
           {
             "type": "android.widget.TextView",
             "identifier": "settings_header_name",
-            "text": "Zhou Xiaoman",
+            "text": "Nora Whitfield",
             "isVisible": true,
             "isEnabled": true,
             "isSelected": false,
             "isChecked": false,
             "isFocused": false,
-            "bounds": { "x": 393, "y": 589, "width": 294, "height": 53 },
+            "bounds": { "x": 394, "y": 589, "width": 292, "height": 53 },
             "children": [],
             "raw": {
-              "ref": "@e33",
+              "ref": "@e32",
               "type": "android.widget.TextView",
-              "text": "Zhou Xiaoman",
+              "text": "Nora Whitfield",
               "identifier": "settings_header_name",
-              "rect": { "x": 393, "y": 589, "width": 294, "height": 53 }
+              "rect": { "x": 394, "y": 589, "width": 292, "height": 53 }
             }
           },
           {
             "type": "android.widget.TextView",
             "identifier": "settings_header_handle",
-            "text": "@xiaoman.walks",
+            "text": "@nora.walks",
             "isVisible": true,
             "isEnabled": true,
             "isSelected": false,
             "isChecked": false,
             "isFocused": false,
-            "bounds": { "x": 415, "y": 663, "width": 250, "height": 42 },
+            "bounds": { "x": 444, "y": 663, "width": 192, "height": 42 },
             "children": [],
             "raw": {
-              "ref": "@e34",
+              "ref": "@e33",
               "type": "android.widget.TextView",
-              "text": "@xiaoman.walks",
+              "text": "@nora.walks",
               "identifier": "settings_header_handle",
-              "rect": { "x": 415, "y": 663, "width": 250, "height": 42 }
+              "rect": { "x": 444, "y": 663, "width": 192, "height": 42 }
             }
           },
           {
@@ -660,7 +642,7 @@
                     "bounds": { "x": 63, "y": 834, "width": 242, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e37",
+                      "ref": "@e36",
                       "type": "android.widget.TextView",
                       "text": "Name",
                       "identifier": "settings_name_label",
@@ -670,25 +652,25 @@
                   {
                     "type": "android.widget.TextView",
                     "identifier": "settings_name_value",
-                    "text": "Zhou Xiaoman",
+                    "text": "Nora Whitfield",
                     "isVisible": true,
                     "isEnabled": true,
                     "isSelected": false,
                     "isChecked": false,
                     "isFocused": false,
-                    "bounds": { "x": 305, "y": 834, "width": 251, "height": 63 },
+                    "bounds": { "x": 305, "y": 834, "width": 248, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e38",
+                      "ref": "@e37",
                       "type": "android.widget.TextView",
-                      "text": "Zhou Xiaoman",
+                      "text": "Nora Whitfield",
                       "identifier": "settings_name_value",
-                      "rect": { "x": 305, "y": 834, "width": 251, "height": 63 }
+                      "rect": { "x": 305, "y": 834, "width": 248, "height": 63 }
                     }
                   }
                 ],
                 "raw": {
-                  "ref": "@e36",
+                  "ref": "@e35",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "settings_name",
@@ -717,7 +699,7 @@
                     "bounds": { "x": 63, "y": 961, "width": 242, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e40",
+                      "ref": "@e39",
                       "type": "android.widget.TextView",
                       "text": "Username",
                       "identifier": "settings_handle_label",
@@ -727,25 +709,25 @@
                   {
                     "type": "android.widget.TextView",
                     "identifier": "settings_handle_value",
-                    "text": "xiaoman.walks",
+                    "text": "nora.walks",
                     "isVisible": true,
                     "isEnabled": true,
                     "isSelected": false,
                     "isChecked": false,
                     "isFocused": false,
-                    "bounds": { "x": 305, "y": 961, "width": 256, "height": 63 },
+                    "bounds": { "x": 305, "y": 961, "width": 188, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e41",
+                      "ref": "@e40",
                       "type": "android.widget.TextView",
-                      "text": "xiaoman.walks",
+                      "text": "nora.walks",
                       "identifier": "settings_handle_value",
-                      "rect": { "x": 305, "y": 961, "width": 256, "height": 63 }
+                      "rect": { "x": 305, "y": 961, "width": 188, "height": 63 }
                     }
                   }
                 ],
                 "raw": {
-                  "ref": "@e39",
+                  "ref": "@e38",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "settings_handle",
@@ -774,7 +756,7 @@
                     "bounds": { "x": 63, "y": 1088, "width": 242, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e43",
+                      "ref": "@e42",
                       "type": "android.widget.TextView",
                       "text": "Bio",
                       "identifier": "settings_bio_label",
@@ -793,7 +775,7 @@
                     "bounds": { "x": 305, "y": 1088, "width": 712, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e44",
+                      "ref": "@e43",
                       "type": "android.widget.TextView",
                       "text": "Street walks on weekends, pour-overs on weekdays. Portra 400 only.",
                       "identifier": "settings_bio_value",
@@ -802,7 +784,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e42",
+                  "ref": "@e41",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "settings_bio",
@@ -811,7 +793,7 @@
               }
             ],
             "raw": {
-              "ref": "@e35",
+              "ref": "@e34",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_profile",
@@ -830,7 +812,7 @@
             "bounds": { "x": 63, "y": 1267, "width": 387, "height": 53 },
             "children": [],
             "raw": {
-              "ref": "@e45",
+              "ref": "@e44",
               "type": "android.widget.TextView",
               "text": "Private information",
               "identifier": "settings_private_title",
@@ -869,7 +851,7 @@
                     "bounds": { "x": 63, "y": 1383, "width": 242, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e48",
+                      "ref": "@e47",
                       "type": "android.widget.TextView",
                       "text": "Phone",
                       "identifier": "settings_phone_label",
@@ -888,7 +870,7 @@
                     "bounds": { "x": 305, "y": 1383, "width": 159, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e49",
+                      "ref": "@e48",
                       "type": "android.widget.TextView",
                       "text": "555-0101",
                       "identifier": "settings_phone_value",
@@ -897,7 +879,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e47",
+                  "ref": "@e46",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "settings_phone",
@@ -926,7 +908,7 @@
                     "bounds": { "x": 63, "y": 1510, "width": 242, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e51",
+                      "ref": "@e50",
                       "type": "android.widget.TextView",
                       "text": "Birthday",
                       "identifier": "settings_birthday_label",
@@ -945,7 +927,7 @@
                     "bounds": { "x": 305, "y": 1510, "width": 232, "height": 63 },
                     "children": [],
                     "raw": {
-                      "ref": "@e52",
+                      "ref": "@e51",
                       "type": "android.widget.TextView",
                       "text": "April 12, 1996",
                       "identifier": "settings_birthday_value",
@@ -954,7 +936,7 @@
                   }
                 ],
                 "raw": {
-                  "ref": "@e50",
+                  "ref": "@e49",
                   "type": "android.view.View",
                   "text": "",
                   "identifier": "settings_birthday",
@@ -963,7 +945,7 @@
               }
             ],
             "raw": {
-              "ref": "@e46",
+              "ref": "@e45",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_private",
@@ -982,7 +964,7 @@
             "bounds": { "x": 63, "y": 1689, "width": 260, "height": 53 },
             "children": [],
             "raw": {
-              "ref": "@e53",
+              "ref": "@e52",
               "type": "android.widget.TextView",
               "text": "Notifications",
               "identifier": "settings_notifications_title",
@@ -1010,7 +992,7 @@
                 "bounds": { "x": 158, "y": 1805, "width": 680, "height": 63 },
                 "children": [],
                 "raw": {
-                  "ref": "@e55",
+                  "ref": "@e54",
                   "type": "android.widget.TextView",
                   "text": "Likes on your works",
                   "rect": { "x": 158, "y": 1805, "width": 680, "height": 63 }
@@ -1018,7 +1000,7 @@
               }
             ],
             "raw": {
-              "ref": "@e54",
+              "ref": "@e53",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_notify_likes",
@@ -1048,7 +1030,7 @@
                 "bounds": { "x": 158, "y": 1952, "width": 680, "height": 63 },
                 "children": [],
                 "raw": {
-                  "ref": "@e57",
+                  "ref": "@e56",
                   "type": "android.widget.TextView",
                   "text": "Comments",
                   "rect": { "x": 158, "y": 1952, "width": 680, "height": 63 }
@@ -1056,7 +1038,7 @@
               }
             ],
             "raw": {
-              "ref": "@e56",
+              "ref": "@e55",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_notify_comments",
@@ -1086,7 +1068,7 @@
                 "bounds": { "x": 158, "y": 2099, "width": 680, "height": 63 },
                 "children": [],
                 "raw": {
-                  "ref": "@e59",
+                  "ref": "@e58",
                   "type": "android.widget.TextView",
                   "text": "Messages",
                   "rect": { "x": 158, "y": 2099, "width": 680, "height": 63 }
@@ -1094,7 +1076,7 @@
               }
             ],
             "raw": {
-              "ref": "@e58",
+              "ref": "@e57",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_notify_messages",
@@ -1124,7 +1106,7 @@
                 "bounds": { "x": 158, "y": 2246, "width": 680, "height": 63 },
                 "children": [],
                 "raw": {
-                  "ref": "@e61",
+                  "ref": "@e60",
                   "type": "android.widget.TextView",
                   "text": "Orders from your stall",
                   "rect": { "x": 158, "y": 2246, "width": 680, "height": 63 }
@@ -1132,7 +1114,7 @@
               }
             ],
             "raw": {
-              "ref": "@e60",
+              "ref": "@e59",
               "type": "android.view.View",
               "text": "",
               "identifier": "settings_notify_orders",
@@ -1153,7 +1135,7 @@
             "bounds": { "x": 63, "y": 2393, "width": 208, "height": 7 },
             "children": [],
             "raw": {
-              "ref": "@e62",
+              "ref": "@e61",
               "type": "android.widget.TextView",
               "text": "Developer",
               "identifier": "settings_developer_title",
@@ -1162,7 +1144,7 @@
           }
         ],
         "raw": {
-          "ref": "@e27",
+          "ref": "@e26",
           "type": "android.widget.FrameLayout",
           "text": "",
           "identifier": "android:id/content",
@@ -1171,7 +1153,7 @@
       }
     ],
     "raw": {
-      "ref": "@e26",
+      "ref": "@e25",
       "type": "android.widget.LinearLayout",
       "text": "",
       "identifier": "io.github.e2e_next.pond:id/action_bar_root",

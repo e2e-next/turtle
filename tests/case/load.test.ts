@@ -71,7 +71,7 @@ test('sections come back as their text, with the line of each heading', () => {
 
   assert.equal(
     parsed.preconditions,
-    '- 账号已登录\n- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"',
+    '- 账号已登录\n- 提示语：会话列表里有 "Owen Kessler" 和 "See you Saturday"',
   )
   assert.equal(
     parsed.networkExpectations,
@@ -102,9 +102,9 @@ test('each step keeps its number, its texts and their lines', () => {
     },
     {
       number: 2,
-      action: '点 "Chen Yu" 这一行， 等聊天页打开',
+      action: '点 "Owen Kessler" 这一行， 等聊天页打开',
       actionLine: 16,
-      expect: '聊天页显示 "Chen Yu"， 并且下方有 "See you Saturday"',
+      expect: '聊天页显示 "Owen Kessler"， 并且下方有 "See you Saturday"',
       expectLine: 18,
     },
     { number: 3, action: '向上滑动列表', actionLine: 20, expect: null, expectLine: null },
@@ -198,7 +198,7 @@ test('a hash is sha256 of the normalized fields, a line each, cut to 6 hex digit
     parsed.ctxHash,
     sha6(
       'scenarios/demo.scenario.json\n' +
-        '- 账号已登录 - 提示语:会话列表里有 "Chen Yu" 和 "See you Saturday"\n' +
+        '- 账号已登录 - 提示语:会话列表里有 "Owen Kessler" 和 "See you Saturday"\n' +
         '- 发出 GET /conversations/c01/messages，query 里 after 等于 "m006"',
     ),
   )
@@ -250,7 +250,7 @@ test('title, tags, status and devices change no hash', () => {
 })
 
 test('network, the preconditions and the network expectations change only ctx', () => {
-  const moved = '- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"\n'
+  const moved = '- 提示语：会话列表里有 "Owen Kessler" 和 "See you Saturday"\n'
 
   for (const edited of [
     edit('scenarios/demo.scenario.json', 'scenarios/other.scenario.json'),

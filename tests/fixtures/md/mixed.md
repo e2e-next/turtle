@@ -8,14 +8,14 @@ status: draft
 ---
 ## 前置
 - 账号已登录
-- 提示语：会话列表里有 "Chen Yu" 和 "See you Saturday"
+- 提示语：会话列表里有 "Owen Kessler" 和 "See you Saturday"
 
 ## Steps
 1. 点底部导航的 "Messages"
    Expect: 页面标题是 "Messages"
-2. 点 "Chen Yu" 这一行，
+2. 点 "Owen Kessler" 这一行，
    等聊天页打开
-   期望: 聊天页显示 "Chen Yu"，
+   期望: 聊天页显示 "Owen Kessler"，
    并且下方有 "See you Saturday"
 3. 向上滑动列表
 4. 点左上角的返回按钮

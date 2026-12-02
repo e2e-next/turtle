@@ -56,7 +56,7 @@ const lintAll = (md: string, name = 'DEMO-001', withoutLocale: readonly string[]
 const lint = (md: string, name = 'DEMO-001') =>
   lintAll(md, name).filter(({ rule }) => rule !== 'ui-copy')
 
-/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Messages", "Chen Yu" and
+/** ui-copy of the zh fixture, whose steps 1 and 2 expect "Messages", "Owen Kessler" and
  *  "See you Saturday" alone, on its device android-emu, which names no locale */
 const COPY =
   '第 1、2 步的期望只靠引号里的文字，它只在一种界面语言下成立，' +
@@ -156,7 +156,7 @@ test('the preconditions and the steps are required sections, and the network exp
 })
 
 test('steps are numbered 1, 2, 3 and on, each by its place: an error at each step out of place', () => {
-  const typo = lint(edit('2. 点 "Chen Yu"', '3. 点 "Chen Yu"'))
+  const typo = lint(edit('2. 点 "Owen Kessler"', '3. 点 "Owen Kessler"'))
   assert.deepEqual(found(typo), ['16 error step-numbers'])
   assert.deepEqual(messages(typo), ['第 2 步的编号写成了 3：步骤从 1 起连续编号'])
 
@@ -264,7 +264,7 @@ const expecting = (expect: string) =>
   edit(
     '页面标题是 "Messages"',
     expect,
-    edit('聊天页显示 "Chen Yu"，\n   并且下方有 "See you Saturday"', '聊天页打开'),
+    edit('聊天页显示 "Owen Kessler"，\n   并且下方有 "See you Saturday"', '聊天页打开'),
   )
 
 const UI_COPY = ['15 warning ui-copy']
@@ -458,7 +458,7 @@ test('the same problems in each template are the same rules at the same lines, w
       [preconditions, '## Notes'],
       ['[android-emu]', '[android-emu, pixel-9]'],
       ['scenarios/demo.scenario.json', 'scenarios/missing.json'],
-      ['2. 点 "Chen Yu"', '3. 点 "Chen Yu"'],
+      ['2. 点 "Owen Kessler"', '3. 点 "Owen Kessler"'],
       ['3. 向上滑动列表', '3. 向上滑动列表，然后点 "See you Saturday"'],
       ['回到 "Messages" 页面，时间是 12:30', '正常'],
     ].reduce((source, [from, to]) => edit(from!, to!, source), md)

@@ -515,7 +515,7 @@ test("session open says the device's time zone, its 12 or 24 hours and how far i
       ...on.deps,
       adb: async (args) => {
         const line = args.join(' ')
-        if (line.endsWith('getprop persist.sys.timezone')) return Buffer.from('Asia/Shanghai\n')
+        if (line.endsWith('getprop persist.sys.timezone')) return Buffer.from('America/Chicago\n')
         if (line.endsWith('settings get system time_12_24')) return Buffer.from('null\n')
         if (line.endsWith('date +%s.%N')) return Buffer.from(`${(Date.now() - 10_200) / 1000}\n`)
         return on.deps.adb(args)
@@ -534,15 +534,15 @@ test("session open says the device's time zone, its 12 or 24 hours and how far i
 
   assert.match(
     opened.out,
-    /\ndevice time: Asia\/Shanghai, the language's 12 or 24 hours, its clock 10\.\d s behind this machine's\n/,
+    /\ndevice time: America\/Chicago, the language's 12 or 24 hours, its clock 10\.\d s behind this machine's\n/,
   )
   const { deviceTime } = sessionFile(cwd, id)
-  assert.equal(deviceTime?.timeZone, 'Asia/Shanghai')
+  assert.equal(deviceTime?.timeZone, 'America/Chicago')
   assert.equal(deviceTime?.hours, null)
   assert.ok(Math.abs(deviceTime!.behindMs! - 10_200) < 300)
   assert.match(
     report,
-    /- 设备的时间：时区 Asia\/Shanghai，12 还是 24 小时制跟语言走，钟比本机慢 10\.\d s\n/,
+    /- 设备的时间：时区 America\/Chicago，12 还是 24 小时制跟语言走，钟比本机慢 10\.\d s\n/,
   )
 })
 
@@ -1659,7 +1659,7 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
   const taps = on.state.drivers.at(-1)!.calls.filter(([method]) => method === 'tap')
   const filled = await act('fill', '--id', 'messages_search', "it's me")
   const swiped = await act('swipe', '--id', 'messages_list', 'left')
-  const byText = await act('tap', '--text', 'Chen Yu')
+  const byText = await act('tap', '--text', 'Owen Kessler')
   const two = await act('tap', '--id', 'messages_row_reply')
   const both = await act('tap', TITLE, '--id', 'tab_cart')
   const pressed = await act('press', 'HOME', '--id', 'tab_cart')
@@ -1670,7 +1670,7 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
       "await screen.getByTestId('tab_cart').tap()",
       "await screen.getByTestId('messages_search').fill('it\\'s me')",
       "await screen.getByTestId('messages_list').swipe('left')",
-      "await screen.getByText('Chen Yu').tap()",
+      "await screen.getByText('Owen Kessler').tap()",
     ],
   )
   // At the middle of the tab, (643,2177) 208 by 160
@@ -1682,7 +1682,7 @@ test('act takes --id or --text in place of a ref, as expect does: an element no 
     id: 'tab_cart',
     code: "await screen.getByTestId('tab_cart').tap()",
   })
-  assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Chen Yu')
+  assert.equal(transcript(cwd, id)[4]?.act?.byText, 'Owen Kessler')
 
   // An executor's act is cached by its ref's locator, which --id and --text have none of
   const executor = openExecutor(cwd, {
@@ -2202,7 +2202,10 @@ test('expect --id and --text locate what no observe has seen, one yet to show an
     await echo('hidden', '--text', 'Nobody here'),
     "await expect(screen.getByText('Nobody here')).toBeHidden()",
   )
-  assert.equal(await echo('hidden', '--text', 'Chen Yu', '--timeout', '100'), 'ASSERTION_FAILED')
+  assert.equal(
+    await echo('hidden', '--text', 'Owen Kessler', '--timeout', '100'),
+    'ASSERTION_FAILED',
+  )
   assert.equal(
     await echo('text', '--id', 'messages_title', 'Messages'),
     "await expect(screen.getByTestId('messages_title')).toHaveText('Messages')",
@@ -2270,13 +2273,13 @@ test('expect: one check through the matchers, whose expect line is echoed', asyn
   )
   // A row has no text of its own: it reads the texts it holds
   assert.equal(
-    await echo('containText', 'e27', 'Zhao Yifan'),
-    "await expect(screen.getByTestId('messages_row').nth(0)).toContainText('Zhao Yifan')",
+    await echo('containText', 'e27', 'Darren Brooks'),
+    "await expect(screen.getByTestId('messages_row').nth(0)).toContainText('Darren Brooks')",
   )
   assert.deepEqual(transcript(cwd, id).at(-1)?.args, {
     matcher: 'containText',
     ref: 'e27',
-    expected: 'Zhao Yifan',
+    expected: 'Darren Brooks',
   })
 })
 
@@ -2284,20 +2287,23 @@ test('expect says when a check that passed says less than it seems to: weak, one
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
 
-  const selfText = await turtle(cwd, on, 'expect', 'text', '--text', 'Chen Yu', 'Chen Yu')
+  const selfText = await turtle(cwd, on, 'expect', 'text', '--text', 'Owen Kessler', 'Owen Kessler')
   const byId = await turtle(cwd, on, 'expect', 'text', '--id', 'messages_title', 'Messages')
-  const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Chen Yu', 'Chen')
+  const partly = await json(cwd, on, 'expect', 'containText', '--text', 'Owen Kessler', 'Owen')
   const counted = await json(cwd, on, 'expect', 'count', 'e8', '1')
   const unseen = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Sold out')
-  await json(cwd, on, 'expect', 'visible', '--text', 'Zhao Yifan')
-  // A screen Zhao Yifan has gone from
+  await json(cwd, on, 'expect', 'visible', '--text', 'Darren Brooks')
+  // A screen Darren Brooks has gone from
   on.state.screen = screenOf(node({ text: 'Something else' }))
-  const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Zhao Yifan')
+  const seenFirst = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Darren Brooks')
   assert.equal(seenFirst.code, 0)
 
   assert.match(selfText.out, /\nweak: it finds the element by the text it checks/)
   assert.doesNotMatch(byId.out, /weak:/)
-  assert.equal(partly.data.code, "await expect(screen.getByText('Chen Yu')).toContainText('Chen')")
+  assert.equal(
+    partly.data.code,
+    "await expect(screen.getByText('Owen Kessler')).toContainText('Owen')",
+  )
   assert.equal(counted.error.code, 'USAGE')
   assert.match(
     unseen.out,
@@ -2312,7 +2318,7 @@ test('a failed expect carries its Tier0Failure', async () => {
   const { cwd, on } = await opened()
   await json(cwd, on, 'observe')
   // The title twice on screen now: the matcher fails at its first read
-  const title = CONVERSATIONS[3]!.children[0]!.children[0]!.children[0]!.children[1]!
+  const title = CONVERSATIONS[2]!.children[0]!.children[0]!.children[0]!.children[1]!
   on.state.screen = [...CONVERSATIONS, { ...title, bounds: { ...title.bounds, y: 1500 } }]
 
   const { code, error } = await json(cwd, on, 'expect', 'text', TITLE, 'Messages')
@@ -3705,10 +3711,10 @@ test("a note's text loses its tokens and nothing else, in the report and in the 
 test('review: hidden after a check that passed but was weak by its text is not unseen, the text was found; hidden after hidden that passed is, as nothing was found (iter-2)', async () => {
   const { cwd, on } = await opened()
 
-  await json(cwd, on, 'expect', 'text', '--text', 'Chen Yu', 'Chen Yu')
-  // A screen Chen Yu has gone from
+  await json(cwd, on, 'expect', 'text', '--text', 'Owen Kessler', 'Owen Kessler')
+  // A screen Owen Kessler has gone from
   on.state.screen = screenOf(node({ text: 'Something else' }))
-  const afterWeak = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Chen Yu')
+  const afterWeak = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Owen Kessler')
   await json(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
   const afterHidden = await turtle(cwd, on, 'expect', 'hidden', '--text', 'Nobody here')
 
