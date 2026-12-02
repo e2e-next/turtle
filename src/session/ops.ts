@@ -307,11 +307,11 @@ async function call(
       if (gone !== null) {
         const said = awaySaid(gone)
         if (failure instanceof TurtleError) {
-          Object.assign(failure, { message: `${failure.message}: ${said}`, hint: AWAY_HINT })
+          Object.assign(failure, { message: `${failure.message}: ${said}`, hint: awayHint(gone) })
         } else if (failure === undefined) {
           output = {
             data: isRecord(output!.data) ? { ...output!.data, away: said } : output!.data,
-            text: `${output!.text}app: ${said}. ${AWAY_HINT}\n`,
+            text: `${output!.text}app: ${said}. ${awayHint(gone)}\n`,
           }
         }
       }
@@ -368,10 +368,11 @@ function numberedFailure(failure: unknown, no: number): unknown {
 /** The calls that read the screen, after which the App not in front is said */
 const SCREEN_OPS: readonly string[] = ['observe', 'act', 'expect', 'screenshot']
 
-/** What to do about an App not in front */
-const AWAY_HINT =
-  "The screen is not the App's. act launch --resume brings it back as it was; logs has a crash, " +
-  'where it stopped'
+/** What to do about an App not in front: back as it was where it runs, started again where not */
+const awayHint = ({ running }: { running: boolean }) =>
+  running
+    ? "The screen is not the App's. act launch --resume brings it back as it was"
+    : "The screen is not the App's. act launch starts it again; logs has a crash, where it stopped"
 
 function awaySaid({ front, running }: { front: string | undefined; running: boolean }): string {
   const what =

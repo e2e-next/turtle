@@ -2002,7 +2002,8 @@ test("a call that reached the device says when the App is not in front: not runn
     missing.error.message,
     /: the App is not running, crashed or stopped: com\.android\.launcher3/,
   )
-  assert.match(missing.error.hint, /act launch/)
+  assert.match(missing.error.hint, /act launch starts it again/)
+  assert.match(other.data.away, /not in front/)
   assert.equal(other.data.away, 'the App is not in front: com.example.browser/.Main is in front')
   assert.doesNotMatch(prompt.out, /^app: /m)
 })
