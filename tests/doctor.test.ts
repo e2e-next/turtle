@@ -20,11 +20,13 @@ import { after, type TestContext, test } from 'node:test'
 import { rootCertificates } from 'node:tls'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
+import { trustFile } from '../src/ca-trust.ts'
 import { main } from '../src/cli.ts'
 import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
+import { tunnelHealth } from '../src/net.ts'
 import { type RunInfo, run } from '../src/run.ts'
 import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
@@ -82,21 +84,27 @@ const AGENT_DEVICE = [
   '',
 ].join('\n')
 
-/** dumpsys notification, cut down to the one the system shows while a user CA is installed */
-const CA_NOTIFIED = [
-  'Current Notification Manager state:',
-  '  Notification List:',
-  '    NotificationRecord(0x0657f354: pkg=android user=UserHandle{0} id=33 tag=DevicePolicyManager importance=2 key=0|android|33|DevicePolicyManager|1000: Notification(channel=SECURITY))',
-  '',
-].join('\n')
-
 const CERTS = '/data/misc/user/0/cacerts-added'
 
 /** tunnel's CA, as the device keeps it among its user certificates: DER */
 const TUNNEL_CA = new X509Certificate(readFileSync(tunnel.caFile)).raw
 
+/** The SHA-256 of tunnel's CA, as tunnel's health has it */
+const FINGERPRINT = new X509Certificate(readFileSync(tunnel.caFile)).fingerprint256
+
+/** What turtle has seen the devices decrypt through, in a directory of this test's for
+ *  XDG_CONFIG_HOME: each device by its id with the fingerprint of the CA */
+process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+function saw(devices: Record<string, string>, at = new Date().toISOString()): void {
+  const seen = Object.entries(devices).map(([id, fingerprint]) => [id, { fingerprint, at }])
+  mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
+  writeFileSync(trustFile(), JSON.stringify(Object.fromEntries(seen)))
+}
+saw({ Pixel_8_API_35: FINGERPRINT })
+
 /** What adb says to each command line doctor runs, on a Play image that turtle drives through
- *  tunnel: its proxy is tunnel's, a user CA is installed, and adb cannot read which */
+ *  tunnel: its proxy is tunnel's, adb cannot read its user certificates, and turtle has seen tunnel
+ *  decrypt its HTTPS */
 const HEALTHY: Record<string, string | Buffer | Error> = {
   devices: devices(`${SERIAL} device`),
   [`-s ${SERIAL} emu avd name`]: avdName('Pixel_8_API_35'),
@@ -104,7 +112,6 @@ const HEALTHY: Record<string, string | Buffer | Error> = {
   [`-s ${SERIAL} shell dumpsys activity processes`]: PROCESSES,
   [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
   [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
-  [`-s ${SERIAL} shell dumpsys notification`]: CA_NOTIFIED,
   [`-s ${SERIAL} shell pm list packages com.example.app`]: 'package:com.example.app\n',
   [`-s ${SERIAL} shell ${SCREEN_READ}`]: screenState(),
   // The image's language: no person picked one, so persist.sys.locale is empty
@@ -621,7 +628,7 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
   }
 })
 
-test('two devices of the project, each with a tunnel of its own: every device and every tunnel has its checks, and a proxy pointed at the other tunnel is the line of that device (stage 2)', async () => {
+test('two devices of the project, each with a tunnel of its own: every device and every tunnel has its checks, and a proxy pointed at the other tunnel is the line of that device (stage 2)', async (t) => {
   const second = await startTunnel({ proxyHost: '127.0.0.1' })
   after(() => second.stop())
   await second.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
@@ -629,6 +636,10 @@ test('two devices of the project, each with a tunnel of its own: every device an
   const both = (proxy: number) =>
     adbOfTwo({ [`-s ${OTHER} shell settings get global http_proxy`]: `10.0.2.2:${proxy}\n` })
   const two = { driver: driverOf([PIXEL, PIXEL_2]) }
+  // Each has decrypted through the CA of its own tunnel
+  const { ca_fingerprint } = await tunnelHealth(second.adminUrl)
+  saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: ca_fingerprint })
+  t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
 
   const right = await examine(deps(project(net), { ...two, adb: both(second.proxyPort) }))
 
@@ -724,7 +735,8 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.match(row(unread, 'proxy').detail, /could not read the one of the network it is on$/)
 })
 
-test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, the system's notification says whether any is", async () => {
+test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, what turtle saw tunnel decrypt says, and with nothing seen turtle cannot tell, which is not that none is installed (ca-management)", async (t) => {
+  t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
   const listed = (answers: Record<string, string | Buffer | Error>) =>
     examine(
       deps(project(), {
@@ -733,25 +745,58 @@ test("the CA: where adb reads the device's user certificates, tunnel's is among 
     )
   const other = Buffer.from(rootCertificates[0]!.replace(/-----[^-]+-----|\s/g, ''), 'base64')
   const cat = (name: string) => `-s ${SERIAL} exec-out cat ${CERTS}/${name}`
+  const short = FINGERPRINT.slice(0, 11)
 
   const installed = await listed({ [cat('a1b2c3d4.0')]: other, [cat('6dcac88d.0')]: TUNNEL_CA })
   assert.equal(row(installed, 'ca').status, 'ok')
   assert.match(row(installed, 'ca').detail, /tunnel's CA is installed/)
 
+  // What adb reads counts, not what turtle saw: the certificate was taken off since
   const absent = await listed({ [cat('a1b2c3d4.0')]: other, [cat('6dcac88d.0')]: other })
   assert.equal(row(absent, 'ca').status, 'degraded')
+  assert.match(row(absent, 'ca').detail, /is not among its user certificates$/)
   assert.match(row(absent, 'ca').fix ?? '', /tunnel ca install --android/)
 
-  // A Play image: adb is not let in
-  const unknown = await examine(deps(project()))
-  assert.equal(row(unknown, 'ca').status, 'ok')
-  assert.match(row(unknown, 'ca').detail, /cannot tell which/)
+  // An image adb may read, with no user certificate yet: no directory
+  const empty = await listed({
+    [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: No such file or directory`),
+  })
+  assert.equal(row(empty, 'ca').status, 'degraded')
+  assert.match(row(empty, 'ca').detail, /is not among its user certificates$/)
 
-  const none = await examine(
-    deps(project(), { adb: adbOf({ [`-s ${SERIAL} shell dumpsys notification`]: '' }) }),
+  // A phone's user build, or a Play image: adb is not let in, and turtle saw it decrypt
+  saw({ Pixel_8_API_35: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
+  const seen = await examine(deps(project()))
+  assert.equal(row(seen, 'ca').status, 'ok')
+  assert.equal(
+    row(seen, 'ca').detail,
+    `${SERIAL}: tunnel decrypted its HTTPS through this CA, ${short}…, last on 2026-11-30; adb cannot read its certificates`,
   )
-  assert.equal(row(none, 'ca').status, 'degraded')
-  assert.match(row(none, 'ca').detail, /no user CA/)
+
+  // Nothing seen: turtle cannot tell, whatever the system's notifications say
+  saw({ Pixel_7_API_34: FINGERPRINT })
+  const unknown = await examine(deps(project()))
+  assert.equal(row(unknown, 'ca').status, 'degraded')
+  assert.equal(
+    row(unknown, 'ca').detail,
+    `${SERIAL}: turtle cannot tell whether it trusts tunnel's CA: adb cannot read its certificates, and tunnel has decrypted no HTTPS of it on this machine yet`,
+  )
+  assert.doesNotMatch(unknown.text, /no user CA is installed/)
+  const fix = row(unknown, 'ca').fix ?? ''
+  assert.match(fix, /a case or a session whose App sends HTTPS through tunnel settles it/)
+  assert.ok(fix.includes(`SHA-256 ${FINGERPRINT}`), fix)
+  assert.match(fix, /Trusted credentials > User/)
+  assert.match(fix, /npx turtle device prepare/)
+
+  // Seen through another CA: this machine's has changed since
+  saw({ Pixel_8_API_35: 'AA:BB:CC:DD:EE:FF:00:11' }, '2026-11-27T10:00:00.000Z')
+  const changed = await examine(deps(project()))
+  assert.equal(row(changed, 'ca').status, 'degraded')
+  assert.equal(
+    row(changed, 'ca').detail,
+    `${SERIAL}: turtle cannot tell whether it trusts tunnel's CA: it last decrypted HTTPS through another, AA:BB:CC:DD…, on 2026-11-27, and tunnel's is now ${short}…`,
+  )
+  assert.ok((row(changed, 'ca').fix ?? '').includes(`SHA-256 ${FINGERPRINT}`))
 })
 
 test('turtle doctor on the command line: the table, the verdict, and the code of the first check blocked', async () => {

@@ -5,11 +5,11 @@
 // of them before it starts: whether another tool holds UiAutomation on the device, whether its
 // screen is on and unlocked, and whether the device's language is the one the cases are written in.
 import { execFile } from 'node:child_process'
-import { X509Certificate } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { compare, short, trustOf } from './ca-trust.ts'
 import {
   type Adb,
   assertScreenReady,
@@ -257,54 +257,44 @@ async function language(
 
 const STOP = "stop it, then check again: turtle stops no other tool's process"
 
-/** Where Android keeps the user's CA certificates, which a user build keeps adb out of */
-const USER_CERTS = '/data/misc/user/0/cacerts-added'
-
-/** The notification the system shows while a user CA is installed, by its key, which no language
- *  changes: SystemMessage.NOTE_SSL_CERT_INFO, 33, of DevicePolicyManager */
-const CA_NOTICE = /\|android\|33\|DevicePolicyManager\|/
-
 const INSTALL_CA =
   "npx tunnel ca install --android puts tunnel's CA on the device; install it from Settings: " +
   'Security & privacy > More security & privacy > Encryption & credentials > Install a ' +
   'certificate > CA certificate'
 
-/** Whether tunnel's CA is among the device's user certificates, by its fingerprint. Where adb may
- *  not read them, as on a Play image, the system's notification says whether there is any */
-async function ca(adb: Adb, serial: string, { ca_fingerprint }: Health): Promise<Found> {
-  let names: string[] | undefined
-  try {
-    names = String(await adb(['-s', serial, 'shell', 'ls', USER_CERTS])).split(/\s+/)
-  } catch {
-    // Not let in, or no user certificate yet: the notification tells
+/** Whether the device trusts tunnel's CA, by what turtle knows (ca-management): its user
+ *  certificates where adb may read them, else what turtle saw tunnel decrypt of it. With neither
+ *  turtle cannot tell, which is not that none is installed */
+async function ca(
+  adb: Adb,
+  serial: string,
+  device: string,
+  { ca_fingerprint }: Health,
+): Promise<Found> {
+  const trust = await trustOf(adb, serial, device, ca_fingerprint)
+  if (trust.by === 'read') {
+    return trust.trusted
+      ? ok(`${serial}: tunnel's CA is installed`)
+      : degraded(
+          `${serial}: tunnel's CA, ${short(ca_fingerprint)}, is not among its user certificates`,
+          INSTALL_CA,
+        )
   }
-  if (names === undefined) {
-    const notifications = String(await adb(['-s', serial, 'shell', 'dumpsys', 'notification']))
-    if (!CA_NOTICE.test(notifications)) {
-      return degraded(
-        `${serial}: no user CA is installed, as the system shows no "Certificate authority ` +
-          'installed" notification: HTTPS through tunnel fails',
-        INSTALL_CA,
-      )
-    }
+  if (trust.by === 'seen') {
     return ok(
-      `${serial}: a user CA is installed, and adb cannot tell which on this image: under ` +
-        "replay, HTTPS answers that are empty in tunnel's log, not decrypted, mean it is not " +
-        "tunnel's",
+      `${serial}: tunnel decrypted its HTTPS through this CA, ${short(ca_fingerprint)}, last on ` +
+        `${trust.at.slice(0, 10)}; adb cannot read its certificates`,
     )
   }
-  const fingerprints = await Promise.all(
-    names
-      .filter((name) => name !== '')
-      .map(async (name) => {
-        const der = await adb(['-s', serial, 'exec-out', 'cat', `${USER_CERTS}/${name}`])
-        return new X509Certificate(der).fingerprint256
-      }),
-  )
-  if (fingerprints.includes(ca_fingerprint)) return ok(`${serial}: tunnel's CA is installed`)
+  const why = trust.was
+    ? `it last decrypted HTTPS through another, ${short(trust.was.fingerprint)}, on ` +
+      `${trust.was.at.slice(0, 10)}, and tunnel's is now ${short(ca_fingerprint)}`
+    : 'adb cannot read its certificates, and tunnel has decrypted no HTTPS of it on this machine yet'
   return degraded(
-    `${serial}: tunnel's CA, ${ca_fingerprint.slice(0, 11)}…, is not among its user certificates`,
-    INSTALL_CA,
+    `${serial}: turtle cannot tell whether it trusts tunnel's CA: ${why}`,
+    `a case or a session whose App sends HTTPS through tunnel settles it; or ` +
+      `${compare(ca_fingerprint)}. Where it is not installed, npx turtle device prepare puts it ` +
+      'on the device, with the steps',
   )
 }
 
@@ -553,7 +543,7 @@ export async function doctor(
       const tunnel = healths.get(tunnelFor(net, id))
       if (tunnel === undefined) continue
       checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
-      checks.push(await check('ca', () => ca(adb, serial, tunnel)))
+      checks.push(await check('ca', () => ca(adb, serial, id, tunnel)))
     }
   }
 
