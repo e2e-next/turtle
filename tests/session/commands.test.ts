@@ -688,7 +688,7 @@ test("session close keeps that the device trusts tunnel's CA where tunnel decryp
   const none = phone()
   await turtle(cwd, none, 'session', 'open')
   await turtle(cwd, none, 'session', 'close')
-  assert.equal(seenOf('Pixel_8_API_35'), undefined)
+  assert.deepEqual(seenOf('Pixel_8_API_35'), [])
 
   const { ca_fingerprint: fingerprint } = await tunnelHealth(tunnel.adminUrl)
   for (const open of [[], ['--case', 'DEMO-NET']]) {
@@ -699,7 +699,10 @@ test("session close keeps that the device trusts tunnel's CA where tunnel decryp
     const closed = await turtle(cwd, on, 'session', 'close')
 
     assert.equal(closed.code, 0)
-    assert.equal(seenOf('Pixel_8_API_35')?.fingerprint, fingerprint)
+    assert.deepEqual(
+      seenOf('Pixel_8_API_35').map((seen) => seen.fingerprint),
+      [fingerprint],
+    )
   }
 })
 

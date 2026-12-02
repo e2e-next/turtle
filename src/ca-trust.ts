@@ -1,8 +1,9 @@
 // ca-trust (ca-management, spec §3.2): what turtle has seen of a device and tunnel's CA. adb reads
 // no user certificate of a phone's user build, so the one proof that a device trusts the CA is an
 // HTTPS request tunnel decrypted while turtle drove it. A case as it ends and a session as it
-// closes keep that here: the device by its id, with the CA's fingerprint and the time. One file a
-// machine, as tunnel's CA is one a machine, so that another project finds what this one saw.
+// closes keep that here: the device by its id, with each CA's fingerprint and when it last
+// decrypted through it, as a device keeps the CAs of several machines or tunnels side by side. One
+// file a machine, as tunnel's CA is one a machine, so that another project finds what this one saw.
 import { X509Certificate } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -24,22 +25,40 @@ export function trustFile(): string {
   return join(config, 'turtle', 'devices.json')
 }
 
-/** The file, by device id: none yet, or one turtle did not write, is nothing seen */
-function read(): Record<string, Partial<Seen>> {
+/** The file: by device id, the time each CA was last seen, by its fingerprint */
+type Kept = Record<string, Record<string, string>>
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2})+$/
+
+/** The file as turtle wrote it: none yet, and whatever in it turtle did not write, is nothing seen */
+function read(): Kept {
+  let kept: unknown
   try {
-    const kept: unknown = JSON.parse(readFileSync(trustFile(), 'utf8'))
-    return kept !== null && typeof kept === 'object' && !Array.isArray(kept)
-      ? (kept as Record<string, Partial<Seen>>)
-      : {}
+    kept = JSON.parse(readFileSync(trustFile(), 'utf8'))
   } catch {
     return {}
   }
+  if (!isRecord(kept)) return {}
+  const devices = Object.entries(kept).flatMap(([device, cas]) => {
+    if (!isRecord(cas)) return []
+    const valid = Object.entries(cas).filter(
+      ([fingerprint, at]) =>
+        FINGERPRINT.test(fingerprint) && typeof at === 'string' && !Number.isNaN(Date.parse(at)),
+    )
+    return [[device, Object.fromEntries(valid) as Record<string, string>]]
+  })
+  return Object.fromEntries(devices)
 }
 
-/** What turtle last saw the device decrypt through, by the id mobilecli knows it by */
-export function seenOf(device: string): Seen | undefined {
-  const { fingerprint, at } = read()[device] ?? {}
-  return typeof fingerprint === 'string' && typeof at === 'string' ? { fingerprint, at } : undefined
+/** The CAs turtle saw the device decrypt through, by the id mobilecli knows it by: the one seen
+ *  last first */
+export function seenOf(device: string): Seen[] {
+  return Object.entries(read()[device] ?? {})
+    .map(([fingerprint, at]) => ({ fingerprint, at }))
+    .sort((a, b) => b.at.localeCompare(a.at))
 }
 
 /** Keeps that the device trusts the CA of the tunnel at adminUrl, where tunnel decrypted an HTTPS
@@ -50,14 +69,14 @@ export async function recordSeen(adminUrl: string, since: number, device: string
   try {
     const { ca_fingerprint: fingerprint } = await tunnelHealth(adminUrl)
     const at = new Date().toISOString()
-    const had = seenOf(device)
-    if (had?.fingerprint === fingerprint && had.at.slice(0, 10) === at.slice(0, 10)) return
+    if (read()[device]?.[fingerprint]?.slice(0, 10) === at.slice(0, 10)) return
     if (!(await decryptedSince(adminUrl, since))) return
     const file = trustFile()
     mkdirSync(dirname(file), { recursive: true })
     // Whole or not at all, for the turtle of another project that reads it meanwhile
     const temporary = `${file}.${process.pid}`
-    const seen = { ...read(), [device]: { fingerprint, at } }
+    const kept = read()
+    const seen = { ...kept, [device]: { ...kept[device], [fingerprint]: at } }
     writeFileSync(temporary, `${JSON.stringify(seen, null, 2)}\n`)
     renameSync(temporary, file)
   } catch {
@@ -74,7 +93,8 @@ export type Trust =
   | { by: 'read'; trusted: boolean }
   /** adb may not read them, and tunnel decrypted the device's HTTPS through this CA */
   | { by: 'seen'; at: string }
-  /** Neither: turtle cannot tell. `was`, where what it last decrypted through is another CA */
+  /** Neither: turtle cannot tell. `was`, the CA it last decrypted through, where it did through
+   *  others */
   | { by: 'nothing'; was?: Seen }
 
 /** The fingerprints of the device's user certificates; undefined where adb may not read them, a
@@ -107,8 +127,9 @@ export async function trustOf(
   const fingerprints = await installed(adb, serial)
   if (fingerprints !== undefined) return { by: 'read', trusted: fingerprints.includes(fingerprint) }
   const seen = seenOf(device)
-  if (seen?.fingerprint === fingerprint) return { by: 'seen', at: seen.at }
-  return { by: 'nothing', ...(seen && { was: seen }) }
+  const current = seen.find((each) => each.fingerprint === fingerprint)
+  if (current) return { by: 'seen', at: current.at }
+  return { by: 'nothing', ...(seen[0] && { was: seen[0] }) }
 }
 
 /** A fingerprint as a line has room for it: its first four bytes */

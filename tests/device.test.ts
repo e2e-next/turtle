@@ -42,10 +42,11 @@ beforeEach(() => {
   process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
 })
 
-/** What turtle has seen the Pixel decrypt through, as a case or a session left it */
-function saw(fingerprint: string, at: string): void {
+/** What turtle has seen the Pixel decrypt through, as cases or sessions left it: each CA by its
+ *  fingerprint, with when */
+function saw(cas: Record<string, string>): void {
   mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
-  writeFileSync(trustFile(), JSON.stringify({ [PIXEL.id]: { fingerprint, at } }))
+  writeFileSync(trustFile(), JSON.stringify({ [PIXEL.id]: cas }))
 }
 const GET_PROXY = `-s ${SERIAL} shell settings get global http_proxy`
 
@@ -153,7 +154,11 @@ test("a proxy that is tunnel's already is left as it is; tunnel's CA goes to Dow
 })
 
 test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and no steps: the line says since when, in another project and on another tunnel of this machine's CA as well (ca-management)", async () => {
-  saw(FINGERPRINT, '2026-11-30T08:15:00.000Z')
+  // Beside another CA, seen since: a device keeps several
+  saw({
+    [FINGERPRINT]: '2026-11-30T08:15:00.000Z',
+    'AA:BB:CC:DD:EE:FF:00:11': '2026-12-01T09:00:00.000Z',
+  })
   // Another tunnel that signs with the same CA, as every tunnel of a machine does
   const other = await startTunnel({ proxyHost: '127.0.0.1', caDir: tunnel.configDir })
   after(() => other.stop())
@@ -211,7 +216,7 @@ test("a device whose user certificates adb reads, tunnel's among them, gets none
   )
 })
 
-test('a device turtle cannot tell of gets the CA, and the steps with why: it has not been seen to decrypt on this machine, or the CA has changed since it was; and the whole fingerprint, with where the device shows its own, for one that has it already (ca-management)', async () => {
+test('a device turtle cannot tell of gets the CA, and the steps with why: it has not been seen to decrypt on this machine, or only through other CAs, the last of which it names; and the whole fingerprint, with where the device shows its own, for one that has it already (ca-management)', async () => {
   const unseen = emulator(TUNNELS, UNREADABLE)
 
   const first = await turtle(project(), unseen.adb, 'device', 'prepare')
@@ -228,7 +233,10 @@ test('a device turtle cannot tell of gets the CA, and the steps with why: it has
   assert.match(first.out, /^Else install it on the device: Settings > Security/m)
   assert.match(first.out.trimEnd().split('\n').at(-1)!, /npx turtle doctor/)
 
-  saw('AA:BB:CC:DD:EE:FF:00:11', '2026-11-27T10:00:00.000Z')
+  saw({
+    'AA:BB:CC:DD:EE:FF:00:11': '2026-11-27T10:00:00.000Z',
+    '11:22:33:44:55:66:77:88': '2026-11-20T10:00:00.000Z',
+  })
   const changed = emulator(TUNNELS, UNREADABLE)
   const second = await turtle(project(), changed.adb, 'device', 'prepare')
   const { data } = JSON.parse(
@@ -239,7 +247,7 @@ test('a device turtle cannot tell of gets the CA, and the steps with why: it has
   assert.match(
     second.out,
     new RegExp(
-      `^ca: this machine's CA has changed: the device last decrypted HTTPS through AA:BB:CC:DD…, on 2026-11-27, and tunnel's is now ${FINGERPRINT.slice(0, 11)}…$`,
+      `^ca: turtle saw the device decrypt HTTPS through other CAs, the last AA:BB:CC:DD… on 2026-11-27, and never through tunnel's, ${FINGERPRINT.slice(0, 11)}…$`,
       'm',
     ),
   )
@@ -248,7 +256,7 @@ test('a device turtle cannot tell of gets the CA, and the steps with why: it has
   assert.deepEqual(data.ca, {
     trusted: false,
     pushed: '/sdcard/Download/tunnel-ca.pem',
-    reason: 'changed',
+    reason: 'other',
     fingerprint: FINGERPRINT,
     was: { fingerprint: 'AA:BB:CC:DD:EE:FF:00:11', at: '2026-11-27T10:00:00.000Z' },
   })

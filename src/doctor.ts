@@ -287,8 +287,8 @@ async function ca(
     )
   }
   const why = trust.was
-    ? `it last decrypted HTTPS through another, ${short(trust.was.fingerprint)}, on ` +
-      `${trust.was.at.slice(0, 10)}, and tunnel's is now ${short(ca_fingerprint)}`
+    ? `it decrypted HTTPS through other CAs, the last ${short(trust.was.fingerprint)} on ` +
+      `${trust.was.at.slice(0, 10)}, and never through tunnel's, ${short(ca_fingerprint)}`
     : 'adb cannot read its certificates, and tunnel has decrypted no HTTPS of it on this machine yet'
   return degraded(
     `${serial}: turtle cannot tell whether it trusts tunnel's CA: ${why}`,

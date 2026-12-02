@@ -93,10 +93,10 @@ const TUNNEL_CA = new X509Certificate(readFileSync(tunnel.caFile)).raw
 const FINGERPRINT = new X509Certificate(readFileSync(tunnel.caFile)).fingerprint256
 
 /** What turtle has seen the devices decrypt through, in a directory of this test's for
- *  XDG_CONFIG_HOME: each device by its id with the fingerprint of the CA */
+ *  XDG_CONFIG_HOME: each device by its id with the fingerprint of a CA */
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
 function saw(devices: Record<string, string>, at = new Date().toISOString()): void {
-  const seen = Object.entries(devices).map(([id, fingerprint]) => [id, { fingerprint, at }])
+  const seen = Object.entries(devices).map(([id, fingerprint]) => [id, { [fingerprint]: at }])
   mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
   writeFileSync(trustFile(), JSON.stringify(Object.fromEntries(seen)))
 }
@@ -788,13 +788,13 @@ test("the CA: where adb reads the device's user certificates, tunnel's is among 
   assert.match(fix, /Trusted credentials > User/)
   assert.match(fix, /npx turtle device prepare/)
 
-  // Seen through another CA: this machine's has changed since
+  // Seen through another CA alone: this machine's has changed since, say
   saw({ Pixel_8_API_35: 'AA:BB:CC:DD:EE:FF:00:11' }, '2026-11-27T10:00:00.000Z')
   const changed = await examine(deps(project()))
   assert.equal(row(changed, 'ca').status, 'degraded')
   assert.equal(
     row(changed, 'ca').detail,
-    `${SERIAL}: turtle cannot tell whether it trusts tunnel's CA: it last decrypted HTTPS through another, AA:BB:CC:DD…, on 2026-11-27, and tunnel's is now ${short}…`,
+    `${SERIAL}: turtle cannot tell whether it trusts tunnel's CA: it decrypted HTTPS through other CAs, the last AA:BB:CC:DD… on 2026-11-27, and never through tunnel's, ${short}…`,
   )
   assert.ok((row(changed, 'ca').fix ?? '').includes(`SHA-256 ${FINGERPRINT}`))
 })

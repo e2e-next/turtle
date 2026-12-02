@@ -30,66 +30,86 @@ test('the file is one a machine: turtle/devices.json under XDG_CONFIG_HOME, ~/.c
 
 test("an HTTPS request tunnel decrypted since the case began is kept: the device by its id, with the fingerprint of tunnel's CA and the time", async () => {
   const since = await lastSeq(tunnel.adminUrl)
-  assert.equal(seenOf(PIXEL), undefined)
+  assert.deepEqual(seenOf(PIXEL), [])
   await tunnel.check('GET', 'https://api.example.test/feed')
 
   await recordSeen(tunnel.adminUrl, since, PIXEL)
 
-  const seen = seenOf(PIXEL)
+  const [seen, ...more] = seenOf(PIXEL)
   assert.equal(seen?.fingerprint, FINGERPRINT)
   assert.ok(Date.now() - Date.parse(seen!.at) < 60_000)
-  assert.equal(seenOf('Pixel_7_API_34'), undefined)
+  assert.deepEqual(more, [])
+  assert.deepEqual(seenOf('Pixel_7_API_34'), [])
   // Another device is added to the file, which keeps the first
-  await recordSeen(tunnel.adminUrl, since, '38161FDJH0001A')
-  assert.equal(seenOf('38161FDJH0001A')?.fingerprint, FINGERPRINT)
-  assert.equal(seenOf(PIXEL)?.fingerprint, FINGERPRINT)
+  await recordSeen(tunnel.adminUrl, since, '0123456789ABCDEF')
+  assert.equal(seenOf('0123456789ABCDEF')[0]?.fingerprint, FINGERPRINT)
+  assert.equal(seenOf(PIXEL)[0]?.fingerprint, FINGERPRINT)
 })
 
 test('nothing is kept without one: no request, a plain HTTP request, one before the case began, or a host tunnel does not decrypt', async () => {
   await tunnel.check('GET', 'https://api.example.test/feed')
   const since = await lastSeq(tunnel.adminUrl)
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(seenOf(PIXEL), undefined)
+  assert.deepEqual(seenOf(PIXEL), [])
 
   await tunnel.check('GET', 'http://api.example.test/feed')
   // Tunnelled through byte for byte, to a host that does not resolve
   await tunnel.check('GET', 'https://other.example.test/feed').catch(() => {})
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(seenOf(PIXEL), undefined)
+  assert.deepEqual(seenOf(PIXEL), [])
   assert.equal(existsSync(trustFile()), false)
 })
 
-test('the same CA seen again the same day is not written again; another CA takes its place', async () => {
+test('the same CA seen again the same day is not written again; another day, its time moves on; another CA is kept beside it, as a device keeps several, the one seen last first (ca-management review I3)', async () => {
   const since = await lastSeq(tunnel.adminUrl)
   await tunnel.check('GET', 'https://api.example.test/feed')
   const yesterday = new Date(Date.now() - 86_400_000).toISOString()
-  const write = (seen: object) => writeFileSync(trustFile(), JSON.stringify({ [PIXEL]: seen }))
+  const write = (cas: object) => writeFileSync(trustFile(), JSON.stringify({ [PIXEL]: cas }))
   await recordSeen(tunnel.adminUrl, since, PIXEL)
   const first = readFileSync(trustFile(), 'utf8')
 
   await recordSeen(tunnel.adminUrl, since, PIXEL)
   assert.equal(readFileSync(trustFile(), 'utf8'), first)
 
-  write({ fingerprint: FINGERPRINT, at: yesterday })
+  write({ [FINGERPRINT]: yesterday })
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.notEqual(seenOf(PIXEL)?.at, yesterday)
+  assert.notEqual(seenOf(PIXEL)[0]?.at, yesterday)
 
-  write({ fingerprint: 'AA:BB', at: new Date().toISOString() })
+  write({ 'AA:BB:CC:DD': yesterday, '11:22:33:44': '2026-11-01T00:00:00.000Z' })
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(seenOf(PIXEL)?.fingerprint, FINGERPRINT)
+  assert.deepEqual(
+    seenOf(PIXEL).map(({ fingerprint }) => fingerprint),
+    [FINGERPRINT, 'AA:BB:CC:DD', '11:22:33:44'],
+  )
 })
 
-test('a file that is not what turtle wrote reads as nothing seen, and is written over', async () => {
+test('what in the file turtle did not write reads as nothing seen, and is written over', async () => {
   const since = await lastSeq(tunnel.adminUrl)
   await tunnel.check('GET', 'https://api.example.test/feed')
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  for (const content of ['not JSON', '[]', 'null', JSON.stringify({ [PIXEL]: { at: 3 } })]) {
+  for (const content of [
+    'not JSON',
+    '[]',
+    'null',
+    JSON.stringify({ [PIXEL]: 'AA:BB' }),
+    JSON.stringify({ [PIXEL]: { fingerprint: FINGERPRINT, at: '2026-11-30T08:15:00.000Z' } }),
+    JSON.stringify({ [PIXEL]: { [FINGERPRINT]: 'yesterday' } }),
+  ]) {
     writeFileSync(trustFile(), content)
-    assert.equal(seenOf(PIXEL), undefined, content)
+    assert.deepEqual(seenOf(PIXEL), [], content)
   }
+  // What turtle wrote beside it still reads
+  writeFileSync(
+    trustFile(),
+    JSON.stringify({ [PIXEL]: { 'AA:BB': 'yesterday', 'CC:DD': '2026-11-30T08:15:00.000Z' } }),
+  )
+  assert.deepEqual(seenOf(PIXEL), [{ fingerprint: 'CC:DD', at: '2026-11-30T08:15:00.000Z' }])
 
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(seenOf(PIXEL)?.fingerprint, FINGERPRINT)
+  assert.deepEqual(
+    seenOf(PIXEL).map(({ fingerprint }) => fingerprint),
+    [FINGERPRINT, 'CC:DD'],
+  )
 })
 
 test('a directory turtle may not write, a sandbox say, and a tunnel that does not answer, fail nothing: nothing is kept', async () => {
@@ -98,9 +118,9 @@ test('a directory turtle may not write, a sandbox say, and a tunnel that does no
   chmodSync(process.env.XDG_CONFIG_HOME!, 0o500)
 
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(seenOf(PIXEL), undefined)
+  assert.deepEqual(seenOf(PIXEL), [])
 
   chmodSync(process.env.XDG_CONFIG_HOME!, 0o700)
   await recordSeen('http://127.0.0.1:9', since, PIXEL)
-  assert.equal(seenOf(PIXEL), undefined)
+  assert.deepEqual(seenOf(PIXEL), [])
 })

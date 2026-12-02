@@ -146,14 +146,14 @@ export async function device(
     {
       trusted: false,
       pushed: DOWNLOADS,
-      reason: seen ? 'changed' : 'unseen',
+      reason: seen ? 'other' : 'unseen',
       fingerprint,
       ...(seen && { was: seen }),
     },
     [
       seen
-        ? `ca: this machine's CA has changed: the device last decrypted HTTPS through ` +
-          `${short(seen.fingerprint)}, on ${seen.at.slice(0, 10)}, and tunnel's is now ` +
+        ? `ca: turtle saw the device decrypt HTTPS through other CAs, the last ` +
+          `${short(seen.fingerprint)} on ${seen.at.slice(0, 10)}, and never through tunnel's, ` +
           short(fingerprint)
         : "ca: turtle cannot tell whether the device trusts tunnel's CA: adb cannot read its " +
           'certificates, and tunnel has decrypted no HTTPS of it on this machine yet',
