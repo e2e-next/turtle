@@ -374,12 +374,10 @@ const awayHint = ({ running }: { running: boolean }) =>
     ? "The screen is not the App's. act launch --resume brings it back as it was"
     : "The screen is not the App's. act launch starts it again; logs has a crash, where it stopped"
 
-function awaySaid({ front, running }: { front: string | undefined; running: boolean }): string {
-  const what =
-    front === undefined ? 'turtle could not tell what is in front' : `${front} is in front`
+function awaySaid({ front, running }: { front: string; running: boolean }): string {
   return running
-    ? `the App is not in front: ${what}`
-    : `the App is not running, crashed or stopped: ${what}`
+    ? `the App is not in front: ${front} is in front`
+    : `the App is not running, crashed or stopped: ${front} is in front`
 }
 
 /** What each kind of the system's dialog is */

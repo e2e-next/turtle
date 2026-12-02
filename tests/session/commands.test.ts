@@ -1964,6 +1964,8 @@ test("a call that reached the device says when the App is not in front: not runn
       adb: async (args) => {
         const line = args.join(' ')
         if (line.includes('topResumedActivity=')) {
+          // None resumed, as between two activities: grep finds no line and fails
+          if (front.activity === '') throw new Error('adb: exit status 1')
           return Buffer.from(topResumed(front.activity, front.task))
         }
         if (line.endsWith('am stack list')) {
@@ -1990,6 +1992,9 @@ test("a call that reached the device says when the App is not in front: not runn
     task: 848,
   })
   const prompt = await turtle(cwd, away, 'observe')
+  // Between two activities none is resumed: what is in front cannot be told, which says nothing
+  Object.assign(front, { activity: '', running: true })
+  const between = await turtle(cwd, away, 'observe')
 
   assert.match(
     crashed.out,
@@ -2006,6 +2011,7 @@ test("a call that reached the device says when the App is not in front: not runn
   assert.match(other.data.away, /not in front/)
   assert.equal(other.data.away, 'the App is not in front: com.example.browser/.Main is in front')
   assert.doesNotMatch(prompt.out, /^app: /m)
+  assert.doesNotMatch(between.out, /^app: /m)
 })
 
 test("the system's dialog for the App frozen is said by observe, and fails a check as APP_NOT_RESPONDING with the check's own failure as its cause; the App's log goes in logs.txt, and close finds a crash in it (iter-1)", async () => {

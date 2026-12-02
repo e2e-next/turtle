@@ -124,18 +124,19 @@ export async function keyboard(
   return null
 }
 
-/** What is in front, when it is not the App: its activity, or undefined where the read names none,
- *  and whether the App's process runs, which a crash or a stop ends. Null when the App is in front,
- *  its own activity or one in a task it started, as a permission prompt it asked for */
+/** What is in front, when it is not the App: its activity, and whether the App's process runs,
+ *  which a crash or a stop ends. Null when the App is in front, its own activity or one in a task
+ *  it started, as a permission prompt it asked for; and when the read names none, as between two
+ *  activities, when nothing can be told */
 export async function away(
   adb: Adb,
   serial: string,
   pkg: string,
-): Promise<{ front: string | undefined; running: boolean } | null> {
+): Promise<{ front: string; running: boolean } | null> {
   const top = await onTop(adb, serial)
-  if (top !== undefined && (await belongsToApp(adb, serial, pkg, top))) return null
+  if (top === undefined || (await belongsToApp(adb, serial, pkg, top))) return null
   const pid = await adb(['-s', serial, 'shell', 'pidof', pkg]).then(String, () => '')
-  return { front: top?.activity, running: pid.trim() !== '' }
+  return { front: top.activity, running: pid.trim() !== '' }
 }
 
 /** Waits for the App launched to come to the front: the resumed activity on top is the App's. A
