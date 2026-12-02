@@ -181,13 +181,15 @@ const COMMANDS: readonly Command[] = [
     name: 'run',
     summary:
       'run cases: --case <id> | --tags a,b | --affected <file|-> | --all ' +
-      '[--project p] [--workers n] [--to-step n] [--stop-at-failure] [--evidence all|failures] [-s S]',
+      '[--project p] [--device id | --workers n] [--to-step n] [--stop-at-failure] ' +
+      '[--evidence all|failures] [-s S]',
     options: {
       case: { type: 'string' },
       tags: { type: 'string' },
       affected: { type: 'string' },
       all: { type: 'boolean' },
       project: { type: 'string' },
+      device: { type: 'string' },
       workers: { type: 'string' },
       'to-step': { type: 'string' },
       'stop-at-failure': { type: 'boolean' },

@@ -119,6 +119,20 @@ test("under turtle run, which gives the port of the run's mobilecli server in TU
   assert.equal('driver' in defineConfig({ projects: [PROJECT] }), false)
 })
 
+test("under turtle run --device, which gives the device's id in TURTLE_DEVICE, each project's deviceId is that id, which Mobilewright's pool takes with the name; without, the project's own (device-selection)", (t) => {
+  const was = process.env.TURTLE_DEVICE
+  t.after(() => {
+    if (was === undefined) delete process.env.TURTLE_DEVICE
+    else process.env.TURTLE_DEVICE = was
+  })
+  const use = () =>
+    (defineConfig({ projects: [PROJECT] }).projects as { use: Record<string, unknown> }[])[0]!.use
+  process.env.TURTLE_DEVICE = 'Pixel_8_API_35_2'
+  assert.deepEqual([use().deviceId, use().deviceName], ['Pixel_8_API_35_2', PROJECT.device.name])
+  delete process.env.TURTLE_DEVICE
+  assert.equal(use().deviceId, undefined)
+})
+
 test("turtle's reporter in place of Playwright's list: the module beside config.ts, as source or as built", () => {
   for (const config of [EVERYTHING, { projects: [PROJECT] }]) {
     assert.deepEqual(defineConfig(config).reporter, [

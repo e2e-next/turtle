@@ -23,7 +23,13 @@ import {
   serialOf,
   WAKE_UNLOCK,
 } from './engine/android.ts'
-import { deviceNotReady, type Driver, listDevices, mobilecliBinary } from './engine/mobilewright.ts'
+import {
+  type DeviceSpec,
+  deviceNotReady,
+  type Driver,
+  listDevices,
+  mobilecliBinary,
+} from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import { type Health, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
@@ -616,7 +622,8 @@ export async function doctor(
  *  case all the same. These are
  *  the checks: what else is wrong with a device, the run says as it does. They are the checks of
  *  the devices the run takes, `workers` of each project's, the first ones listed, as Mobilewright's
- *  pool gives them: a device beside them that is not ready stops nothing (stage 2). Fewer online
+ *  pool gives them, or the one `device` names, --device's, which has to be one of each project's
+ *  (device-selection): a device beside them that is not ready stops nothing (stage 2). Fewer online
  *  than `workers` is USAGE. Resolves with each Android project's devices the run takes that adb
  *  could read, by mobilecli's id and adb's serial */
 export async function assertDevicesReady(
@@ -624,6 +631,7 @@ export async function assertDevicesReady(
   project: string | undefined,
   { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
   workers = 1,
+  device?: string,
 ): Promise<Record<string, { id: string; serial: string }[]>> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
   const projects = config.projects.filter(
@@ -644,17 +652,21 @@ export async function assertDevicesReady(
     )
   })
   const online = (each: LoadedConfig['projects'][number]) => {
+    let named: DeviceSpec
     try {
-      // None online is what this says
-      deviceOf(listed, each)
+      // None online is what this says, and one --device names that is not of them
+      named = deviceOf(listed, each, device)
     } catch (error) {
       const { message, data } = error as TurtleError
       throw new TurtleError('DEVICE_NOT_READY', message, {
-        hint: 'Start the device the project names, as its emulator, or run turtle doctor',
+        hint:
+          device === undefined
+            ? 'Start the device the project names, as its emulator, or run turtle doctor'
+            : `turtle doctor lists each project's devices online, by the id --device takes`,
         data,
       })
     }
-    return devicesOf(listed, each)
+    return device === undefined ? devicesOf(listed, each) : [named]
   }
   const held = async (id: string) => {
     const serial = await serialOf(adb, id)

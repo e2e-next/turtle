@@ -1003,6 +1003,42 @@ test("turtle run checks the devices it takes before it starts anything, --worker
   assert.deepEqual(JSON.parse(found[1]!), ['Pixel_8_API_35'])
 })
 
+test("turtle run --device takes that device of the project's online ones alone: its checks, its tunnel, and TURTLE_DEVICE for the workers; one that is not one of them is DEVICE_NOT_READY, and --workers above 1 USAGE, before anything starts (device-selection)", async () => {
+  const envs: Readonly<Record<string, string>>[] = []
+  const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+    envs.push(env)
+    return 0
+  }
+  const cwd = project(false)
+  const two = { launch, json: false, cwd, driver: driverOf([PIXEL, PIXEL_2]) }
+  // The first listed, which a run takes without --device, held by another tool: it stops nothing
+  const held = adbOfTwo({ [`-s ${SERIAL} shell dumpsys activity processes`]: AGENT_DEVICE })
+
+  await run({ all: true, device: 'Pixel_8_API_35_2' }, { ...two, adb: held })
+  assert.equal(envs[0]!.TURTLE_DEVICE, 'Pixel_8_API_35_2')
+  assert.deepEqual(JSON.parse(envs[0]!.TURTLE_DEVICES!), ['Pixel_8_API_35_2'])
+
+  await assert.rejects(
+    run({ all: true, device: 'Pixel_9' }, { ...two, adb: adbOfTwo() }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.equal(
+        error.message,
+        'Pixel_9 is not an online device of project android-emu: Pixel_8_API_35, Pixel_8_API_35_2 are',
+      )
+      return true
+    },
+  )
+  await assert.rejects(
+    run({ all: true, device: 'Pixel_8_API_35', workers: '2' }, { ...two, adb: adbOfTwo() }),
+    (error) => error instanceof TurtleError && error.code === 'USAGE',
+  )
+  assert.equal(envs.length, 1)
+  await run({ all: true }, { ...two, adb: adbOfTwo() })
+  assert.equal(envs[1]!.TURTLE_DEVICE, undefined)
+})
+
 test('turtle run with no device of the project online is DEVICE_NOT_READY before it starts anything: it says to start the device, or to run turtle doctor', async () => {
   const launched: unknown[] = []
   const launch = () => {

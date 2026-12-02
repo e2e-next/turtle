@@ -27,6 +27,9 @@ export interface RunOptions {
   project?: string
   /** How many devices the cases run on at once, a worker each: 1 by default */
   workers?: string
+  /** mobilecli's id of the one device to run on, of each project's online ones: else the first
+   *  listed (device-selection) */
+  device?: string
   'to-step'?: string
   'stop-at-failure'?: boolean
   /** -s: the session whose transcript gets the run */
@@ -52,6 +55,9 @@ export interface Selection {
 /** The devices turtle run found for the run, as a JSON array of their ids, which the run's setup
  *  readies the tunnels of (stage 2) */
 export const RUN_DEVICES = 'TURTLE_DEVICES'
+
+/** --device, for defineConfig: each project's deviceId (device-selection) */
+export const RUN_DEVICE = 'TURTLE_DEVICE'
 
 /** --stop-at-failure, for test.case: a flaky case does not run again then (stage 2) */
 export const STOP_AT_FAILURE = 'TURTLE_STOP_AT_FAILURE'
@@ -290,6 +296,16 @@ export async function run(
       hint: 'turtle run --all --workers 2 runs the cases on two devices at once',
     })
   }
+  const { device } = options
+  if (device !== undefined && workers !== undefined && workers !== '1') {
+    throw new TurtleError(
+      'USAGE',
+      `--device runs on one device, and --workers ${workers} on more`,
+      {
+        hint: 'Leave out --workers with --device, or --device with --workers',
+      },
+    )
+  }
   const evidence = options.evidence ?? 'all'
   if (!EVIDENCE.includes(evidence)) {
     throw new TurtleError('USAGE', `--evidence takes all or failures, not ${evidence}`, {
@@ -360,6 +376,7 @@ export async function run(
     options.project,
     { adb, driver },
     Number(workers ?? 1),
+    device,
   )
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
   for (const [name, found] of Object.entries(devices)) {
@@ -419,6 +436,7 @@ export async function run(
     ),
   }
   env.TURTLE_MOBILECLI_PORT = String(port)
+  if (device !== undefined) env[RUN_DEVICE] = device
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
   // Playwright's --retries=0 is the project's: a flaky case's own group would run it again
   if (options['stop-at-failure']) env[STOP_AT_FAILURE] = '1'

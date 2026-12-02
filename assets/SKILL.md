@@ -653,7 +653,7 @@ npx turtle lint [paths]                             check the case md files and 
                                                     without paths
 npx turtle sync --check | --accept [id]             whether each ts follows its md | write the lock of a ts
 
-npx turtle session open [--project p] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
+npx turtle session open [--project p] [--device id] [--case id | --scenario file] [--intent file] [--snapshot name] [--attach]
     says the App's version and when it was installed: the build the session checks; and the
     device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's, what a
     time on the screen is read against. With --intent,
@@ -745,8 +745,8 @@ npx turtle interrupts [-s S] [off <name> | on <name>]  the registry's entries, a
                                                     off turns one off for the calls after it, as interrupts.except()
                                                     in a case, and on turns it on again
 
-npx turtle run --case <id> [--project p] [--to-step n] [--stop-at-failure] [-s S]
-npx turtle run --tags a,b | --all | --affected <file> [--project p] [--workers n] [--evidence all|failures]
+npx turtle run --case <id> [--project p] [--device id] [--to-step n] [--stop-at-failure] [-s S]
+npx turtle run --tags a,b | --all | --affected <file> [--project p] [--device id | --workers n] [--evidence all|failures]
     --affected: the paths an App change touched, a line each, from a file, or - for stdin, which the
     affected map of turtle.config.ts turns into tags: the cases tagged p0 and those; the paths no
     glob matches are listed. --workers n: n devices of the project at once, each with its tunnel
@@ -852,6 +852,11 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   the first's. `run
   --workers n` takes the first n devices of the project, which have to have the same App; a
   session takes the first, on its own tunnel. `doctor` checks each device against its own tunnel.
+- **One device of several**: `session open --device <id>` and `run --device <id>` take that device,
+  by the id `doctor`'s device line prints, where they take the first one listed. It has to be online
+  and one the project's device describes, of each project a run runs; else `DEVICE_NOT_READY`
+  names the ones that are. `run --device` is one device: no `--workers` above 1. Take the one the
+  person names; with none named, leave the flag out.
 - **A login snapshot** saved on one emulator worked on another of the same system image and the
   same App build: log in once, save it, and every such device uses it. Not for an App that keeps
   its session encrypted by a key of the device's Keystore, EncryptedSharedPreferences or Tink say:

@@ -141,6 +141,10 @@ test('Commands names the commands of this version, and run takes --project', () 
     /^npx turtle expect .* texts .*--item/m,
     // run-monitor's
     /^npx turtle monitor\b/m,
+    // device-selection's
+    /^npx turtle session open \[--project p\] \[--device id\]/m,
+    /^npx turtle run --case <id> \[--project p\] \[--device id\]/m,
+    /^npx turtle run .*--affected <file> .*\[--device id \| --workers n\]/m,
   ]) {
     assert.match(commands, usage)
   }
