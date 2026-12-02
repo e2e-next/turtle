@@ -2676,7 +2676,7 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
       session.executor === undefined
         ? await keepLog(session, deps, 'logs.txt', Number.POSITIVE_INFINITY)
         : undefined
-    const crash = crashIn(kept?.log)
+    const crash = crashIn(kept?.log, 'en')
     if (crash === undefined) return output
     more.app = 'crash'
     const data = { ...(output.data as object), crash }

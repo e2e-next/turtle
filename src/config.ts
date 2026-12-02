@@ -2,8 +2,10 @@
 // checks turtle's fields, maps each project to a Playwright project, and hands the result to
 // Mobilewright's defineConfig, which adds the device pool. Playwright sees turtle's own fields only
 // in metadata.turtle.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
+import { parseCase } from './case/load.ts'
 import { defineConfig as mobilewrightConfig } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
 
@@ -320,6 +322,34 @@ function adminPort(net: NetConfig): NetConfig {
   )
 }
 
+/** The cases each project leaves out: those whose md's devices names other projects. A case whose
+ *  md names none runs on every project; one that does not parse is lint's to say, and runs */
+function casesOff(cases: string, projects: string[]): Map<string, string[]> {
+  const off = new Map<string, string[]>()
+  if (!existsSync(cases)) return off
+  for (const file of readdirSync(cases)) {
+    if (!file.endsWith('.md')) continue
+    let devices: string[] | null
+    try {
+      devices = parseCase(readFileSync(join(cases, file), 'utf8')).devices
+    } catch {
+      continue
+    }
+    if (devices === null) continue
+    for (const project of projects) {
+      if (!devices.includes(project))
+        off.set(project, [...(off.get(project) ?? []), file.slice(0, -3)])
+    }
+  }
+  return off
+}
+
+/** Playwright's grep for these case ids, each a word of its own as turtle run's --case greps one */
+const caseGrep = (ids: string[]) =>
+  new RegExp(
+    `(?<!\\S)(?:${ids.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?!\\S)`,
+  )
+
 export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
   check(config)
   // Relative to the directory turtle runs in: turtle run hands Playwright the turtle.config.ts in
@@ -367,6 +397,12 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
   process.env[FLAKY_RETRIES] = String(config.retries?.flaky ?? 1)
 
   const { timeouts = {} } = config
+  // A case runs on the projects its md's devices names: the others never collect it, so that no
+  // run takes their devices for it
+  const off = casesOff(
+    cases,
+    config.projects.map(({ name }) => name),
+  )
   const playwright = {
     testDir: resolve(config.tests ?? 'tests'),
     // Playwright empties its outputDir at the start of every run: a directory of its own
@@ -380,6 +416,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     metadata: { turtle },
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({
       name,
+      ...(off.has(name) && { grepInvert: caseGrep(off.get(name)!) }),
       // Each project's, not the config's: Mobilewright's fixture makes the config's timeout that of
       // every call to the device, where a dump that hangs should fail in the driver's 30 s
       timeout: timeouts.case ?? CASE_TIMEOUT,

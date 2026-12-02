@@ -204,15 +204,21 @@ function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefin
 }
 
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
- *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of */
-export function crashIn(logs: string | undefined): string | undefined {
+ *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of. Said in
+ *  Chinese, as triage's reasons are, or in English, as a session's output is */
+export function crashIn(logs: string | undefined, lang: 'zh' | 'en' = 'zh'): string | undefined {
   const lines = logs?.split('\n') ?? []
   const at = lines.findIndex((line) => /FATAL EXCEPTION|Fatal signal /.test(line))
   if (at === -1) return undefined
   const signal = /Fatal signal .*/.exec(lines[at]!)?.[0]
-  if (signal !== undefined) return `native 的 ${signal.trim()}`
+  if (signal !== undefined) {
+    return lang === 'en' ? `a native ${signal.trim()}` : `native 的 ${signal.trim()}`
+  }
   const named = lines.slice(at + 1).find((line) => !line.includes('Process: ') && line.trim())
-  return `FATAL EXCEPTION（${named?.replace(/^.*?AndroidRuntime:\s*/, '') ?? '没有异常名'}）`
+  const exception = named?.replace(/^.*?AndroidRuntime:\s*/, '')
+  return lang === 'en'
+    ? `FATAL EXCEPTION (${exception ?? 'no exception named'})`
+    : `FATAL EXCEPTION（${exception ?? '没有异常名'}）`
 }
 
 // Dialogs. The device reads the window in front and the system's bars: with a dialog up, the

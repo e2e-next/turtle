@@ -278,6 +278,35 @@ test('net.redact names the JSON keys, headers and query parameters turtle redact
   }
 })
 
+test("a case runs only on the projects its md's devices names, every project where it names none: each project leaves out the cases that do not name it", () => {
+  const cases = mkdtempSync(join(tmpdir(), 'turtle-cases-'))
+  const md = (id: string, devices?: string) =>
+    writeFileSync(
+      join(cases, `${id}.md`),
+      `---\nid: ${id}\n${devices === undefined ? '' : `devices: ${devices}\n`}---\n# ${id}\n`,
+    )
+  md('DEMO-001', '[android-emu]')
+  md('DEMO-002', '[android-emu, android-emu-b]')
+  md('DEMO-003')
+  md('DEMO-0010', '[android-emu-b]')
+
+  const { projects } = defineConfig({
+    cases,
+    projects: [PROJECT, { ...PROJECT, name: 'android-emu-b' }],
+  })
+
+  const [a, b] = projects as { name: string; grepInvert?: RegExp }[]
+  const left = (project: { grepInvert?: RegExp } | undefined) =>
+    ['DEMO-001', 'DEMO-002', 'DEMO-003', 'DEMO-0010', 'DEMO-00100'].filter((id) =>
+      project?.grepInvert?.test(`android-emu tests/${id}.test.ts ${id} A title @p0`),
+    )
+  assert.deepEqual(left(a), ['DEMO-0010'])
+  assert.deepEqual(left(b), ['DEMO-001'])
+  // No cases directory, or none that names devices: nothing left out
+  const plain = defineConfig({ cases: join(cases, 'none'), projects: [PROJECT] })
+  assert.equal((plain.projects?.[0] as { grepInvert?: RegExp }).grepInvert, undefined)
+})
+
 test('retries.flaky is how often a flaky case runs again, 1 by default, which test.case reads as Playwright collects; a number not whole or below 0 is CONFIG_INVALID (stage 2)', () => {
   defineConfig({ projects: [PROJECT] })
   assert.equal(process.env.TURTLE_FLAKY_RETRIES, '1')

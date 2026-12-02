@@ -1205,7 +1205,7 @@ network: scenarios/cart.scenario.json
 
 - Front matter: `id`, the file's name without `.md`; `title`; `tags`, of which `p0` is a case
   `run --affected` always runs and `flaky` one that runs again after it fails; `devices`, project names
-  from `turtle.config.ts`; `status: draft` while it has no ts yet; `network`, a scenario file,
+  from `turtle.config.ts`, the only projects a run runs it on (every project without it); `status: draft` while it has no ts yet; `network`, a scenario file,
   relative to the directory of `turtle.config.ts`, when the case needs rules on the tunnel;
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
   `run` and `session open --case` set before the App starts and put back after. An md you write

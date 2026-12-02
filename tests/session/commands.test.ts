@@ -2022,7 +2022,10 @@ test("the system's dialog for the App frozen is said by observe, and fails a che
   assert.ok(capture.split('\n').length <= 1001)
   assert.doesNotMatch(capture, /FATAL EXCEPTION/)
   assert.equal(transcript(cwd, id)[1]?.log, join(dir, captures[0]!))
-  assert.match(closed.out, /the App crashed in the session: logs\.txt has FATAL EXCEPTION/)
+  assert.match(
+    closed.out,
+    /the App crashed in the session: logs\.txt has FATAL EXCEPTION \(java\.lang\.IllegalStateException: boom\)\n/,
+  )
   assert.deepEqual(
     transcript(cwd, id).map(({ op, app }) => [op, app]),
     [
