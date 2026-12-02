@@ -6,7 +6,8 @@
     <title>turtle monitor</title>
     <!--
       The page of turtle monitor (run-monitor). It draws what the monitor sends and decides nothing:
-      the runs of the directory, and for the run it follows, where each case stands. One file, with
+      every case of the directory with its last result, and the batches; a batch, each time it ran
+      and each of its cases in each; and one run as it goes, where each case stands. One file, with
       nothing loaded from anywhere else: it works with no network. Its words are Chinese, as
       trace.md's are; a case's are its md's.
     -->
@@ -90,9 +91,34 @@
         font-weight: 650;
         white-space: nowrap;
       }
-      .bar .where {
+      .crumbs {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .crumbs a {
+        padding: 3px 6px;
+        border-radius: 4px;
+        color: inherit;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .crumbs a:hover {
+        background: var(--wash);
+      }
+      .crumbs a[aria-current='page'] {
+        font-weight: 650;
+      }
+      .crumbs .sep {
         color: var(--ink-2);
+      }
+      .live {
+        max-width: 30vw;
         overflow: hidden;
+        color: var(--live);
+        font-weight: 600;
+        text-decoration: none;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
@@ -104,7 +130,7 @@
         white-space: nowrap;
       }
       .bar select {
-        max-width: 46vw;
+        max-width: 26vw;
         padding: 3px 6px;
         background: var(--surface);
         border: 1px solid var(--line);
@@ -215,6 +241,12 @@
       .skipped {
         background: var(--skip);
       }
+      .never {
+        background: var(--wait);
+      }
+      .split.small {
+        height: 6px;
+      }
       .said {
         display: flex;
         flex-wrap: wrap;
@@ -263,7 +295,8 @@
         color: var(--live);
       }
       .st-pending,
-      .st-skipped {
+      .st-skipped,
+      .st-never {
         color: var(--skip);
       }
       .st-running svg {
@@ -366,11 +399,17 @@
         margin: 0;
         font-size: 13px;
         font-weight: 650;
+        white-space: nowrap;
       }
       .filters {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
         gap: 4px;
         margin-left: auto;
+      }
+      .filters button {
+        white-space: nowrap;
       }
       .filters button {
         padding: 2px 9px;
@@ -675,6 +714,144 @@
         text-overflow: ellipsis;
       }
 
+      /* The overview and a batch: lists of rows, each a way further in */
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        margin-bottom: 20px;
+      }
+      .panel .head label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+        color: var(--ink-2);
+      }
+      .row {
+        display: grid;
+        gap: 0 16px;
+        align-items: center;
+        padding: 9px 14px;
+        border-bottom: 1px solid var(--line);
+        color: inherit;
+        text-decoration: none;
+      }
+      .row:last-child {
+        border-bottom: 0;
+      }
+      a.row:hover {
+        background: var(--wash);
+      }
+      .brow {
+        grid-template-columns: minmax(0, 1fr) 84px 84px 96px 120px 220px;
+      }
+      .rrow {
+        grid-template-columns: 64px 96px minmax(80px, 1fr) 220px 64px;
+      }
+      .orow {
+        grid-template-columns: 16px minmax(0, 1fr) 120px 96px 264px 48px;
+      }
+      .row .label {
+        overflow: hidden;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      /* A trial, and a run that did not end: there, and no part of the count */
+      .row.aside .label {
+        color: var(--ink-2);
+        font-weight: 400;
+      }
+      .row .dur {
+        text-align: right;
+      }
+      .orow .name {
+        display: flex;
+        gap: 0 8px;
+        align-items: baseline;
+        min-width: 0;
+        color: inherit;
+        text-decoration: none;
+      }
+      .orow a.name:hover .title {
+        text-decoration: underline;
+      }
+      .orow .title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--ink-2);
+      }
+      .strip {
+        display: flex;
+        gap: 2px;
+        justify-content: flex-end;
+      }
+      .strip a,
+      .grid td a {
+        display: inline-grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+      }
+      .strip a:hover,
+      .grid td a:hover {
+        background: var(--wash);
+      }
+
+      /* A batch's cases by its runs, the newest run the last column */
+      .scroll {
+        overflow-x: auto;
+      }
+      .grid {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .grid th,
+      .grid td {
+        padding: 5px 6px;
+        border-bottom: 1px solid var(--line);
+        font-weight: 400;
+        text-align: center;
+        white-space: nowrap;
+      }
+      .grid tbody tr:last-child > * {
+        border-bottom: 0;
+      }
+      .grid thead th {
+        vertical-align: bottom;
+      }
+      .grid thead a {
+        display: grid;
+        gap: 2px;
+        padding: 3px 4px;
+        border-radius: 4px;
+        color: inherit;
+        text-decoration: none;
+      }
+      .grid thead a:hover {
+        background: var(--wash);
+      }
+      .grid .name {
+        width: 100%;
+        padding-left: 14px;
+        text-align: left;
+      }
+      .grid thead .name {
+        color: var(--ink-2);
+      }
+      .grid tbody .name .id {
+        margin-right: 8px;
+      }
+      .grid tbody .name .tag {
+        margin-left: 8px;
+      }
+
       @media (max-width: 900px) {
         .hero {
           grid-template-columns: 1fr;
@@ -705,6 +882,44 @@
         .nowrow .on {
           display: none;
         }
+        .brow {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .brow > :nth-child(n + 2):nth-child(-n + 5) {
+          display: none;
+        }
+        .rrow {
+          grid-template-columns: 56px 88px minmax(0, 1fr);
+        }
+        .rrow .split,
+        .rrow .dur {
+          display: none;
+        }
+        /* A case's history under its name */
+        .orow {
+          grid-template-columns: 16px minmax(0, 1fr);
+          row-gap: 4px;
+        }
+        .orow > :nth-child(3),
+        .orow > :nth-child(4),
+        .orow > :nth-child(6) {
+          display: none;
+        }
+        .orow .strip {
+          grid-column: 2;
+          justify-content: flex-start;
+        }
+        .bar {
+          gap: 10px;
+          padding: 0 12px;
+        }
+        .bar select {
+          max-width: 34vw;
+        }
+        .live,
+        #follow-label {
+          display: none;
+        }
       }
       @media (max-width: 560px) {
         .body {
@@ -714,7 +929,7 @@
           border-left: 0;
           border-top: 1px solid var(--line);
         }
-        .bar .where {
+        .bar h1 {
           display: none;
         }
       }
@@ -723,13 +938,18 @@
   <body>
     <header class="bar">
       <h1>turtle monitor</h1>
-      <span class="where" id="where"></span>
+      <nav class="crumbs" aria-label="在看什么">
+        <a href="#/" id="home">总览</a>
+        <span class="sep" id="sep-batch" aria-hidden="true">›</span>
+        <select id="batches" aria-label="批次"></select>
+        <span class="sep" id="sep-run" aria-hidden="true">›</span>
+        <select id="runs" aria-label="第几次"></select>
+      </nav>
       <div class="pick">
-        <label
-          >run
-          <select id="runs" aria-label="看哪一次 run"></select
-        ></label>
-        <label><input type="checkbox" id="follow" checked />跟随最新的 run</label>
+        <a class="live" id="live" hidden></a>
+        <label id="follow-label"
+          ><input type="checkbox" id="follow" checked />有新的一次就跟过去</label
+        >
       </div>
     </header>
     <p class="notice" id="notice" hidden>
@@ -737,39 +957,97 @@
       <code>turtle run</code> 把它起起来，这个页面会自己接上。
     </p>
     <div class="empty" id="empty" hidden>
-      <p>这个目录还没有 run。</p>
+      <p>这个目录还没有跑过。</p>
       <p>
         跑一次，比如 <code>npx turtle run --all</code>，这里就会出现它，并且随着它往下跑实时更新。
       </p>
     </div>
     <main id="page" hidden>
-      <section class="hero" aria-label="这次 run 的进度">
-        <div>
-          <p class="figure" id="figure"></p>
-          <p class="figure-label" id="figure-label"></p>
-        </div>
-        <div>
-          <div class="split" id="split" role="img"></div>
-          <ul class="legend" id="legend"></ul>
-          <p class="said" id="said"></p>
-        </div>
-      </section>
-      <pre class="errors" id="errors" hidden></pre>
-      <section class="now" id="now" aria-label="正在跑的用例" hidden></section>
-      <div class="work">
-        <section class="cases" aria-label="全部用例">
+      <!-- Every case of the directory, and the batches: what there is to look into -->
+      <section id="view-overview" hidden>
+        <section class="hero" aria-label="这个目录的用例">
+          <div>
+            <p class="figure" id="o-figure"></p>
+            <p class="figure-label" id="o-figure-label"></p>
+          </div>
+          <div>
+            <div class="split" id="o-split" role="img"></div>
+            <ul class="legend" id="o-legend"></ul>
+            <p class="said" id="o-said"></p>
+          </div>
+        </section>
+        <section class="panel" aria-label="批次">
+          <div class="head">
+            <h2>批次</h2>
+            <label><input type="checkbox" id="singles" /><span id="singles-said"></span></label>
+          </div>
+          <div id="o-batches"></div>
+        </section>
+        <section class="panel" aria-label="用例">
           <div class="head">
             <h2>用例</h2>
-            <div class="filters" id="filters" role="group" aria-label="只看"></div>
+            <div class="filters" id="o-filters" role="group" aria-label="只看"></div>
           </div>
-          <div id="cases"></div>
+          <div id="o-cases"></div>
         </section>
-        <section class="detail" id="detail" aria-label="一条用例的步骤"></section>
-      </div>
-      <details class="log">
-        <summary id="log-title">日志</summary>
-        <ol id="log"></ol>
-      </details>
+      </section>
+
+      <!-- A batch: each time it ran, and each of its cases in each -->
+      <section id="view-batch" hidden>
+        <section class="hero" aria-label="这个批次最近一次">
+          <div>
+            <p class="figure" id="b-figure"></p>
+            <p class="figure-label" id="b-figure-label"></p>
+          </div>
+          <div>
+            <div class="split" id="b-split" role="img"></div>
+            <ul class="legend" id="b-legend"></ul>
+            <p class="said" id="b-said"></p>
+          </div>
+        </section>
+        <section class="panel" aria-label="每一次">
+          <div class="head"><h2>每一次</h2></div>
+          <div id="b-runs"></div>
+        </section>
+        <section class="panel" aria-label="用例在每一次的结果">
+          <div class="head">
+            <h2>用例在每一次的结果</h2>
+            <div class="filters" id="b-filters" role="group" aria-label="只看"></div>
+          </div>
+          <div class="scroll" id="b-grid"></div>
+        </section>
+      </section>
+
+      <!-- One run, as it goes -->
+      <section id="view-run" hidden>
+        <section class="hero" aria-label="这一次的进度">
+          <div>
+            <p class="figure" id="r-figure"></p>
+            <p class="figure-label" id="r-figure-label"></p>
+          </div>
+          <div>
+            <div class="split" id="r-split" role="img"></div>
+            <ul class="legend" id="r-legend"></ul>
+            <p class="said" id="r-said"></p>
+          </div>
+        </section>
+        <pre class="errors" id="errors" hidden></pre>
+        <section class="now" id="now" aria-label="正在跑的用例" hidden></section>
+        <div class="work">
+          <section class="cases" aria-label="这一次的用例">
+            <div class="head">
+              <h2>用例</h2>
+              <div class="filters" id="filters" role="group" aria-label="只看"></div>
+            </div>
+            <div id="cases"></div>
+          </section>
+          <section class="detail" id="detail" aria-label="一条用例的步骤"></section>
+        </div>
+        <details class="log">
+          <summary id="log-title">日志</summary>
+          <ol id="log"></ol>
+        </details>
+      </section>
     </main>
 
     <script>
@@ -782,9 +1060,10 @@
         running: '正在跑',
         pending: '还没跑',
         skipped: '没跑',
+        never: '没跑过',
       }
       // In the order a case goes through them, as the bar splits
-      const ORDER = ['passed', 'passed-by-ai', 'failed', 'running', 'pending', 'skipped']
+      const ORDER = ['passed', 'passed-by-ai', 'failed', 'running', 'pending', 'skipped', 'never']
       const CATEGORIES = { environment: '环境', app: 'App', test: '测试', undecided: '待定' }
       const LOG_LINES = 1000
 
@@ -814,6 +1093,7 @@
         running: '<circle cx="6" cy="6" r="4"/>',
         pending: '<circle cx="6" cy="6" r="3.5"/>',
         skipped: '<path d="M3 6h6"/>',
+        never: '<circle cx="6" cy="6" r="3.5"/>',
       }
 
       /** A state's mark, which says its name to a screen reader */
@@ -824,14 +1104,24 @@
         return span
       }
 
-      // What the page has: the runs, the one it follows, and what the person chose to look at
+      // What the page has: the runs of the directory, what it is looking at, and for a run it
+      // follows, the run and what the person chose to look at in it
       let runs = []
+      /** overview, batch or run, as the address says: null till the runs have come */
+      let route = { name: null }
+      let cwd = ''
+      let overviewData = null
+      let overviewFilter = 'all'
+      let batchData = null
+      let batchFilter = 'all'
       let runId = null
       let run = null
       let counts = null
       /** The monitor's clock, less this page's */
       let offset = 0
-      let source = null
+      /** The one connection the page keeps open, and what it is to: a run's id, or the runs */
+      let stream = null
+      let streaming = null
       let filter = 'all'
       /** The case the person chose, and its step: null follows what is running */
       let pinned = null
@@ -843,6 +1133,7 @@
       const shown = { key: null, shot: false, log: false }
 
       const now = () => Date.now() + offset
+      const enc = encodeURIComponent
 
       const pad = (n) => String(n).padStart(2, '0')
       /** 1:05, or 1:02:05 */
@@ -856,13 +1147,13 @@
       /** 8.1 s, and 1:05 from a minute on */
       const took = (ms) => (ms < 60_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : clock(ms))
       const timeOf = (iso) => new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+      /** 11/30 17:58 */
       const dayOf = (iso) =>
         new Date(iso).toLocaleString('zh-CN', {
           month: '2-digit',
           day: '2-digit',
           hour: '2-digit',
           minute: '2-digit',
-          second: '2-digit',
           hour12: false,
         })
 
@@ -871,6 +1162,464 @@
         const text = (format === 'clock' ? clock : took)(now() - Date.parse(iso))
         return h('span', { class: 'num', dataset: { since: iso, format }, text })
       }
+
+      // ---- what a run is called ----
+
+      /** Which run of its batch a run is: the 3rd; a trial, under --to-step, has no number */
+      const nth = (row) => (row.n !== null ? `第 ${row.n} 次` : row.partial ? '试跑' : '')
+
+      /** How a run went, in a few words */
+      function runSaid(row) {
+        if (row.state === 'running') return '正在跑'
+        if (row.state === 'aborted') return '没跑完'
+        const { totals } = row
+        const passed = totals.passed + totals['passed-by-ai']
+        const skipped = totals.skipped > 0 ? `，${totals.skipped} 没跑` : ''
+        return `${passed} 通过，${totals.failed} 失败${skipped}`
+      }
+
+      const runHref = (id, one) =>
+        `#/run/${enc(id)}` + (one ? `/${enc(one.id)}/${enc(one.project)}` : '')
+      const batchHref = (key) => `#/batch/${enc(key)}`
+      const rowOf = (id) => runs.find((row) => row.id === id)
+
+      // ---- how a whole splits ----
+
+      /** A bar split by state, and the legend that names each part with its count */
+      function drawSplit(prefix, parts) {
+        const total = parts.reduce((sum, { count }) => sum + count, 0)
+        const there = parts.filter(({ count }) => count > 0)
+        const share = (count) => `${Math.round((count / total) * 100)}%`
+        $(`${prefix}-split`).replaceChildren(
+          ...there.map(({ state, count }) =>
+            h('i', {
+              class: state,
+              style: `flex-grow:${count}`,
+              title: `${NAMES[state]} ${count} 条，${share(count)}`,
+            }),
+          ),
+        )
+        $(`${prefix}-split`).setAttribute(
+          'aria-label',
+          `${total} 条用例：` +
+            there.map(({ state, count }) => `${NAMES[state]} ${count}`).join('，'),
+        )
+        // Passed and failed always, the others where there are some
+        const listed = parts.filter(
+          ({ state, count }) => state === 'passed' || state === 'failed' || count > 0,
+        )
+        $(`${prefix}-legend`).replaceChildren(
+          ...listed.map(({ state, count }) =>
+            h('li', {}, h('span', { class: `sw ${state}` }), NAMES[state], h('b', { text: count })),
+          ),
+        )
+      }
+
+      /** A run's totals as the parts of a bar */
+      const partsOf = (totals) =>
+        ['passed', 'passed-by-ai', 'failed', 'skipped'].map((state) => ({
+          state,
+          count: totals[state],
+        }))
+
+      /** A small bar of a run that is over: nothing for one that is not */
+      function miniSplit(row) {
+        if (row.totals === null) return h('span')
+        const parts = partsOf(row.totals).filter(({ count }) => count > 0)
+        return h(
+          'span',
+          { class: 'split small', role: 'img', 'aria-label': runSaid(row) },
+          parts.map(({ state, count }) =>
+            h('i', {
+              class: state,
+              style: `flex-grow:${count}`,
+              title: `${NAMES[state]} ${count}`,
+            }),
+          ),
+        )
+      }
+
+      /** The buttons that pick which rows show: each with how many it would */
+      function drawFilters(id, names, chosen, countOf, choose) {
+        $(id).replaceChildren(
+          ...Object.entries(names).map(([name, said]) =>
+            h('button', {
+              type: 'button',
+              'aria-pressed': String(chosen === name),
+              text: `${said} ${countOf(name)}`,
+              onclick: () => choose(name),
+            }),
+          ),
+        )
+      }
+
+      // ---- where the page is ----
+
+      /** What the address says to look at */
+      function parseRoute() {
+        const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+        let words
+        try {
+          words = parts.map(decodeURIComponent)
+        } catch {
+          return { name: 'overview' }
+        }
+        if (words[0] === 'run' && words[1]) {
+          return { name: 'run', run: words[1], pick: words[2] ? words.slice(2).join('/') : null }
+        }
+        if (words[0] === 'batch' && words[1]) return { name: 'batch', batch: words[1] }
+        return { name: 'overview' }
+      }
+
+      function show() {
+        route = parseRoute()
+        for (const name of ['overview', 'batch', 'run']) {
+          $(`view-${name}`).hidden = route.name !== name
+        }
+        if (route.name === 'run') {
+          // The newest run is followed on to the next; one the person went back to stays
+          $('follow').checked = route.run === runs[0]?.id
+          openRun(route.run)
+          if (route.pick) {
+            pinned = route.pick
+            pinnedStep = null
+            if (run) {
+              renderCases()
+              renderDetail()
+            }
+          }
+        } else {
+          closeRun()
+          document.title = 'turtle monitor'
+          if (route.name === 'batch') loadBatch()
+          else loadOverview()
+        }
+        renderBar()
+      }
+
+      /** The bar: the batch and the run looked at, each among the others, and the run under way */
+      function renderBar() {
+        const at = route.name === 'run' ? rowOf(route.run)?.batch : route.batch
+        const seen = new Set()
+        const all = runs.filter(({ batch }) => batch !== '' && !seen.has(batch) && seen.add(batch))
+        const option = ({ batch, label }) => h('option', { value: batch, text: label })
+        $('home').setAttribute('aria-current', route.name === 'overview' ? 'page' : 'false')
+        $('batches').replaceChildren(
+          h('option', { value: '', text: '选一个批次' }),
+          h('optgroup', { label: '一次跑多条的' }, all.filter(({ single }) => !single).map(option)),
+          h('optgroup', { label: '单条跑的' }, all.filter(({ single }) => single).map(option)),
+        )
+        $('batches').value = at ?? ''
+
+        const inBatch = at ? runs.filter(({ batch }) => batch === at) : []
+        $('sep-run').hidden = $('runs').hidden = inBatch.length === 0
+        $('runs').replaceChildren(
+          h('option', { value: '', text: '选一次' }),
+          ...inBatch.map((row) =>
+            h('option', {
+              value: row.id,
+              text: [nth(row), dayOf(row.startedAt), runSaid(row)].filter(Boolean).join('　'),
+            }),
+          ),
+        )
+        $('runs').value = route.name === 'run' ? route.run : ''
+
+        const under = runs.find(({ state }) => state === 'running')
+        const watching = route.name === 'run' && route.run === under?.id
+        $('live').hidden = !under || watching
+        if (under) {
+          $('live').href = runHref(under.id)
+          $('live').textContent = `▶ 正在跑：${under.label || dayOf(under.startedAt)}`
+        }
+        $('follow-label').hidden = route.name !== 'run'
+      }
+
+      // ---- every case of the directory ----
+
+      const unstable = (pasts) =>
+        pasts.some((past) => past?.result === 'failed') &&
+        pasts.some((past) => past && past.result !== 'failed')
+
+      const OVERVIEW_FILTERS = {
+        all: () => true,
+        failed: ({ last }) => last?.result === 'failed',
+        passed: ({ last }) => last !== null && last.result !== 'failed',
+        unstable: ({ history }) => unstable(history),
+        never: ({ last }) => last === null,
+      }
+
+      function loadOverview() {
+        fetch('/api/overview')
+          .then((response) => response.json())
+          .then((data) => {
+            overviewData = data
+            if (route.name === 'overview') renderOverview()
+          })
+          .catch(() => {})
+      }
+
+      function renderOverview() {
+        const { cases, batches } = overviewData
+        const count = (state) =>
+          cases.filter(({ last }) => (last ? last.result : 'never') === state).length
+        const ran = cases.length - count('never')
+        $('o-figure').textContent = `${ran} / ${cases.length}`
+        $('o-figure-label').textContent = '条用例跑过'
+        drawSplit(
+          'o',
+          ['passed', 'passed-by-ai', 'failed', 'never'].map((state) => ({
+            state,
+            count: count(state),
+          })),
+        )
+        $('o-said').replaceChildren(
+          h('span', { text: '每条用例算它最近一次跑完的结果，试跑的不算' }),
+          h('code', { text: cwd }),
+        )
+
+        const singles = batches.filter(({ single }) => single)
+        $('singles-said').textContent = `也列出单条跑的 ${singles.length} 个`
+        const listed = batches.filter(({ single }) => !single || $('singles').checked)
+        $('o-batches').replaceChildren(
+          ...(listed.length === 0
+            ? [
+                h('p', {
+                  class: 'quiet',
+                  text: '还没有一次跑多条的：turtle run --tags 或 --all 跑过之后，这里按批次列出',
+                }),
+              ]
+            : listed.map(({ key, label, runs: times, cases: of, last }) =>
+                h(
+                  'a',
+                  { class: 'row brow', href: batchHref(key) },
+                  h('span', { class: 'label', text: label }),
+                  h('span', { class: 'muted num', text: `${of} 条用例` }),
+                  h('span', { class: 'muted num', text: `跑完 ${times} 次` }),
+                  h('span', { class: 'muted num', text: dayOf(last.startedAt) }),
+                  miniSplit(last),
+                  h('span', {
+                    class: 'num',
+                    text: [nth(last), runSaid(last)].filter(Boolean).join('　'),
+                  }),
+                ),
+              )),
+        )
+
+        drawFilters(
+          'o-filters',
+          { all: '全部', failed: '失败', passed: '通过', unstable: '不稳定', never: '没跑过' },
+          overviewFilter,
+          (name) => cases.filter(OVERVIEW_FILTERS[name]).length,
+          (name) => {
+            overviewFilter = name
+            renderOverview()
+          },
+        )
+        const rows = cases.filter(OVERVIEW_FILTERS[overviewFilter])
+        $('o-cases').replaceChildren(
+          ...(rows.length === 0
+            ? [h('p', { class: 'quiet', text: '没有这样的用例' })]
+            : rows.map((one) => {
+                const name = [
+                  h('span', { class: 'id', text: one.id }),
+                  h('span', { class: 'title', text: one.title ?? '' }),
+                ]
+                return h(
+                  'div',
+                  { class: 'row orow' },
+                  mark(one.last ? one.last.result : 'never'),
+                  one.last
+                    ? h('a', { class: 'name', href: runHref(one.last.run, one) }, name)
+                    : h('span', { class: 'name' }, name),
+                  h('span', { class: 'muted', text: one.project ?? '' }),
+                  h('span', { class: 'muted num', text: one.last ? dayOf(one.last.at) : '没跑过' }),
+                  h(
+                    'span',
+                    { class: 'strip' },
+                    one.history.map((past) =>
+                      h(
+                        'a',
+                        {
+                          href: runHref(past.run, one),
+                          title: `${dayOf(past.at)}　${NAMES[past.result]}`,
+                        },
+                        mark(past.result),
+                      ),
+                    ),
+                  ),
+                  h('span', { class: 'muted num', text: one.runs > 0 ? `${one.runs} 次` : '' }),
+                )
+              })),
+        )
+      }
+
+      // ---- a batch: each time it ran ----
+
+      const BATCH_FILTERS = {
+        all: () => true,
+        failed: ({ last }) => last?.result === 'failed',
+        passed: ({ last }) => last !== null && last.result !== 'failed',
+        unstable: ({ cells }) => unstable(cells),
+      }
+
+      function loadBatch() {
+        const key = route.batch
+        fetch(`/api/batches/${enc(key)}`)
+          .then((response) => (response.ok ? response.json() : null))
+          .then((data) => {
+            if (route.name !== 'batch' || route.batch !== key) return
+            batchData = data
+            renderBatch()
+          })
+          .catch(() => {})
+      }
+
+      function renderBatch() {
+        if (batchData === null) {
+          $('b-figure').textContent = ''
+          $('b-figure-label').textContent = '没有这个批次：它的每一次可能都被删了'
+          drawSplit('b', [])
+          $('b-said').replaceChildren()
+          $('b-runs').replaceChildren()
+          $('b-filters').replaceChildren()
+          $('b-grid').replaceChildren()
+          return
+        }
+        const { label, runs: all, columns, cases } = batchData
+        const latest = columns.at(-1)
+        if (latest) {
+          const { totals } = latest
+          $('b-figure').textContent = `${totals.passed + totals['passed-by-ai']} / ${totals.cases}`
+          $('b-figure-label').textContent =
+            `条用例在最近一次通过：${nth(latest)}，${dayOf(latest.startedAt)}`
+          drawSplit('b', partsOf(totals))
+        } else {
+          $('b-figure').textContent = '0 次'
+          $('b-figure-label').textContent = '还没有跑完的一次'
+          drawSplit('b', [])
+        }
+        const counted = all.filter(({ n, state }) => n !== null && state === 'ended').length
+        const trials = all.filter(({ partial }) => partial).length
+        const cut = all.filter(({ state }) => state === 'aborted').length
+        // Only what there is: replaceChildren writes a false out as text
+        $('b-said').replaceChildren(
+          ...[
+            h('span', { text: label }),
+            h('span', { text: `跑完 ${counted} 次` }),
+            trials > 0 && h('span', { text: `试跑 ${trials} 次，不计入` }),
+            cut > 0 && h('span', { text: `${cut} 次没跑完，不计入` }),
+          ].filter(Boolean),
+        )
+
+        $('b-runs').replaceChildren(
+          ...all.map((row) =>
+            h(
+              'a',
+              { class: `row rrow${row.n === null ? ' aside' : ''}`, href: runHref(row.id) },
+              h('span', { class: 'label', text: nth(row) || '—' }),
+              h('span', { class: 'muted num', text: dayOf(row.startedAt) }),
+              miniSplit(row),
+              h('span', { class: 'num', text: runSaid(row) }),
+              h('span', {
+                class: 'muted num dur',
+                text: row.durationMs === null ? '' : took(row.durationMs),
+              }),
+            ),
+          ),
+        )
+
+        drawFilters(
+          'b-filters',
+          { all: '全部', failed: '失败', passed: '通过', unstable: '不稳定' },
+          batchFilter,
+          (name) => cases.filter(BATCH_FILTERS[name]).length,
+          (name) => {
+            batchFilter = name
+            renderBatch()
+          },
+        )
+        if (columns.length === 0) {
+          $('b-grid').replaceChildren(
+            h('p', { class: 'quiet', text: '还没有跑完的一次，所以还没有结果可列' }),
+          )
+          return
+        }
+        const projects = new Set(cases.map(({ project }) => project)).size > 1
+        const rows = cases.filter(BATCH_FILTERS[batchFilter])
+        $('b-grid').replaceChildren(
+          h(
+            'table',
+            { class: 'grid' },
+            h(
+              'thead',
+              {},
+              h(
+                'tr',
+                {},
+                h('th', {
+                  class: 'name',
+                  scope: 'col',
+                  text: counted > columns.length ? `用例（列出最近 ${columns.length} 次）` : '用例',
+                }),
+                columns.map((row) =>
+                  h(
+                    'th',
+                    { scope: 'col' },
+                    h(
+                      'a',
+                      { href: runHref(row.id), title: runSaid(row) },
+                      h('span', { text: nth(row) }),
+                      h('span', { class: 'muted num', text: dayOf(row.startedAt) }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            h(
+              'tbody',
+              {},
+              rows.length === 0 &&
+                h(
+                  'tr',
+                  {},
+                  h('td', { class: 'name', colspan: columns.length + 1, text: '没有这样的用例' }),
+                ),
+              rows.map((one) =>
+                h(
+                  'tr',
+                  {},
+                  h(
+                    'th',
+                    { class: 'name', scope: 'row' },
+                    h('span', { class: 'id', text: one.id }),
+                    h('span', { class: 'title', text: one.title ?? '' }),
+                    projects && h('span', { class: 'tag', text: one.project }),
+                  ),
+                  one.cells.map((past) =>
+                    h(
+                      'td',
+                      {},
+                      past &&
+                        h(
+                          'a',
+                          {
+                            href: runHref(past.run, one),
+                            title:
+                              NAMES[past.result] +
+                              (past.step === null ? '' : `在第 ${past.step} 步`),
+                          },
+                          mark(past.result),
+                        ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      }
+
+      // ---- one run, as it goes ----
 
       const stepRunning = (one) => one.steps.find(({ state }) => state === 'running')
       const stepsDone = (one) =>
@@ -910,39 +1659,39 @@
         return done.find(({ state }) => state === 'failed') ?? done.at(-1) ?? null
       }
 
-      // ---- the runs ----
-
-      function rowLabel({ startedAt, state, totals }) {
-        const said =
-          state === 'running'
-            ? '正在跑'
-            : state === 'aborted'
-              ? '没跑完'
-              : `${totals.passed + totals['passed-by-ai']} 通过，${totals.failed} 失败`
-        return `${dayOf(startedAt)}　${said}`
+      /** Connects to a run, or with no id to the runs alone: a page keeps one connection open, as
+       *  a browser gives a site few, and the runs come on either */
+      function listen(id) {
+        if (stream && streaming === id) return
+        stream?.close()
+        streaming = id
+        stream = new EventSource(id === null ? '/api/runs/stream' : `/api/runs/${enc(id)}/stream`)
+        stream.onopen = () => {
+          $('notice').hidden = true
+          // Connected again, the monitor sends the run from its start: the log starts over with it
+          if (id !== null) clearLog()
+        }
+        stream.onerror = () => ($('notice').hidden = false)
+        stream.onmessage = ({ data }) => {
+          const message = JSON.parse(data)
+          if (message.kind === 'runs') listed(message.runs)
+          else if (streaming === runId) receive(message)
+        }
       }
 
-      function renderRuns() {
-        const select = $('runs')
-        select.replaceChildren(
-          ...runs.map((row) => h('option', { value: row.id, text: rowLabel(row) })),
-        )
-        if (runId) select.value = runId
-        $('empty').hidden = runs.length > 0
-        $('page').hidden = runs.length === 0
+      function closeRun() {
+        runId = null
+        run = counts = null
+        listen(null)
       }
 
       function openRun(id) {
         if (id === runId) return
-        source?.close()
         runId = id
-        run = counts = pinned = pinnedStep = touched = detailKey = null
-        $('runs').value = id
+        run = counts = null
+        pinned = pinnedStep = touched = detailKey = null
         clearLog()
-        source = new EventSource(`/api/runs/${encodeURIComponent(id)}/stream`)
-        // Connected again, the monitor sends the run from its start: the log starts over with it
-        source.onopen = clearLog
-        source.onmessage = ({ data }) => receive(JSON.parse(data))
+        listen(id)
       }
 
       function receive(message) {
@@ -950,6 +1699,7 @@
           run = message.run
           counts = message.counts
           offset = Date.parse(message.now) - Date.now()
+          if (route.pick) pinned = route.pick
           renderAll()
         } else if (message.kind === 'case' && run) {
           counts = message.counts
@@ -966,47 +1716,23 @@
         }
       }
 
-      // ---- the run at a glance ----
-
       function renderHero() {
         const over = counts.passed + counts['passed-by-ai'] + counts.failed
-        $('figure').textContent = `${over} / ${counts.cases}`
-        $('figure-label').textContent =
+        $('r-figure').textContent = `${over} / ${counts.cases}`
+        $('r-figure-label').textContent =
           run.state === 'starting' ? '还在准备：用例还没载入' : '条用例跑完了'
-
-        const parts = ORDER.filter((state) => counts[state] > 0)
-        const share = (state) => `${Math.round((counts[state] / counts.cases) * 100)}%`
-        $('split').replaceChildren(
-          ...parts.map((state) =>
-            h('i', {
-              class: state,
-              style: `flex-grow:${counts[state]}`,
-              title: `${NAMES[state]} ${counts[state]} 条，${share(state)}`,
-            }),
-          ),
-        )
-        $('split').setAttribute(
-          'aria-label',
-          `${counts.cases} 条用例：` +
-            parts.map((state) => `${NAMES[state]} ${counts[state]}`).join('，'),
-        )
-        // Passed and failed always, the others where there are some
-        const listed = ORDER.filter(
-          (state) => state === 'passed' || state === 'failed' || counts[state] > 0,
-        )
-        $('legend').replaceChildren(
-          ...listed.map((state) =>
-            h(
-              'li',
-              {},
-              h('span', { class: `sw ${state}` }),
-              NAMES[state],
-              h('b', { text: counts[state] }),
-            ),
-          ),
+        drawSplit(
+          'r',
+          ORDER.filter((state) => state !== 'never').map((state) => ({
+            state,
+            count: counts[state],
+          })),
         )
 
+        const row = rowOf(run.id)
         const said = []
+        if (row?.label)
+          said.push(h('span', { text: [row.label, nth(row)].filter(Boolean).join('　') }))
         if (run.state === 'starting') said.push(h('span', { text: '准备中' }))
         if (run.state === 'running') {
           said.push(h('span', {}, '正在跑，已用 ', since(run.startedAt, 'clock')))
@@ -1015,21 +1741,18 @@
           const ms = Date.parse(run.endedAt) - Date.parse(run.startedAt)
           said.push(h('span', { text: `已结束，用时 ${took(ms)}，退出码 ${run.exitCode}` }))
           said.push(
-            h('a', {
-              href: `/files/${encodeURIComponent(run.id)}/trace.md`,
-              target: '_blank',
-              text: 'trace.md',
-            }),
+            h('a', { href: `/files/${enc(run.id)}/trace.md`, target: '_blank', text: 'trace.md' }),
           )
         }
-        if (run.state === 'aborted')
+        if (run.state === 'aborted') {
           said.push(h('span', { text: '没跑完就停了：turtle run 的进程不在了' }))
+        }
         if (run.workers > 1) said.push(h('span', { text: `${run.workers} 台设备同时跑` }))
         const flags = Object.entries(run.options ?? {})
           .filter(([, value]) => value !== false && value !== undefined)
           .map(([name, value]) => (value === true ? `--${name}` : `--${name} ${value}`))
         if (flags.length > 0) said.push(h('code', { text: `turtle run ${flags.join(' ')}` }))
-        $('said').replaceChildren(...said)
+        $('r-said').replaceChildren(...said)
 
         $('errors').hidden = run.errors.length === 0
         $('errors').textContent = run.errors
@@ -1040,8 +1763,6 @@
           run.state === 'running' ? '▶' : counts.failed > 0 ? '✗' : run.state === 'ended' ? '✓' : ''
         document.title = `${head} ${over}/${counts.cases} turtle monitor`.trim()
       }
-
-      // ---- what is running ----
 
       function renderNow() {
         const section = $('now')
@@ -1056,6 +1777,7 @@
         section.replaceChildren(
           ...running.map((one) => {
             const at = stepRunning(one)
+            // The device is known once a try of the case is over: till then, which of the devices
             const on = one.device ?? (run.workers > 1 ? `第 ${one.worker + 1} 台` : '')
             return h(
               'button',
@@ -1070,32 +1792,23 @@
         )
       }
 
-      // ---- every case ----
-
       const FILTERS = {
         all: () => true,
         failed: ({ state }) => state === 'failed',
+        passed: ({ state }) => state === 'passed' || state === 'passed-by-ai',
         running: ({ state }) => state === 'running',
       }
 
       function renderCases() {
-        const labels = {
-          all: `全部 ${counts.cases}`,
-          failed: `失败 ${counts.failed}`,
-          running: `正在跑 ${counts.running}`,
-        }
-        $('filters').replaceChildren(
-          ...Object.keys(FILTERS).map((name) =>
-            h('button', {
-              type: 'button',
-              'aria-pressed': String(filter === name),
-              text: labels[name],
-              onclick: () => {
-                filter = name
-                renderCases()
-              },
-            }),
-          ),
+        drawFilters(
+          'filters',
+          { all: '全部', failed: '失败', passed: '通过', running: '正在跑' },
+          filter,
+          (name) => run.cases.filter(FILTERS[name]).length,
+          (name) => {
+            filter = name
+            renderCases()
+          },
         )
         const looked = current()?.key
         const listed = run.cases.filter(FILTERS[filter])
@@ -1165,8 +1878,6 @@
         renderCases()
         renderDetail()
       }
-
-      // ---- one case, step by step ----
 
       function renderDetail() {
         const one = current()
@@ -1313,12 +2024,11 @@
           $('actions').textContent = ''
           return
         }
-        const dir = [run.id, ...one.dir.split('/'), `step-${step.n}`]
-          .map(encodeURIComponent)
-          .join('/')
+        const dir = [run.id, ...one.dir.split('/'), `step-${step.n}`].map(enc).join('/')
         const key = `/files/${dir}`
-        if (shown.key !== key)
+        if (shown.key !== key) {
           Object.assign(shown, { key, shot: false, log: false, image: null, text: '' })
+        }
         $('shot-said').textContent = `第 ${step.n} 步结束时的屏幕`
         $('actions-title').textContent = `第 ${step.n} 步做了什么`
         // What came already is put back as it was: the detail is drawn again at each change
@@ -1333,8 +2043,9 @@
             $('shot')?.replaceChildren(image)
           }
           image.onerror = () => {
-            if (shown.key === key && !shown.shot)
+            if (shown.key === key && !shown.shot) {
               $('shot')?.replaceChildren(said('这一步没有留截图'))
+            }
           }
           image.src = `${key}/screenshot.png`
         }
@@ -1350,8 +2061,6 @@
             .catch(() => {})
         }
       }
-
-      // ---- the log ----
 
       let logged = 0
 
@@ -1385,12 +2094,13 @@
               ? `，${failure.step === null ? '不在任何一步里' : `在第 ${failure.step} 步`}` +
                 `：${failure.code ?? failure.message.split('\n')[0]}`
               : ''
-            return `${NAMES[event.result]}，${took(event.durationMs)}${why}${event.again ? '；会再跑一次' : ''}`
+            const again = event.again ? '；会再跑一次' : ''
+            return `${NAMES[event.result]}，${took(event.durationMs)}${why}${again}`
           }
           case 'error':
             return `用例之外出错：${event.code ? `${event.code}: ` : ''}${event.message.split('\n')[0]}`
           case 'end':
-            return `run 结束，退出码 ${event.exitCode}`
+            return `这一次结束，退出码 ${event.exitCode}`
           default:
             return event.type
         }
@@ -1425,14 +2135,17 @@
 
       // ---- wiring ----
 
-      $('runs').addEventListener('change', (event) => {
-        // A run the person chose stays, whatever starts after it
-        $('follow').checked = event.target.value === runs[0]?.id
-        openRun(event.target.value)
+      $('batches').addEventListener('change', ({ target }) => {
+        location.hash = target.value === '' ? '#/' : batchHref(target.value)
       })
-      $('follow').addEventListener('change', (event) => {
-        if (event.target.checked && runs[0]) openRun(runs[0].id)
+      $('runs').addEventListener('change', ({ target }) => {
+        if (target.value !== '') location.hash = runHref(target.value)
       })
+      $('follow').addEventListener('change', ({ target }) => {
+        if (target.checked && runs[0]) location.hash = runHref(runs[0].id)
+      })
+      $('singles').addEventListener('change', () => overviewData && renderOverview())
+      window.addEventListener('hashchange', show)
 
       setInterval(() => {
         for (const element of document.querySelectorAll('[data-since]')) {
@@ -1443,21 +2156,40 @@
 
       fetch('/api/info')
         .then((response) => response.json())
-        .then(({ cwd }) => {
-          $('where').textContent = cwd
-          $('where').title = cwd
+        .then((info) => {
+          cwd = info.cwd
+          if (route.name === 'overview' && overviewData) renderOverview()
         })
         .catch(() => {})
 
-      const list = new EventSource('/api/runs/stream')
-      list.onopen = () => ($('notice').hidden = true)
-      list.onerror = () => ($('notice').hidden = false)
-      list.onmessage = ({ data }) => {
-        runs = JSON.parse(data).runs
-        renderRuns()
+      /** The runs of the directory, as they are now */
+      function listed(rows) {
+        runs = rows
+        $('empty').hidden = runs.length > 0
+        $('page').hidden = runs.length === 0
         const [newest] = runs
-        if (newest && ($('follow').checked || runId === null)) openRun(newest.id)
+        const under = runs.find(({ state }) => state === 'running')
+        if (route.name === null) {
+          // As the page opens: the run under way, else what the address says, the overview
+          if (location.hash === '' && under) history.replaceState(null, '', runHref(under.id))
+          show()
+        } else if (route.name === 'run') {
+          // A run that started while another is followed takes its place
+          if ($('follow').checked && newest && newest.id !== route.run) {
+            location.hash = runHref(newest.id)
+          } else {
+            renderBar()
+            if (run) renderHero()
+          }
+        } else {
+          // What the batches and the cases come to changes as runs start and end
+          renderBar()
+          if (route.name === 'batch') loadBatch()
+          else loadOverview()
+        }
       }
+
+      listen(null)
     </script>
   </body>
 </html>

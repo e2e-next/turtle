@@ -661,7 +661,11 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   on `run`: that is what records the run in the session's transcript. `session report` without it
   reads the one open, else the one closed last.
 - **The monitor** is how a person watches the runs, in a browser: every case of the run, how many
-  have passed and failed, and the step each one is at, in the md's sentence. `turtle run` starts
+  have passed and failed, and the step each one is at, in the md's sentence. Above a run it has
+  the run's batch, `批次`, the runs one selection of cases has had (`--tags qa`, `--all`, a case
+  alone), numbered as they started, `第 3 次`, with each case's result in each; and every case of
+  the directory with its last result. A run under `--to-step` is a trial there, `试跑`, with no
+  number, and counts in none of it. `turtle run` starts
   the directory's monitor where none is up, and says where on stderr: `turtle: the run is live at
   http://127.0.0.1:8878`. That line is no error. Tell the person the address the first time a run
   prints it; you read `run.json` and `trace.md`, as ever, and nothing of the page. Never run

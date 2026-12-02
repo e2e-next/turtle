@@ -1,8 +1,9 @@
 // turtle monitor (run-monitor): a page of the runs of this directory, as they go. A server on this
-// machine alone, which reads the runs' directories and writes nothing in them: the list of the
-// runs, each run's events as they are added to its events.jsonl, and the evidence its page links,
-// a step's action.log and screenshot. A directory has one monitor, which .turtle/monitor.json
-// names: a second one is refused, and turtle run starts one, detached, where there is none.
+// machine alone, which reads the runs' directories and writes nothing in them: the runs, in their
+// batches, and every case of the directory with its last result (history.ts); each run's events as
+// they are added to its events.jsonl; and the evidence its page links, a step's action.log and
+// screenshot. A directory has one monitor, which .turtle/monitor.json names: a second one is
+// refused, and turtle run starts one, detached, where there is none.
 import { spawn } from 'node:child_process'
 import {
   closeSync,
@@ -30,12 +31,24 @@ import type { AddressInfo } from 'node:net'
 import { extname, join, resolve, sep } from 'node:path'
 import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { readCase } from '../case/load.ts'
 import { TurtleError } from '../errors.ts'
+import type { CaseRecord } from '../evidence.ts'
 import { loadConfig } from '../load-config.ts'
 import { EVENTS, type Logged } from '../report/events.ts'
 import type { RunRecord } from '../report/reporter.ts'
 import { alive } from '../session/mobilecli.ts'
 import { version } from '../version.ts'
+import {
+  batch,
+  batches,
+  batchOf,
+  type Indexed,
+  numbered,
+  type Options,
+  overview,
+  type RunRow,
+} from './history.ts'
 import { abort, type CaseState, counts, eventsOf, fold, initial, type RunState } from './state.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -49,8 +62,6 @@ interface Output {
 export const PORT = 8878
 /** This machine alone: the evidence has the App's screens */
 const HOST = '127.0.0.1'
-/** The runs the list has, the newest first */
-const LISTED = 50
 /** How often a run's events.jsonl is read for more, and the runs directory for another run */
 const TAIL_MS = 250
 const LIST_MS = 1_000
@@ -65,20 +76,12 @@ const START_TIMEOUT = 5_000
  *  that started in the same second */
 const RUN = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)(?:-\d+)?$/
 
-/** A run in the list */
-export interface RunRow {
-  id: string
-  state: 'running' | 'ended' | 'aborted'
-  /** As its directory is named */
-  startedAt: string
-  /** Of a run that is over */
-  totals: RunRecord['totals'] | null
-  exitCode: number | null
-}
-
-/** What a page following a run is sent: the run whole, as it is connected and whenever more than
- *  one case changed; a case that changed; and then the events themselves, for the page's log */
+/** What a page is sent: the runs of the directory, as it is connected and whenever they change;
+ *  and of a run it follows, the run whole, as it is connected and whenever more than one case
+ *  changed; a case that changed; and then the events themselves, for the page's log. All on the
+ *  one connection a page keeps open: a browser gives a site few */
 export type Message =
+  | { kind: 'runs'; runs: RunRow[] }
   | { kind: 'run'; now: string; run: RunState; counts: ReturnType<typeof counts> }
   | { kind: 'case'; case: CaseState; counts: ReturnType<typeof counts> }
   | { kind: 'log'; events: Logged[] }
@@ -130,9 +133,10 @@ function parsed(lines: string[]): Logged[] {
 const age = (dir: string): number =>
   Date.now() - (statSync(dir, { throwIfNoEntry: false })?.birthtimeMs ?? 0)
 
-/** The process of the run whose events the file has, from the first of them, which turtle run
- *  writes: undefined till it is written */
-function pidOf(file: string): number | undefined {
+/** The first event of the run whose events the file has, which turtle run writes: its process
+ *  and the options it was given. Undefined till it is written, and for a file that starts with
+ *  anything else */
+function startOf(file: string): { pid: number; options: Options } | undefined {
   let fd: number
   try {
     fd = openSync(file, 'r')
@@ -140,48 +144,107 @@ function pidOf(file: string): number | undefined {
     return undefined
   }
   try {
-    // The first event is a line of a few hundred bytes
+    // A line of a few hundred bytes
     const buffer = Buffer.alloc(4_096)
     const head = buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, 0)).toString('utf8')
     const [first] = head.includes('\n') ? parsed([head.slice(0, head.indexOf('\n'))]) : []
-    return first?.type === 'run-start' ? first.pid : undefined
+    return first?.type === 'run-start' ? first : undefined
   } finally {
     closeSync(fd)
   }
 }
 
-/** The runs of a runs directory, the newest first. `kill` tells whether a run's process is there */
-export function runsLister(runs: string, kill = process.kill): () => RunRow[] {
+/** Whether a run that does not say what it was given was a trial, under --to-step n: each case
+ *  of its that passed ran n steps, or all its md has where that is fewer, and one at least has
+ *  more, as the lock in its case.json counts them. A case that passed short of its md among
+ *  others that ran further is no trial's: its ts leaves a step out */
+function cutShort(dir: string, { cases }: RunRecord): boolean {
+  const passed = cases.flatMap((entry) => {
+    if (entry.result === 'failed' || entry.result === 'skipped') return []
+    const lock = readJson<CaseRecord>(join(dir, entry.dir, 'case.json'))?.lock ?? {}
+    const md = Object.keys(lock).filter((key) => /^s\d+$/.test(key)).length
+    // No case.json to count by says nothing
+    return md === 0 ? [] : [{ ran: entry.steps.length, md }]
+  })
+  const short = passed.find(({ ran, md }) => ran < md)
+  return short !== undefined && passed.every(({ ran, md }) => ran === Math.min(short.ran, md))
+}
+
+/** The runs of a runs directory, the newest first, each in its batch and with its number in it:
+ *  one that is over with how each of its cases ended. `kill` tells whether a run's process is
+ *  there */
+export function runsIndex(runs: string, kill = process.kill): () => Indexed[] {
   // A run that is over stays as it is, but for turtle triage, which writes its run.json again
-  const ended = new Map<string, { mtimeMs: number; row: RunRow }>()
-  const pids = new Map<string, number>()
-  const row = (id: string): RunRow => {
+  const ended = new Map<string, { mtimeMs: number; run: Indexed }>()
+  const starts = new Map<string, ReturnType<typeof startOf>>()
+  const one = (id: string): Indexed => {
     const [, day, hours, minutes, seconds] = RUN.exec(id)!
     const startedAt = `${day}T${hours}:${minutes}:${seconds}Z`
     const dir = join(runs, id)
     const report = join(dir, 'run.json')
+    const start = starts.get(id) ?? startOf(join(dir, EVENTS))
+    if (start !== undefined) starts.set(id, start)
+    const options = start?.options ?? null
     const mtimeMs = statSync(report, { throwIfNoEntry: false })?.mtimeMs
     if (mtimeMs !== undefined) {
       const kept = ended.get(id)
-      if (kept?.mtimeMs === mtimeMs) return kept.row
+      if (kept?.mtimeMs === mtimeMs) return kept.run
       const record = readJson<RunRecord>(report)
       if (record !== undefined) {
-        const { totals, exitCode } = record
-        const made: RunRow = { id, state: 'ended', startedAt, totals, exitCode }
-        ended.set(id, { mtimeMs, row: made })
-        return made
+        const cases = record.cases.map(({ id: of, project, title, result, failure }) => ({
+          id: of,
+          project,
+          title,
+          result,
+          step: failure?.step ?? null,
+        }))
+        const run: Indexed = {
+          id,
+          state: 'ended',
+          startedAt,
+          durationMs: record.durationMs,
+          totals: record.totals,
+          exitCode: record.exitCode,
+          ...batchOf(options, cases),
+          partial: options === null ? cutShort(dir, record) : options['to-step'] !== undefined,
+          n: null,
+          cases,
+        }
+        ended.set(id, { mtimeMs, run })
+        return run
       }
     }
-    const pid = pids.get(id) ?? pidOf(join(dir, EVENTS))
-    if (pid !== undefined) pids.set(id, pid)
     // Without its first event, a directory made a moment ago is a run about to write it
-    const running = pid === undefined ? age(dir) < FIRST_EVENT_MS : alive(pid, kill)
-    return { id, state: running ? 'running' : 'aborted', startedAt, totals: null, exitCode: null }
+    const running = start === undefined ? age(dir) < FIRST_EVENT_MS : alive(start.pid, kill)
+    return {
+      id,
+      state: running ? 'running' : 'aborted',
+      startedAt,
+      durationMs: null,
+      totals: null,
+      exitCode: null,
+      ...batchOf(options, []),
+      partial: options?.['to-step'] !== undefined,
+      n: null,
+      cases: [],
+    }
   }
   return () => {
     const names = existsSync(runs) ? readdirSync(runs).filter((name) => RUN.test(name)) : []
-    return names.sort().reverse().slice(0, LISTED).map(row)
+    return numbered(names.sort().reverse().map(one))
   }
+}
+
+/** The cases of a cases directory, by the names of its md files, each with its md's title: none
+ *  for a directory that is not there */
+function catalogOf(cases: string | undefined): { id: string; title: string | null }[] {
+  if (cases === undefined || !existsSync(cases)) return []
+  return readdirSync(cases)
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => {
+      const id = name.slice(0, -'.md'.length)
+      return { id, title: readCase(cases, id).title }
+    })
 }
 
 /** Follows a run: sends it whole, then what changes as events are added, till the run is over or
@@ -364,24 +427,31 @@ function listen(server: Server, port: number): Promise<number> {
   })
 }
 
-/** Starts the monitor of `cwd`, whose runs are in `runs`: on `port`, or one the system gives when
- *  it is taken. With idleMs, it stops once no run has been under way and no page open for as
- *  long. A directory that has a monitor already is USAGE */
+/** Starts the monitor of `cwd`, whose runs are in `runs` and whose mds in `cases`: on `port`, or
+ *  one the system gives when it is taken. With idleMs, it stops once no run has been under way
+ *  and no page open for as long. A directory that has a monitor already is USAGE */
 export async function startMonitor({
   cwd,
   runs,
+  cases,
   port = PORT,
   idleMs,
   kill = process.kill,
 }: {
   cwd: string
   runs: string
+  cases?: string
   port?: number
   idleMs?: number
   kill?: typeof process.kill
 }): Promise<Monitor> {
+  // Read once, as it starts: the page asks this server what it knows to answer, and the page of
+  // a newer turtle, put in its place while it runs, would ask it what it does not
+  const page = readFileSync(new URL('../../assets/monitor.html', import.meta.url))
   await claim(cwd)
-  const list = runsLister(runs, kill)
+  const index = runsIndex(runs, kill)
+  /** The runs as a list has them: without how each case of each ended */
+  const list = (): RunRow[] => index().map(({ cases: _cases, ...row }) => row)
   /** What stops each page's following, by its response */
   const pages = new Map<ServerResponse, () => void>()
   let busyAt = Date.now()
@@ -402,7 +472,7 @@ export async function startMonitor({
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-store',
     })
-    const write = (message: unknown) => void response.write(`data: ${JSON.stringify(message)}\n\n`)
+    const write = (message: Message) => void response.write(`data: ${JSON.stringify(message)}\n\n`)
     const opened = (stop: () => void) => {
       pages.set(response, stop)
       request.once('close', () => {
@@ -412,6 +482,20 @@ export async function startMonitor({
       })
     }
     return { write, opened }
+  }
+
+  /** Sends the runs now, and again whenever they change: returns what stops it */
+  const listed = (write: (message: Message) => void): (() => void) => {
+    let sent = ''
+    const tick = () => {
+      const rows = list()
+      const text = JSON.stringify(rows)
+      if (text !== sent) write({ kind: 'runs', runs: rows })
+      sent = text
+    }
+    const timer = setInterval(tick, LIST_MS)
+    tick()
+    return () => clearInterval(timer)
   }
 
   const handle = (request: IncomingMessage, response: ServerResponse): void => {
@@ -431,12 +515,11 @@ export async function startMonitor({
     }
     const [first, second, third, fourth] = segments
     if (segments.length === 0) {
-      // Read at each request: a page of a newer turtle shows without a restart
       response.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
       })
-      response.end(readFileSync(new URL('../../assets/monitor.html', import.meta.url)))
+      response.end(page)
       return
     }
     if (first === 'api' && second === 'info' && segments.length === 2) {
@@ -445,18 +528,18 @@ export async function startMonitor({
     if (first === 'api' && second === 'runs' && segments.length === 2) {
       return json(response, list())
     }
+    if (first === 'api' && second === 'overview' && segments.length === 2) {
+      const all = index()
+      return json(response, { cases: overview(all, catalogOf(cases)), batches: batches(all) })
+    }
+    if (first === 'api' && second === 'batches' && segments.length === 3) {
+      const found = batch(index(), third!)
+      if (found === undefined) return refuse(response, 404, `no batch ${third}`)
+      return json(response, found)
+    }
     if (first === 'api' && second === 'runs' && third === 'stream' && segments.length === 3) {
       const { write, opened } = stream(request, response)
-      let sent = ''
-      const tick = () => {
-        const rows = list()
-        const text = JSON.stringify(rows)
-        if (text !== sent) write({ kind: 'runs', runs: rows })
-        sent = text
-      }
-      const timer = setInterval(tick, LIST_MS)
-      opened(() => clearInterval(timer))
-      tick()
+      opened(listed(write))
       return
     }
     if (first === 'api' && second === 'runs' && fourth === 'stream' && segments.length === 4) {
@@ -464,7 +547,9 @@ export async function startMonitor({
         return refuse(response, 404, `no run ${third}`)
       }
       const { write, opened } = stream(request, response)
-      opened(follow(runs, third!, write, kill))
+      // The runs first: the page names the run it follows by its batch and its number in it
+      const stops = [listed(write), follow(runs, third!, write, kill)]
+      opened(() => stops.forEach((stop) => stop()))
       return
     }
     if (first === 'files') {
@@ -545,10 +630,11 @@ export async function monitor(
       hint: 'turtle monitor --idle 30 stops after 30 minutes with no run under way and no page open',
     })
   }
-  const { runs } = (await loadConfig(cwd)).metadata.turtle
+  const { runs, cases } = (await loadConfig(cwd)).metadata.turtle
   const up = await startMonitor({
     cwd,
     runs,
+    cases,
     ...(idle !== undefined && { idleMs: Number(idle) * 60_000 }),
   })
   err.write(`turtle monitor: ${up.url}\n`)
