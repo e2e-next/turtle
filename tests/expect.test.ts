@@ -1050,6 +1050,34 @@ test('toHaveTexts fails with where the texts first differ: an item that is not t
   )
 })
 
+test('toHaveTexts reads a list whose first screen shows no item, and one whose item a swipe takes off the top, or whose screen shows none, before the next item shows: what comes after is new, as a swipe moves a list less than its height', async () => {
+  // The first item below the fold
+  const late = await scrolling(
+    [],
+    [
+      ['A', 500],
+      ['B', 800],
+    ],
+    [
+      ['B', 200],
+      ['C', 600],
+    ],
+  )
+  await late.expect(late.list).toHaveTexts(['A', 'B', 'C'], { item: late.name })
+
+  // Tall items: A near the top goes off it with the least swipe, then a screen of none
+  const tall = await scrolling(
+    [['A', 100]],
+    [],
+    [['B', 300]],
+    [
+      ['B', 150],
+      ['C', 700],
+    ],
+  )
+  await tall.expect(tall.list).toHaveTexts(['A', 'B', 'C'], { item: tall.name })
+})
+
 test('toHaveTexts fails where it cannot read the list whole: no end in 30 swipes, two screens that show no item both, nothing matched; and takes a list of strings and { item } (stage 2)', async () => {
   // Every swipe shows new names: the list never ends
   const endless = Array.from({ length: 40 }, (_, n): [string, number][] => [

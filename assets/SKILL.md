@@ -449,8 +449,9 @@ it is false:
   two screens show both, matched by their texts; a swipe that moves nothing, and one more a second
   later, for a next page that loads, is the end. The order is where the texts are on the screen,
   top to bottom, and left first where two are level, as in a grid. One pass, with no timeout, up
-  to 30 swipes: start it with the list at its top and its first items in, an
-  `expect(…).toBeVisible()` on the first before it. A failure says where the texts first differ,
+  to 30 swipes: start it with the list at its top, an `expect(…).toBeVisible()` on the list before
+  it. A screen that shows no item, the first one too, as where an item's text is below the fold or
+  an item is taller than the list, it reads past. A failure says where the texts first differ,
   an item missing or one more, and an item seen more often than `texts` has it, with both places.
   A list whose items repeat their texts, a status that every row shows say, cannot be read so:
   give `item` the text each item has its own, a name. "In order, none twice" is this, never a

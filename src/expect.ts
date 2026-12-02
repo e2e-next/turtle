@@ -279,6 +279,13 @@ function listSwipe(box: ViewNode['bounds'], items: ListItem[]): number {
   return Math.min(LIST_MOST, Math.max(LIST_LEAST, share))
 }
 
+/** Whether a swipe of `distance` takes the last item a screen shows above the list's top, or there
+ *  is none: the next screen may then share none with it */
+function offTop(box: ViewNode['bounds'], items: ListItem[], distance: number): boolean {
+  const last = items.at(-1)
+  return last === undefined || last.y - distance * box.height < box.y
+}
+
 /** Whether two screens of a list show the same items in the same places: the swipe moved it no
  *  further, so the list is at its end */
 const sameItems = (seen: ListItem[], next: ListItem[]) =>
@@ -660,6 +667,8 @@ class Assertions implements LocatorAssertions {
           break
         }
         const distance = box === undefined ? LIST_SHARE : listSwipe(box, seen)
+        // Where the swipe leaves the last item: above the list's top, or still on it
+        const gone = box === undefined || offTop(box, seen, distance)
         await this.#locator.swipe('up', { distance, duration: LIST_SWIPE_MS })
         let screen = await listScreen(this.#locator, item)
         // Its end, or its next page on the way: a moment later, a swipe more, as a list lays out
@@ -677,7 +686,10 @@ class Assertions implements LocatorAssertions {
           why = `two screens in a row line up more than one way, after ${read.length} items, as items repeat their texts: the order cannot be told; item has to find a text no two items share`
           break
         }
-        if (shared === 0) {
+        // None on both is the order still where the screen before showed none, or the swipe took
+        // its last off the top: what this one shows came from below, as a swipe moves the list
+        // less than its height. Where the last should still show, the list jumped
+        if (shared === 0 && !gone) {
           why = `two screens in a row showed no item both, after ${read.length} items: the order cannot be told`
           break
         }
