@@ -1,6 +1,7 @@
 # turtle drives the device through mobilecli, which writes its lock and its server's state in
 # ~/.mobilecli and reaches the device over the network: the workspace sandbox, with those two.
-# In ~/.config/turtle it keeps which devices it saw trust tunnel's CA, for every project.
+# In ~/.config/turtle it keeps which devices it saw trust tunnel's CA, and what device prepare
+# changed on each for device restore, for every project.
 # Codex reads this file only in a project it trusts.
 default_permissions = "turtle"
 

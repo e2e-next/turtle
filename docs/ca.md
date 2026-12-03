@@ -151,8 +151,9 @@ they share with it: the App under test, the browser, and every other App that tr
 - Do not send it with the repository, in an archive of it, or to another person, unless sharing the
   CA is what the team decided.
 - Use the devices that trust it for testing.
-- If it got out: `npx tunnel ca reset` makes a new CA for the machine; a tunnel already running
-  signs with the old one until it is started again. Every other machine that
+- If it got out: `npx tunnel ca reset` makes a new CA for the machine; the tunnel it reaches signs
+  with the new one at once, its devices' instances too, and a tunnel running on another admin port
+  with the old one until it is started again. Every other machine that
   holds a copy of the old key needs the new one, or a reset of its own, and every device removes
   the old CA and installs the new.
 

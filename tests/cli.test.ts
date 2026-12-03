@@ -93,6 +93,22 @@ test('--help lists the commands and the global flags', async () => {
   for (const flag of ['--json', '-q', '--help', '--version']) assert.ok(out.includes(flag), flag)
 })
 
+test('the help says how each command is called, as the command takes it: session open with --snapshot or --attach, logs --wait with --grep, requests a seq alone, sync --accept with an id or none, snapshot save --force', async () => {
+  const { out } = await turtle('--help')
+
+  assert.match(out, /^ +session +open .*\[--snapshot name \| --attach\] \| list/m)
+  assert.match(out, /^ +logs +\[-s S\] \[--grep re \[--wait ms\]\] \[--all\]: /m)
+  assert.match(
+    out,
+    /^ +requests +\[-s S\] \[--key METHOD:host\/path\] \[--all\] \| <seq> \[--path a\.b\[0\]\.c\]: /m,
+  )
+  assert.match(
+    out,
+    /^ +sync +--check \| --accept \[id\]: .* the lock of that case, or of every case/m,
+  )
+  assert.match(out, /^ +snapshot +.*--force over one of that name/m)
+})
+
 test('monitor is a command, whose --idle takes minutes: anything else is USAGE; and a run through main() starts none, which only the command line does (run-monitor)', async () => {
   assert.match((await turtle('--help')).out, /^ +monitor +\[--idle min\]: a page of the runs here/m)
 
@@ -474,6 +490,12 @@ test('the tool table holds the session commands, each requiring only what it dec
       assert.ok(Object.hasOwn(parameters.properties, key), `${name}: ${key}`)
     }
   }
+  // expect with ai takes no matcher, and a request's matcher a seq in place of its key
+  const { required, properties } = TOOLS.find(({ name }) => name === 'expect')!.parameters
+  const said = (key: string) => (properties[key] as { description: string }).description
+  assert.deepEqual(required, ['sessionId'])
+  assert.match(said('ai'), /in place of a matcher/)
+  assert.match(said('ref'), /or the seq of one request, for status, json, header and query/)
 })
 
 /** What Node emits, once, the first time it strips the types of a .ts file */

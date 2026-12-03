@@ -1967,6 +1967,15 @@ test('expect texts <list> \'["A",…]\' --item id=testID reads the list to its e
   ]) {
     assert.equal((await expect(...argv)).error?.code, 'USAGE', argv.join(' '))
   }
+  // What --item takes is said as it is taken: an id alone
+  const bare = await expect('texts', '--id', 'list', '["A"]')
+  assert.match(bare.error.message, /takes --item: the id each item's text has, id=testID$/)
+  // Neither a matcher nor --ai, which takes its place
+  const none = await expect()
+  assert.deepEqual(
+    [none.error.code, none.error.message],
+    ['USAGE', 'expect takes a matcher, or --ai and its question'],
+  )
 })
 
 test("expect attribute of an attribute the element does not have fails with the ones it has, in its hint and its data, and what Android's names are (iter-3)", async () => {
@@ -2301,6 +2310,8 @@ test("mobilecli's agent timing out on an action, the device online, is APP_NOT_R
   assert.equal(frozen.error.code, 'APP_NOT_RESPONDING')
   assert.match(frozen.error.message, /did not answer in time/)
   assert.match(frozen.error.hint, /act launch/)
+  // Where the log of this call is: logs.txt is session close's
+  assert.match(frozen.error.hint, /logs-crash-… or logs-anr-…\.txt in the session's directory/)
   assert.equal(frozen.error.data.error, said)
   const dir = join(cwd, '.turtle', 'sessions', id)
   assert.equal(readdirSync(dir).filter((file) => /^logs-anr-\d+\.txt$/.test(file)).length, 1)

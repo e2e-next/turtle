@@ -171,7 +171,9 @@ const COMMANDS: readonly Command[] = [
   },
   {
     name: 'sync',
-    summary: '--check | --accept [id]: whether each ts follows its md, or write the locks',
+    summary:
+      '--check | --accept [id]: whether each ts follows its md, or write the lock of that case, or of ' +
+      'every case without an id',
     options: { check: { type: 'boolean' }, accept: { type: 'boolean' } },
     takesArgs: true,
     run: async (values, { deps, args }) =>
@@ -256,7 +258,9 @@ const COMMANDS: readonly Command[] = [
   },
   {
     name: 'snapshot',
-    summary: "the App's data: save <name> [--serial s] [--force] | list | rm <name>",
+    summary:
+      "the App's data: save <name> [--serial s] [--force] | list | rm <name>; --serial the device " +
+      'by its adb serial where several are online, --force over one of that name',
     options: { serial: { type: 'string' }, force: { type: 'boolean' } },
     takesArgs: true,
     run: (values, { deps, args }) => snapshot(args, values as SnapshotOptions, deps),
@@ -277,7 +281,7 @@ const COMMANDS: readonly Command[] = [
     name: 'session',
     summary:
       'open [--project p] [--device id] [--case id | --scenario file] [--intent file] ' +
-      '[--snapshot name] [--attach] | list | close [-s S] | report [-s S]',
+      '[--snapshot name | --attach] | list | close [-s S] | report [-s S]',
     options: {
       project: { type: 'string' },
       device: { type: 'string' },
@@ -471,9 +475,9 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'requests',
     summary:
-      '[-s S] [seq] [--key METHOD:host/path] [--all]: the requests the App sent since the last ' +
-      'verdict or finding, or since the session opened with --all; a seq shows that one, its ' +
-      "request and its response, and saves it in the session's requests/; --path a.b[0].c " +
+      '[-s S] [--key METHOD:host/path] [--all] | <seq> [--path a.b[0].c]: the requests the App sent ' +
+      'since the last verdict or finding, or since the session opened with --all; a seq shows ' +
+      "that one, its request and its response, and saves it in the session's requests/; --path " +
       'prints that field of its response whole',
     options: {
       ...SESSION,
@@ -539,9 +543,9 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'logs',
     summary:
-      "[-s S] [--grep re] [--all] [--wait ms]: the App's log since the last verdict or finding, or " +
+      "[-s S] [--grep re [--wait ms]] [--all]: the App's log since the last verdict or finding, or " +
       'since the session opened with --all, redacted, and saved in the session; --grep the lines ' +
-      'that match, --wait for one logged since the call before it ended',
+      'that match, --wait for one of them logged since the call before it ended',
     options: {
       ...SESSION,
       grep: { type: 'string' },

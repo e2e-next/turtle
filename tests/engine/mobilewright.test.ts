@@ -904,6 +904,11 @@ test('a tap, a long press or a fill whose point the keyboard holds, with a text 
     error.message,
     /^getByTestId\('field_b'\)\.fill\(\): covered: the point it taps, \(540,1863\), is under the keyboard \(0,1394,1080,1006\), which the screen's tree does not show$/,
   )
+  // The hint names the call a case has, on screen
+  assert.match(
+    error.hint ?? '',
+    /screen\.pressButton\('BACK'\) in a case, act press BACK in a session/,
+  )
   assert.match(others[0]!, /\.tap\(\): covered: .* under the keyboard/)
   assert.match(others[1]!, /\.longPress\(\): covered: .* under the keyboard/)
   assert.deepEqual(

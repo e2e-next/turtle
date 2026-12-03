@@ -127,7 +127,7 @@ export const TOOLS: readonly Tool[] = [
         ref: {
           type: 'string',
           description:
-            'An eN ref from the last observe; for status, json, header, query, requests and item, a request key, METHOD:host/path',
+            'An eN ref from the last observe; for status, json, header, query, requests and item, a request key, METHOD:host/path, or the seq of one request, for status, json, header and query',
         },
         expected: {
           type: ['string', 'integer'],
@@ -143,7 +143,10 @@ export const TOOLS: readonly Tool[] = [
         minHeight: { type: 'number', description: 'size: the least height, in dp' },
         attribute: { type: 'string', description: 'The name of the attribute to read' },
         header: { type: 'string', description: 'The name of the header the header matcher reads' },
-        ai: { type: 'string', description: 'The question for expect.ai' },
+        ai: {
+          type: 'string',
+          description: 'The question for expect.ai, in place of a matcher',
+        },
         id: {
           type: 'string',
           description:
@@ -162,7 +165,7 @@ export const TOOLS: readonly Tool[] = [
           description: 'With ai: an eN ref, the part of the screen the question is about',
         },
       },
-      required: ['sessionId', 'matcher'],
+      required: ['sessionId'],
       additionalProperties: false,
     },
   },

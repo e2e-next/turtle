@@ -23,10 +23,17 @@ export default defineConfig({
   // retries: { flaky: 1 },
   // turtle stats: the runs a case keeps, and the days in quarantine or with no pass to stale
   // stats: { window: 20, staleDays: 14 },
+  // More time than the defaults, in ms: for each action, for each matcher (5 s) and for a whole
+  // case (5 minutes)
+  // timeouts: { action: 15_000, expect: 10_000, case: 600_000 },
+  // Where the cases, their tests and the runs are, relative to this file: these by default
+  // cases: 'cases', tests: 'tests', runs: 'runs',
 
   // expect.ai's judge and agent.act's executor, headless commands of your coding agent:
   // turtle init --claude or --codex writes them here. Without them, expect.ai() is
-  // JUDGE_UNAVAILABLE and agent.act() NO_EXECUTOR. Claude Code's, for one:
+  // JUDGE_UNAVAILABLE and agent.act() NO_EXECUTOR. A judge's call ends after judge.timeoutMs,
+  // 120 000 by default, and an agent.act() after executor.budget, { actions: 15, timeoutMs: 300_000 }
+  // by default. Claude Code's, for one:
   // judge: {
   //   mode: 'command',
   //   command: [

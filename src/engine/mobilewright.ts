@@ -751,8 +751,8 @@ const TYPES: readonly string[] = ['fill', 'clear']
 
 /** What to do about an element covered */
 const COVERED_HINT =
-  'Bring it out first: scroll it up into the open, or put the keyboard away (device.pressButton BACK, ' +
-  'act press BACK in a session); or tap another part of it, tap({ position })'
+  "Bring it out first: scroll it up into the open, or put the keyboard away (screen.pressButton('BACK') " +
+  'in a case, act press BACK in a session); or tap another part of it, tap({ position })'
 
 /** A tap or a long press of an action on its element fails as covered, before it acts, where
  *  something else is on its point: the keyboard, which the tree does not show and is over

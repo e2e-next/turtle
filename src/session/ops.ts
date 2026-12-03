@@ -406,7 +406,8 @@ const APP: Record<NonNullable<Line['app']>, { code: ErrorCode; said: string }> =
  *  App not responding on the screen of an emulator (iter-2) */
 const APP_HINT =
   'The App, not the check: what this call checked is unchecked this time, and why. ' +
-  "logs.txt in the session's directory has the App's log. Start the App again with act launch, " +
+  "logs-crash-… or logs-anr-….txt in the session's directory has the App's log. Start the App " +
+  'again with act launch, ' +
   'then check it again: BACK may leave the dialog where it is'
 
 function appFailure(app: NonNullable<Line['app']>, failure: unknown): unknown {
@@ -1360,7 +1361,7 @@ export interface ExpectParams {
   /** size: the least width and height, in dp (iter-3) */
   minWidth?: number | string
   minHeight?: number | string
-  /** texts: an item's text in the list, by id=testID, text=text or a ref (stage 2) */
+  /** texts: the id each item's text in the list has, id=testID (stage 2) */
   item?: string
 }
 
@@ -1693,8 +1694,10 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (args.scope !== undefined) {
         throw usage('expect --scope goes with --ai: a matcher takes a ref, --id or --text')
       }
+      if (args.matcher === undefined)
+        throw usage('expect takes a matcher, or --ai and its question')
       check('expect', args)
-      if (Object.hasOwn(REQUEST_MATCHERS, args.matcher!)) {
+      if (Object.hasOwn(REQUEST_MATCHERS, args.matcher)) {
         if (args.id !== undefined || args.text !== undefined) {
           throw usage(`expect ${args.matcher} takes a request key, and no --id or --text`)
         }
@@ -1723,7 +1726,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
       if (texts !== (args.item !== undefined)) {
         throw usage(
           texts
-            ? "expect texts takes --item: an item's text in the list, id=testID, text=text or a ref"
+            ? "expect texts takes --item: the id each item's text has, id=testID"
             : `expect ${args.matcher} takes no --item: texts does`,
         )
       }
