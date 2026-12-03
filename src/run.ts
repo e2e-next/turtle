@@ -378,6 +378,13 @@ export async function run(
     Number(workers ?? 1),
     device,
   )
+  const ids = Object.values(devices)
+    .flat()
+    .map(({ id }) => id)
+  // Before anything starts as well: devices at once on one tunnel would each get the other's rules,
+  // state and requests (per-device-tunnel)
+  const { assertOwnTunnels } = await import('./net.ts')
+  assertOwnTunnels(config.metadata.turtle.net, ids, { workers: Number(workers ?? 1) })
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
   for (const [name, found] of Object.entries(devices)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
@@ -429,11 +436,7 @@ export async function run(
     TURTLE_EVIDENCE: evidence,
     TURTLE_RUN_INFO: JSON.stringify(info),
     // The run's setup readies the tunnels of these devices alone (stage 2)
-    [RUN_DEVICES]: JSON.stringify(
-      Object.values(devices)
-        .flat()
-        .map(({ id }) => id),
-    ),
+    [RUN_DEVICES]: JSON.stringify(ids),
   }
   env.TURTLE_MOBILECLI_PORT = String(port)
   if (device !== undefined) env[RUN_DEVICE] = device

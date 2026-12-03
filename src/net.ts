@@ -326,6 +326,38 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
   return [...new Set(urls)]
 }
 
+/** Refuses a tunnel that two devices would use at once (per-device-tunnel): its rules, its state
+ *  and its log of requests are one, and each device's cases would get the other's. `devices` are
+ *  the run's, which --workers above 1 runs at once: Android's alone, as an iOS simulator goes
+ *  through the Mac's proxy, whatever net.devices says */
+export function assertOwnTunnels(
+  net: NetConfig,
+  devices: readonly string[],
+  { workers }: { workers: number },
+): void {
+  if (net === false) return
+  const own = 'a tunnel of its own in net.devices of turtle.config.ts'
+  if (workers > 1) {
+    const seen = new Map<string, string>()
+    for (const device of devices) {
+      const adminUrl = tunnelFor(net, device)
+      const other = seen.get(adminUrl)
+      if (other !== undefined && other !== device) {
+        throw new TurtleError(
+          'CONFIG_INVALID',
+          `--workers ${workers} runs ${other} and ${device} at once, through one tunnel, ` +
+            `${adminUrl}: each would get the other's rules, state and requests`,
+          {
+            hint: `Give one of them ${own}, or run with --workers 1`,
+            data: { devices: [other, device], adminUrl },
+          },
+        )
+      }
+      seen.set(adminUrl, device)
+    }
+  }
+}
+
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session
  *  turtle.config.ts names. Its health first, which says whether it is a tunnel that answers */
 export async function prepareTunnel({

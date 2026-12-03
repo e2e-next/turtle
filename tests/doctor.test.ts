@@ -1072,6 +1072,47 @@ test('turtle run --workers n takes n devices of the project at once: with fewer 
   assert.deepEqual(launched[0]!.slice(-2), ['--workers', '2'])
 })
 
+test("turtle run --workers above 1 refuses two of its devices that go through one tunnel, before anything starts: each would get the other's rules, state and requests. --workers 1 runs them one after the other; a tunnel of its own in net.devices, or no tunnel, runs them at once (per-device-tunnel)", async () => {
+  const launched: unknown[] = []
+  const launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const two = { launch, json: false, adb: adbOfTwo(), driver: driverOf([PIXEL, PIXEL_2]) }
+  const shared = 'http://127.0.0.1:8000'
+  const own = 'http://127.0.0.1:8002'
+  const refused = (url: string) => (error: unknown) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'CONFIG_INVALID')
+    assert.equal(
+      error.message,
+      `--workers 2 runs Pixel_8_API_35 and Pixel_8_API_35_2 at once, through one tunnel, ${url}: ` +
+        "each would get the other's rules, state and requests",
+    )
+    assert.match(error.hint ?? '', /a tunnel of its own in net\.devices/)
+    assert.match(error.hint ?? '', /--workers 1/)
+    assert.deepEqual(error.data, { devices: ['Pixel_8_API_35', 'Pixel_8_API_35_2'], adminUrl: url })
+    return true
+  }
+
+  const cwd = project({ adminUrl: shared })
+  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd }), refused(shared))
+  // net.devices that gives both the same tunnel is one tunnel as well
+  const same = project({
+    adminUrl: shared,
+    devices: { Pixel_8_API_35: own, Pixel_8_API_35_2: own },
+  })
+  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd: same }), refused(own))
+  assert.deepEqual(launched, [])
+  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+
+  await run({ all: true, workers: '1' }, { ...two, cwd })
+  const apart = project({ adminUrl: shared, devices: { Pixel_8_API_35_2: own } })
+  await run({ all: true, workers: '2' }, { ...two, cwd: apart })
+  await run({ all: true, workers: '2' }, { ...two, cwd: project(false) })
+  assert.equal(launched.length, 3)
+})
+
 test("turtle run checks the devices it takes before it starts anything, --workers of them, the first listed: another tool on the second one's UiAutomation is DEVICE_NOT_READY, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
   const infos: string[] = []
   const found: string[] = []
