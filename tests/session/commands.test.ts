@@ -802,6 +802,26 @@ test("session open refuses a device whose tunnel is its instance of the project'
   const own = await json(cwd, at(`10.0.2.2:${proxy.port}`), 'session', 'open')
   assert.equal(own.code, 0)
   assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  // 127.0.0.1 on the project's port, as set up before it had a tunnel of its own, that adb reverse
+  // forwards to its own: its requests reach its own, and it opens; forwarded nowhere, it is
+  // refused as before (device-proxy-keep-restore)
+  const REVERSE = '-s emulator-5554 reverse --list'
+  const usb = (forward: string): Phone => {
+    const base = at(`127.0.0.1:${tunnel.proxyPort}`)
+    return {
+      ...base,
+      deps: {
+        ...base.deps,
+        adb: (args) =>
+          args.join(' ') === REVERSE ? Promise.resolve(Buffer.from(forward)) : base.deps.adb(args),
+      },
+    }
+  }
+  const forwarded = `UsbFfs tcp:${tunnel.proxyPort} tcp:${proxy.port}\n`
+  const reversed = await json(cwd, usb(forwarded), 'session', 'open')
+  assert.equal(reversed.code, 0, JSON.stringify(reversed.error))
+  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  assert.equal((await json(cwd, usb(''), 'session', 'open')).error?.code, 'DEVICE_NOT_READY')
   const named = await json(
     project(ON_TUNNEL),
     at(`10.0.2.2:${tunnel.proxyPort}`),

@@ -20,7 +20,7 @@ import {
   trustOf,
   untrusted,
 } from './ca-trust.ts'
-import { type Adb, serialOf } from './engine/android.ts'
+import { type Adb, route, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
@@ -99,14 +99,25 @@ export async function device(
   const serial = await serialOf(adb, id)
   const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
 
-  // tunnel's already where doctor would say so: its port, at 10.0.2.2 or this machine's address
-  const was = String(await shell('settings', 'get', 'global', 'http_proxy')).trim()
-  const tunnels = ['10.0.2.2', ...health.proxy.lan_ips].map(
-    (host) => `${host}:${health.proxy.port}`,
-  )
-  const changed = !tunnels.includes(was)
+  // tunnel's already where doctor would say so: its port, at 10.0.2.2 or this machine's address,
+  // or 127.0.0.1 that adb reverse forwards to it, the proxy for the whole device or its network's.
+  // A 127.0.0.1 one adb forwards no more, as after the cable came out, is forwarded again: the
+  // proxy is left, as the person set it (device-proxy-keep-restore)
+  const own = health.proxy.port
+  const projects =
+    adminUrl === net.adminUrl
+      ? undefined
+      : await tunnelHealth(net.adminUrl).then(
+          ({ proxy }) => proxy.port,
+          () => undefined,
+        )
+  const at = await route(adb, serial, { own, project: projects, lanIps: health.proxy.lan_ips })
+  const was = at.global
+  const changed = at.via === 'other'
   const now = changed ? proxyFor(serial, health) : was
   if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
+  const port = Number(at.proxy?.split(':').at(-1))
+  if (at.via === 'reverse-lost') await adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${own}`])
 
   // What turtle knows of the device and this CA decides: installed once, it is not asked for again
   const fingerprint = health.ca_fingerprint
@@ -121,7 +132,7 @@ export async function device(
   )
   const refusalSince = (after?: string) =>
     // Through the proxy it had: the one its refusals were made through, not the one set just now
-    alone ? refusalOf(adminUrl, serial, was, after) : Promise.resolve(undefined)
+    alone ? refusalOf(adminUrl, serial, at.proxy ?? '', after) : Promise.resolve(undefined)
   // None where adb reads the CA is not there, which says it all; whenever it was where turtle
   // cannot tell (ca-refusal-unknown-trust)
   const refusal =
@@ -130,14 +141,28 @@ export async function device(
         ? await refusalSince()
         : undefined
       : await refusalSince(trust.by === 'seen' ? trust.at : undefined)
+  const onNetwork = at.where === 'network' ? ', on its network' : ''
+  const forwarded = at.reverse === null ? 'nowhere' : `to port ${at.reverse}`
   const head = [
     `${project.name}: ${serial}`,
     changed
       ? `proxy: was ${was}; set to ${now}, tunnel's`
-      : `proxy: ${now}, tunnel's already: left as it is`,
+      : at.via === 'reverse'
+        ? `proxy: ${at.proxy}${onNetwork}, through adb reverse to tunnel's, port ${own}: left as it is`
+        : at.via === 'reverse-lost'
+          ? `proxy: ${at.proxy}${onNetwork}, left as it is; adb reverse forwarded its port ` +
+            `${forwarded}, now to tunnel's, port ${own}`
+          : `proxy: ${at.proxy}, tunnel's already${onNetwork}: left as it is`,
   ]
+  const proxied = {
+    was,
+    now,
+    changed,
+    via: at.via,
+    ...(at.via === 'reverse-lost' && { reverse: { port, was: at.reverse, now: own } }),
+  }
   const output = (ca: object, lines: string[]): Output => ({
-    data: { project: project.name, serial, proxy: { was, now, changed }, ca },
+    data: { project: project.name, serial, proxy: proxied, ca },
     text: `${[...head, ...lines].join('\n')}\n`,
   })
   if (trust.by === 'read' && trust.trusted) {

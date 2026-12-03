@@ -597,12 +597,14 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
   })
 
   assert.deepEqual(await of(`10.0.2.2:${OWN}`), {
+    global: `10.0.2.2:${OWN}`,
     proxy: `10.0.2.2:${OWN}`,
     where: 'global',
     via: 'emulator',
   })
   assert.equal((await of(`192.168.1.20:${OWN}`)).via, 'lan')
   assert.deepEqual(await of(`127.0.0.1:${OWN}`, reversed(`tcp:${OWN} tcp:${OWN}`)), {
+    global: `127.0.0.1:${OWN}`,
     proxy: `127.0.0.1:${OWN}`,
     where: 'global',
     via: 'reverse',
@@ -615,12 +617,14 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
     'reverse',
   )
   assert.deepEqual(await of(`127.0.0.1:${PROJECT}`, reversed(`tcp:${PROJECT} tcp:${PROJECT}`)), {
+    global: `127.0.0.1:${PROJECT}`,
     proxy: `127.0.0.1:${PROJECT}`,
     where: 'global',
     via: 'reverse-lost',
     reverse: PROJECT,
   })
   assert.deepEqual(await of(`127.0.0.1:${OWN}`), {
+    global: `127.0.0.1:${OWN}`,
     proxy: `127.0.0.1:${OWN}`,
     where: 'global',
     via: 'reverse-lost',
@@ -643,14 +647,16 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
       [dumpsys]: network(`127.0.0.1] ${OWN}`),
       ...reversed(`tcp:${OWN} tcp:${OWN}`),
     }),
-    { proxy: `127.0.0.1:${OWN}`, where: 'network', via: 'reverse', reverse: OWN },
+    { global: 'null', proxy: `127.0.0.1:${OWN}`, where: 'network', via: 'reverse', reverse: OWN },
   )
   assert.deepEqual(await of(':0', { [dumpsys]: dumped }), {
+    global: ':0',
     proxy: '',
     where: 'none',
     via: 'other',
   })
   assert.deepEqual(await of('', { [dumpsys]: 'nothing of the kind' }), {
+    global: '',
     proxy: undefined,
     where: 'none',
     via: 'other',

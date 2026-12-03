@@ -273,6 +273,8 @@ export async function networkProxy(adb: Adb, serial: string): Promise<string | u
  *  device's own or the project's, that adb forwards nowhere or elsewhere, as after a cable came
  *  out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
 export interface Route {
+  /** The global http_proxy as Android gives it: null or :0 for none */
+  global: string
   /** The proxy in effect: the global one, else its network's; '' for none, undefined where the
    *  network's cannot be read */
   proxy: string | undefined
@@ -302,7 +304,7 @@ export async function route(
     : network
       ? [network, 'network' as const]
       : [network, 'none' as const]
-  const at = { proxy, where }
+  const at = { global, proxy, where }
   if (proxy === `10.0.2.2:${own}`) return { ...at, via: 'emulator' }
   if (lanIps.some((ip) => proxy === `${ip}:${own}`)) return { ...at, via: 'lan' }
   const port = Number(/^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(proxy ?? '')?.[1])
@@ -313,7 +315,7 @@ export async function route(
 
 /** The port of this machine adb reverse forwards the device's `port` to; null for none, or a
  *  list adb cannot give. A line of `adb reverse --list` is `<transport> tcp:<device> tcp:<host>` */
-async function reverseOf(adb: Adb, serial: string, port: number): Promise<number | null> {
+export async function reverseOf(adb: Adb, serial: string, port: number): Promise<number | null> {
   try {
     const said = String(await adb(['-s', serial, 'reverse', '--list']))
     for (const line of said.split('\n')) {

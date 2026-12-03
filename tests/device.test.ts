@@ -369,7 +369,7 @@ test("a proxy that is not tunnel's is set to tunnel's, the emulator's way to thi
       phone.calls.join('\n'),
     )
     const { data } = JSON.parse(out)
-    assert.deepEqual(data.proxy, { was, now: TUNNELS, changed: true })
+    assert.deepEqual(data.proxy, { was, now: TUNNELS, changed: true, via: 'other' })
     assert.deepEqual(data.ca, {
       trusted: false,
       pushed: '/sdcard/Download/tunnel-ca.pem',
@@ -519,11 +519,9 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
   assert.deepEqual(after.pushed, [])
 })
 
-test("a phone that refused tunnel's certificate through adb reverse, its proxy 127.0.0.1, is told so though prepare points it at this machine's address: the refusal was made through the proxy it had (ca-management, seen on a Pixel 8)", async (t) => {
+test("a phone that refused tunnel's certificate through adb reverse, its proxy 127.0.0.1, is told so: the refusal was made through the proxy it had, which prepare leaves, forwarding its port again (ca-management, seen on a Pixel 8; device-proxy-keep-restore)", async (t) => {
   const own = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => own.stop())
-  const { proxy } = await tunnelHealth(own.adminUrl)
-  if (proxy.lan_ips.length === 0) return t.skip('this machine has no address on a network')
   await own.decrypt('api.example.test')
   await refuseCertificate(own.proxyPort, 'api.example.test')
 
@@ -540,12 +538,14 @@ test("a phone that refused tunnel's certificate through adb reverse, its proxy 1
     JSON.stringify({ [PHONE]: { [FINGERPRINT]: '2026-11-30T08:15:00.000Z' } }),
   )
   const pushed: Buffer[] = []
+  const calls: string[] = []
   const answers: Record<string, string | Error> = {
     devices: devices(`${PHONE} device`),
     [`-s ${PHONE} shell settings get global http_proxy`]: `127.0.0.1:${own.proxyPort}\n`,
     [`-s ${PHONE} shell ls ${CERTS}`]: new Error('Permission denied'),
   }
   const adb: Adb = async (args) => {
+    calls.push(args.join(' '))
     if (args[2] === 'push') pushed.push(readFileSync(args[3]!))
     const answer = answers[args.join(' ')] ?? ''
     if (answer instanceof Error) throw answer
@@ -562,7 +562,12 @@ test("a phone that refused tunnel's certificate through adb reverse, its proxy 1
   const { code, out } = await turtleWith(phone, cwd, adb, 'device', 'prepare')
 
   assert.equal(code, 0)
-  assert.match(out, /set to .*:\d+, tunnel's/)
+  assert.match(out, /left as it is; adb reverse forwarded its port nowhere, now to tunnel's/)
+  assert.ok(calls.includes(`-s ${PHONE} reverse tcp:${own.proxyPort} tcp:${own.proxyPort}`))
+  assert.equal(
+    calls.some((call) => call.includes('settings put')),
+    false,
+  )
   assert.match(out, /since, the device refused tunnel's certificate for api\.example\.test/)
   assert.equal(pushed.length, 1)
 })
@@ -601,7 +606,12 @@ test("by default the device goes through its own tunnel, the instance of the pro
   const mine = `10.0.2.2:${pixel.proxy.port}`
   assert.notEqual(mine, project_)
   assert.ok(phone.calls.includes(`-s ${SERIAL} shell settings put global http_proxy ${mine}`))
-  assert.deepEqual(JSON.parse(first.out).data.proxy, { was: project_, now: mine, changed: true })
+  assert.deepEqual(JSON.parse(first.out).data.proxy, {
+    was: project_,
+    now: mine,
+    changed: true,
+    via: 'other',
+  })
   assert.equal(await instance(SECOND.id), undefined)
 
   // A rule on the instance, as a session leaves it, and one the project's tunnel has since: prepare
@@ -622,6 +632,22 @@ test("by default the device goes through its own tunnel, the instance of the pro
   assert.match(again.out, new RegExp(`^proxy: ${mine}, tunnel's already: left as it is$`, 'm'))
   assert.equal(
     prepared.calls.some((call) => call.includes('settings put')),
+    false,
+  )
+  // Set up before it had a tunnel of its own, through adb reverse to the project's port: the proxy
+  // is left, and adb forwards that port to its own tunnel's (device-proxy-keep-restore)
+  const usb = emulator(`127.0.0.1:${own.proxyPort}`, {
+    ...both,
+    [`-s ${SERIAL} reverse --list`]: `UsbFfs tcp:${own.proxyPort} tcp:${own.proxyPort}\n`,
+  })
+  const kept = await turtleWith(listing, cwd, usb.adb, 'device', 'prepare')
+  assert.equal(kept.code, 0, kept.err)
+  assert.ok(
+    usb.calls.includes(`-s ${SERIAL} reverse tcp:${own.proxyPort} tcp:${pixel.proxy.port}`),
+    usb.calls.join('\n'),
+  )
+  assert.equal(
+    usb.calls.some((call) => call.includes('settings put')),
     false,
   )
   const keys = (await (await fetch(`${pixel.admin_url}/__admin__/mocks`)).json()) as {
@@ -682,6 +708,67 @@ test("a refusal of tunnel's certificate on the project's tunnel, from this machi
 
   assert.equal(its.pushed.length, 1)
   assert.match(again.out, /since, the device refused tunnel's certificate for api\.example\.test/)
+})
+
+test("a proxy that reaches tunnel already is left: 127.0.0.1 that adb reverse forwards to tunnel's port, and one on the network the device is on; a 127.0.0.1 one on tunnel's port that adb forwards no more is left too, and forwarded again (device-proxy-keep-restore)", async () => {
+  const PORT = tunnel.proxyPort
+  const LOOP = `127.0.0.1:${PORT}`
+  const REVERSE = `-s ${SERIAL} reverse --list`
+  const setting = (calls: string[]) =>
+    calls.filter((call) => /settings put|reverse tcp:/.test(call))
+
+  const usb = emulator(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
+  const forwarded = await turtle(project(), usb.adb, 'device', 'prepare', '--json')
+  assert.equal(forwarded.code, 0, forwarded.err)
+  assert.deepEqual(setting(usb.calls), [])
+  assert.deepEqual(JSON.parse(forwarded.out).data.proxy, {
+    was: LOOP,
+    now: LOOP,
+    changed: false,
+    via: 'reverse',
+  })
+  const said = await turtle(
+    project(),
+    emulator(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` }).adb,
+    'device',
+    'prepare',
+  )
+  assert.match(
+    said.out,
+    new RegExp(
+      `^proxy: ${LOOP}, through adb reverse to tunnel's, port ${PORT}: left as it is$`,
+      'm',
+    ),
+  )
+
+  const lost = emulator(LOOP)
+  const again = await turtle(project(), lost.adb, 'device', 'prepare', '--json')
+  assert.equal(again.code, 0, again.err)
+  assert.deepEqual(setting(lost.calls), [`-s ${SERIAL} reverse tcp:${PORT} tcp:${PORT}`])
+  assert.deepEqual(JSON.parse(again.out).data.proxy, {
+    was: LOOP,
+    now: LOOP,
+    changed: false,
+    via: 'reverse-lost',
+    reverse: { port: PORT, was: null, now: PORT },
+  })
+
+  const dumped = readFileSync(
+    new URL('./fixtures/dumpsys-connectivity.txt', import.meta.url),
+    'utf8',
+  )
+  const wifi = emulator('null', {
+    [`-s ${SERIAL} shell dumpsys connectivity`]: dumped
+      .replace('Active default network: 106', 'Active default network: 107')
+      .replace('[10.0.2.2] 8891', `[10.0.2.2] ${PORT}`),
+  })
+  const network = await turtle(project(), wifi.adb, 'device', 'prepare')
+  assert.equal(network.code, 0, network.err)
+  assert.deepEqual(setting(wifi.calls), [])
+  assert.match(
+    network.out,
+    new RegExp(`^proxy: ${TUNNELS}, tunnel's already, on its network: left as it is$`, 'm'),
+  )
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {
