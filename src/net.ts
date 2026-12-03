@@ -365,19 +365,29 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
  *  and its log of requests are one, and each device's cases or session would get the other's.
  *  `devices` are the run's, which --workers above 1 runs at once, or the one a session opens on;
  *  each of them is refused as well where a session of this directory is open on another device
- *  through its tunnel. Android's devices alone are given, and Android's sessions read: an iOS
- *  simulator goes through the Mac's proxy, whatever net.devices says */
-export function assertOwnTunnels(
+ *  through its tunnel. Each device's tunnel is tunnelOf's, its instance where the project's tunnel
+ *  opens them, which it makes then, and asked for only where there is another device to compare.
+ *  Android's devices alone are given, and Android's sessions read: an iOS simulator goes through
+ *  the Mac's proxy, whatever net.devices says */
+export async function assertOwnTunnels(
   net: NetConfig,
   devices: readonly string[],
   { cwd, workers = 1 }: { cwd: string; workers?: number },
-): void {
+): Promise<void> {
   if (net === false) return
   const own = 'a tunnel of its own in net.devices of turtle.config.ts'
-  if (workers > 1) {
+  const tunnels = new Map<string, string>()
+  const tunnelOfDevice = async (device: string): Promise<string> => {
+    const known = tunnels.get(device)
+    if (known !== undefined) return known
+    const adminUrl = await tunnelOf(net, { id: device, platform: 'android' })
+    tunnels.set(device, adminUrl)
+    return adminUrl
+  }
+  if (workers > 1 && devices.length > 1) {
     const seen = new Map<string, string>()
     for (const device of devices) {
-      const adminUrl = tunnelFor(net, device)
+      const adminUrl = await tunnelOfDevice(device)
       const other = seen.get(adminUrl)
       if (other !== undefined && other !== device) {
         throw new TurtleError(
@@ -397,10 +407,10 @@ export function assertOwnTunnels(
     (session) => session.closedAt === null && session.device.platform === 'android',
   )
   for (const device of devices) {
-    const adminUrl = tunnelFor(net, device)
-    const session = open.find(
-      ({ device: on, network }) => on.id !== device && network?.adminUrl === adminUrl,
-    )
+    const elsewhere = open.filter(({ device: on }) => on.id !== device)
+    if (elsewhere.length === 0) continue
+    const adminUrl = await tunnelOfDevice(device)
+    const session = elsewhere.find(({ network }) => network?.adminUrl === adminUrl)
     if (session === undefined) continue
     const { id, device: on } = session
     throw new TurtleError(

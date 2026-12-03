@@ -384,7 +384,7 @@ export async function run(
   // Before anything starts as well: devices at once on one tunnel would each get the other's rules,
   // state and requests (per-device-tunnel)
   const { assertOwnTunnels } = await import('./net.ts')
-  assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
+  await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
   for (const [name, found] of Object.entries(devices)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId

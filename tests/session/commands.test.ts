@@ -749,8 +749,10 @@ function phoneOfTwo(): Phone {
   return { ...on, deps: { ...on.deps, adb } }
 }
 
-test("a session open on one device refuses a session and a run on another device through its tunnel, before anything starts: each would get the other's rules, state and requests. On the session's own device, once it is closed, or where net.devices gives the other device a tunnel of its own, they go ahead (per-device-tunnel)", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+test("a session open on one device refuses a session and a run on another device through its tunnel, before anything starts: each would get the other's rules, state and requests. On the session's own device, once it is closed, where net.devices gives the other device a tunnel of its own, or where the project's tunnel opens it an instance, they go ahead (per-device-tunnel)", async () => {
+  // net.devices that gives both devices the project's tunnel: one tunnel for the two
+  const both = { Pixel_8_API_35: tunnel.adminUrl, Pixel_8_API_35_2: tunnel.adminUrl }
+  const cwd = project({ adminUrl: tunnel.adminUrl, devices: both })
   const on = phoneOfTwo()
   const launched: unknown[] = []
   const launch: Launch = () => {
@@ -813,6 +815,16 @@ test("a session open on one device refuses a session and a run on another device
     assert.equal((await json(apart, on, 'session', 'close', '-s', opened.data.sessionId)).code, 0)
   }
   await own.stop()
+
+  // The project's tunnel opens an instance for the run's device
+  const instances = project({ adminUrl: tunnel.adminUrl })
+  const open = await json(instances, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  assert.equal(open.code, 0)
+  assert.equal(
+    await runIn(instances, on, launch, 'run', '--all', '--device', 'Pixel_8_API_35_2'),
+    0,
+  )
+  assert.equal((await json(instances, on, 'session', 'close')).code, 0)
 })
 
 test("session close keeps that the device trusts tunnel's CA where tunnel decrypted an HTTPS request since the session opened, with or without a scenario; a session that saw none keeps nothing (ca-management)", async () => {

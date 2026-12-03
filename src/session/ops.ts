@@ -631,7 +631,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   )
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
-  if (device.platform === 'android') assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
+  if (device.platform === 'android') {
+    await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
+  }
   const net =
     scenario === null
       ? undefined

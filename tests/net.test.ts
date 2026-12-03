@@ -580,6 +580,56 @@ test("the run's setup sets replay and the session on every tunnel turtle.config.
   await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
 })
 
+test("the run's setup, under turtle run, makes each device's instance the project's tunnel again and sets it to replay and the session; one a session of this directory is open on keeps its rules (per-device-tunnel)", async () => {
+  const root = project()
+  // A session open on emulator-5572, with a rule of its own on its instance
+  const device = (id: string) => ({ id, platform: 'android' }) as const
+  const kept = await tunnelOf({ adminUrl }, device('emulator-5572'))
+  await adminOf(kept, 'PATCH', '/mocks', { key: ITEMS, mode: 'json', json_response: {} })
+  const session = {
+    id: 's1',
+    startedAt: new Date().toISOString(),
+    closedAt: null,
+    device: { id: 'emulator-5572', platform: 'android', serial: 'emulator-5572' },
+    network: { adminUrl: kept, scenario: null, touched: {} },
+  }
+  mkdirSync(join(root, '.turtle', 'sessions', 's1'), { recursive: true })
+  writeFileSync(join(root, '.turtle', 'sessions', 's1', 'session.json'), json(session))
+  // What the project's tunnel has now, and the instances have not
+  await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
+  await tunnel.setRule({ key: EVENTS, mode: 'json', json_response: {} })
+  await tunnel.decrypt('api.example.test')
+
+  try {
+    process.env.TURTLE_DEVICES = JSON.stringify(['emulator-5570', 'emulator-5572'])
+    await setup({
+      configFile: join(root, 'turtle.config.ts'),
+      projects: [{ use: { platform: 'android' } }],
+      metadata: { turtle: { net: { adminUrl, session: 'recorded' } } },
+    })
+  } finally {
+    delete process.env.TURTLE_DEVICES
+    await tunnel.deleteRule(EVENTS)
+    await tunnel.decrypt('api.example.test', { remove: true })
+  }
+
+  const made = await tunnelOf({ adminUrl }, device('emulator-5570'))
+  const keys = async (url: string) =>
+    ((await adminOf(url, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
+  assert.deepEqual(await keys(made), [EVENTS])
+  assert.deepEqual(await keys(kept), [ITEMS])
+  for (const url of [made, kept]) {
+    const { default_mode, session: named } = await adminOf(url, 'GET', '/config')
+    assert.deepEqual([default_mode, named], ['replay', 'recorded'], url)
+  }
+  assert.ok(
+    (await adminOf(made, 'GET', '/config')).ssl_proxying.include.includes('api.example.test'),
+  )
+  // Only Android's devices in the run: the project's tunnel is no device's, and left as it was
+  assert.equal((await tunnel.getConfig()).default_mode, 'passthrough')
+  await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
+})
+
 test('requests() counts what a wildcard key matches, from the start of the step', async () => {
   const net = await seeded()
   await send('PUT', '/item/1', { body: { action: 3 } })
