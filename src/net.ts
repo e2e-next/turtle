@@ -10,6 +10,7 @@ import { networkFile } from './case/load.ts'
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { type Redaction, redaction } from './redact.ts'
+import { listSessions } from './session/state.ts'
 
 type BodyEncoding = 'json' | 'text' | 'base64' | null
 
@@ -327,13 +328,15 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
 }
 
 /** Refuses a tunnel that two devices would use at once (per-device-tunnel): its rules, its state
- *  and its log of requests are one, and each device's cases would get the other's. `devices` are
- *  the run's, which --workers above 1 runs at once: Android's alone, as an iOS simulator goes
- *  through the Mac's proxy, whatever net.devices says */
+ *  and its log of requests are one, and each device's cases or session would get the other's.
+ *  `devices` are the run's, which --workers above 1 runs at once, or the one a session opens on;
+ *  each of them is refused as well where a session of this directory is open on another device
+ *  through its tunnel. Android's devices alone are given, and Android's sessions read: an iOS
+ *  simulator goes through the Mac's proxy, whatever net.devices says */
 export function assertOwnTunnels(
   net: NetConfig,
   devices: readonly string[],
-  { workers }: { workers: number },
+  { cwd, workers = 1 }: { cwd: string; workers?: number },
 ): void {
   if (net === false) return
   const own = 'a tunnel of its own in net.devices of turtle.config.ts'
@@ -355,6 +358,26 @@ export function assertOwnTunnels(
       }
       seen.set(adminUrl, device)
     }
+  }
+  const open = listSessions(cwd).filter(
+    (session) => session.closedAt === null && session.device.platform === 'android',
+  )
+  for (const device of devices) {
+    const adminUrl = tunnelFor(net, device)
+    const session = open.find(
+      ({ device: on, network }) => on.id !== device && network?.adminUrl === adminUrl,
+    )
+    if (session === undefined) continue
+    const { id, device: on } = session
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `session ${id} is open on ${on.id}, through the tunnel ${adminUrl} that ${device} goes ` +
+        "through too: each would get the other's rules, state and requests",
+      {
+        hint: `Close it first, turtle session close -s ${id}, or give one of the devices ${own}`,
+        data: { session: id, devices: [on.id, device], adminUrl },
+      },
+    )
   }
 }
 

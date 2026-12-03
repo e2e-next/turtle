@@ -61,6 +61,7 @@ import { createExpect, type Runner, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
+  assertOwnTunnels,
   CaseNet,
   canonicalKey,
   type FaultKind,
@@ -628,6 +629,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     project,
     params.device,
   )
+  // Before the network: another device's session on its tunnel would get this one's rules, state
+  // and requests, and this one the other's (per-device-tunnel)
+  if (device.platform === 'android') assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
   const net =
     scenario === null
       ? undefined

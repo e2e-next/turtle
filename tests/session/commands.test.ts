@@ -24,10 +24,12 @@ import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { seenOf } from '../../src/ca-trust.ts'
 import { main } from '../../src/cli.ts'
+import type { Adb } from '../../src/engine/android.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
+import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
-import type { Launch } from '../../src/run.ts'
+import { type Launch, run } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
@@ -727,6 +729,90 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
   const plain = await json(cwd, on, 'session', 'open', '--case', 'DEMO-001')
   assert.equal(sessionFile(cwd, plain.data.sessionId).network?.adminUrl, own.adminUrl)
   await json(cwd, on, 'session', 'close')
+})
+
+/** The phone, and a second emulator beside it, Pixel_8_API_35_2 on emulator-5556, which adb answers
+ *  for as for the first */
+function phoneOfTwo(): Phone {
+  const on = phone()
+  on.state.listed = [...OTHERS, PIXEL, { ...PIXEL, id: 'Pixel_8_API_35_2' }]
+  const adb: Adb = (args) => {
+    const line = args.join(' ')
+    if (line === 'devices') {
+      return Promise.resolve(Buffer.from(devices('emulator-5554 device', 'emulator-5556 device')))
+    }
+    if (line === '-s emulator-5556 emu avd name') {
+      return Promise.resolve(Buffer.from(avdName('Pixel_8_API_35_2')))
+    }
+    return on.deps.adb(args.map((arg) => (arg === 'emulator-5556' ? 'emulator-5554' : arg)))
+  }
+  return { ...on, deps: { ...on.deps, adb } }
+}
+
+test("a session open on one device refuses a session and a run on another device through its tunnel, before anything starts: each would get the other's rules, state and requests. On the session's own device, once it is closed, or where net.devices gives the other device a tunnel of its own, they go ahead (per-device-tunnel)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phoneOfTwo()
+  const launched: unknown[] = []
+  const launch: Launch = () => {
+    launched.push(1)
+    return 0
+  }
+  const first = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  assert.equal(first.code, 0)
+  const id: string = first.data.sessionId
+  const refused = (error: { code: string; message: string; hint: string; data: unknown }) => {
+    assert.equal(error.code, 'CONFIG_INVALID')
+    assert.equal(
+      error.message,
+      `session ${id} is open on Pixel_8_API_35, through the tunnel ${tunnel.adminUrl} that ` +
+        "Pixel_8_API_35_2 goes through too: each would get the other's rules, state and requests",
+    )
+    assert.match(error.hint, new RegExp(`turtle session close -s ${id}`))
+    assert.match(error.hint, /a tunnel of its own in net\.devices/)
+    assert.deepEqual(error.data, {
+      session: id,
+      devices: ['Pixel_8_API_35', 'Pixel_8_API_35_2'],
+      adminUrl: tunnel.adminUrl,
+    })
+  }
+
+  const second = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
+  assert.equal(second.code, 2)
+  refused(second.error)
+  assert.equal(readdirSync(join(cwd, '.turtle', 'sessions')).length, 1)
+  const { adb, driver } = on.deps
+  await assert.rejects(
+    run(
+      { all: true, device: 'Pixel_8_API_35_2' },
+      { launch, json: false, cwd, adb, driver: () => driver() },
+    ),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      const { code, message, hint = '', data } = error
+      refused({ code, message, hint, data })
+      return true
+    },
+  )
+  assert.deepEqual(launched, [])
+
+  assert.equal(await runIn(cwd, on, launch, 'run', '--all', '--device', 'Pixel_8_API_35'), 0)
+  assert.equal(await runIn(cwd, on, launch, 'run', '--all', '-s', id), 0)
+  assert.equal(launched.length, 2)
+  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  const again = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
+  assert.equal(again.code, 0)
+  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  const apart = project({ adminUrl: tunnel.adminUrl, devices: { Pixel_8_API_35_2: own.adminUrl } })
+  const each = await json(apart, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+  const besides = await json(apart, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
+  assert.deepEqual([each.code, besides.code], [0, 0])
+  assert.equal(await runIn(apart, on, launch, 'run', '--all', '--device', 'Pixel_8_API_35_2'), 0)
+  for (const opened of [each, besides]) {
+    assert.equal((await json(apart, on, 'session', 'close', '-s', opened.data.sessionId)).code, 0)
+  }
+  await own.stop()
 })
 
 test("session close keeps that the device trusts tunnel's CA where tunnel decrypted an HTTPS request since the session opened, with or without a scenario; a session that saw none keeps nothing (ca-management)", async () => {
