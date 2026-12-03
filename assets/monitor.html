@@ -845,6 +845,13 @@
       .grid thead .name {
         color: var(--ink-2);
       }
+      .grid tbody .name a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .grid tbody .name a:hover .title {
+        text-decoration: underline;
+      }
       .grid tbody .name .id {
         margin-right: 8px;
       }
@@ -1591,8 +1598,13 @@
                   h(
                     'th',
                     { class: 'name', scope: 'row' },
-                    h('span', { class: 'id', text: one.id }),
-                    h('span', { class: 'title', text: one.title ?? '' }),
+                    // To its last result in the batch, as the overview's name is to its last
+                    h(
+                      one.last ? 'a' : 'span',
+                      { href: one.last ? runHref(one.last.run, one) : null },
+                      h('span', { class: 'id', text: one.id }),
+                      h('span', { class: 'title', text: one.title ?? '' }),
+                    ),
                     projects && h('span', { class: 'tag', text: one.project }),
                   ),
                   one.cells.map((past) =>
