@@ -1,0 +1,174 @@
+# turtle
+
+E2E testing for mobile Apps, made to be driven by an AI coding agent. Android today; iOS is planned.
+
+A person, or the agent, writes a test case in plain language. The agent translates it into a
+TypeScript test by working against the App on a live device. `turtle run` then runs that test
+as plain code, with no model in the loop, as often as you like.
+
+> **AI agents:** before any work on cases, intents or tests, read [`assets/SKILL.md`](assets/SKILL.md).
+> In a project, `npx turtle agents` prints the guide of the version that project pins. To work on
+> turtle itself, read [`AGENTS.md`](AGENTS.md).
+
+## How it works
+
+```
+cases/<id>.md         the case in natural language: the truth, reviewed by a person
+      │   the agent opens a session on the device: observe → act → expect,
+      │   and each command prints the line of code that does the same
+      ▼
+tests/<id>.test.ts    the case as code, locked to its md with turtle sync --accept
+      │   turtle run: Playwright's runner on Mobilewright, no model
+      ▼
+runs/<time>/          trace.md with every failure classified, each step's evidence, each case's path
+```
+
+## Highlights
+
+- **The md is the truth.** Step n of the ts is step n of the md. `turtle sync` locks the ts to the
+  md's text: when the md changes, the run marks the case as behind and `sync --check` names the step.
+- **A CLI made for agents.** `session open`, `observe` (the screen as an outline with refs), `act`
+  and `expect` each print the code to copy into the test. `--json` gives one envelope per call,
+  failures included.
+- **Deterministic runs.** A translated case is plain code with Playwright-style locators and
+  matchers. No sleeps: actions and matchers wait by themselves.
+- **AI only where code cannot reach.** `expect.ai()` asks a judge what no matcher can read, an
+  image or a web view. `agent.act()` does an action that has no locator, and caches it in
+  `act-cache/` so the next run replays it in under a second. Both run through your coding agent's
+  headless command, Claude Code's or Codex's.
+- **The App's network under control.** Through [tunnel](https://www.npmjs.com/package/tunnel-use),
+  a recording and mocking HTTPS proxy, a case runs under a scenario of rules, asserts on the
+  requests the App sends (status, JSON body, headers, query, events an analytics SDK batches) and
+  makes endpoints hang or fail. Each Android device has a tunnel instance of its own, so devices run
+  in parallel. Optional: without it, the App talks to its real backend.
+- **Dialogs that turn up anywhere** go in one registry, `interrupts.ts`, and are closed on every
+  read of the screen. Cases hold no "close it if it is there" code.
+- **A known start.** `turtle snapshot` saves the App's data, a signed-in account say, and a case
+  starts from it.
+- **Failures explained.** Each failure is classified as the App's, the test's, the environment's or
+  undecided, with the md's expectation, the screen's difference, the view tree, screenshot,
+  requests and logs, a patch to try and the command that reproduces it. `turtle triage`
+  classifies a run again, offline.
+- **From a requirement to a run.** From a PRD and a design, the agent writes intents and a coverage
+  table, drafts case mds for a person to review, translates and runs them, and writes a summary.
+  Or it verifies an intent straight in a session, a verdict per behavior, and turtle writes the
+  acceptance report from the evidence.
+- **A suite that lasts.** `run --tags`, `run --affected` (the cases a change of the App touches),
+  retries for cases tagged flaky, `quarantine`, `stats`, a live `monitor` page in the browser, and
+  `doctor` to say what a machine is missing.
+
+## Quick start
+
+You need Node 22.18 or newer, an Android emulator or phone that adb sees, and a test build of your
+App that turtle can drive: [docs/app-test-build.md](docs/app-test-build.md).
+
+turtle is not on npm yet. A version is a tarball, made with `npm pack` in this repository
+([CONTRIBUTING.md](CONTRIBUTING.md#versions)). In your App's repository:
+
+```sh
+mkdir turtle && cd turtle
+printf '{ "private": true, "type": "module" }\n' > package.json
+npm i -D --save-exact <path to turtle-use-<version>.tgz>
+npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>'   # or --codex
+npx turtle doctor
+```
+
+`init` writes the config, the interrupt registry, an example case and the Skill for your agent.
+`doctor` says, check by check, what is still missing. Then ask the agent to translate a case, or to
+test the App against a requirement, and run the cases with `npx turtle run --all`.
+
+## A case and its test
+
+From Pond, turtle's demo App, [`demo/e2e/cases/POND-CHECKOUT-001.md`](demo/e2e/cases/POND-CHECKOUT-001.md):
+
+```md
+---
+id: POND-CHECKOUT-001
+title: An order the server fails says it didn't go through
+tags: [checkout, cart, p0]
+network: scenarios/order-fails.scenario.json
+---
+## Preconditions
+- Signed in as u01 (the snapshot u01), whose cart holds three items
+- The server answers every order with 500 (the scenario)
+
+## Steps
+1. Start Pond
+   Expect: "Discover" is selected in the bottom bar
+…
+9. Tap "Place order"
+   Expect: a dialog says "Your order didn't go through"
+
+## Network expectations
+- POST /orders is sent with address.city equal to "Portland" in the body
+```
+
+and part of its translation, [`demo/e2e/tests/POND-CHECKOUT-001.test.ts`](demo/e2e/tests/POND-CHECKOUT-001.test.ts):
+
+```ts
+test.case('POND-CHECKOUT-001', async ({ app, screen, step, net }) => {
+  await step(1, async () => {
+    await app.launch({ snapshot: 'u01' })
+    await expect(screen.getByTestId('tab_discover')).toBeSelected({ timeout: 45_000 })
+  })
+  // …
+  await step(9, async () => {
+    await screen.getByTestId('checkout_submit').tap()
+    await expect(screen.getByTestId('checkout_error_title')).toHaveText("Your order didn't go through")
+    await expect(net!.request('POST:api.pond.test/orders')).toHaveJson({ address: { city: 'Portland' } })
+  })
+})
+```
+
+## A turtle project
+
+```
+turtle.config.ts     the config, also the Playwright config: device, App, tunnel, AI judge and executor
+interrupts.ts        the dialogs that can turn up anywhere, and what closes each
+cases/<id>.md        the cases, in natural language
+tests/<id>.test.ts   their translations
+scenarios/           the tunnel rules a case runs under
+intents/             a requirement's intents and its coverage.md
+act-cache/           the actions agent.act settled, which later runs replay: committed
+.turtle/             saved App data and sessions: never committed
+runs/<time>/         what each run leaves: run.json, trace.md, evidence, each case's path.md
+```
+
+## Commands
+
+| For | Commands |
+| --- | --- |
+| Setting up | `init`, `doctor`, `device prepare`, `snapshot` |
+| Working on the device, in a session | `session`, `observe`, `act`, `expect`, `requests`, `logs`, `fault`, `scenario`, `screenshot`, `interrupts` |
+| Verifying an intent | `verdict`, `finding`, `note`, `session report` |
+| Cases | `lint`, `sync` |
+| Runs | `run`, `triage`, `monitor`, `quarantine`, `stats` |
+| Agents | `agents`, which prints the guide |
+
+`npx turtle --help` lists every option.
+
+## Documentation
+
+| | |
+| --- | --- |
+| [assets/SKILL.md](assets/SKILL.md) | The guide for coding agents: testing an App, translating a case, locators, assertions, every command, errors, triage, reviewing a run, verifying and writing intents, writing a case md |
+| [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it |
+| [docs/ca.md](docs/ca.md) | tunnel's CA on a device: installing it, and when it is needed again |
+| [demo/README.md](demo/README.md) | Pond, the demo App, end to end: server, tunnel, emulator, sign-in, run |
+| [demo/e2e/README.md](demo/e2e/README.md) | Pond's turtle project: live and replay, two devices |
+| [demo/TRAITS.md](demo/TRAITS.md) | What Pond's pages keep on purpose for turtle to show |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Setting up, where examples come from, tree fixtures, versions |
+| [AGENTS.md](AGENTS.md) | Rules for agents working on turtle itself |
+
+## Repository
+
+```
+src/       the package, turtle-use, and its CLI, turtle
+assets/    the Skill, the prompts of expect.ai and agent.act, and what init writes
+docs/      the docs shipped in the package
+demo/      Pond: its Android App, server, design and turtle project
+tests/     turtle's tests, with fixtures captured from Pond
+scripts/   capture-tree.ts and check-install.ts
+```
+
+`npm test`, `npm run typecheck` and `npm run format:check` pass before every commit.
