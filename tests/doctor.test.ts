@@ -723,7 +723,7 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
   }
 })
 
-test("where turtle saw the device decrypt, a refusal of tunnel's certificate since makes the CA degraded: for which host, when, and why it may be; one from before what turtle saw is over; where adb reads tunnel's CA among its certificates the line stays ok and says what the refusal may be; with nothing seen it says nothing of it; a refusal on a tunnel another device online goes through, is not the device's (ca-management, tunnel's tls-refusals-in-admin-api, review I1-I3)", async (t) => {
+test("where turtle saw the device decrypt, a refusal of tunnel's certificate since makes the CA degraded: for which host, when, and why it may be; one from before what turtle saw is over; where adb reads tunnel's CA among its certificates the line stays ok and says what the refusal may be; with nothing seen the refusal is what turtle knows, whenever it was, with the CA it saw it decrypt through where it saw another; a refusal on a tunnel another device online goes through, is not the device's (ca-management, tunnel's tls-refusals-in-admin-api, review I1-I3, ca-refusal-unknown-trust)", async (t) => {
   // A tunnel of the test's own, whose log no other test reads
   const own = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => own.stop())
@@ -775,12 +775,27 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
     /: tunnel's CA is installed; yet the device refused tunnel's certificate for api\.example\.test .*: where that was before the CA went on, the next HTTPS tunnel decrypts of it ends this; else the App's test build trusts no user CA/,
   )
 
-  // Nothing seen: turtle cannot tell, as without a refusal
+  // Nothing seen: the refusal on the device's own tunnel is what turtle knows, in place of cannot
+  // tell, whenever it was (ca-refusal-unknown-trust)
   saw({ Pixel_7_API_34: FINGERPRINT })
   const unseen = await examine(deps(project(net)))
   assert.equal(row(unseen, 'ca').status, 'degraded')
-  assert.match(row(unseen, 'ca').detail, /turtle cannot tell whether it trusts tunnel's CA/)
-  assert.doesNotMatch(row(unseen, 'ca').detail, /refused/)
+  assert.match(
+    row(unseen, 'ca').detail,
+    new RegExp(
+      `^${SERIAL}: the device refused tunnel's certificate for api\\.example\\.test at ${TIME}, and tunnel decrypted none of its HTTPS since: the device does not trust tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, or the App's test build trusts no user CA, or pins its server's certificate \\(docs/app-test-build\\.md, section 1\\)$`,
+    ),
+  )
+  assert.match(
+    row(unseen, 'ca').fix ?? '',
+    /^npx turtle device prepare puts tunnel's CA in Download, with the steps; where it went on after that refusal, the next HTTPS tunnel decrypts of it ends this$/,
+  )
+  // Seen through another CA alone: that one is named
+  saw({ Pixel_8_API_35: 'AA:BB:CC:DD:EE:FF:00:11' }, '2026-11-27T10:00:00.000Z')
+  assert.match(
+    row(await examine(deps(project(net))), 'ca').detail,
+    /section 1\); turtle saw it decrypt HTTPS through another CA, the last AA:BB:CC:DD… on 2026-11-27$/,
+  )
   saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
 
   // Two devices online on that one tunnel: the refusal may be either's
@@ -791,6 +806,16 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
     shared.checks.filter(({ name }) => name === 'ca').map(({ status }) => status),
     ['ok', 'ok'],
   )
+  // and with nothing seen of either, turtle cannot tell, as without a refusal
+  saw({ Pixel_7_API_34: FINGERPRINT })
+  const sharedUnseen = await examine(
+    deps(project(net), { driver: driverOf([PIXEL, PIXEL_2]), adb: adbOfTwo() }),
+  )
+  for (const { detail } of sharedUnseen.checks.filter(({ name }) => name === 'ca')) {
+    assert.match(detail, /turtle cannot tell whether it trusts tunnel's CA/)
+    assert.doesNotMatch(detail, /refused/)
+  }
+  saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
 
   // HTTPS decrypted since: what the refusal said is over
   await own.check('GET', 'https://api.example.test/feed')

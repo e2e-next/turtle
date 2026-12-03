@@ -292,6 +292,57 @@ test('a device turtle cannot tell of gets the CA, and the steps with why: it has
   })
 })
 
+test("a device turtle cannot tell of, whose tunnel has its refusal of tunnel's certificate, gets the CA with the refusal for why, whenever it was, in place of cannot tell; where turtle saw it decrypt through another CA alone, that one is named (ca-refusal-unknown-trust)", async (t) => {
+  // A tunnel of the test's own, whose log no other test reads
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  const cwd = project({ net: pinned(own.adminUrl) })
+  const proxy = `10.0.2.2:${own.proxyPort}`
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+
+  const unseen = emulator(proxy, UNREADABLE)
+  const text = await turtle(cwd, unseen.adb, 'device', 'prepare')
+
+  assert.deepEqual([text.code, text.err], [0, ''])
+  assert.deepEqual(unseen.pushed, [readFileSync(tunnel.caFile)])
+  assert.match(
+    text.out,
+    new RegExp(
+      `^ca: the device refused tunnel's certificate for api\\.example\\.test at \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d, and tunnel decrypted none of its HTTPS since: the device does not trust tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, or the App's test build trusts no user CA, or pins its server's certificate \\(docs/app-test-build\\.md, section 1\\)\\. The CA is in /sdcard/Download/tunnel-ca\\.pem$`,
+      'm',
+    ),
+  )
+  assert.match(text.out, /^Install it on the device: Settings > Security/m)
+  assert.match(
+    text.out,
+    /^Where it went on after that refusal, the next HTTPS tunnel decrypts of it ends this$/m,
+  )
+  assert.doesNotMatch(text.out, /cannot tell|Installed already/)
+  assert.match(text.out.trimEnd().split('\n').at(-1)!, /npx turtle doctor/)
+  const json = await turtle(cwd, emulator(proxy, UNREADABLE).adb, 'device', 'prepare', '--json')
+  assert.deepEqual(JSON.parse(json.out).data.ca, {
+    trusted: false,
+    pushed: '/sdcard/Download/tunnel-ca.pem',
+    reason: 'refused',
+    fingerprint: FINGERPRINT,
+    refused: 'api.example.test',
+  })
+
+  // Seen through another CA alone: the refusal still says why, and names that one
+  saw({ 'AA:BB:CC:DD:EE:FF:00:11': '2026-11-27T10:00:00.000Z' })
+  const other = await turtle(cwd, emulator(proxy, UNREADABLE).adb, 'device', 'prepare')
+  assert.match(
+    other.out,
+    /section 1\); turtle saw it decrypt HTTPS through another CA, the last AA:BB:CC:DD… on 2026-11-27\. The CA is in /,
+  )
+  const again = await turtle(cwd, emulator(proxy, UNREADABLE).adb, 'device', 'prepare', '--json')
+  assert.deepEqual(JSON.parse(again.out).data.ca.was, {
+    fingerprint: 'AA:BB:CC:DD:EE:FF:00:11',
+    at: '2026-11-27T10:00:00.000Z',
+  })
+})
+
 test("a device net.devices gives a tunnel of its own is pointed at that one, and gets that one's CA: adminUrl's is not asked (stage 2)", async () => {
   const nowhere = 'http://127.0.0.1:9'
   const cwd = project({

@@ -18,6 +18,7 @@ import {
   refused,
   short,
   trustOf,
+  untrusted,
 } from './ca-trust.ts'
 import { type Adb, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
@@ -121,12 +122,14 @@ export async function device(
   const refusalSince = (after?: string) =>
     // Through the proxy it had: the one its refusals were made through, not the one set just now
     alone ? refusalOf(adminUrl, serial, was, after) : Promise.resolve(undefined)
+  // None where adb reads the CA is not there, which says it all; whenever it was where turtle
+  // cannot tell (ca-refusal-unknown-trust)
   const refusal =
-    trust.by === 'read' && trust.trusted
-      ? await refusalSince()
-      : trust.by === 'seen'
-        ? await refusalSince(trust.at)
+    trust.by === 'read'
+      ? trust.trusted
+        ? await refusalSince()
         : undefined
+      : await refusalSince(trust.by === 'seen' ? trust.at : undefined)
   const head = [
     `${project.name}: ${serial}`,
     changed
@@ -188,8 +191,27 @@ export async function device(
     ])
   }
   // adb may not read the device's certificates, and turtle has not seen it decrypt through this
-  // CA: it may have it all the same, installed before turtle kept what it saw, or by hand
+  // CA: it may have it all the same, installed before turtle kept what it saw, or by hand, where
+  // the device did not refuse tunnel's certificate
   const { was: seen } = trust
+  if (refusal !== undefined) {
+    return output(
+      {
+        trusted: false,
+        pushed: DOWNLOADS,
+        reason: 'refused',
+        fingerprint,
+        refused: refusal.host,
+        ...(seen && { was: seen }),
+      },
+      [
+        `ca: ${untrusted(refusal, fingerprint, seen)}. The CA is in ${DOWNLOADS}`,
+        ...INSTALL,
+        'Where it went on after that refusal, the next HTTPS tunnel decrypts of it ends this',
+        'Then check with npx turtle doctor',
+      ],
+    )
+  }
   return output(
     {
       trusted: false,

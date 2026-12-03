@@ -20,6 +20,7 @@ import {
   short,
   trustFile,
   trustOf,
+  untrusted,
 } from './ca-trust.ts'
 import {
   type Adb,
@@ -327,7 +328,8 @@ const INSTALL_CA =
 /** Whether the device trusts tunnel's CA, by what turtle knows (ca-management): its user
  *  certificates where adb may read them, else what turtle saw tunnel decrypt of it. With neither
  *  turtle cannot tell, which is not that none is installed. Where turtle holds that it does, a
- *  refusal of tunnel's certificate since, the device's as `refusal` finds it, says otherwise */
+ *  refusal of tunnel's certificate since, the device's as `refusal` finds it, says otherwise; where
+ *  it cannot tell, the device's refusal is what it knows (ca-refusal-unknown-trust) */
 async function ca(
   adb: Adb,
   serial: string,
@@ -362,6 +364,15 @@ async function ca(
     return ok(
       `${serial}: tunnel decrypted its HTTPS through this CA, ${short(ca_fingerprint)}, last on ` +
         `${local(trust.at).slice(0, 10)}; adb cannot read its certificates`,
+    )
+  }
+  // Nothing seen through this CA, which nothing of the device then overrules: whenever it was
+  const since = await refusal()
+  if (since !== undefined) {
+    return degraded(
+      `${serial}: ${untrusted(since, ca_fingerprint, trust.was)}`,
+      "npx turtle device prepare puts tunnel's CA in Download, with the steps; where it went on " +
+        'after that refusal, the next HTTPS tunnel decrypts of it ends this',
     )
   }
   const why = trust.was

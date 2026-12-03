@@ -201,6 +201,19 @@ export function refused({ host, time }: Row): string {
   )
 }
 
+/** A refusal on a device turtle cannot tell of otherwise, as what turtle knows of it: it does not
+ *  trust this CA, or the App does not, with the CA it saw it decrypt through, where it saw another
+ *  (ca-refusal-unknown-trust) */
+export function untrusted(refusal: Row, fingerprint: string, was?: Seen): string {
+  return (
+    `${refused(refusal)}: the device does not trust tunnel's CA, ${short(fingerprint)}, or ${BUILD}` +
+    (was === undefined
+      ? ''
+      : `; turtle saw it decrypt HTTPS through another CA, the last ${short(was.fingerprint)} on ` +
+        local(was.at).slice(0, 10))
+  )
+}
+
 /** No other device online goes through the device's tunnel, so that what its log says is the
  *  device's: doctor and prepare alike, by the Android devices mobilecli lists (review I3) */
 export function aloneOn(
