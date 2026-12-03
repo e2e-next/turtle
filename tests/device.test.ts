@@ -459,6 +459,54 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
   assert.deepEqual(after.pushed, [])
 })
 
+test("a phone that refused tunnel's certificate through adb reverse, its proxy 127.0.0.1, is told so though prepare points it at this machine's address: the refusal was made through the proxy it had (ca-management, seen on a Pixel 8)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  const { proxy } = await tunnelHealth(own.adminUrl)
+  if (proxy.lan_ips.length === 0) return t.skip('this machine has no address on a network')
+  await own.decrypt('api.example.test')
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+
+  const PHONE = 'R5CX10ABCDE'
+  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const config = join(cwd, 'turtle.config.ts')
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace("deviceType: 'emulator'", "deviceType: 'real'"),
+  )
+  mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
+  writeFileSync(
+    trustFile(),
+    JSON.stringify({ [PHONE]: { [FINGERPRINT]: '2026-11-30T08:15:00.000Z' } }),
+  )
+  const pushed: Buffer[] = []
+  const answers: Record<string, string | Error> = {
+    devices: devices(`${PHONE} device`),
+    [`-s ${PHONE} shell settings get global http_proxy`]: `127.0.0.1:${own.proxyPort}\n`,
+    [`-s ${PHONE} shell ls ${CERTS}`]: new Error('Permission denied'),
+  }
+  const adb: Adb = async (args) => {
+    if (args[2] === 'push') pushed.push(readFileSync(args[3]!))
+    const answer = answers[args.join(' ')] ?? ''
+    if (answer instanceof Error) throw answer
+    return Buffer.from(answer)
+  }
+  const phone = (): Driver => {
+    const fake = new FakeDriver()
+    fake.devices = [
+      { id: PHONE, name: 'Pixel 8', platform: 'android', type: 'real', state: 'online' },
+    ]
+    return fake as unknown as Driver
+  }
+
+  const { code, out } = await turtleWith(phone, cwd, adb, 'device', 'prepare')
+
+  assert.equal(code, 0)
+  assert.match(out, /set to .*:\d+, tunnel's/)
+  assert.match(out, /since, the device refused tunnel's certificate for api\.example\.test/)
+  assert.equal(pushed.length, 1)
+})
+
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {
   const phone = emulator(TUNNELS)
 

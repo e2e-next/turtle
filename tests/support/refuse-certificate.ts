@@ -6,8 +6,12 @@ import { Duplex } from 'node:stream'
 import tls from 'node:tls'
 
 /** Resolves once tunnel has closed the connection, its tls_failed row logged; rejects on a socket
- *  error, or after five seconds (review M6) */
-export async function refuseCertificate(proxyPort: number, host: string): Promise<void> {
+ *  error, or after five seconds (review M6). `alert`, unknown_ca (48) unless another is given */
+export async function refuseCertificate(
+  proxyPort: number,
+  host: string,
+  alert = 48,
+): Promise<void> {
   const socket = connect(proxyPort, '127.0.0.1')
   const failed = new Promise<never>((_, reject) => {
     socket.once('error', reject)
@@ -17,13 +21,13 @@ export async function refuseCertificate(proxyPort: number, host: string): Promis
     ).unref()
   })
   try {
-    await Promise.race([refuse(socket, host), failed])
+    await Promise.race([refuse(socket, host, alert), failed])
   } finally {
     socket.destroy()
   }
 }
 
-async function refuse(socket: Socket, host: string): Promise<void> {
+async function refuse(socket: Socket, host: string, alert: number): Promise<void> {
   const hello = await new Promise<Buffer>((resolve) => {
     const capture = new Duplex({
       read() {},
@@ -41,7 +45,7 @@ async function refuse(socket: Socket, host: string): Promise<void> {
   socket.write(hello)
   // tunnel's first flight, its certificate in it
   await next()
-  // alert, TLS 1.2, 2 bytes: fatal (2), unknown_ca (48)
-  socket.write(Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x30]))
+  // alert, TLS 1.2, 2 bytes: fatal (2), the alert
+  socket.write(Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, alert]))
   await new Promise((resolve) => socket.on('close', resolve).resume())
 }

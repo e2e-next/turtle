@@ -231,9 +231,10 @@ export async function decryptedSince(adminUrl: string, since: number): Promise<b
 }
 
 /** The last handshake a client refused on the tunnel at adminUrl, of the rows `of` keeps, where
- *  tunnel decrypted no HTTPS of them after it (tunnel's tls_failed rows, ca-management): a failure
- *  that no alert of the client's ended, plain HTTP to a decrypted port say, is not one. None where
- *  its log cannot be read */
+ *  tunnel decrypted no HTTPS of them after it (tunnel's tls_failed rows, ca-management): one the
+ *  client ended with an alert of the certificate (a Pixel 8's: alert certificate unknown). A
+ *  failure no such alert ended, plain HTTP to a decrypted port or protocol_version say, is not one.
+ *  None where its log cannot be read */
 export async function lastRefusal(
   adminUrl: string,
   of: (row: Row) => boolean,
@@ -242,7 +243,11 @@ export async function lastRefusal(
     const { requests } = await call<{ requests: Row[] }>(adminUrl, 'GET', '/requests?each=1')
     for (const row of requests.filter(of).toReversed()) {
       if (row.kind === 'http' && row.scheme === 'https') return undefined
-      if (row.kind === 'tls_failed' && (!row.error || /alert/i.test(row.error))) return row
+      if (
+        row.kind === 'tls_failed' &&
+        (!row.error || /alert.*(certificate|unknown ca)/i.test(row.error))
+      )
+        return row
     }
   } catch {
     // No log to read is no refusal to tell of

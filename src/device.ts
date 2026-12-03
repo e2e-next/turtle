@@ -118,7 +118,8 @@ export async function device(
     listed.filter(({ platform }) => platform === 'android').map((each) => each.id),
   )
   const refusalSince = (after?: string) =>
-    alone ? refusalOf(adminUrl, serial, now, after) : Promise.resolve(undefined)
+    // Through the proxy it had: the one its refusals were made through, not the one set just now
+    alone ? refusalOf(adminUrl, serial, was, after) : Promise.resolve(undefined)
   const refusal =
     trust.by === 'read' && trust.trusted
       ? await refusalSince()
@@ -147,7 +148,7 @@ export async function device(
   if (trust.by === 'seen' && refusal === undefined) {
     return output({ trusted: true, by: 'seen', fingerprint, at: trust.at }, [
       `ca: tunnel decrypted its HTTPS through this CA, ${short(fingerprint)}, last on ` +
-        `${trust.at.slice(0, 10)}: nothing to install`,
+        `${local(trust.at).slice(0, 10)}: nothing to install`,
       // What turtle saw may be older than a wipe, which it cannot see (review I1)
       `Wiped, reset, or the certificate removed since? ANDROID_SERIAL=${serial} npx tunnel ca ` +
         `install --android --base ${adminUrl} puts the CA in Download, to install from Settings ` +
@@ -199,7 +200,7 @@ export async function device(
     [
       seen
         ? `ca: turtle saw the device decrypt HTTPS through other CAs, the last ` +
-          `${short(seen.fingerprint)} on ${seen.at.slice(0, 10)}, and never through tunnel's, ` +
+          `${short(seen.fingerprint)} on ${local(seen.at).slice(0, 10)}, and never through tunnel's, ` +
           short(fingerprint)
         : "ca: turtle cannot tell whether the device trusts tunnel's CA: adb cannot read its " +
           'certificates, and tunnel has decrypted no HTTPS of it on this machine yet',

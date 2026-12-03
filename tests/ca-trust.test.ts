@@ -3,9 +3,9 @@
 // are tunnel's check, which trusts its CA as a device that installed it does, for hosts under
 // .test, which never resolve.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import {
@@ -71,16 +71,16 @@ test('nothing is kept without one: no request, a plain HTTP request, one before 
   assert.equal(existsSync(trustFile()), false)
 })
 
-test('the same CA seen again the same day is not written again; another day, its time moves on; another CA is kept beside it, as a device keeps several, the one seen last first (ca-management review I3)', async () => {
+test('the same CA seen again, the same day too, moves its time on: a refusal is told only after the last time turtle saw it decrypt; another CA is kept beside it, as a device keeps several, the one seen last first (ca-management review I3, third review)', async () => {
   const since = await lastSeq(tunnel.adminUrl)
   await tunnel.check('GET', 'https://api.example.test/feed')
   const yesterday = new Date(Date.now() - 86_400_000).toISOString()
   const write = (cas: object) => writeFileSync(trustFile(), JSON.stringify({ [PIXEL]: cas }))
+  const earlier = new Date(Date.now() - 60_000).toISOString()
+  mkdirSync(dirname(trustFile()), { recursive: true })
+  write({ [FINGERPRINT]: earlier })
   await recordSeen(tunnel.adminUrl, since, PIXEL)
-  const first = readFileSync(trustFile(), 'utf8')
-
-  await recordSeen(tunnel.adminUrl, since, PIXEL)
-  assert.equal(readFileSync(trustFile(), 'utf8'), first)
+  assert.ok(seenOf(PIXEL)[0]!.at > earlier)
 
   write({ [FINGERPRINT]: yesterday })
   await recordSeen(tunnel.adminUrl, since, PIXEL)
@@ -245,4 +245,13 @@ test("the device's refusal is one from the clients its requests come from: an em
   )
   // An unreachable tunnel says no refusal
   assert.equal(await refusalOf('http://127.0.0.1:9', 'emulator-5554', '10.0.2.2:8890'), undefined)
+})
+
+test("a handshake the client ended with an alert that is not of the certificate, protocol_version say, is no refusal of tunnel's certificate (third review)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  await refuseCertificate(own.proxyPort, 'api.example.test', 70)
+
+  assert.equal(await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890'), undefined)
 })

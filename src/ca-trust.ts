@@ -64,15 +64,14 @@ export function seenOf(device: string): Seen[] {
 }
 
 /** Keeps that the device trusts the CA of the tunnel at adminUrl, where tunnel decrypted an HTTPS
- *  request after `since`, the last seq as the case or the session began. Once a day for a CA: a
- *  case costs one call of tunnel's health after the first. It fails nothing: a tunnel that does
- *  not answer, or a directory a sandbox keeps turtle out of, and nothing is kept */
+ *  request after `since`, the last seq as the case or the session began. Each time, not once a
+ *  day: a refusal counts only after the last time seen, on any tunnel. It fails nothing: a tunnel
+ *  that does not answer, or a directory a sandbox keeps turtle out of, and nothing is kept */
 export async function recordSeen(adminUrl: string, since: number, device: string): Promise<void> {
   try {
     const { ca_fingerprint: fingerprint } = await tunnelHealth(adminUrl)
-    const at = new Date().toISOString()
-    if (read()[device]?.[fingerprint]?.slice(0, 10) === at.slice(0, 10)) return
     if (!(await decryptedSince(adminUrl, since))) return
+    const at = new Date().toISOString()
     const file = trustFile()
     mkdirSync(dirname(file), { recursive: true })
     // Whole or not at all, for the turtle of another project that reads it meanwhile
@@ -228,7 +227,8 @@ export async function refusalOf(
   const loopback = serial.startsWith('emulator-') || /^(127\.0\.0\.1|localhost):/.test(proxy)
   const refusal = await lastRefusal(
     adminUrl,
-    ({ client }) => client === undefined || LOOPBACK.test(client) === loopback,
+    // tunnel's '' or none: a client it cannot tell
+    ({ client }) => !client || LOOPBACK.test(client) === loopback,
   )
   if (refusal === undefined || after === undefined || refusal.time === undefined) return refusal
   return Date.parse(refusal.time) > Date.parse(after) ? refusal : undefined
