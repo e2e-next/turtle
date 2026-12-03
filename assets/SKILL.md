@@ -279,23 +279,25 @@ e1 framelayout id=content (0,0,1080,2400)
     e9 viewgroup id=tab_cart clickable (432,2200,216,128)
       e10 textview "Cart" id=tab_label (484,2295,113,33)
 hash: 6e4f97890361
-#1
+#2
 $ npx turtle act tap e9
 await screen.getByTestId('tab_cart').tap()
-#2
+#3
 $ npx turtle observe
 e1 framelayout id=content (0,0,1080,2400)
   e2 textview "Cart" id=title (42,97,272,79)
   e3 textview "Your cart is empty" id=empty_message (42,600,996,53)
   …
-#3
+hash: 0c2b6d1f5a3e
+#4
 $ npx turtle expect text e2 Cart
 await expect(screen.getByTestId('title')).toHaveText('Cart')
-#4
+#5
 ```
 
 With a tunnel, `session open` also prints `tunnel:`, where the device's tunnel answers, and
-`network:`, the scenario applied. `#n` is the call's number (see Commands).
+`network:`, the scenario applied. `#n` is the call's number (see Commands): `session open` is the
+session's first call and prints none, so the next one is `#2`.
 
 For a case whose md reads `1. Tap "Cart" in the bottom bar` / `Expect: the title is "Cart" and it
 says "Your cart is empty"`:
@@ -415,7 +417,7 @@ Every ref in an outline carries a locator: `act` and `expect` print it inside th
 `observe --json` lists them under `refs`, each with its `code`. **Use the locator the session
 suggests.** turtle picks it from the whole screen in this order: the element's testID (its Android
 resource id), chained from an ancestor's testID when the bare one repeats, and before the bare
-one where that ancestor is one of several alike, a list's rows; a field's hint
+one where that ancestor is one of several alike, a tab bar's tabs; a field's hint
 (`getByPlaceholder`); its role and name, or the role alone of a slider or a progress bar without a
 name; its text, then its text under an ancestor's testID. The first of these that matches the
 element alone is the suggestion; when none does, see `ambiguous` below.
@@ -667,7 +669,8 @@ npx turtle --help                                   every command and option
 
 npx turtle init [--claude] [--codex] [--local]     start a project here: config, registry, example md, and the Skill;
                                                     an older turtle Skill is upgraded, and a file that is there is
-                                                    left as it is, the config too; --local: all of it out of git
+                                                    kept, the config too, .gitignore and AGENTS.md but for the
+                                                    lines they lack; --local: all of it out of git
 npx turtle init [--bundle-id id] [--device-name name | --device-id id] [--locale tag]
                                                     with these values in the config's project, from where you read them
 npx turtle init --user --claude|--codex             this guide in the user's skills, for every repository
@@ -683,8 +686,8 @@ npx turtle session open [--project p] [--device id] [--case id | --scenario file
     says the App's version and when it was installed: the build the session checks; and the
     device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's, what a
     time on the screen is read against. With --intent,
-    the intent's network:, snapshot: and settings:, unless --scenario or --snapshot says otherwise,
-    and of a draft, status: draft and the questions it leaves open, its own and its coverage.md's;
+    the intent's network:, snapshot: and settings:, unless --scenario or --snapshot gives another
+    and --attach no snapshot, and of a draft, status: draft and the questions it leaves open, its own and its coverage.md's;
     with --case, the md's network: and settings:, after the intent's where both are given.
     session close puts the rules and the settings back
 npx turtle session list
@@ -847,8 +850,8 @@ npx turtle device restore [--project p] [--device id]
   sheet: Android leaves the screen behind it out of the tree while it is up. An observe right
   after an action may catch the screen half changed: when it looks incomplete, observe again.
   `empty: …` in place of the outline is a tree with nothing to list, mostly a screen on its way to
-  the next: observe again. `screenshot: <path>` says where `--screenshot` saved one, and the last
-  line before the call's number is `hash:`, the tree's.
+  the next: observe again. `screenshot: <path>` says where `--screenshot` saved one, and `hash:`
+  is the tree's.
 - **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
   as `toHaveAttribute('placeholder', '<hint>')`. The attributes are those the platform reported:
   on Android, `label` is the content-desc, what a screen reader reads, `identifier` the
@@ -947,7 +950,7 @@ npx turtle device restore [--project p] [--device id]
 | `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is a failure too, with the report above it and the code of the failure that gives its exit code, `ASSERTION_FAILED` where a case failed or ran out of time, `DEVICE_NOT_READY`, `APP_CRASHED` or another where that was it; its `data` has `runDir`, `trace`, `totals`, `failures`, `tsBehindMd`, `errors` and `exitCode` | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: the md stands, as in Translating a case |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
-| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died. The screen is off or locked, before a run and at every `app.launch()`, `session open` and `act launch` (`data.wakefulness`, `data.locked`): turtle neither wakes nor unlocks a device. Before a run, another tool holds the device's UiAutomation (`data.others`), or the devices of a project have different builds of the App | Do not repair the device or its environment yourself: report what the message and its hint say |
+| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died. An Android device's screen is off or locked, before a run and wherever the App is launched, a case's `app.launch()`, `session open` without `--attach` and `act launch` (`data.wakefulness`, `data.locked`): turtle neither wakes nor unlocks a device. Before a run, another tool holds the device's UiAutomation (`data.others`), or the devices of a project have different builds of the App | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
 | `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
 | `DEVICE_NOT_READY`: the device's proxy is the project's tunnel's | 4 | The device goes through a tunnel of its own, its instance of the project's tunnel, and its proxy is still on the project's tunnel's port, as each device was before it had its own: its requests would go past what turtle reads. `run` and `session open` stop before anything starts; `data` has `device`, `proxy` and `adminUrl`, the device's own tunnel | Report it with the hint, `npx turtle device prepare --device <id>`, which points the device's proxy at its own tunnel: the device is the person's to set up |

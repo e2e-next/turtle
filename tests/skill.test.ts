@@ -137,8 +137,33 @@ test('each command of the CLI has its npx turtle lines in Commands, and they nam
     const lines = said.get(command)
     assert.ok(lines !== undefined, `Commands has no npx turtle ${command} line`)
     for (const option of new Set(summary.match(/--[a-z][a-z-]*/g))) {
-      assert.ok(lines.includes(option), `Commands' ${command} lines do not name ${option}`)
+      // The option itself: --device is not named by --device-name
+      const named = new RegExp(`${option}(?![a-z-])`)
+      assert.match(lines, named, `Commands' ${command} lines do not name ${option}`)
     }
+  }
+})
+
+test("the session at work numbers its calls as a session does: session open is the transcript's first line and prints no number, so the first call after it is #2", () => {
+  const example = section('Translating a case').code.find((block) =>
+    block.startsWith('$ npx turtle session open'),
+  )
+
+  assert.ok(example !== undefined)
+  const calls = example.split(/^\$ npx turtle /m).slice(1)
+  assert.deepEqual(
+    calls.map((call) => [/^[a-z]+/.exec(call)?.[0], /^#(\d+)$/m.exec(call)?.[1]]),
+    [
+      ['session', undefined],
+      ['observe', '2'],
+      ['act', '3'],
+      ['observe', '4'],
+      ['expect', '5'],
+    ],
+  )
+  // An observe's outline ends with the tree's hash, each time
+  for (const call of calls.filter((text) => text.startsWith('observe'))) {
+    assert.match(call, /^hash: [0-9a-f]{12}\n#\d+$/m)
   }
 })
 

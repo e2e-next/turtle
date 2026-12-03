@@ -82,13 +82,14 @@ npx turtle doctor
 In the order of the commands:
 
 1. The project is a directory of its own, `turtle/`, with its own `package.json`: nothing of
-   turtle's goes outside it.
+   turtle's goes into the rest of the repository.
 2. `npm i` installs the version the tarball is, and pins it.
 3. `init` writes the config, the interrupt registry, an example case and the Skill for your agent:
    `--claude` for Claude Code, `--codex` for Codex, or both. Do not leave it out: without the
    Skill, an agent does not know turtle. After an upgrade of turtle, run it again: it upgrades the
    Skill and leaves the files the project already has as they are.
-4. `doctor` says, check by check, what is still missing: the device, the App, the tunnel, the Skill.
+4. `doctor` says, check by check, what is still missing: the device, the App, the Skill, and the
+   tunnel once the config names one.
 
 Then ask the agent to translate a case, or to test the App against a requirement, and run the cases
 with `npx turtle run --all`.
