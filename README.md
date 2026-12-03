@@ -6,9 +6,14 @@ A person, or the agent, writes a test case in plain language. The agent translat
 TypeScript test by working against the App on a live device. `turtle run` then runs that test
 as plain code, with no model in the loop, as often as you like.
 
-> **AI agents:** before any work on cases, intents or tests, read [`assets/SKILL.md`](assets/SKILL.md).
-> In a project, `npx turtle agents` prints the guide of the version that project pins. To work on
-> turtle itself, read [`AGENTS.md`](AGENTS.md).
+> **AI agents**, by what you are here to do:
+>
+> - **Installing turtle:** follow [Quick start](#quick-start) to its end. The install is not done
+>   until `npx turtle init --claude` (if you are Claude Code) or `npx turtle init --codex` (if you
+>   are Codex) has written the Skill, and `npx turtle doctor`'s `skill` line says so.
+> - **Working on cases, intents or tests:** read the guide first. `npx turtle agents` prints the one
+>   of the version the project pins; in this repository it is [`assets/SKILL.md`](assets/SKILL.md).
+> - **Working on turtle itself:** read [`AGENTS.md`](AGENTS.md).
 
 ## How it works
 
@@ -74,9 +79,19 @@ npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>'   
 npx turtle doctor
 ```
 
-`init` writes the config, the interrupt registry, an example case and the Skill for your agent.
-`doctor` says, check by check, what is still missing. Then ask the agent to translate a case, or to
-test the App against a requirement, and run the cases with `npx turtle run --all`.
+In the order of the commands:
+
+1. The project is a directory of its own, `turtle/`, with its own `package.json`: nothing of
+   turtle's goes outside it.
+2. `npm i` installs the version the tarball is, and pins it.
+3. `init` writes the config, the interrupt registry, an example case and the Skill for your agent:
+   `--claude` for Claude Code, `--codex` for Codex, or both. Do not leave it out: without the
+   Skill, an agent does not know turtle. After an upgrade of turtle, run it again: it upgrades the
+   Skill and leaves the files the project already has as they are.
+4. `doctor` says, check by check, what is still missing: the device, the App, the tunnel, the Skill.
+
+Then ask the agent to translate a case, or to test the App against a requirement, and run the cases
+with `npx turtle run --all`.
 
 ## A case and its test
 
@@ -139,7 +154,7 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 
 | For | Commands |
 | --- | --- |
-| Setting up | `init`, `doctor`, `device prepare`, `snapshot` |
+| Setting up | `init`, `doctor`, `device prepare`, `device restore`, `snapshot` |
 | Working on the device, in a session | `session`, `observe`, `act`, `expect`, `requests`, `logs`, `fault`, `scenario`, `screenshot`, `interrupts` |
 | Verifying an intent | `verdict`, `finding`, `note`, `session report` |
 | Cases | `lint`, `sync` |

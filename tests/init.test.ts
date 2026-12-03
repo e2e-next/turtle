@@ -274,6 +274,17 @@ test("--claude and --codex write that agent's judge and executor into turtle.con
     const { judge, executor } = (await loadConfig(cwd)).metadata.turtle
     assert.deepEqual([judge?.command[0], executor?.command[0]], [program, program], flag)
     assert.deepEqual(judge?.env, { ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null })
+    // Codex's executor has the profile .codex/config.toml has, given on its command line: each
+    // directory that file lets turtle write, ~/.config/turtle with ~/.mobilecli
+    if (program === 'codex') {
+      const [, paths = ''] =
+        /^\[permissions\.turtle\.filesystem\]\n((?:".*" = "write"\n)+)/m.exec(
+          template('codex-config.toml'),
+        ) ?? []
+      const inline = paths.trim().split('\n').join(',').replaceAll(' = ', '=')
+      assert.equal(inline, '"~/.mobilecli"="write","~/.config/turtle"="write"')
+      assert.ok(executor?.command.includes(`permissions.turtle.filesystem={${inline}}`), flag)
+    }
   }
   const plain = template('turtle.config.ts')
   const commented = template('ai-claude.txt')

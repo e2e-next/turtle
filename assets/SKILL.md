@@ -760,7 +760,14 @@ npx turtle stats                                    each case's history on this 
                                                     than stats.staleDays
 npx turtle monitor [--idle min]                     the person's, never yours to run: a page of the runs here as they go,
                                                     in a browser on this machine; it stays up till it is interrupted
-npx turtle snapshot list | save <name> [--force] | rm <name>
+npx turtle snapshot list | save <name> [--serial s] [--force] | rm <name>
+    save reads the App's data off the one device online; with several, --serial names it, by its
+    serial as adb devices lists it: an emulator's is emulator-5554 there, not the AVD name --device takes
+npx turtle device prepare [--project p] [--device id]
+    the person's, once a device: its proxy at its tunnel, unless it reaches it already, and tunnel's
+    CA in its Downloads to install from Settings, unless turtle knows the device to trust it
+npx turtle device restore [--project p] [--device id]
+    puts back the proxy and the adb reverse prepare changed, where they are still as it set them
 ```
 
 - **`npx turtle`** works everywhere turtle is installed. In a project that has it in

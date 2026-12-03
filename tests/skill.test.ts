@@ -121,6 +121,64 @@ test('each npx turtle line of Commands names a command the CLI has, with options
   }
 })
 
+test('each command of the CLI has its npx turtle lines in Commands, and they name every option its help names: device and snapshot save --serial among them', async () => {
+  const { out: help } = await turtle('--help')
+  // What Commands says of each command: its npx turtle lines, and the lines under them
+  const said = new Map<string, string>()
+  let name: string | undefined
+  for (const line of section('Commands').code.join('\n').split('\n')) {
+    name = /^npx turtle ([a-z]+)/.exec(line)?.[1] ?? name
+    if (name !== undefined) said.set(name, `${said.get(name) ?? ''}${line}\n`)
+  }
+  const rows = [...help.matchAll(/^ {2}([a-z]+) +(.*)$/gm)]
+
+  assert.ok(rows.length > 20, help)
+  for (const [, command = '', summary = ''] of rows) {
+    const lines = said.get(command)
+    assert.ok(lines !== undefined, `Commands has no npx turtle ${command} line`)
+    for (const option of new Set(summary.match(/--[a-z][a-z-]*/g))) {
+      assert.ok(lines.includes(option), `Commands' ${command} lines do not name ${option}`)
+    }
+  }
+})
+
+test("the README says what turtle is, then sends an agent by what it is here to do, installing first: the install ends with init --claude or --codex, which writes the Skill, as doctor's skill line says; the quick start says so again at init, in the order of its commands", () => {
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  const [top = ''] = readme.split(/^## /m)
+
+  // What turtle is comes before what an agent does about it, and installing before the rest
+  const order = [
+    'E2E testing for mobile Apps',
+    '> **AI agents**',
+    '> - **Installing turtle:**',
+    '> - **Working on cases, intents or tests:**',
+    '> - **Working on turtle itself:**',
+  ].map((words) => top.indexOf(words))
+  assert.ok(!order.includes(-1), top)
+  assert.deepEqual(
+    order,
+    order.toSorted((a, b) => a - b),
+  )
+  const [installing = ''] = /^> - \*\*Installing turtle:\*\*[\s\S]*?(?=^> - )/m.exec(top) ?? []
+  assert.match(installing, /\[Quick start\]\(#quick-start\) to its end/)
+  assert.match(installing, /not done\s+>?\s*until `npx turtle init --claude`/)
+  assert.match(installing, /`npx turtle init --codex`/)
+  assert.match(installing, /`npx turtle doctor`'s `skill` line/)
+
+  const [, quick = ''] = /^## Quick start\n([\s\S]*?)^## /m.exec(readme) ?? []
+  const commands = ['npm i -D', 'npx turtle init --claude', 'npx turtle doctor'].map((words) =>
+    quick.indexOf(words),
+  )
+  assert.ok(!commands.includes(-1), quick)
+  assert.deepEqual(
+    commands,
+    commands.toSorted((a, b) => a - b),
+  )
+  assert.match(quick, /^npx turtle init --claude .*# or --codex$/m)
+  assert.match(quick, /^3\. `init` writes .* the Skill for your agent/m)
+  assert.match(quick, /without the\s+Skill, an agent does not know turtle/)
+})
+
 test('Commands names the commands of this version, and run takes --project', () => {
   const commands = section('Commands').code.join('\n')
   for (const usage of [

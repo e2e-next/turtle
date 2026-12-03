@@ -35,7 +35,7 @@
       '-c',
       'permissions.turtle.network.enabled=true',
       '-c',
-      'permissions.turtle.filesystem={"~/.mobilecli"="write"}',
+      'permissions.turtle.filesystem={"~/.mobilecli"="write","~/.config/turtle"="write"}',
       '-o',
       '{out}',
       '-',
