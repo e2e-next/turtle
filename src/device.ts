@@ -275,8 +275,8 @@ export async function device(
  *  the port adb reverse forwarded (device-proxy-keep-restore) */
 interface Changed {
   proxy?: { was: string; set: string }
-  reverse?: { port: number; was: number | null; set: number }
-  at?: string
+  /** By the device's port adb reverse forwards */
+  reverse?: Record<string, { was: number | null; set: number }>
 }
 
 /** The file of what device prepare changed: beside the one of what turtle saw devices decrypt */
@@ -304,19 +304,29 @@ function write(all: Record<string, Changed>): void {
   renameSync(temporary, file)
 }
 
-/** Keeps what prepare is about to change; what it was the first time stays, the person's own, and
- *  not what turtle set since */
-function keep(id: string, change: Changed): void {
+/** Keeps what prepare is about to change. A proxy still what prepare set before, which reads as
+ *  another now that this machine's address or the tunnel's port moved, keeps what it was then, the
+ *  person's own; one the person changed since is what it was. A port adb reverse forwards keeps
+ *  what it was the first time: a cable out leaves it forwarded nowhere, which is not the person's */
+function keep(
+  id: string,
+  change: {
+    proxy?: { was: string; set: string }
+    reverse?: { port: number; was: number | null; set: number }
+  },
+): void {
   const all = kept()
   const before = all[id] ?? {}
   if (change.proxy) {
-    before.proxy = { was: before.proxy?.was ?? change.proxy.was, set: change.proxy.set }
+    const ours = before.proxy !== undefined && before.proxy.set === change.proxy.was
+    before.proxy = { was: ours ? before.proxy!.was : change.proxy.was, set: change.proxy.set }
   }
   if (change.reverse) {
-    const again = before.reverse?.port === change.reverse.port
-    before.reverse = { ...change.reverse, was: again ? before.reverse!.was : change.reverse.was }
+    const { port, was, set } = change.reverse
+    const first = before.reverse?.[port]
+    before.reverse = { ...before.reverse, [port]: { was: first ? first.was : was, set } }
   }
-  all[id] = { ...before, at: new Date().toISOString() }
+  all[id] = before
   write(all)
 }
 
@@ -338,7 +348,7 @@ async function restore(
   const all = kept()
   const change = all[id]
   const head = `${projectName}: ${serial}`
-  if (change === undefined || (change.proxy === undefined && change.reverse === undefined)) {
+  if (change === undefined) {
     return {
       data: { project: projectName, serial, restored: false },
       text: `${head}\nNothing to put back: device prepare changed nothing on it\n`,
@@ -346,6 +356,12 @@ async function restore(
   }
   const lines = [head]
   const data: Record<string, unknown> = { project: projectName, serial, restored: true }
+  // What is put back is forgotten as it goes: a failure after leaves the rest to do again
+  const forget = (piece: () => void) => {
+    piece()
+    if (change.proxy === undefined && Object.keys(change.reverse ?? {}).length === 0) delete all[id]
+    write(all)
+  }
   if (change.proxy !== undefined) {
     const { was, set } = change.proxy
     const get = ['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']
@@ -359,9 +375,11 @@ async function restore(
       lines.push(`proxy: ${now}, not the ${set} device prepare set: left as it is`)
       data.proxy = { was: now, now, changed: false }
     }
+    forget(() => delete change.proxy)
   }
-  if (change.reverse !== undefined) {
-    const { port, was, set } = change.reverse
+  const reverses: object[] = []
+  for (const [at, { was, set }] of Object.entries(change.reverse ?? {})) {
+    const port = Number(at)
     const now = await reverseOf(adb, serial, port)
     if (now === set) {
       await adb(
@@ -372,16 +390,16 @@ async function restore(
       lines.push(
         `adb reverse: port ${port}, ${was === null ? 'forwarded no more' : `forwarded to ${was} again`}`,
       )
-      data.reverse = { port, was: now, now: was, changed: true }
+      reverses.push({ port, was: now, now: was, changed: true })
     } else {
       const to = now === null ? 'nowhere' : `to ${now}`
       lines.push(
         `adb reverse: port ${port} forwarded ${to}, not as device prepare set it: left as it is`,
       )
-      data.reverse = { port, was: now, now, changed: false }
+      reverses.push({ port, was: now, now, changed: false })
     }
+    forget(() => delete change.reverse![at])
   }
-  delete all[id]
-  write(all)
+  if (reverses.length > 0) data.reverse = reverses
   return { data, text: `${lines.join('\n')}\n` }
 }

@@ -634,6 +634,8 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
   assert.equal((await of(`127.0.0.1:${OWN}`, unlisted)).reverse, null)
   // 127.0.0.1 on a port of no tunnel's, another proxy on this machine say: not tunnel's
   assert.equal((await of('127.0.0.1:8888', reversed('tcp:8888 tcp:8888'))).via, 'other')
+  // Whatever its port, one adb forwards to the device's tunnel reaches it
+  assert.equal((await of('127.0.0.1:8888', reversed(`tcp:8888 tcp:${OWN}`))).via, 'reverse')
   assert.equal((await of(`10.0.2.2:${PROJECT}`)).via, 'other')
 
   // None for the whole device: its network's, which a phone has on its Wi-Fi network

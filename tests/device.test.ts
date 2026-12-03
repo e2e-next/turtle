@@ -771,7 +771,7 @@ test("a proxy that reaches tunnel already is left: 127.0.0.1 that adb reverse fo
   )
 })
 
-test("what prepare changes, it keeps first, what it was the person's: device restore puts it back where it is still what prepare set, and forgets it; a proxy the person changed since is left and said; with nothing kept, nothing changes (device-proxy-keep-restore)", async () => {
+test("what prepare changes it keeps, what it was the person's: device restore puts it back where it is still what prepare set, and forgets it; a proxy the person changed since is left and said; with nothing kept, nothing changes (device-proxy-keep-restore)", async () => {
   const PORT = tunnel.proxyPort
   const LOOP = `127.0.0.1:${PORT}`
   const REVERSE = `-s ${SERIAL} reverse --list`
@@ -790,8 +790,6 @@ test("what prepare changes, it keeps first, what it was the person's: device res
   for (const was of ['null', ':0']) {
     const prepared = await turtle(project(), emulator(was).adb, 'device', 'prepare')
     assert.match(prepared.out, /^Put it back: npx turtle device restore --device Pixel_8_API_35$/m)
-    // Prepared again, its proxy changed by another hand meanwhile: the person's first stays
-    await turtle(project(), emulator('10.0.2.2:8888').adb, 'device', 'prepare')
     assert.deepEqual(record().Pixel_8_API_35.proxy, { was, set: TUNNELS })
 
     const back = await restored(TUNNELS)
@@ -799,6 +797,18 @@ test("what prepare changes, it keeps first, what it was the person's: device res
     assert.deepEqual(back.data.proxy, { was: TUNNELS, now: ':0', changed: true })
     assert.deepEqual(record(), {})
   }
+
+  // Prepared again: from what prepare set before, which another address or port of tunnel's makes
+  // another, what it was then stays; from one the person set since, that is what it was
+  await turtle(project(), emulator(':0').adb, 'device', 'prepare')
+  const stale = record()
+  stale.Pixel_8_API_35.proxy.set = '10.0.2.2:7777'
+  writeFileSync(proxiesFile(), JSON.stringify(stale))
+  await turtle(project(), emulator('10.0.2.2:7777').adb, 'device', 'prepare')
+  assert.deepEqual(record().Pixel_8_API_35.proxy, { was: ':0', set: TUNNELS })
+  await turtle(project(), emulator('10.0.2.2:8888').adb, 'device', 'prepare')
+  assert.deepEqual(record().Pixel_8_API_35.proxy, { was: '10.0.2.2:8888', set: TUNNELS })
+  await restored(TUNNELS)
 
   // Nothing kept: nothing to put back
   const none = await restored(TUNNELS)
@@ -812,12 +822,13 @@ test("what prepare changes, it keeps first, what it was the person's: device res
   assert.match(theirs.out, /proxy: 10\.0\.2\.2:9999, not the .* device prepare set: left as it is/)
   assert.deepEqual(record(), {})
 
-  // adb reverse: forwarded nowhere, then by prepare, and no more by restore; or back elsewhere
+  // adb reverse: each port prepare forwarded, kept by its port; put back as it was, nowhere or
+  // elsewhere, with the proxy where prepare changed that too
   await turtle(project(), emulator(LOOP).adb, 'device', 'prepare')
-  assert.deepEqual(record().Pixel_8_API_35.reverse, { port: PORT, was: null, set: PORT })
+  assert.deepEqual(record().Pixel_8_API_35.reverse, { [PORT]: { was: null, set: PORT } })
   const removed = await restored(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
   assert.deepEqual(removed.calls, [`-s ${SERIAL} reverse --remove tcp:${PORT}`])
-  assert.deepEqual(removed.data.reverse, { port: PORT, was: PORT, now: null, changed: true })
+  assert.deepEqual(removed.data.reverse, [{ port: PORT, was: PORT, now: null, changed: true }])
 
   await turtle(
     project(),
@@ -825,8 +836,13 @@ test("what prepare changes, it keeps first, what it was the person's: device res
     'device',
     'prepare',
   )
-  const elsewhere = await restored(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
-  assert.deepEqual(elsewhere.calls, [`-s ${SERIAL} reverse tcp:${PORT} tcp:9999`])
+  await turtle(project(), emulator('10.0.2.2:8888').adb, 'device', 'prepare')
+  const both = await restored(TUNNELS, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
+  assert.deepEqual(both.calls, [
+    `-s ${SERIAL} shell settings put global http_proxy 10.0.2.2:8888`,
+    `-s ${SERIAL} reverse tcp:${PORT} tcp:9999`,
+  ])
+  assert.deepEqual(record(), {})
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

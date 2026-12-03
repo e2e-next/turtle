@@ -424,13 +424,14 @@ export async function assertProxyOnOwn(
       () => undefined,
     ),
   ])
+  if (project === undefined) return
   // The port its requests reach: for 127.0.0.1, the one adb reverse forwards it to, where it does
   // (device-proxy-keep-restore)
   const port = Number(set.split(':').at(-1))
   const forwarded = /^(127\.0\.0\.1|localhost):/.test(set)
     ? await reverseOf(adb, serial, port)
     : null
-  if (project === undefined || (forwarded ?? port) !== project) return
+  if ((forwarded ?? port) !== project) return
   throw new TurtleError(
     'DEVICE_NOT_READY',
     `${serial}'s proxy is ${set}, the project's tunnel's port: its requests go there, past its ` +

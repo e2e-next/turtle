@@ -269,7 +269,7 @@ export async function networkProxy(adb: Adb, serial: string): Promise<string | u
 
 /** How the device reaches its tunnel: through 10.0.2.2, an emulator's way to this machine; through
  *  this machine's address on the network; or through adb reverse, its proxy 127.0.0.1 and the
- *  port forwarded to the tunnel's. reverse-lost: a 127.0.0.1 proxy on a port of tunnel's, the
+ *  port forwarded to the tunnel's, whatever port. reverse-lost: a 127.0.0.1 proxy on a port of tunnel's, the
  *  device's own or the project's, that adb forwards nowhere or elsewhere, as after a cable came
  *  out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
 export interface Route {
@@ -280,8 +280,8 @@ export interface Route {
   proxy: string | undefined
   where: 'global' | 'network' | 'none'
   via: 'emulator' | 'lan' | 'reverse' | 'reverse-lost' | 'other'
-  /** For a 127.0.0.1 proxy on a port of tunnel's: the port of this machine adb reverse forwards
-   *  it to, null for none */
+  /** For a 127.0.0.1 proxy forwarded to tunnel's, or on a port of tunnel's: the port of this
+   *  machine adb reverse forwards it to, null for none */
   reverse?: number | null
 }
 
@@ -307,10 +307,13 @@ export async function route(
   const at = { global, proxy, where }
   if (proxy === `10.0.2.2:${own}`) return { ...at, via: 'emulator' }
   if (lanIps.some((ip) => proxy === `${ip}:${own}`)) return { ...at, via: 'lan' }
-  const port = Number(/^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(proxy ?? '')?.[1])
-  if (port !== own && port !== project) return { ...at, via: 'other' }
+  const loop = /^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(proxy ?? '')
+  if (loop === null) return { ...at, via: 'other' }
+  const port = Number(loop[1])
   const reverse = await reverseOf(adb, serial, port)
-  return { ...at, via: reverse === own ? 'reverse' : 'reverse-lost', reverse }
+  if (reverse === own) return { ...at, via: 'reverse', reverse }
+  if (port !== own && port !== project) return { ...at, via: 'other' }
+  return { ...at, via: 'reverse-lost', reverse }
 }
 
 /** The port of this machine adb reverse forwards the device's `port` to; null for none, or a
