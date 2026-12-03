@@ -5,9 +5,9 @@
 // to the system, and the one emulator turtle is tried on takes no change to its CA. Android only.
 // A device turtle knows to trust the CA gets none, and no steps (ca-management): a CA is installed
 // once, and a person is not asked for it again.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   aloneOn,
   BUILD,
@@ -17,10 +17,11 @@ import {
   refusalOf,
   refused,
   short,
+  trustFile,
   trustOf,
   untrusted,
 } from './ca-trust.ts'
-import { type Adb, route, serialOf } from './engine/android.ts'
+import { type Adb, reverseOf, route, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
@@ -60,26 +61,29 @@ export function proxyFor(serial: string, { proxy }: Health): string {
   return `${host}:${proxy.port}`
 }
 
-/** turtle device prepare [--project p] [--device id], in the directory `cwd` */
+/** turtle device prepare|restore [--project p] [--device id], in the directory `cwd` */
 export async function device(
   args: readonly string[],
   { project: name, device: named }: { project?: string; device?: string },
   { cwd, adb, driver }: { cwd: string; adb: Adb; driver?: () => Driver },
 ): Promise<Output> {
-  if (args.length !== 1 || args[0] !== 'prepare') {
-    throw new TurtleError('USAGE', 'turtle device takes prepare [--project p] [--device id]', {
-      hint: 'turtle --help lists the commands and options',
-    })
+  if (args.length !== 1 || !['prepare', 'restore'].includes(args[0]!)) {
+    throw new TurtleError(
+      'USAGE',
+      'turtle device takes prepare or restore [--project p] [--device id]',
+      { hint: 'turtle --help lists the commands and options' },
+    )
   }
   const config = await loadConfig(cwd)
   const project = projectOf(config, name)
   if (project.use.platform !== 'android') {
     throw new TurtleError(
       'USAGE',
-      `project ${project.name} is ${project.use.platform}: device prepare is Android only in ` +
+      `project ${project.name} is ${project.use.platform}: device ${args[0]} is Android only in ` +
         'this version',
     )
   }
+  if (args[0] === 'restore') return restore(project, named, { adb, driver })
   const { net } = config.metadata.turtle
   if (!net) {
     throw new TurtleError('CONFIG_INVALID', 'turtle.config.ts has no net: no tunnel to point at', {
@@ -115,8 +119,11 @@ export async function device(
   const was = at.global
   const changed = at.via === 'other'
   const now = changed ? proxyFor(serial, health) : was
-  if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
   const port = Number(at.proxy?.split(':').at(-1))
+  // What it was, kept before it changes, for device restore to put back
+  if (changed) keep(id, { proxy: { was, set: now } })
+  if (at.via === 'reverse-lost') keep(id, { reverse: { port, was: at.reverse ?? null, set: own } })
+  if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
   if (at.via === 'reverse-lost') await adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${own}`])
 
   // What turtle knows of the device and this CA decides: installed once, it is not asked for again
@@ -153,6 +160,9 @@ export async function device(
           ? `proxy: ${at.proxy}${onNetwork}, left as it is; adb reverse forwarded its port ` +
             `${forwarded}, now to tunnel's, port ${own}`
           : `proxy: ${at.proxy}, tunnel's already${onNetwork}: left as it is`,
+    ...(changed || at.via === 'reverse-lost'
+      ? [`Put it back: npx turtle device restore --device ${id}`]
+      : []),
   ]
   const proxied = {
     was,
@@ -259,4 +269,119 @@ export async function device(
       'npx turtle doctor says what turtle knows of it',
     ],
   )
+}
+
+/** What device prepare changed on a device, by its id, with what it was: the global proxy, and
+ *  the port adb reverse forwarded (device-proxy-keep-restore) */
+interface Changed {
+  proxy?: { was: string; set: string }
+  reverse?: { port: number; was: number | null; set: number }
+  at?: string
+}
+
+/** The file of what device prepare changed: beside the one of what turtle saw devices decrypt */
+export function proxiesFile(): string {
+  return join(dirname(trustFile()), 'proxies.json')
+}
+
+function kept(): Record<string, Changed> {
+  try {
+    const read = JSON.parse(readFileSync(proxiesFile(), 'utf8')) as unknown
+    return typeof read === 'object' && read !== null && !Array.isArray(read)
+      ? (read as Record<string, Changed>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Whole or not at all, as devices.json is written */
+function write(all: Record<string, Changed>): void {
+  const file = proxiesFile()
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.${process.pid}`
+  writeFileSync(temporary, `${JSON.stringify(all, null, 2)}\n`)
+  renameSync(temporary, file)
+}
+
+/** Keeps what prepare is about to change; what it was the first time stays, the person's own, and
+ *  not what turtle set since */
+function keep(id: string, change: Changed): void {
+  const all = kept()
+  const before = all[id] ?? {}
+  if (change.proxy) {
+    before.proxy = { was: before.proxy?.was ?? change.proxy.was, set: change.proxy.set }
+  }
+  if (change.reverse) {
+    const again = before.reverse?.port === change.reverse.port
+    before.reverse = { ...change.reverse, was: again ? before.reverse!.was : change.reverse.was }
+  }
+  all[id] = { ...before, at: new Date().toISOString() }
+  write(all)
+}
+
+/** turtle device restore: puts back what device prepare changed on the device, where it is still
+ *  what prepare set; what the person changed since is left, and said */
+async function restore(
+  project: ReturnType<typeof projectOf>,
+  named: string | undefined,
+  { adb, driver }: { adb: Adb; driver?: () => Driver },
+): Promise<Output> {
+  const projectName = project.name
+  const hint = 'mobilecli devices lists the devices it sees'
+  const listed = await listDevices('android', driver?.()).catch((error) => {
+    const said = `mobilecli cannot list the devices: ${(error as Error).message}`
+    throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
+  })
+  const { id } = deviceOf(listed, project, named)
+  const serial = await serialOf(adb, id)
+  const all = kept()
+  const change = all[id]
+  const head = `${projectName}: ${serial}`
+  if (change === undefined || (change.proxy === undefined && change.reverse === undefined)) {
+    return {
+      data: { project: projectName, serial, restored: false },
+      text: `${head}\nNothing to put back: device prepare changed nothing on it\n`,
+    }
+  }
+  const lines = [head]
+  const data: Record<string, unknown> = { project: projectName, serial, restored: true }
+  if (change.proxy !== undefined) {
+    const { was, set } = change.proxy
+    const get = ['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']
+    const now = String(await adb(get)).trim()
+    const back = ['null', ''].includes(was) ? ':0' : was
+    if (now === set) {
+      await adb(['-s', serial, 'shell', 'settings', 'put', 'global', 'http_proxy', back])
+      lines.push(`proxy: ${set}, put back to ${back}`)
+      data.proxy = { was: now, now: back, changed: true }
+    } else {
+      lines.push(`proxy: ${now}, not the ${set} device prepare set: left as it is`)
+      data.proxy = { was: now, now, changed: false }
+    }
+  }
+  if (change.reverse !== undefined) {
+    const { port, was, set } = change.reverse
+    const now = await reverseOf(adb, serial, port)
+    if (now === set) {
+      await adb(
+        was === null
+          ? ['-s', serial, 'reverse', '--remove', `tcp:${port}`]
+          : ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${was}`],
+      )
+      lines.push(
+        `adb reverse: port ${port}, ${was === null ? 'forwarded no more' : `forwarded to ${was} again`}`,
+      )
+      data.reverse = { port, was: now, now: was, changed: true }
+    } else {
+      const to = now === null ? 'nowhere' : `to ${now}`
+      lines.push(
+        `adb reverse: port ${port} forwarded ${to}, not as device prepare set it: left as it is`,
+      )
+      data.reverse = { port, was: now, now, changed: false }
+    }
+  }
+  delete all[id]
+  write(all)
+  return { data, text: `${lines.join('\n')}\n` }
 }

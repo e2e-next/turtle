@@ -21,7 +21,7 @@ import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { trustFile } from '../src/ca-trust.ts'
 import { main } from '../src/cli.ts'
-import { proxyFor } from '../src/device.ts'
+import { proxiesFile, proxyFor } from '../src/device.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { type Health, tunnelHealth } from '../src/net.ts'
@@ -771,6 +771,64 @@ test("a proxy that reaches tunnel already is left: 127.0.0.1 that adb reverse fo
   )
 })
 
+test("what prepare changes, it keeps first, what it was the person's: device restore puts it back where it is still what prepare set, and forgets it; a proxy the person changed since is left and said; with nothing kept, nothing changes (device-proxy-keep-restore)", async () => {
+  const PORT = tunnel.proxyPort
+  const LOOP = `127.0.0.1:${PORT}`
+  const REVERSE = `-s ${SERIAL} reverse --list`
+  const record = () =>
+    existsSync(proxiesFile()) ? JSON.parse(readFileSync(proxiesFile(), 'utf8')) : {}
+  const changes = (calls: string[]) =>
+    calls.filter((call) => /settings put|reverse (tcp:|--remove)/.test(call))
+  const restored = async (proxy: string, more: Record<string, string> = {}) => {
+    const phone = emulator(proxy, more)
+    const run = await turtle(project(), phone.adb, 'device', 'restore', '--json')
+    assert.equal(run.code, 0, run.err)
+    return { calls: changes(phone.calls), data: JSON.parse(run.out).data }
+  }
+
+  // The proxy: null and :0 both put back as :0, none for the whole device
+  for (const was of ['null', ':0']) {
+    const prepared = await turtle(project(), emulator(was).adb, 'device', 'prepare')
+    assert.match(prepared.out, /^Put it back: npx turtle device restore --device Pixel_8_API_35$/m)
+    // Prepared again, its proxy changed by another hand meanwhile: the person's first stays
+    await turtle(project(), emulator('10.0.2.2:8888').adb, 'device', 'prepare')
+    assert.deepEqual(record().Pixel_8_API_35.proxy, { was, set: TUNNELS })
+
+    const back = await restored(TUNNELS)
+    assert.deepEqual(back.calls, [`-s ${SERIAL} shell settings put global http_proxy :0`])
+    assert.deepEqual(back.data.proxy, { was: TUNNELS, now: ':0', changed: true })
+    assert.deepEqual(record(), {})
+  }
+
+  // Nothing kept: nothing to put back
+  const none = await restored(TUNNELS)
+  assert.deepEqual([none.calls, none.data.restored], [[], false])
+  const said = await turtle(project(), emulator(TUNNELS).adb, 'device', 'restore')
+  assert.match(said.out, /Nothing to put back/)
+
+  // Changed since by the person: left, and said
+  await turtle(project(), emulator('10.0.2.2:8888').adb, 'device', 'prepare')
+  const theirs = await turtle(project(), emulator('10.0.2.2:9999').adb, 'device', 'restore')
+  assert.match(theirs.out, /proxy: 10\.0\.2\.2:9999, not the .* device prepare set: left as it is/)
+  assert.deepEqual(record(), {})
+
+  // adb reverse: forwarded nowhere, then by prepare, and no more by restore; or back elsewhere
+  await turtle(project(), emulator(LOOP).adb, 'device', 'prepare')
+  assert.deepEqual(record().Pixel_8_API_35.reverse, { port: PORT, was: null, set: PORT })
+  const removed = await restored(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
+  assert.deepEqual(removed.calls, [`-s ${SERIAL} reverse --remove tcp:${PORT}`])
+  assert.deepEqual(removed.data.reverse, { port: PORT, was: PORT, now: null, changed: true })
+
+  await turtle(
+    project(),
+    emulator(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:9999\n` }).adb,
+    'device',
+    'prepare',
+  )
+  const elsewhere = await restored(LOOP, { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` })
+  assert.deepEqual(elsewhere.calls, [`-s ${SERIAL} reverse tcp:${PORT} tcp:9999`])
+})
+
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {
   const phone = emulator(TUNNELS)
 
@@ -781,14 +839,14 @@ test('without net in turtle.config.ts there is no tunnel to point the device at:
   assert.deepEqual(phone.calls, [])
 })
 
-test('device takes prepare, and nothing else', async () => {
+test('device takes prepare or restore, and nothing else', async () => {
   const phone = emulator(TUNNELS)
 
   for (const argv of [['device'], ['device', 'reset'], ['device', 'prepare', 'now']]) {
     const { code, err } = await turtle(project(), phone.adb, ...argv)
 
     assert.equal(code, 2, argv.join(' '))
-    assert.match(err, /^USAGE: turtle device takes prepare/m)
+    assert.match(err, /^USAGE: turtle device takes prepare or restore/m)
   }
   assert.deepEqual(phone.calls, [])
 })
