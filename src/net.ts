@@ -11,7 +11,7 @@ import type { NetConfig } from './config.ts'
 import type { Adb } from './engine/android.ts'
 import { TurtleError } from './errors.ts'
 import { type Redaction, redaction } from './redact.ts'
-import { listSessions } from './session/state.ts'
+import { listSessions, type Session } from './session/state.ts'
 
 type BodyEncoding = 'json' | 'text' | 'base64' | null
 
@@ -212,7 +212,14 @@ async function call<T>(
     if (gone) return null as T
     throw notTunnel(adminUrl, `it has no ${method} /__admin__${path.replace(/\?.*/, '')}`)
   }
-  const answer: unknown = text === '' ? null : JSON.parse(text)
+  let answer: unknown = null
+  try {
+    answer = text === '' ? null : JSON.parse(text)
+  } catch {
+    // A refusal in words, as a tunnel's error page has it: those words are what it says
+    if (ok) throw notTunnel(adminUrl, `it answered ${method} ${path} with what is not JSON`)
+    answer = text.trim()
+  }
   if (!ok) {
     throw new TurtleError('USAGE', `tunnel refused ${method} ${path}: ${detail(answer)}`)
   }
@@ -429,6 +436,33 @@ export async function assertProxyOnOwn(
   )
 }
 
+/** A session whose rules on its device's tunnel a sync would take away: open, on the tunnel it
+ *  reached, and a person's or an agent's, not an agent.act's within a case. One with no network,
+ *  or a case's a run left open, has none (per-device-tunnel) */
+export function holdsRules(session: Session): boolean {
+  return session.closedAt === null && session.network !== null && session.executor === undefined
+}
+
+/** Playwright run alone, whose devices turtle cannot tell: each instance adminUrl's tunnel has
+ *  opened made the project's tunnel again, as turtle run makes its devices', but those of `held`'s
+ *  devices, whose sessions' rules stay. Their admin URLs, to set to replay as the rest; none where
+ *  the tunnel opens no instances, and not one that did not start, which a case asks for again
+ *  (per-device-tunnel) */
+export async function syncInstances(adminUrl: string, held: readonly string[]): Promise<string[]> {
+  const listed = await call<{
+    instances: { name: string; admin_url: string | null }[]
+  } | null>(adminUrl, 'GET', '/instances', undefined, { gone: true })
+  if (listed === null) return []
+  const keep = new Set(held.map(instanceName))
+  const urls: string[] = []
+  for (const { name, admin_url } of listed.instances) {
+    if (admin_url === null) continue
+    if (!keep.has(name)) await call(adminUrl, 'POST', '/instances', { name, sync: true })
+    urls.push(admin_url)
+  }
+  return urls
+}
+
 /** Refuses a tunnel that two devices would use at once (per-device-tunnel): its rules, its state
  *  and its log of requests are one, and each device's cases or session would get the other's.
  *  `devices` are the run's, which --workers above 1 runs at once, or the one a session opens on;
@@ -449,11 +483,17 @@ export async function assertOwnTunnels(
     adminUrl === net.adminUrl && net.devices?.[device] === undefined
       ? `, or upgrade tunnel-use to ${INSTANCES_SINCE} or later, whose tunnel opens one for each device`
       : ''
-  const tunnels = new Map<string, string>()
-  const tunnelOfDevice = async (device: string): Promise<string> => {
-    const known = tunnels.get(device)
-    if (known !== undefined) return known
-    const adminUrl = await deviceTunnel(net, { id: device, platform: 'android' })
+  const tunnels = new Map<string, string | undefined>()
+  // A tunnel that does not answer has nothing to compare: what the run or the session does with
+  // it says so, a session with no scenario opening with no network
+  const tunnelOfDevice = async (device: string): Promise<string | undefined> => {
+    if (tunnels.has(device)) return tunnels.get(device)
+    const adminUrl = await deviceTunnel(net, { id: device, platform: 'android' }).catch(
+      (error: unknown) => {
+        if (error instanceof TurtleError && error.code === 'TUNNEL_UNREACHABLE') return undefined
+        throw error
+      },
+    )
     tunnels.set(device, adminUrl)
     return adminUrl
   }
@@ -461,6 +501,7 @@ export async function assertOwnTunnels(
     const seen = new Map<string, string>()
     for (const device of devices) {
       const adminUrl = await tunnelOfDevice(device)
+      if (adminUrl === undefined) continue
       const other = seen.get(adminUrl)
       if (other !== undefined && other !== device) {
         throw new TurtleError(
@@ -483,6 +524,7 @@ export async function assertOwnTunnels(
     const elsewhere = open.filter(({ device: on }) => on.id !== device)
     if (elsewhere.length === 0) continue
     const adminUrl = await tunnelOfDevice(device)
+    if (adminUrl === undefined) continue
     const session = elsewhere.find(({ network }) => network?.adminUrl === adminUrl)
     if (session === undefined) continue
     const { id, device: on } = session

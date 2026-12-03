@@ -12,7 +12,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { request as httpRequest } from 'node:http'
+import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -809,6 +809,41 @@ test("session open refuses a device whose tunnel is its instance of the project'
     'open',
   )
   assert.equal(named.code, 0)
+})
+
+test("session open with no scenario, its tunnel not answering, opens with no network though a session of the directory is open on another device, as there is nothing to compare; a tunnel that refuses the device's instance says why (per-device-tunnel)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  let stopped = false
+  t.after(() => (stopped ? undefined : own.stop()))
+  const cwd = project({ adminUrl: own.adminUrl })
+  const on = phoneOfTwo()
+
+  const first = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
+  assert.equal(first.code, 0)
+  await own.stop()
+  stopped = true
+  const second = await json(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35')
+
+  assert.equal(second.code, 0, JSON.stringify(second.error))
+  assert.equal(sessionFile(cwd, second.data.sessionId).network, null)
+
+  // A tunnel that refuses: its words, not a session with no network
+  const refusing = createHttpServer((_req, res) => {
+    res.writeHead(400, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ detail: 'instances.json cannot be read' }))
+  }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => refusing.once('listening', resolve))
+  t.after(() => refusing.close())
+  const at = `http://127.0.0.1:${(refusing.address() as { port: number }).port}`
+
+  const refused = await json(project({ adminUrl: at }), phone(), 'session', 'open')
+
+  assert.equal(refused.code, 2)
+  assert.equal(refused.error.code, 'USAGE')
+  assert.equal(
+    refused.error.message,
+    'tunnel refused POST /instances: instances.json cannot be read',
+  )
 })
 
 test("a session open on one device refuses a session and a run on another device through its tunnel, before anything starts: each would get the other's rules, state and requests. On the session's own device, once it is closed, where net.devices gives the other device a tunnel of its own, or where the project's tunnel opens it an instance, they go ahead (per-device-tunnel)", async () => {

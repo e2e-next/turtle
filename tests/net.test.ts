@@ -595,6 +595,20 @@ test("the run's setup, under turtle run, makes each device's instance the projec
   }
   mkdirSync(join(root, '.turtle', 'sessions', 's1'), { recursive: true })
   writeFileSync(join(root, '.turtle', 'sessions', 's1', 'session.json'), json(session))
+  // emulator-5570's instance from before, with a rule the project's tunnel has no more; a session
+  // left open on it that never reached its tunnel holds no rules there
+  const made = await deviceTunnel({ adminUrl }, device('emulator-5570'))
+  await adminOf(made, 'PATCH', '/mocks', {
+    key: `GET:${HOST}/gone`,
+    mode: 'json',
+    json_response: {},
+  })
+  const unreached = { ...session, id: 's0', device: { ...session.device, id: 'emulator-5570' } }
+  mkdirSync(join(root, '.turtle', 'sessions', 's0'), { recursive: true })
+  writeFileSync(
+    join(root, '.turtle', 'sessions', 's0', 'session.json'),
+    json({ ...unreached, network: null }),
+  )
   // What the project's tunnel has now, and the instances have not
   await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
   await tunnel.setRule({ key: EVENTS, mode: 'json', json_response: {} })
@@ -613,7 +627,6 @@ test("the run's setup, under turtle run, makes each device's instance the projec
     await tunnel.decrypt('api.example.test', { remove: true })
   }
 
-  const made = await deviceTunnel({ adminUrl }, device('emulator-5570'))
   const keys = async (url: string) =>
     ((await adminOf(url, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
   assert.deepEqual(await keys(made), [EVENTS])
@@ -627,7 +640,83 @@ test("the run's setup, under turtle run, makes each device's instance the projec
   )
   // Only Android's devices in the run: the project's tunnel is no device's, and left as it was
   assert.equal((await tunnel.getConfig()).default_mode, 'passthrough')
+  // A project not Android's beside them goes through it: it is the run's as well
+  try {
+    process.env.TURTLE_DEVICES = JSON.stringify([])
+    await setup({
+      configFile: join(root, 'turtle.config.ts'),
+      projects: [{ use: { platform: 'android' } }, { use: { platform: 'ios' } }],
+      metadata: { turtle: { net: { adminUrl, session: 'recorded' } } },
+    })
+  } finally {
+    delete process.env.TURTLE_DEVICES
+  }
+  assert.equal((await tunnel.getConfig()).default_mode, 'replay')
   await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
+})
+
+test("the run's setup with Playwright alone, whose devices turtle cannot tell, makes each instance the project's tunnel has opened the project's again and sets it to replay and the session, but one whose device a session of this directory holds (per-device-tunnel)", async () => {
+  const root = project()
+  const device = (id: string) => ({ id, platform: 'android' }) as const
+  const stale = await deviceTunnel({ adminUrl }, device('emulator-5574'))
+  await adminOf(stale, 'PATCH', '/mocks', {
+    key: `GET:${HOST}/gone`,
+    mode: 'json',
+    json_response: {},
+  })
+  const held = await deviceTunnel({ adminUrl }, device('emulator-5576'))
+  await adminOf(held, 'PATCH', '/mocks', { key: ITEMS, mode: 'json', json_response: {} })
+  const session = {
+    id: 's2',
+    startedAt: new Date().toISOString(),
+    closedAt: null,
+    device: { id: 'emulator-5576', platform: 'android', serial: 'emulator-5576' },
+    network: { adminUrl: held, scenario: null, touched: {} },
+  }
+  mkdirSync(join(root, '.turtle', 'sessions', 's2'), { recursive: true })
+  writeFileSync(join(root, '.turtle', 'sessions', 's2', 'session.json'), json(session))
+  await tunnel.setConfig({ default_mode: 'passthrough', session: 'default' })
+  await tunnel.setRule({ key: EVENTS, mode: 'json', json_response: {} })
+
+  try {
+    await setup({
+      configFile: join(root, 'turtle.config.ts'),
+      projects: [{ use: { platform: 'android' } }],
+      metadata: { turtle: { net: { adminUrl, session: 'recorded' } } },
+    })
+  } finally {
+    await tunnel.deleteRule(EVENTS)
+  }
+
+  const keys = async (url: string) =>
+    ((await adminOf(url, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
+  assert.deepEqual(await keys(stale), [EVENTS])
+  assert.deepEqual(await keys(held), [ITEMS])
+  for (const url of [adminUrl, stale, held]) {
+    const { default_mode, session: named } = await adminOf(url, 'GET', '/config')
+    assert.deepEqual([default_mode, named], ['replay', 'recorded'], url)
+  }
+  await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
+})
+
+test('a tunnel that refuses in words, an error page and no JSON, is USAGE with those words, not a crash', async (t) => {
+  const page = createHttpServer((_req, res) => {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('Internal Server Error\n')
+  }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => page.once('listening', resolve))
+  t.after(() => page.close())
+  const url = `http://127.0.0.1:${(page.address() as AddressInfo).port}`
+
+  await assert.rejects(
+    deviceTunnel({ adminUrl: url }, { id: 'emulator-5578', platform: 'android' }),
+    (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'USAGE')
+      assert.equal(error.message, 'tunnel refused POST /instances: Internal Server Error')
+      return true
+    },
+  )
 })
 
 test('requests() counts what a wildcard key matches, from the start of the step', async () => {

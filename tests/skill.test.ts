@@ -316,6 +316,7 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   assert.match(text, /`doctor` a `tunnel` line for each device/)
   assert.match(text, /`npx tunnel --base <url>`/)
   assert.match(text, /`npx tunnel record start --base <url>`/)
+  assert.match(text, /once the session is open or the run has started/)
   assert.match(text, /`npx turtle device prepare --device <id>`/)
   assert.match(text, /still the project's tunnel's port/)
   assert.match(text, /`net\.devices` gives a device a tunnel you start/)

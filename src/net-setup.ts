@@ -2,11 +2,12 @@
 // turtle.config.ts names a tunnel. It connects to each tunnel the run's devices go through, which
 // has to be running already: a device's instance it makes the project's tunnel again first
 // (per-device-tunnel), and each it sets to answer from the recordings of the config's session;
-// the cases do the rest.
+// the cases do the rest. Playwright run alone, whose devices turtle cannot tell, it does so for
+// every instance the project's tunnel has opened.
 import { dirname } from 'node:path'
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
-import { prepareTunnel, deviceTunnel, tunnelsOf } from './net.ts'
+import { deviceTunnel, holdsRules, prepareTunnel, syncInstances, tunnelsOf } from './net.ts'
 import { RUN_DEVICES } from './run.ts'
 import { listSessions } from './session/state.ts'
 
@@ -28,9 +29,18 @@ export default async function setup(config: {
   // names is the run's
   const devices = process.env[RUN_DEVICES]
   const run = devices === undefined ? undefined : (JSON.parse(devices) as string[])
+  const cwd = config.configFile === undefined ? process.cwd() : dirname(config.configFile)
+  // A session of this directory open on a device keeps its rules there: no sync for its device
+  const held = listSessions(cwd)
+    .filter(holdsRules)
+    .map(({ device }) => device.id)
   try {
     if (run === undefined) {
       for (const adminUrl of tunnelsOf(net)) await prepareTunnel({ adminUrl, session })
+      // And the instances the cases' devices go through, which ones turtle cannot tell
+      for (const adminUrl of await syncInstances(net.adminUrl, held)) {
+        await prepareTunnel({ adminUrl, session })
+      }
       return
     }
     // adminUrl's, where a device of the run goes through it: none of Android's, whose devices turtle
@@ -39,10 +49,8 @@ export default async function setup(config: {
     if (run.length === 0 || others) await prepareTunnel({ adminUrl: net.adminUrl, session })
     // Each device's from the project's tunnel as it is now, but where a session of this directory
     // is open on the device: its rules stay as the session left them
-    const cwd = config.configFile === undefined ? process.cwd() : dirname(config.configFile)
-    const open = listSessions(cwd).filter(({ closedAt }) => closedAt === null)
     for (const id of run) {
-      const sync = !open.some(({ device }) => device.id === id)
+      const sync = !held.includes(id)
       const adminUrl = await deviceTunnel(net, { id, platform: 'android' }, { sync })
       await prepareTunnel({ adminUrl, session })
     }

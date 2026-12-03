@@ -63,6 +63,7 @@ import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
   assertOwnTunnels,
   assertProxyOnOwn,
+  holdsRules,
   CaseNet,
   canonicalKey,
   type FaultKind,
@@ -640,13 +641,15 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   // whose rules stay as it left them (per-device-tunnel). One that does not answer fails a
   // scenario, and leaves a session without one no network, as below
   const busy = listSessions(deps.cwd).some(
-    ({ closedAt, device: on }) => closedAt === null && on.id === device.id,
+    (session) => holdsRules(session) && session.device.id === device.id,
   )
   const tunnel =
     turtle.net === false
       ? false
       : await deviceTunnel(turtle.net, device, { sync: !busy }).catch((error: unknown) => {
-          if (scenario !== null) throw error
+          // A tunnel that does not answer; one that refuses says why
+          const unreachable = error instanceof TurtleError && error.code === 'TUNNEL_UNREACHABLE'
+          if (scenario !== null || !unreachable) throw error
           return null
         })
   const net =

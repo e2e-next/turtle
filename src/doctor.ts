@@ -694,9 +694,11 @@ export async function doctor(
 
 /** Before turtle run starts anything: a device of the run's projects that is not online, that
  *  another tool holds UiAutomation on, whose screen is off or locked, or whose language is not the
- *  one the project's cases are written in, is DEVICE_NOT_READY, which says so. The run would fail
- *  on each later, with an error that names none of them: for no device, once Mobilewright's wait
- *  for one is over; for the other tool, after the App's cold start; for the language, at the first
+ *  one the project's cases are written in, or whose proxy is still on the project's tunnel though
+ *  it has an instance of its own (per-device-tunnel), is DEVICE_NOT_READY, which says so. The run
+ *  would fail on each later, with an error that names none of them: for no device, once
+ *  Mobilewright's wait for one is over; for the other tool, after the App's cold start; for the
+ *  language, at the first
  *  text a case asserts. The screen each case's launch names, and the run stops before the first
  *  case all the same. These are
  *  the checks: what else is wrong with a device, the run says as it does. They are the checks of

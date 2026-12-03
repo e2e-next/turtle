@@ -853,7 +853,8 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   on a device's tunnel lasts till its next run or session open. `session open` prints its admin
   URL, `tunnel:`, and `doctor` a `tunnel` line for each device: what you send that device's tunnel
   by hand goes to `npx tunnel --base <url>`, and `npx tunnel record start --base <url>` records
-  what that device sends. `npx turtle device prepare --device <id>` points a device's proxy at its
+  what that device sends, once the session is open or the run has started: making it the project's
+  again turns its recording off. `npx turtle device prepare --device <id>` points a device's proxy at its
   own tunnel, once each device; one whose proxy is still the project's tunnel's port, as each was
   before it had its own, is `DEVICE_NOT_READY` in `run` and `session open`. `net.devices` gives a
   device a tunnel you start yourself in place of its instance, by the id `doctor`'s device line

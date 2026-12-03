@@ -28,8 +28,10 @@ export type NetConfig =
   | {
       adminUrl: string
       session?: string
-      /** The tunnel of each device that has one of its own, by mobilecli's id of the device: an
-       *  emulator's AVD name, a phone's serial. A device not here goes through adminUrl's */
+      /** The tunnel of each device that has one of its own you start, by mobilecli's id of the
+       *  device: an emulator's AVD name, a phone's serial. An Android device not here goes through
+       *  its instance of adminUrl's tunnel, or adminUrl's where that tunnel opens none; an iOS
+       *  simulator through adminUrl's (per-device-tunnel) */
       devices?: Record<string, string>
       /** Names whose values turtle takes out of what it reads of the network and the App's log,
        *  on top of its own words and tunnel's redact_headers: a JSON key, a header, a query
