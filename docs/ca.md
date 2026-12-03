@@ -30,6 +30,7 @@ What proves it is a request: one HTTPS request of the device that tunnel decrypt
 | adb reads them, and it is not | degraded: `is not among its user certificates` | puts the CA in Downloads, with the steps |
 | adb cannot read them, and turtle saw tunnel decrypt the device's HTTPS through this CA | ok: `tunnel decrypted its HTTPS through this CA, …, last on <day>` | pushes nothing: `nothing to install` |
 | adb cannot read them, and turtle saw nothing, or other CAs alone | degraded: `turtle cannot tell whether it trusts tunnel's CA` | puts the CA in Downloads, says why, and says what to do where it is installed already |
+| adb cannot read them, turtle saw nothing, or other CAs alone, and the device refused tunnel's certificate | degraded: `the device refused tunnel's certificate for <host> at <time>` | puts the CA in Downloads, with the refusal for why |
 
 Where adb may read the user certificates, turtle goes by them. On a phone's user build and on a
 Play image it may not, and neither may a debuggable App's identity: there, turtle goes by what it
@@ -53,8 +54,7 @@ opens no instances, or where `net.devices` gives several the same tunnel.
 
 **A refused certificate.** tunnel logs a handshake on a host it decrypts that failed, with the
 client's address; turtle takes one the client ended with an alert as a refusal of tunnel's
-certificate. Where turtle holds that a device trusts the CA, a refusal on its tunnel says it may
-not:
+certificate. A refusal on the device's tunnel says what turtle holds, or could not tell, otherwise:
 
 - **turtle saw the device decrypt**: a refusal after the last time it saw that, through any tunnel,
   with no HTTPS of the device decrypted since, makes the `ca` line degraded. It names the host, the
@@ -65,7 +65,11 @@ not:
 - **adb reads the CA among the device's certificates**: the line stays ok and says what the refusal
   may be: one from before the CA went on, as `device prepare` sets the proxy first, or the App's.
   Nothing is pushed.
-- **turtle cannot tell**: a refusal adds nothing to that.
+- **turtle cannot tell otherwise**: a refusal, whenever it was, is what turtle knows. The `ca` line
+  is degraded and says the device refused, for which host and when, that it does not trust
+  tunnel's CA or the App's test build does not, and the CA turtle last saw it decrypt through
+  where that is another. `device prepare` puts the CA in Downloads, `reason: refused`. Where the
+  CA went on after the refusal, the next HTTPS tunnel decrypts of the device ends it.
 
 A refusal is the device's where its requests come from that address, this machine's own for an
 emulator or for a phone whose proxy is `127.0.0.1` through `adb reverse`, a phone's on the network
