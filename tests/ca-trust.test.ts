@@ -250,6 +250,11 @@ test("the device's refusal is one from the clients its requests come from: an em
   assert.deepEqual([emulator?.kind, emulator?.host], ['tls_failed', 'api.example.test'])
   assert.ok(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '127.0.0.1:8890'))
   assert.equal(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '192.168.1.20:8890'), undefined)
+  // By the proxy in effect: an emulator's through this machine's address comes from that
+  // address, not loopback; a phone's 127.0.0.1 on its network is loopback (device-proxy-keep-restore)
+  assert.equal(await refusalOf(own.adminUrl, 'emulator-5554', '192.168.1.20:8890'), undefined)
+  assert.ok(await refusalOf(own.adminUrl, 'R5CX10ABCDE', 'localhost:8890'))
+  assert.ok(await refusalOf(own.adminUrl, 'emulator-5554', ''))
   assert.equal(
     await refusalOf(
       own.adminUrl,

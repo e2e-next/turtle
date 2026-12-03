@@ -229,15 +229,23 @@ const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/
 
 /** The device's refusal of tunnel's certificate, the last on its tunnel with no HTTPS decrypted
  *  since, after `after` where turtle saw the device decrypt then, through any tunnel (review I1).
- *  Of the clients where the device's requests come from: this machine's loopback for an emulator,
- *  or a device whose proxy is 127.0.0.1 through adb reverse; the network for a phone's (review I3) */
+ *  Of the clients where the device's requests come from, by `proxy`, the one in effect: this
+ *  machine's loopback for 127.0.0.1 through adb reverse, or 10.0.2.2; the network for this
+ *  machine's address (review I3) */
 export async function refusalOf(
   adminUrl: string,
   serial: string,
   proxy: string,
   after?: string,
 ): Promise<Row | undefined> {
-  const loopback = serial.startsWith('emulator-') || /^(127\.0\.0\.1|localhost):/.test(proxy)
+  // By the proxy's host: this machine's loopback, or an emulator's way to it, is what tunnel sees
+  // loopback; another, this machine's address say, is not, an emulator's too. None: an emulator's
+  // (device-proxy-keep-restore)
+  const host = /^([^:]+):\d+$/.exec(proxy)?.[1]
+  const loopback =
+    host === undefined
+      ? serial.startsWith('emulator-')
+      : ['127.0.0.1', 'localhost', '10.0.2.2'].includes(host)
   const refusal = await lastRefusal(
     adminUrl,
     // tunnel's '' or none: a client it cannot tell

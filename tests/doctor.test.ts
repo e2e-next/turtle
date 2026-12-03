@@ -1093,6 +1093,53 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.match(row(unread, 'proxy').detail, /could not read the one of the network it is on$/)
 })
 
+test("a device whose proxy is 127.0.0.1, for the whole device or on its network, is tunnel's where adb reverse forwards its port to its tunnel's proxy, its own port or the project's, which it had before it had a tunnel of its own; one adb forwards nowhere or elsewhere is degraded, and device prepare forwards it (device-proxy-keep-restore)", async () => {
+  const OWN = PIXEL_TUNNEL.proxy.port
+  const PROJECT = tunnel.proxyPort
+  const dumped = readFileSync(
+    new URL('./fixtures/dumpsys-connectivity.txt', import.meta.url),
+    'utf8',
+  )
+  const examined = (proxy: string, reverse: string, more: Record<string, string> = {}) =>
+    examine(
+      deps(project(), {
+        adb: adbOf({
+          [`-s ${SERIAL} shell settings get global http_proxy`]: `${proxy}\n`,
+          [`-s ${SERIAL} reverse --list`]: reverse,
+          ...more,
+        }),
+      }),
+    )
+
+  const own = await examined(`127.0.0.1:${OWN}`, `UsbFfs tcp:${OWN} tcp:${OWN}\n`)
+  assert.equal(row(own, 'proxy').status, 'ok')
+  assert.equal(
+    row(own, 'proxy').detail,
+    `${SERIAL}: 127.0.0.1:${OWN}, for the whole device, through adb reverse to tunnel's proxy, port ${OWN}`,
+  )
+  const before = await examined(`127.0.0.1:${PROJECT}`, `UsbFfs tcp:${PROJECT} tcp:${OWN}\n`)
+  assert.equal(row(before, 'proxy').status, 'ok')
+  const onWifi = await examined('null', `UsbFfs tcp:${OWN} tcp:${OWN}\n`, {
+    [`-s ${SERIAL} shell dumpsys connectivity`]: dumped
+      .replace('Active default network: 106', 'Active default network: 107')
+      .replace('[10.0.2.2] 8891', `[127.0.0.1] ${OWN}`),
+  })
+  assert.match(row(onWifi, 'proxy').detail, /set on the network it is on, through adb reverse/)
+
+  for (const [reverse, to] of [
+    ['', 'nowhere'],
+    [`UsbFfs tcp:${PROJECT} tcp:${PROJECT}\n`, `to port ${PROJECT}`],
+  ]) {
+    const lost = await examined(`127.0.0.1:${PROJECT}`, reverse!)
+    assert.equal(row(lost, 'proxy').status, 'degraded')
+    assert.match(row(lost, 'proxy').detail, new RegExp(`forwards its port ${to}, not to tunnel's`))
+    assert.equal(
+      row(lost, 'proxy').fix,
+      'npx turtle device prepare --device Pixel_8_API_35 forwards it there',
+    )
+  }
+})
+
 test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, what turtle saw tunnel decrypt says, and with nothing seen turtle cannot tell, which is not that none is installed (ca-management)", async (t) => {
   t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
   const listed = (answers: Record<string, string | Buffer | Error>) =>

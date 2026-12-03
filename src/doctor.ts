@@ -28,8 +28,9 @@ import {
   adb as realAdb,
   checkLocale,
   languageOf,
-  networkProxy,
   onlineSerials,
+  type Route,
+  route,
   screenOf,
   screenProblem,
   serialOf,
@@ -454,31 +455,48 @@ async function screen(adb: Adb, serial: string): Promise<Found> {
 
 /** The device's proxy is tunnel's: the emulator's way to this machine, or this machine on the
  *  network, and tunnel's proxy port */
-async function proxy(adb: Adb, serial: string, { proxy: tunnel }: Health): Promise<Found> {
-  const set = String(await adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']))
-  const global = set.trim()
-  const hosts = ['10.0.2.2', ...tunnel.lan_ips]
-  const tunnels = (proxy: string) => hosts.some((host) => proxy === `${host}:${tunnel.port}`)
-  if (tunnels(global)) return ok(`${serial}: ${global}, tunnel's proxy, for the whole device`)
+async function proxy(
+  serial: string,
+  id: string,
+  at: Route,
+  { proxy: tunnel }: Health,
+): Promise<Found> {
+  const on = at.where === 'global' ? 'for the whole device' : 'set on the network it is on'
+  if (at.via === 'emulator' || at.via === 'lan') {
+    return ok(`${serial}: ${at.proxy}, tunnel's proxy, ${on}`)
+  }
+  // 127.0.0.1, adb forwarding its port to tunnel's (device-proxy-keep-restore)
+  if (at.via === 'reverse') {
+    return ok(
+      `${serial}: ${at.proxy}, ${on}, through adb reverse to tunnel's proxy, port ${tunnel.port}`,
+    )
+  }
+  if (at.via === 'reverse-lost') {
+    const to = at.reverse === null ? 'nowhere' : `to port ${at.reverse}`
+    return degraded(
+      `${serial}'s proxy is ${at.proxy}, ${on}, and adb reverse forwards its port ${to}, not to ` +
+        `tunnel's proxy, port ${tunnel.port}`,
+      `npx turtle device prepare --device ${id} forwards it there`,
+    )
+  }
   const host = serial.startsWith('emulator-') ? '10.0.2.2' : (tunnel.lan_ips[0] ?? '<this host>')
   const globally = `adb -s ${serial} shell settings put global http_proxy ${host}:${tunnel.port}`
   const onNetwork =
     `or in ${serial}'s settings of the Wi-Fi network it is on, Proxy: Manual, ${host} and ` +
     `port ${tunnel.port}`
-  if (!['null', ':0', ''].includes(global)) {
-    return degraded(`${serial}'s proxy is ${global}, and tunnel's is port ${tunnel.port}`, globally)
+  if (at.where === 'global') {
+    return degraded(
+      `${serial}'s proxy is ${at.proxy}, and tunnel's is port ${tunnel.port}`,
+      globally,
+    )
   }
   // None for the whole device: a phone's is set on its Wi-Fi network (iter-3)
-  const network = await networkProxy(adb, serial)
-  if (network !== undefined && tunnels(network)) {
-    return ok(`${serial}: ${network}, tunnel's proxy, set on the network it is on`)
-  }
   return degraded(
-    network === undefined
+    at.proxy === undefined
       ? `${serial} has no proxy for the whole device, and turtle could not read the one of the network it is on`
-      : network === ''
+      : at.proxy === ''
         ? `${serial} has no proxy, for the whole device or on its network: its requests go past tunnel`
-        : `${serial}'s network has ${network} as its proxy, and tunnel's is port ${tunnel.port}`,
+        : `${serial}'s network has ${at.proxy} as its proxy, and tunnel's is port ${tunnel.port}`,
     `${globally}; ${onNetwork}`,
   )
 }
@@ -678,12 +696,18 @@ export async function doctor(
       if (adminUrl === undefined || tunnel === undefined) continue
       // A refusal in its log is this device's where no other device online goes through it
       const alone = aloneOn(net, adminUrl, id, [...online])
-      const refusal = async (after?: string) => {
-        if (!alone) return undefined
-        const global = adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy'])
-        return refusalOf(adminUrl, serial, String(await global).trim(), after)
-      }
-      checks.push(await check('proxy', () => proxy(adb, serial, tunnel)))
+      // How it reaches its tunnel, which the refusal's clients go by: none read, as an emulator's
+      let reached: Route | undefined
+      const refusal = async (after?: string) =>
+        alone ? refusalOf(adminUrl, serial, reached?.proxy ?? '', after) : undefined
+      const project = healths.get(net.adminUrl)?.proxy.port
+      checks.push(
+        await check('proxy', async () => {
+          const ports = { own: tunnel.proxy.port, project, lanIps: tunnel.proxy.lan_ips }
+          reached = await route(adb, serial, ports)
+          return proxy(serial, id, reached, tunnel)
+        }),
+      )
       checks.push(await check('ca', () => ca(adb, serial, id, tunnel, refusal)))
     }
   }
