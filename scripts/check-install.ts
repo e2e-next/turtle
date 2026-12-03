@@ -2,8 +2,8 @@
 //
 //   npm run check-install
 //
-// It builds and packs the package, and installs the tarball into a throwaway directory, the way a
-// user gets it. There the installed turtle --version has to print this version, the project has to
+// It builds and packs the package, and installs the tarball into a throwaway directory, as a user
+// gets it from npm. There the installed turtle --version has to print this version, the project has to
 // have a tunnel of 3.3 or later of its own, the tunnel-use that comes with turtle, turtle agents the
 // guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
 // has to find no error in the example case init wrote, which loads the config init wrote, through
@@ -135,12 +135,13 @@ try {
 function startCommands(tarball: string, local: boolean): string {
   const [, block = ''] = /```sh\n(mkdir turtle[\s\S]*?)```/.exec(GUIDE) ?? []
   const filled = block
-    .replace('<the turtle-use tarball>', tarball)
+    // The guide installs turtle-use from npm: the tarball stands in for the version to publish
+    .replace(/^(npm i -D --save-exact) turtle-use$/m, `$1 ${tarball}`)
     .replace('<App id>', 'com.example.app')
     .replace("'<emulator name>'", "'Pixel 9 (API 35)'")
     .replace('[--local]', local ? '--local' : '')
     .replace(/^npx turtle doctor\n/m, '')
-  if (/[<[]/.test(filled) || !filled.includes('npm i')) {
+  if (/[<[]/.test(filled) || !filled.includes(`npm i -D --save-exact ${tarball}`)) {
     throw new Error(`the guide's commands are not what this script fills in:\n${block}`)
   }
   return filled

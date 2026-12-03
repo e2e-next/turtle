@@ -68,13 +68,12 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 You need Node 22.18 or newer, an Android emulator or phone that adb sees, and a test build of your
 App that turtle can drive: [docs/app-test-build.md](docs/app-test-build.md).
 
-turtle is not on npm yet. A version is a tarball, made with `npm pack` in this repository
-([CONTRIBUTING.md](CONTRIBUTING.md#versions)). In your App's repository:
+turtle is on npm as `turtle-use`. In your App's repository:
 
 ```sh
 mkdir turtle && cd turtle
 printf '{ "private": true, "type": "module" }\n' > package.json
-npm i -D --save-exact <path to turtle-use-<version>.tgz>
+npm i -D --save-exact turtle-use
 npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>'   # or --codex
 npx turtle doctor
 ```

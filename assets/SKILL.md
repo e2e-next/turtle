@@ -1,7 +1,7 @@
 ---
 name: turtle
 description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
-version: 0.7.0
+version: 0.8.0
 ---
 
 # turtle
@@ -80,7 +80,7 @@ that file.
 ```sh
 mkdir turtle && cd turtle
 printf '{ "private": true, "type": "module" }\n' > package.json
-npm i -D --save-exact <the turtle-use tarball>
+npm i -D --save-exact turtle-use
 npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>' [--local]
 npx turtle doctor
 ```
@@ -88,8 +88,8 @@ npx turtle doctor
 - `package.json` comes before `npm i`: without one here, npm installs into the nearest one above,
   the App's, and changes it. `"type": "module"` is what lets Node load the config; `npm init -y`
   writes `commonjs`.
-- The tarball is the person's to give, a path: ask for it when you do not have it. It pins the
-  version, which a rebuild of turtle elsewhere does not change.
+- `--save-exact` pins the version: the project runs that turtle until it installs another,
+  `npm i -D --save-exact turtle-use@<version>`.
 - `--device-id <id>` in place of `--device-name` for one device by its id, a phone's;
   `--locale <tag>` for cases written in another language than English; `--codex` for Codex, with
   `--claude` or in its place.

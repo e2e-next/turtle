@@ -42,23 +42,26 @@ When you change a page of Pond, capture again, in the same commit, every fixture
 
 ## Versions
 
-turtle is not on npm yet. A version is a tarball, and a project pins the one it installs.
+turtle is on npm as `turtle-use`, and a project pins the version it installs.
 
-To make one:
+To publish one:
 
 1. Change the version everywhere it is written: `npm version <version> --no-git-tag-version` (`package.json` and `package-lock.json`), `src/version.ts`, and the `version:` of both Skills, `assets/SKILL.md` and `assets/templates/SKILL.md`. `tests/version.test.ts` checks that they agree. `turtle init` upgrades a project's Skill only to a newer version, so a change to either Skill reaches existing projects with the next version.
-2. Commit, and tag the commit `v<version>`.
-3. `npm pack --pack-destination <where the tarballs are kept>`, which builds first, makes `turtle-use-<version>.tgz`.
+2. `npm run check-install`: it packs the package, installs it in a throwaway directory and runs it there.
+3. Commit, and tag the commit `v<version>`.
+4. `npm publish` from that commit, in a clean working tree. Its `prepack` builds first.
 
-Pack a version once. A tarball of the same version with other content does not reach a project: npm installs what its cache holds for the hash in `package-lock.json`, or, with an empty cache, fails with `EINTEGRITY`.
+npm never takes a version twice: a change after publishing is the next version.
 
 A project, in the directory that holds its `turtle.config.ts`, with a `package.json` of its own (without one, npm installs into the nearest one above):
 
 ```sh
-npm i -D --save-exact <path to turtle-use-<version>.tgz>
+npm i -D --save-exact turtle-use
 ```
 
-`package.json` keeps the tarball's path and `package-lock.json` its hash. `node_modules/turtle-use` is a copy, so building turtle again elsewhere does not change what the project runs. To upgrade, install the newer tarball the same way, then run `npx turtle init --claude` (or `--codex`), which upgrades the project's Skill, and `npx turtle doctor`.
+`package.json` keeps the version and `package-lock.json` its hash. To upgrade, `npm i -D --save-exact turtle-use@<version>`, then run `npx turtle init --claude` (or `--codex`), which upgrades the project's Skill, and `npx turtle doctor`.
+
+To try a turtle that is not published, `npm pack` in this repository and install the tarball the same way, by its path. Pack a version once: a tarball of the same version with other content does not reach a project, as npm installs what its cache holds for the hash in `package-lock.json`, or, with an empty cache, fails with `EINTEGRITY`.
 
 Pond's `demo/e2e` stays on `file:../..`, a link to this repository: it is there to run the turtle of this checkout, as `npm run build` last left it.
 
