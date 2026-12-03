@@ -16,7 +16,7 @@ Pond's own cases, run by the turtle of this repository: `turtle-use` is `file:..
 
 ```sh
 (cd ../server && npm start) &          # the Pond server on 127.0.0.1:8787
-scripts/tunnel.sh live a               # device a's tunnel, admin 8100, proxy 8990
+scripts/tunnel.sh live                 # the tunnel, admin 8100, proxy 8990
 curl -X POST http://127.0.0.1:8787/debug/reset   # the seed again, before a full run
 npx turtle run --all
 ```
@@ -25,11 +25,13 @@ npx turtle run --all
 
 The base rules send every request for `api.pond.test` to the server: `GET:api.pond.test/*` and the same for POST, PUT and DELETE, each with `--target http://127.0.0.1:8787`. A case's own rules are more specific, so its scenarios and faults still answer first. While those base rules are set, the host never answers from recordings: that is `live`, the way the cases run.
 
-`scripts/tunnel.sh replay a` takes the base rules away, for showing recording and replay: the host then answers only from recordings and from a case's rules. `scripts/tunnel.sh stop a` stops the tunnel.
+The rules are the tunnel's: each emulator goes through an instance of it of its own, which a run as it starts and a session as it opens make the same as the tunnel again, base rules included. `npx turtle doctor` prints each emulator's instance, its admin URL, for `npx tunnel --base`.
+
+`scripts/tunnel.sh replay` takes the base rules away, for showing recording and replay: the host then answers only from recordings and from a case's rules. `scripts/tunnel.sh stop` stops the tunnel, and its instances with it.
 
 ## Two devices
 
-Device b is the emulator `Pixel_8_API_35_B` with a tunnel of its own (`scripts/tunnel.sh live b`, admin 8102, proxy 8992), named in `turtle.config.ts`'s `net.devices`. Both tunnels send to the same server, so what one device writes the other reads.
+Device b is the emulator `Pixel_8_API_35_B`, the project `android-emu-b`. Like device a it goes through an instance of the tunnel of its own, with its own rules, state and request log: `npx turtle device prepare --project android-emu-b` points its proxy there, once. Both instances send to the same server, so what one device writes the other reads.
 
 ## Starting from nothing
 

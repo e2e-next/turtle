@@ -1,15 +1,14 @@
-// Pond's turtle project. Before a run: the Pond server (../server, npm start) and device a's tunnel
-// (scripts/tunnel.sh live a) are up, and the emulator Pixel_8_API_35 runs with Pond installed and
+// Pond's turtle project. Before a run: the Pond server (../server, npm start) and the tunnel
+// (scripts/tunnel.sh live) are up, and the emulator Pixel_8_API_35 runs with Pond installed and
 // tunnel's CA trusted (README.md says how).
 import { defineConfig } from 'turtle-use'
 
 export default defineConfig({
   interrupts: 'interrupts.ts',
-  // Device a's tunnel; device b, the second emulator for the cases with two devices, has its own
+  // Pond's tunnel: each emulator goes through an instance of it of its own, which turtle asks for
   net: {
     adminUrl: 'http://127.0.0.1:8100',
     session: 'default',
-    devices: { Pixel_8_API_35_B: 'http://127.0.0.1:8102' },
     // The sign-in's verification code, which turtle's own words leave alone
     redact: ['code'],
   },
@@ -21,7 +20,7 @@ export default defineConfig({
       bundleId: 'io.github.e2e_next.pond',
       locale: 'en',
     },
-    // Device b, for the cases on two devices: the second emulator, through its own tunnel
+    // Device b, for the cases on two devices: the second emulator
     {
       name: 'android-emu-b',
       platform: 'android',
