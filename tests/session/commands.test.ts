@@ -752,6 +752,65 @@ function phoneOfTwo(): Phone {
   return { ...on, deps: { ...on.deps, adb } }
 }
 
+test("session open refuses a device whose tunnel is its instance of the project's, and whose proxy is still the project's tunnel's port, as before it had one: its requests would go past what the session reads. DEVICE_NOT_READY, before the App starts, with device prepare for it, and the scenario it applied put back. On its instance's port, or where net.devices names its tunnel, it opens (per-device-tunnel)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIST_SCENARIO)
+  const on = phone()
+  const PROXY = '-s emulator-5554 shell settings get global http_proxy'
+  const at = (proxy: string): Phone => ({
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: (args) =>
+        args.join(' ') === PROXY ? Promise.resolve(Buffer.from(`${proxy}\n`)) : on.deps.adb(args),
+    },
+  })
+  const instance = async () => {
+    const { instances } = (await (
+      await fetch(`${tunnel.adminUrl}/__admin__/instances`)
+    ).json()) as {
+      instances: { name: string; admin_url: string; proxy: { port: number } }[]
+    }
+    return instances.find(({ name }) => name === PIXEL.id)!
+  }
+
+  const refused = await json(
+    cwd,
+    at(`10.0.2.2:${tunnel.proxyPort}`),
+    'session',
+    'open',
+    '--case',
+    'DEMO-NET',
+  )
+
+  assert.equal(refused.code, 4)
+  assert.equal(refused.error.code, 'DEVICE_NOT_READY')
+  const { admin_url, proxy } = await instance()
+  assert.equal(
+    refused.error.message,
+    `emulator-5554's proxy is 10.0.2.2:${tunnel.proxyPort}, the project's tunnel's port: its ` +
+      `requests go there, past its own tunnel, ${admin_url}, which turtle reads`,
+  )
+  assert.equal(
+    refused.error.hint,
+    'npx turtle device prepare --device Pixel_8_API_35 points it at its own tunnel',
+  )
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+  const rules = (await (await fetch(`${admin_url}/__admin__/mocks`)).json()) as { mocks: [] }
+  assert.deepEqual(rules.mocks, [])
+
+  const own = await json(cwd, at(`10.0.2.2:${proxy.port}`), 'session', 'open')
+  assert.equal(own.code, 0)
+  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  const named = await json(
+    project(ON_TUNNEL),
+    at(`10.0.2.2:${tunnel.proxyPort}`),
+    'session',
+    'open',
+  )
+  assert.equal(named.code, 0)
+})
+
 test("a session open on one device refuses a session and a run on another device through its tunnel, before anything starts: each would get the other's rules, state and requests. On the session's own device, once it is closed, where net.devices gives the other device a tunnel of its own, or where the project's tunnel opens it an instance, they go ahead (per-device-tunnel)", async () => {
   // net.devices that gives both devices the project's tunnel: one tunnel for the two
   const both = { Pixel_8_API_35: tunnel.adminUrl, Pixel_8_API_35_2: tunnel.adminUrl }

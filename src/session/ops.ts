@@ -62,6 +62,7 @@ import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
   assertOwnTunnels,
+  assertProxyOnOwn,
   CaseNet,
   canonicalKey,
   type FaultKind,
@@ -695,6 +696,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let setting: Session['settings']
   try {
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
+    // A proxy still on the project's tunnel, as before the device had its own: its requests would
+    // go past what the session reads (per-device-tunnel)
+    if (serial !== null && turtle.net && typeof tunnel === 'string') {
+      await assertProxyOnOwn(deps.adb, serial, device.id, turtle.net, tunnel)
+    }
     // Before anything starts: on a device in another language, the translation would find the md
     // and the screen disagree at its first step
     const { locale } = turtle.projects[project.name] ?? {}

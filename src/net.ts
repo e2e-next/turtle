@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { networkFile } from './case/load.ts'
 import type { NetConfig } from './config.ts'
+import type { Adb } from './engine/android.ts'
 import { TurtleError } from './errors.ts'
 import { type Redaction, redaction } from './redact.ts'
 import { listSessions } from './session/state.ts'
@@ -392,6 +393,40 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
         ? [net.adminUrl]
         : devices.map((device) => tunnelFor(net, device))
   return [...new Set(urls)]
+}
+
+/** A device whose tunnel is its instance of the project's, its proxy still on the project's
+ *  tunnel's port, as before it had one: its requests go to the project's tunnel, past what turtle
+ *  reads. DEVICE_NOT_READY, which device prepare puts right; a proxy wrong otherwise, doctor says.
+ *  adb, or a tunnel, that fails here stops nothing: what fails after says so (per-device-tunnel) */
+export async function assertProxyOnOwn(
+  adb: Adb,
+  serial: string,
+  id: string,
+  net: Exclude<NetConfig, false>,
+  adminUrl: string,
+): Promise<void> {
+  if (net.devices?.[id] !== undefined || adminUrl === net.adminUrl) return
+  const [set, project] = await Promise.all([
+    adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']).then(
+      (out) => String(out).trim(),
+      () => '',
+    ),
+    tunnelHealth(net.adminUrl).then(
+      ({ proxy }) => proxy.port,
+      () => undefined,
+    ),
+  ])
+  if (project === undefined || Number(set.split(':').at(-1)) !== project) return
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `${serial}'s proxy is ${set}, the project's tunnel's port: its requests go there, past its ` +
+      `own tunnel, ${adminUrl}, which turtle reads`,
+    {
+      hint: `npx turtle device prepare --device ${id} points it at its own tunnel`,
+      data: { device: id, serial, proxy: set, adminUrl },
+    },
+  )
 }
 
 /** Refuses a tunnel that two devices would use at once (per-device-tunnel): its rules, its state

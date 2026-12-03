@@ -1287,6 +1287,56 @@ test("turtle run --workers above 1 refuses two of its devices that go through on
   }
 })
 
+test("turtle run refuses a device whose tunnel is its instance of the project's, and whose proxy is still the project's tunnel's port, as before it had one, at any address: DEVICE_NOT_READY before anything starts, with device prepare for it. On its instance's port, with no proxy, where net.devices names its tunnel, or with a tunnel-use before instances, it runs (per-device-tunnel)", async (t) => {
+  let launched = 0
+  const launch = () => {
+    launched += 1
+    return 0
+  }
+  const at = (proxy: string) =>
+    adbOf({ [`-s ${SERIAL} shell settings get global http_proxy`]: `${proxy}\n` })
+  const cwd = project()
+  const go = (adb: Adb, dir = cwd) =>
+    run({ all: true }, { launch, json: false, cwd: dir, adb, driver: driverOf() })
+  const {
+    proxy: { lan_ips },
+  } = await tunnelHealth(adminUrl)
+
+  for (const host of ['10.0.2.2', '127.0.0.1', ...lan_ips.slice(0, 1)]) {
+    const proxy = `${host}:${tunnel.proxyPort}`
+    await assert.rejects(go(at(proxy)), (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.code, 'DEVICE_NOT_READY')
+      assert.equal(
+        error.message,
+        `${SERIAL}'s proxy is ${proxy}, the project's tunnel's port: its requests go there, ` +
+          `past its own tunnel, ${PIXEL_TUNNEL.admin_url}, which turtle reads`,
+      )
+      assert.equal(
+        error.hint,
+        'npx turtle device prepare --device Pixel_8_API_35 points it at its own tunnel',
+      )
+      return true
+    })
+  }
+  assert.equal(launched, 0)
+
+  await go(at(`10.0.2.2:${PIXEL_TUNNEL.proxy.port}`))
+  await go(at('null'))
+  const named = project({ adminUrl, session: 'clean', devices: { Pixel_8_API_35: adminUrl } })
+  await go(at(`10.0.2.2:${tunnel.proxyPort}`), named)
+  // A tunnel-use that opens no instances answers 404: the device goes through the project's
+  const old = createHttpServer((_req, res) => {
+    res.writeHead(404, { 'content-type': 'application/json' })
+    res.end('{"detail": "Not Found"}')
+  }).listen(0, '127.0.0.1')
+  await once(old, 'listening')
+  t.after(() => old.close())
+  const shared = `http://127.0.0.1:${(old.address() as AddressInfo).port}`
+  await go(at(`10.0.2.2:${tunnel.proxyPort}`), project({ adminUrl: shared }))
+  assert.equal(launched, 4)
+})
+
 test("turtle run checks the devices it takes before it starts anything, --workers of them, the first listed: another tool on the second one's UiAutomation is DEVICE_NOT_READY, and so are Apps of different versions, each named; the same App on each is run.json's (stage 2)", async () => {
   const infos: string[] = []
   const found: string[] = []

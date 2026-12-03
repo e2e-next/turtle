@@ -44,6 +44,8 @@ import {
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import {
+  assertProxyOnOwn,
+  deviceTunnel,
   type Health,
   INSTANCES_SINCE,
   type Instance,
@@ -784,6 +786,12 @@ export async function assertDevicesReady(
         )
       }
       await assertScreenReady(adb, serial)
+      const { net } = config.metadata.turtle
+      if (net) {
+        // A tunnel that does not answer: the run's setup says so
+        const own = await deviceTunnel(net, { id, platform: 'android' }).catch(() => net.adminUrl)
+        await assertProxyOnOwn(adb, serial, id, net, own)
+      }
       const { locale } = config.metadata.turtle.projects[each.name] ?? {}
       if (locale === undefined) continue
       // Here as well: adb that fails leaves the run to say so. A language turtle cannot read,
