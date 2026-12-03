@@ -7,7 +7,7 @@
     "test": "turtle run --all"
   },
   "dependencies": {
-    "tunnel-use": "3.2.0",
+    "tunnel-use": "3.3.0",
     "turtle-use": "file:../.."
   }
 }
