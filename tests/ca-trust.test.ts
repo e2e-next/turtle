@@ -178,6 +178,25 @@ test("as a case ends, the device is kept where the run's other devices go throug
   }
 })
 
+test("as a case ends on the device's own tunnel, its instance of the project's, which net does not name, the device is kept though the run's other devices go through instances of the same project's tunnel: each has its own (per-device-tunnel)", async (t) => {
+  const OTHER = 'Pixel_8_API_35_B'
+  // A tunnel of an address of its own, as the device's instance is to a case
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  const since = await lastSeq(own.adminUrl)
+  await own.check('GET', 'https://api.example.test/feed')
+
+  await recordCase(
+    { adminUrl: tunnel.adminUrl },
+    { adminUrl: own.adminUrl, since },
+    PIXEL,
+    JSON.stringify([PIXEL, OTHER]),
+  )
+
+  assert.equal(seenOf(PIXEL)[0]?.fingerprint, FINGERPRINT)
+})
+
 test('as a session closes, the device is kept unless another session of the directory had another device on the same tunnel while it was open (ca-management review I2)', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-sessions-'))
   const on = (device: string, adminUrl: string, startedAt: string, closedAt: string | null) => {

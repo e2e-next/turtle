@@ -603,6 +603,36 @@ test("by default the device goes through its own tunnel, the instance of the pro
   assert.match(named.out, new RegExp(`: ${OTHER}$`, 'm'))
 })
 
+test("a refusal of tunnel's certificate on the project's tunnel, from this machine, an iOS simulator's or curl's, puts no CA on the emulator that goes through its own instance; one on its instance does (per-device-tunnel, ca-management's third review, Important 1)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  const response = await fetch(`${own.adminUrl}/__admin__/instances`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: PIXEL.id }),
+  })
+  const instance = (await response.json()) as { proxy: { port: number } }
+  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const proxy = `10.0.2.2:${instance.proxy.port}`
+  saw({ [FINGERPRINT]: '2026-11-30T08:15:00.000Z' })
+
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+  const elsewhere = emulator(proxy, UNREADABLE)
+  const kept = await turtle(cwd, elsewhere.adb, 'device', 'prepare')
+
+  assert.equal(kept.code, 0, kept.err)
+  assert.deepEqual(elsewhere.pushed, [])
+  assert.match(kept.out, /nothing to install/)
+
+  await refuseCertificate(instance.proxy.port, 'api.example.test')
+  const its = emulator(proxy, UNREADABLE)
+  const again = await turtle(cwd, its.adb, 'device', 'prepare')
+
+  assert.equal(its.pushed.length, 1)
+  assert.match(again.out, /since, the device refused tunnel's certificate for api\.example\.test/)
+})
+
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {
   const phone = emulator(TUNNELS)
 

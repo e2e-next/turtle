@@ -798,6 +798,39 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
   assert.equal(row(decrypted, 'ca').status, 'ok')
 })
 
+test("a refusal of tunnel's certificate on the project's tunnel, from this machine, an iOS simulator's or curl's, is not the emulator's that goes through its own instance; one on its instance is (per-device-tunnel, ca-management's third review, Important 1)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  await own.decrypt('api.example.test')
+  await own.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
+  const response = await fetch(`${own.adminUrl}/__admin__/instances`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Pixel_8_API_35' }),
+  })
+  const instance = (await response.json()) as { admin_url: string; proxy: { port: number } }
+  const cwd = project({ adminUrl: own.adminUrl, session: 'clean' })
+  const on = adbOf({
+    [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${instance.proxy.port}\n`,
+  })
+  saw({ Pixel_8_API_35: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
+  t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
+
+  await refuseCertificate(own.proxyPort, 'api.example.test')
+  const elsewhere = await examine(deps(cwd, { adb: on }))
+
+  assert.equal(row(elsewhere, 'ca').status, 'ok', row(elsewhere, 'ca').detail)
+
+  await refuseCertificate(instance.proxy.port, 'api.example.test')
+  const its = await examine(deps(cwd, { adb: on }))
+
+  assert.equal(row(its, 'ca').status, 'degraded')
+  assert.match(
+    row(its, 'ca').detail,
+    /the device refused tunnel's certificate for api\.example\.test/,
+  )
+})
+
 test('two devices of the project, each with a tunnel of its own: every device and every tunnel has its checks, and a proxy pointed at the other tunnel is the line of that device (stage 2)', async (t) => {
   const second = await startTunnel({ proxyHost: '127.0.0.1' })
   after(() => second.stop())
