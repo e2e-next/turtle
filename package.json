@@ -1,7 +1,26 @@
 {
   "name": "turtle-use",
-  "version": "0.7.0",
-  "private": true,
+  "version": "0.8.0",
+  "description": "E2E testing for mobile Apps, made to be driven by an AI coding agent: a case in plain language becomes a TypeScript test that runs as plain code",
+  "keywords": [
+    "e2e",
+    "testing",
+    "mobile",
+    "android",
+    "agent",
+    "ai",
+    "claude",
+    "codex",
+    "playwright",
+    "mobilewright"
+  ],
+  "homepage": "https://github.com/e2e-next/turtle",
+  "bugs": "https://github.com/e2e-next/turtle/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/e2e-next/turtle.git"
+  },
+  "author": "nsoio",
   "type": "module",
   "bin": {
     "turtle": "dist/cli.js"
