@@ -844,20 +844,33 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   testcase a case, a failure in quarantine skipped. A case tagged `flaky` that failed runs again,
   `retries.flaky` times, 1 by default: its retry's evidence is in `retry-k/`, beside the first
   try's, and the reports mark it passed, or failed still, after its retries.
-- **Several devices**: `turtle.config.ts`'s `net.devices` gives a device its own tunnel, by the id
-  `doctor`'s device line prints, an emulator's AVD name or a phone's serial; a device not in it
-  goes through `net.adminUrl`'s. Each such tunnel is the person's to start, with its own ports and
-  config directory and the recordings of the first, `tunnel serve --data-dir`; it signs with the
-  machine's CA, so a device installs none for it. `run
-  --workers n` takes the first n devices of the project, which have to have the same App; a
-  session takes the first, on its own tunnel. `doctor` checks each device against its own tunnel.
-  A tunnel has one set of rules, one state and one request log, so two devices at once through one
-  tunnel would each get the other's: turtle refuses that before anything starts, `CONFIG_INVALID`
-  naming both devices and the tunnel, for a `run --workers` above 1 whose devices share a tunnel,
-  and for a session open or a run on a device whose tunnel a session of the directory open on
-  another device goes through. The ways out are a tunnel of its own in `net.devices`, `--workers
-  1`, which runs the devices one after the other, or closing that session: one someone else has
-  open, a person or another agent, is not yours to close, so report it.
+- **Several devices**: each Android device goes through a tunnel of its own by default, an
+  instance of `net.adminUrl`'s tunnel named for the device, which that tunnel opens on ports of
+  its own as a run, a session or `device prepare` first asks for it: its rules, its state and its
+  request log are its own, and it signs with the same CA. A run as it starts and a session as it
+  opens make it the project's tunnel again, its settings and rules, but where a session of the
+  directory is open on the device, whose rules stay as that session left them: a rule set straight
+  on a device's tunnel lasts till its next run or session open. `session open` prints its admin
+  URL, `tunnel:`, and `doctor` a `tunnel` line for each device: what you send that device's tunnel
+  by hand goes to `npx tunnel --base <url>`, and `npx tunnel record start --base <url>` records
+  what that device sends. `npx turtle device prepare --device <id>` points a device's proxy at its
+  own tunnel, once each device; one whose proxy is still the project's tunnel's port, as each was
+  before it had its own, is `DEVICE_NOT_READY` in `run` and `session open`. `net.devices` gives a
+  device a tunnel you start yourself in place of its instance, by the id `doctor`'s device line
+  prints, an emulator's AVD name or a phone's serial, with its own ports and config directory and
+  the recordings of the first, `tunnel serve --data-dir`; it signs with the machine's CA, so a
+  device installs none for it. A `tunnel-use` before 3.3.0 opens no instances: the devices go
+  through `net.adminUrl`'s, and `doctor`'s tunnel line says to upgrade. An iOS simulator goes
+  through the Mac's proxy, `net.adminUrl`'s. `run --workers n` takes the first n devices of the
+  project, which have to have the same App; a session takes the first. `doctor` checks each device
+  against its own tunnel. A tunnel has one set of rules, one state and one request log, so two
+  devices at once through one tunnel would each get the other's: turtle refuses that before
+  anything starts, `CONFIG_INVALID` naming both devices and the tunnel, for a `run --workers` above
+  1 whose devices share a tunnel, and for a session open or a run on a device whose tunnel a
+  session of the directory open on another device goes through. The ways out are a `tunnel-use`
+  of 3.3.0 or later, a tunnel of its own in `net.devices`, `--workers 1`, which runs the devices
+  one after the other, or closing that session: one someone else has open, a person or another
+  agent, is not yours to close, so report it.
 - **One device of several**: `session open --device <id>` and `run --device <id>` take that device,
   by the id `doctor`'s device line prints, where they take the first one listed. It has to be online
   and one the project's device describes, of each project a run runs; else `DEVICE_NOT_READY`
@@ -886,6 +899,7 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
 | `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
+| `DEVICE_NOT_READY`: the device's proxy is the project's tunnel's | 4 | The device goes through a tunnel of its own, its instance of the project's tunnel, and its proxy is still on the project's tunnel's port, as each device was before it had its own: its requests would go past what turtle reads. `run` and `session open` stop before anything starts; `data` has `device`, `proxy` and `adminUrl`, the device's own tunnel | Report it with the hint, `npx turtle device prepare --device <id>`, which points the device's proxy at its own tunnel: the device is the person's to set up |
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the `net.adminUrl` of `turtle.config.ts`, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach` | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |

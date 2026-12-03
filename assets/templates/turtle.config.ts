@@ -9,8 +9,9 @@ export default defineConfig({
   // tunnel, the mock server the App's traffic goes through, once you use one: its admin port, and
   // the session of recordings a run replays. Without net, the App talks to its real backend
   // net: { adminUrl: 'http://127.0.0.1:8000', session: 'default' },
-  // A second device with a tunnel of its own, for turtle run --workers 2, goes in the same net:
-  // the device's id as turtle doctor prints it, an emulator's AVD name, to that tunnel's admin port
+  // Each Android device has a tunnel of its own, an instance of adminUrl's that tunnel opens for
+  // it: npx turtle device prepare --device <id> points it there. One you start yourself goes in
+  // the same net, by the device's id as turtle doctor prints it, an emulator's AVD name
   //   devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' },
   // Names whose values turtle takes out of requests and logs, on top of its own: a sign-in's code
   //   redact: ['code'],

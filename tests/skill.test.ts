@@ -306,6 +306,28 @@ test("Several devices says that two devices at once through one tunnel are refus
   assert.match(row, /two devices at once through one tunnel/i)
 })
 
+test("Several devices says each Android device has a tunnel of its own by default, an instance of net.adminUrl's, made the project's again as a run starts and a session opens: where its address is, --base and record start for it, a rule set straight on it, device prepare once each and the refusal of a proxy still on the project's tunnel, net.devices, and a tunnel-use too old to open them; the DEVICE_NOT_READY rows name the refusal (per-device-tunnel)", () => {
+  const bullet = GUIDE.slice(GUIDE.indexOf('- **Several devices**'))
+  const text = bullet.slice(0, bullet.indexOf('\n- ')).replace(/\s+/g, ' ')
+  assert.match(text, /a tunnel of its own by default, an instance of `net\.adminUrl`'s tunnel/)
+  assert.match(text, /but where a session of the directory is open on the device/)
+  assert.match(text, /lasts till its next run or session open/)
+  assert.match(text, /`session open` prints its admin URL, `tunnel:`/)
+  assert.match(text, /`doctor` a `tunnel` line for each device/)
+  assert.match(text, /`npx tunnel --base <url>`/)
+  assert.match(text, /`npx tunnel record start --base <url>`/)
+  assert.match(text, /`npx turtle device prepare --device <id>`/)
+  assert.match(text, /still the project's tunnel's port/)
+  assert.match(text, /`net\.devices` gives a device a tunnel you start/)
+  assert.match(text, /A `tunnel-use` before 3\.3\.0 opens no instances/)
+  assert.match(text, /An iOS simulator goes through the Mac's proxy/)
+  const row =
+    GUIDE.split('\n').find((line) => line.startsWith("| `DEVICE_NOT_READY`: the device's proxy")) ??
+    ''
+  assert.match(row, /still on the project's tunnel's port/)
+  assert.match(row, /`npx turtle device prepare --device <id>`/)
+})
+
 test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {
   assert.match(prose('Assertions'), /`net` is an auto fixture/)
   assert.match(prose('Assertions'), /whether or not the case takes `net`/)

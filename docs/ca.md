@@ -47,7 +47,9 @@ tunnel's log does not say which device sent a request, so turtle keeps nothing w
 may have sent it: in a run, another of the run's devices on the same tunnel; in a session, another
 session of the same directory with another device on the same tunnel while it was open. A turtle in
 another directory that drives another device through the same tunnel at the same time, it cannot
-see: where several devices are used at once, give each a tunnel of its own with `net.devices`.
+see. Each Android device has a tunnel of its own by default, its instance of the project's tunnel,
+whose log has its requests alone; devices share one only with a `tunnel-use` before 3.3.0, which
+opens no instances, or where `net.devices` gives several the same tunnel.
 
 **A refused certificate.** tunnel logs a handshake on a host it decrypts that failed, with the
 client's address; turtle takes one the client ended with an alert as a refusal of tunnel's
@@ -90,8 +92,8 @@ tunnel's health has the fingerprint, which turtle reads.
 
 There is one CA a machine. It lives in the user's config directory, `~/.config/tunnel/`
 (`$XDG_CONFIG_HOME/tunnel/`), whatever config directory a tunnel runs with: every project's
-`.tunnel/`, every `--config-dir`, and each device's own tunnel where `net.devices` names them, sign
-with it. tunnel makes it the first time it is needed and leaves it there; deleting a project's
+`.tunnel/`, every `--config-dir`, and each device's own tunnel, its instance of the project's or
+the one `net.devices` names, sign with it. tunnel makes it the first time it is needed and leaves it there; deleting a project's
 `.tunnel/` does not take it away.
 
 - **A project that had a CA of its own**, from an older tunnel, in `.tunnel/`: on a machine with no
