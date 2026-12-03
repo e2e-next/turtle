@@ -25,7 +25,7 @@ import {
   prepareTunnel,
   restoreRules,
   tunnelFor,
-  tunnelOf,
+  deviceTunnel,
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
@@ -467,20 +467,20 @@ test("a case's net on an Android device is on the instance adminUrl's tunnel ope
   await one.restore()
 })
 
-test("tunnelOf: net.devices first, adminUrl for a device not Android's or a tunnel with no instances, else the instance named for the device, which sync makes the same as adminUrl's again", async () => {
+test("deviceTunnel: net.devices first, adminUrl for a device not Android's or a tunnel with no instances, else the instance named for the device, which sync makes the same as adminUrl's again", async () => {
   const named = { adminUrl, devices: { 'emulator-5560': 'http://127.0.0.1:8002' } }
   assert.equal(
-    await tunnelOf(named, { id: 'emulator-5560', platform: 'android' }),
+    await deviceTunnel(named, { id: 'emulator-5560', platform: 'android' }),
     'http://127.0.0.1:8002',
   )
-  assert.equal(await tunnelOf({ adminUrl }, { id: 'iPhone-16', platform: 'ios' }), adminUrl)
+  assert.equal(await deviceTunnel({ adminUrl }, { id: 'iPhone-16', platform: 'ios' }), adminUrl)
   assert.deepEqual(
     (await instances()).filter((name) => name === 'emulator-5560' || name === 'iPhone-16'),
     [],
   )
 
   // A name tunnel cannot hold: an adb serial over the network, say
-  const odd = await tunnelOf({ adminUrl }, { id: '192.168.1.5:5555', platform: 'android' })
+  const odd = await deviceTunnel({ adminUrl }, { id: '192.168.1.5:5555', platform: 'android' })
   assert.ok((await instances()).includes('192.168.1.5_5555'))
   assert.equal(
     (await adminOf(adminUrl, 'GET', '/instances')).instances.find(
@@ -495,9 +495,9 @@ test("tunnelOf: net.devices first, adminUrl for a device not Android's or a tunn
     const keys = async () =>
       ((await adminOf(odd, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
     const device = { id: '192.168.1.5:5555', platform: 'android' } as const
-    assert.equal(await tunnelOf({ adminUrl }, device), odd)
+    assert.equal(await deviceTunnel({ adminUrl }, device), odd)
     assert.deepEqual(await keys(), [])
-    assert.equal(await tunnelOf({ adminUrl }, device, { sync: true }), odd)
+    assert.equal(await deviceTunnel({ adminUrl }, device, { sync: true }), odd)
     assert.deepEqual(await keys(), [EVENTS])
   } finally {
     await tunnel.deleteRule(EVENTS)
@@ -512,7 +512,7 @@ test("tunnelOf: net.devices first, adminUrl for a device not Android's or a tunn
   after(() => old.close())
   const oldUrl = `http://127.0.0.1:${(old.address() as AddressInfo).port}`
   assert.equal(
-    await tunnelOf({ adminUrl: oldUrl }, { id: 'emulator-5562', platform: 'android' }),
+    await deviceTunnel({ adminUrl: oldUrl }, { id: 'emulator-5562', platform: 'android' }),
     oldUrl,
   )
 })
@@ -584,7 +584,7 @@ test("the run's setup, under turtle run, makes each device's instance the projec
   const root = project()
   // A session open on emulator-5572, with a rule of its own on its instance
   const device = (id: string) => ({ id, platform: 'android' }) as const
-  const kept = await tunnelOf({ adminUrl }, device('emulator-5572'))
+  const kept = await deviceTunnel({ adminUrl }, device('emulator-5572'))
   await adminOf(kept, 'PATCH', '/mocks', { key: ITEMS, mode: 'json', json_response: {} })
   const session = {
     id: 's1',
@@ -613,7 +613,7 @@ test("the run's setup, under turtle run, makes each device's instance the projec
     await tunnel.decrypt('api.example.test', { remove: true })
   }
 
-  const made = await tunnelOf({ adminUrl }, device('emulator-5570'))
+  const made = await deviceTunnel({ adminUrl }, device('emulator-5570'))
   const keys = async (url: string) =>
     ((await adminOf(url, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
   assert.deepEqual(await keys(made), [EVENTS])

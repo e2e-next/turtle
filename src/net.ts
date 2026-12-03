@@ -330,7 +330,7 @@ function instanceName(device: string): string {
  * is that copy again. A tunnel that opens none, a tunnel-use before instances, answers 404:
  * adminUrl's then, for every device, as before
  */
-export async function tunnelOf(
+export async function deviceTunnel(
   net: Exclude<NetConfig, false>,
   device: { id: string; platform?: string },
   { sync = false }: { sync?: boolean } = {},
@@ -365,7 +365,7 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
  *  and its log of requests are one, and each device's cases or session would get the other's.
  *  `devices` are the run's, which --workers above 1 runs at once, or the one a session opens on;
  *  each of them is refused as well where a session of this directory is open on another device
- *  through its tunnel. Each device's tunnel is tunnelOf's, its instance where the project's tunnel
+ *  through its tunnel. Each device's tunnel is deviceTunnel's, its instance where the project's tunnel
  *  opens them, which it makes then, and asked for only where there is another device to compare.
  *  Android's devices alone are given, and Android's sessions read: an iOS simulator goes through
  *  the Mac's proxy, whatever net.devices says */
@@ -380,7 +380,7 @@ export async function assertOwnTunnels(
   const tunnelOfDevice = async (device: string): Promise<string> => {
     const known = tunnels.get(device)
     if (known !== undefined) return known
-    const adminUrl = await tunnelOf(net, { id: device, platform: 'android' })
+    const adminUrl = await deviceTunnel(net, { id: device, platform: 'android' })
     tunnels.set(device, adminUrl)
     return adminUrl
   }
@@ -916,7 +916,7 @@ export class CaseNet implements Net {
   }
 }
 
-/** The net of a case, or of a session opened on one: on its device's tunnel (tunnelOf), with the
+/** The net of a case, or of a session opened on one: on its device's tunnel (deviceTunnel), with the
  *  scenario `network` names applied, and tunnel's state cleared with or without
  *  one, as tunnel asks of each case: else the case before's script state and sequence replay's
  *  place answer this one's requests. Without a tunnel and a scenario there is none; a scenario
@@ -936,7 +936,7 @@ export async function openNet(
       },
     )
   }
-  const adminUrl = await tunnelOf(config, { id: device, platform })
+  const adminUrl = await deviceTunnel(config, { id: device, platform })
   const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl), { redact: config.redact })
   // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)

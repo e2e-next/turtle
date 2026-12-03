@@ -6,7 +6,7 @@
 import { dirname } from 'node:path'
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
-import { prepareTunnel, tunnelOf, tunnelsOf } from './net.ts'
+import { prepareTunnel, deviceTunnel, tunnelsOf } from './net.ts'
 import { RUN_DEVICES } from './run.ts'
 import { listSessions } from './session/state.ts'
 
@@ -43,7 +43,7 @@ export default async function setup(config: {
     const open = listSessions(cwd).filter(({ closedAt }) => closedAt === null)
     for (const id of run) {
       const sync = !open.some(({ device }) => device.id === id)
-      const adminUrl = await tunnelOf(net, { id, platform: 'android' }, { sync })
+      const adminUrl = await deviceTunnel(net, { id, platform: 'android' }, { sync })
       await prepareTunnel({ adminUrl, session })
     }
   } catch (error) {

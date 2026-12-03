@@ -357,6 +357,9 @@ const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
 // What a session keeps of a device and tunnel's CA as it closes: not in the user's own directory
 process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+// net in turtle.config.ts with the device's tunnel named in net.devices: tunnel itself, which these
+// tests read as the session's. By default the device has an instance of tunnel's (per-device-tunnel)
+const ON_TUNNEL = { adminUrl: tunnel.adminUrl, devices: { [PIXEL.id]: tunnel.adminUrl } }
 const LIST_TWO = 'GET:api.example.test/list_two'
 const MINE = 'GET:api.example.test/mine'
 
@@ -391,7 +394,7 @@ const LIST_SCENARIO = {
 }
 
 test('session open --intent starts from what the intent says: its scenario applied, its snapshot put back, its settings set before the App starts; the command line wins; close puts the rules and the settings back (iter-1)', async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   const intent = [
     '---',
     'id: APP-Y-I01',
@@ -656,7 +659,7 @@ test('session open says which App the session verifies, its version and when it 
 })
 
 test("session open --case applies the scenario of the case's md before the App starts, and session.json keeps what it changed; session close puts that back", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   // A person's rule, which no session touches
   await tunnel.setRule({ key: MINE, mode: 'json', json_response: { mine: true } })
@@ -827,9 +830,58 @@ test("a session open on one device refuses a session and a run on another device
   assert.equal((await json(instances, on, 'session', 'close')).code, 0)
 })
 
+test("a session on each of two devices is on the instance of the project's tunnel for its device: its scenario is its own; session open makes it the project's tunnel again, but where a session of this directory is open on the device, and says where it answers (per-device-tunnel)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIST_SCENARIO)
+  const on = phoneOfTwo()
+  const keys = async (url: string) =>
+    ((await (await fetch(`${url}/__admin__/mocks`)).json()) as { mocks: { key: string }[] }).mocks
+      .map(({ key }) => key)
+      .sort()
+  const open = (device: string, ...more: string[]) =>
+    json(cwd, on, 'session', 'open', '--device', device, ...more)
+
+  const one = await open('Pixel_8_API_35', '--scenario', 'scenarios/list-two.scenario.json')
+  const two = await open('Pixel_8_API_35_2')
+
+  assert.deepEqual([one.code, two.code], [0, 0])
+  const [first, second] = [one.data.tunnel as string, two.data.tunnel as string]
+  assert.equal(new Set([tunnel.adminUrl, first, second]).size, 3)
+  assert.deepEqual(await keys(first), [LIST_TWO])
+  assert.deepEqual(await keys(second), [])
+  assert.deepEqual(await keys(tunnel.adminUrl), [])
+
+  // A rule set on two's instance, and one the project's tunnel has now
+  const PROJECT = 'GET:api.example.test/project'
+  await fetch(`${second}/__admin__/mocks`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: MINE, mode: 'json', json_response: {} }),
+  })
+  await tunnel.setRule({ key: PROJECT, mode: 'json', json_response: {} })
+  try {
+    // Another session on two's device, two still open: the instance stays as two left it
+    const besides = await turtle(cwd, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
+    assert.equal(besides.code, 0)
+    assert.match(besides.out, new RegExp(`^tunnel: ${second.replaceAll('.', '\\.')}$`, 'm'))
+    assert.deepEqual(await keys(second), [MINE])
+    for (const id of [one.data.sessionId, two.data.sessionId]) {
+      assert.equal((await json(cwd, on, 'session', 'close', '-s', id)).code, 0)
+    }
+    assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+    // None open on it: the project's tunnel as it is now
+    const again = await open('Pixel_8_API_35_2')
+    assert.equal(again.data.tunnel, second)
+    assert.deepEqual(await keys(second), [PROJECT])
+    assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  } finally {
+    await tunnel.deleteRule(PROJECT)
+  }
+})
+
 test("session close keeps that the device trusts tunnel's CA where tunnel decrypted an HTTPS request since the session opened, with or without a scenario; a session that saw none keeps nothing (ca-management)", async () => {
   process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   await tunnel.decrypt('api.example.test')
   // Before any session: none of them saw it
@@ -857,16 +909,19 @@ test("session close keeps that the device trusts tunnel's CA where tunnel decryp
 })
 
 test('session open --case says what it applied; session close says it put it back', async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   const on = phone()
 
   const opened = await turtle(cwd, on, 'session', 'open', '--case', 'DEMO-NET')
   const closed = await turtle(cwd, on, 'session', 'close')
 
-  assert.match(
-    opened.out,
-    /^session [0-9a-f]{6}: android-emu on Pixel_8_API_35 \(emulator-5554\)\napp: com\.example\.app version unknown\nnetwork: scenarios\/list-two\.scenario\.json\n$/,
+  assert.equal(
+    opened.out.replace(/^session [0-9a-f]{6}:/, 'session ID:'),
+    'session ID: android-emu on Pixel_8_API_35 (emulator-5554)\n' +
+      'app: com.example.app version unknown\n' +
+      `tunnel: ${tunnel.adminUrl}\n` +
+      'network: scenarios/list-two.scenario.json\n',
   )
   assert.match(
     closed.out,
@@ -876,7 +931,7 @@ test('session open --case says what it applied; session close says it put it bac
 })
 
 test('session open --case of an md without network: opens as ever, and touches no rule; the session keeps the tunnel, for its network matchers', async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, { 'cases/DEMO-001.md': md('DEMO-001') })
   const on = phone()
 
@@ -919,7 +974,7 @@ test('session open --case with network: in the md and no tunnel in turtle.config
 })
 
 test('session open --scenario applies a scenario file with no md before the App starts, and session close puts its rules back', async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   const on = phone()
   let atLaunch: string[] = []
@@ -951,7 +1006,7 @@ test('session open --scenario applies a scenario file with no md before the App 
 })
 
 test('session open takes --case or --scenario, not both; --scenario with no tunnel in turtle.config.ts is CONFIG_INVALID; neither opens anything', async () => {
-  const withTunnel = project({ adminUrl: tunnel.adminUrl })
+  const withTunnel = project(ON_TUNNEL)
   write(withTunnel, LIST_SCENARIO)
   const noTunnel = project()
   write(noTunnel, LIST_SCENARIO)
@@ -2428,7 +2483,7 @@ test("the App's log a session keeps loses the headers tunnel redacts by its own 
   const { redact_headers } = await tunnel.getConfig()
   await tunnel.setConfig({ redact_headers: [...redact_headers, 'x-app-sign'] })
   t.after(() => tunnel.setConfig({ redact_headers }))
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   const on = phone()
   const { data } = await json(cwd, on, 'session', 'open')
   const logged: Phone = {
@@ -3282,7 +3337,7 @@ const TWO_SCENARIOS = {
 }
 
 test("turtle scenario puts the session on another scenario mid-session: the rules it changed go back first, a fault's too, then the file's, with tunnel's state started over, the same file again as well; close puts every rule back as before the session; the report says which scenario each behavior was on (iter-2)", async (t) => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, TWO_SCENARIOS)
   write(cwd, {
     'intents/APP-X-I01.md': [
@@ -3369,7 +3424,7 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
   const { default_mode } = await tunnel.getConfig()
   await tunnel.setConfig({ default_mode: 'replay' })
   t.after(() => tunnel.setConfig({ default_mode }))
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, {
     'intents/APP-X-I01.md': [
       '---',
@@ -3479,7 +3534,7 @@ test("a verdict, or a finding, keeps what its window had that no check looked at
 })
 
 test("a scenario tunnel refuses after the session's rules went back says so, and leaves the session on none, which the report shows (review)", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, TWO_SCENARIOS)
   write(cwd, {
     'scenarios/bad.scenario.json': JSON.stringify({
@@ -3512,7 +3567,7 @@ test("a scenario tunnel refuses after the session's rules went back says so, and
 
 /** A session on a project with the tunnel, and rules that answer PHONE and ITEMS */
 async function requestsSession() {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   const on = phone()
   await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })
   await tunnel.setRule({ key: ITEMS, mode: 'json', json_response: { items: [] } })
@@ -3527,7 +3582,7 @@ async function requestsSession() {
 }
 
 test("a session redacts the names turtle.config.ts's net.redact gives, in what requests shows and a matcher reads", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl, redact: ['code'] })
+  const cwd = project({ ...ON_TUNNEL, redact: ['code'] })
   const on = phone()
   await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })
   after(() => tunnel.deleteRule(PHONE))
@@ -4071,7 +4126,7 @@ test('turtle note records what came from outside the session in the window, a fi
 })
 
 test("session open --intent on a draft says so, with the questions it leaves open, its own and its coverage.md's, which session.json and the report keep; the report says the scenario is the command line's in place of the intent's (iter-2)", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   write(cwd, { 'scenarios/other.scenario.json': JSON.stringify({ mocks: [] }) })
   write(cwd, {
@@ -4555,7 +4610,7 @@ test('a request matcher that fails keeps the seq of the request it read in the t
 })
 
 test("the requests sent before a verdict are the last behavior's too", async () => {
-  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const cwd = project(ON_TUNNEL)
   write(cwd, { 'intents/APP-REG-I01.md': INTENT })
   const on = phone()
   await tunnel.setRule({ key: PHONE, mode: 'json', json_response: { ok: true } })

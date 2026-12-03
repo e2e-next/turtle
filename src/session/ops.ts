@@ -72,7 +72,7 @@ import {
   openNet,
   restoreRules,
   type Touched,
-  tunnelFor,
+  deviceTunnel,
 } from '../net.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
@@ -634,6 +634,20 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   if (device.platform === 'android') {
     await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
   }
+  // The device's tunnel, its instance of the project's, made the project's again: the session
+  // starts from the project's rules, but where a session of this directory is open on the device,
+  // whose rules stay as it left them (per-device-tunnel). One that does not answer fails a
+  // scenario, and leaves a session without one no network, as below
+  const busy = listSessions(deps.cwd).some(
+    ({ closedAt, device: on }) => closedAt === null && on.id === device.id,
+  )
+  const tunnel =
+    turtle.net === false
+      ? false
+      : await deviceTunnel(turtle.net, device, { sync: !busy }).catch((error: unknown) => {
+          if (scenario !== null) throw error
+          return null
+        })
   const net =
     scenario === null
       ? undefined
@@ -641,11 +655,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           id: params.case ?? scenario,
           root: deps.cwd,
           device: device.id,
+          platform: device.platform,
         })
   // Where the session's network matchers start reading tunnel's log: before the App starts, so
   // that what it sends as it starts counts. With no scenario, read without touching tunnel's state;
   // a tunnel that does not answer leaves the session none, which a network matcher says
-  const tunnel = turtle.net === false ? false : tunnelFor(turtle.net, device.id)
   const network: Session['network'] = net
     ? {
         adminUrl: net.adminUrl,
@@ -656,7 +670,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         initial: scenario,
         ...redactOf(turtle.net),
       }
-    : tunnel === false
+    : tunnel === false || tunnel === null
       ? null
       : await lastSeq(tunnel).then(
           (since) => ({
@@ -759,6 +773,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         : `${appVersion.versionName} (${appVersion.versionCode}), installed ${appVersion.installedAt}`
     }`,
     ...(time === null ? [] : [`device time: ${timeSaid(time)}`]),
+    // Where its tunnel answers, which npx tunnel --base takes (per-device-tunnel)
+    ...(network === null ? [] : [`tunnel: ${network.adminUrl}`]),
     ...(scenario !== null
       ? [`network: ${scenario}${fromIntent.network ? ", the intent's" : ''}`]
       : []),
@@ -797,6 +813,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       // What the text says, for an agent on --json too (review 8)
       appVersion,
       deviceTime: time,
+      ...(network && { tunnel: network.adminUrl }),
       ...(net && {
         network: {
           scenario,
