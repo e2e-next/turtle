@@ -61,8 +61,16 @@ function saw(cas: Record<string, string>): void {
 }
 const GET_PROXY = `-s ${SERIAL} shell settings get global http_proxy`
 
+/** net with the Pixel on the tunnel given, by net.devices, which these tests read as its own: by
+ *  default it has an instance of the tunnel's (per-device-tunnel) */
+const pinned = (adminUrl: string, devices: Record<string, string> = {}) => ({
+  adminUrl,
+  devices: { [PIXEL.id]: adminUrl, ...devices },
+})
+
 /** A project directory: turtle.config.ts as defineConfig returns it, with one project on a Pixel 8
- *  emulator, or on an iPhone simulator, and this test's tunnel as its net, or none */
+ *  emulator, or on an iPhone simulator, and this test's tunnel as its net, the Pixel's own, or
+ *  none */
 function project({
   platform = 'android',
   net = true as boolean | object,
@@ -72,7 +80,7 @@ function project({
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
-    net: net === true ? { adminUrl: tunnel.adminUrl } : net,
+    net: net === true ? pinned(tunnel.adminUrl) : net,
     projects: { phone: {} },
   }
   const use =
@@ -181,9 +189,10 @@ test("a device turtle has seen decrypt HTTPS through tunnel's CA gets no CA and 
   ] as const) {
     const phone = emulator(`10.0.2.2:${port}`, UNREADABLE)
 
-    const text = await turtle(project({ net: { adminUrl } }), phone.adb, 'device', 'prepare')
+    const text = await turtle(project({ net: pinned(adminUrl) }), phone.adb, 'device', 'prepare')
     const { data } = JSON.parse(
-      (await turtle(project({ net: { adminUrl } }), phone.adb, 'device', 'prepare', '--json')).out,
+      (await turtle(project({ net: pinned(adminUrl) }), phone.adb, 'device', 'prepare', '--json'))
+        .out,
     )
 
     assert.deepEqual([text.code, text.err], [0, ''])
@@ -377,7 +386,7 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
   const own = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => own.stop())
   await own.decrypt('api.example.test')
-  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const cwd = project({ net: pinned(own.adminUrl) })
   const proxy = `10.0.2.2:${own.proxyPort}`
   saw({ [FINGERPRINT]: '2026-11-30T08:15:00.000Z' })
   await own.check('GET', 'https://api.example.test/feed')
@@ -446,7 +455,7 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
 
   // The other device on a tunnel of its own, by net.devices: the refusal is the Pixel's
   const apart = project({
-    net: { adminUrl: own.adminUrl, devices: { [SECOND.id]: tunnel.adminUrl } },
+    net: pinned(own.adminUrl, { [SECOND.id]: tunnel.adminUrl }),
   })
   const alone = emulator(proxy, UNREADABLE)
   await turtleWith(listing, apart, alone.adb, 'device', 'prepare')
@@ -468,7 +477,7 @@ test("a phone that refused tunnel's certificate through adb reverse, its proxy 1
   await refuseCertificate(own.proxyPort, 'api.example.test')
 
   const PHONE = 'R5CX10ABCDE'
-  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const cwd = project({ net: { adminUrl: own.adminUrl, devices: { [PHONE]: own.adminUrl } } })
   const config = join(cwd, 'turtle.config.ts')
   writeFileSync(
     config,
@@ -505,6 +514,93 @@ test("a phone that refused tunnel's certificate through adb reverse, its proxy 1
   assert.match(out, /set to .*:\d+, tunnel's/)
   assert.match(out, /since, the device refused tunnel's certificate for api\.example\.test/)
   assert.equal(pushed.length, 1)
+})
+
+test("by default the device goes through its own tunnel, the instance of the project's named for it: prepare asks for it and points the proxy at its port, and does not make it the project's again; prepared, it is left as it is. --device names one of the project's devices (per-device-tunnel)", async (t) => {
+  const own = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => own.stop())
+  const cwd = project({ net: { adminUrl: own.adminUrl } })
+  const SECOND = { ...PIXEL, id: 'Pixel_8_API_35_2', name: 'Pixel 8 API 35 2' }
+  const OTHER = 'emulator-5556'
+  const listing = (): Driver => {
+    const fake = new FakeDriver()
+    fake.devices = [PIXEL, SECOND]
+    return fake as unknown as Driver
+  }
+  const project_ = `10.0.2.2:${own.proxyPort}`
+  const both = {
+    devices: devices(`${SERIAL} device`, `${OTHER} device`),
+    [`-s ${OTHER} emu avd name`]: avdName(SECOND.id),
+    [`-s ${OTHER} shell settings get global http_proxy`]: `${project_}\n`,
+    ...UNREADABLE,
+  }
+  const instance = async (name: string) => {
+    const { instances } = (await (await fetch(`${own.adminUrl}/__admin__/instances`)).json()) as {
+      instances: { name: string; admin_url: string; proxy: { port: number } }[]
+    }
+    return instances.find((each) => each.name === name)
+  }
+
+  const phone = emulator(project_, both)
+  const first = await turtleWith(listing, cwd, phone.adb, 'device', 'prepare', '--json')
+
+  assert.equal(first.code, 0, first.err)
+  const pixel = await instance(PIXEL.id)
+  assert.ok(pixel, 'the instance prepare asked for')
+  const mine = `10.0.2.2:${pixel.proxy.port}`
+  assert.notEqual(mine, project_)
+  assert.ok(phone.calls.includes(`-s ${SERIAL} shell settings put global http_proxy ${mine}`))
+  assert.deepEqual(JSON.parse(first.out).data.proxy, { was: project_, now: mine, changed: true })
+  assert.equal(await instance(SECOND.id), undefined)
+
+  // A rule on the instance, as a session leaves it, and one the project's tunnel has since: prepare
+  // makes it the same as the project's again no more than doctor does
+  const rule = (key: string) => ({ key, mode: 'json', json_response: {} })
+  const post = (url: string, key: string) =>
+    fetch(`${url}/__admin__/mocks`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(rule(key)),
+    })
+  await post(pixel.admin_url, 'GET:api.example.test/kept')
+  await post(own.adminUrl, 'GET:api.example.test/later')
+  const prepared = emulator(mine, both)
+  const again = await turtleWith(listing, cwd, prepared.adb, 'device', 'prepare')
+
+  assert.equal(again.code, 0, again.err)
+  assert.match(again.out, new RegExp(`^proxy: ${mine}, tunnel's already: left as it is$`, 'm'))
+  assert.equal(
+    prepared.calls.some((call) => call.includes('settings put')),
+    false,
+  )
+  const keys = (await (await fetch(`${pixel.admin_url}/__admin__/mocks`)).json()) as {
+    mocks: { key: string }[]
+  }
+  assert.deepEqual(
+    keys.mocks.map(({ key }) => key),
+    ['GET:api.example.test/kept'],
+  )
+
+  const second = emulator(project_, both)
+  const named = await turtleWith(
+    listing,
+    cwd,
+    second.adb,
+    'device',
+    'prepare',
+    '--device',
+    SECOND.id,
+  )
+
+  assert.equal(named.code, 0, named.err)
+  const its = await instance(SECOND.id)
+  assert.ok(its)
+  assert.ok(
+    second.calls.includes(
+      `-s ${OTHER} shell settings put global http_proxy 10.0.2.2:${its.proxy.port}`,
+    ),
+  )
+  assert.match(named.out, new RegExp(`: ${OTHER}$`, 'm'))
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

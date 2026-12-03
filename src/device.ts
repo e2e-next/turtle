@@ -23,7 +23,7 @@ import { type Adb, serialOf } from './engine/android.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { type Health, tunnelFor, tunnelHealth } from './net.ts'
+import { deviceTunnel, type Health, tunnelHealth } from './net.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -59,14 +59,14 @@ export function proxyFor(serial: string, { proxy }: Health): string {
   return `${host}:${proxy.port}`
 }
 
-/** turtle device prepare [--project p], in the directory `cwd` */
+/** turtle device prepare [--project p] [--device id], in the directory `cwd` */
 export async function device(
   args: readonly string[],
-  { project: name }: { project?: string },
+  { project: name, device: named }: { project?: string; device?: string },
   { cwd, adb, driver }: { cwd: string; adb: Adb; driver?: () => Driver },
 ): Promise<Output> {
   if (args.length !== 1 || args[0] !== 'prepare') {
-    throw new TurtleError('USAGE', 'turtle device takes prepare [--project p]', {
+    throw new TurtleError('USAGE', 'turtle device takes prepare [--project p] [--device id]', {
       hint: 'turtle --help lists the commands and options',
     })
   }
@@ -90,9 +90,10 @@ export async function device(
     const said = `mobilecli cannot list the devices: ${(error as Error).message}`
     throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
   })
-  const { id } = deviceOf(listed, project)
-  // The device's own tunnel, where net.devices gives it one (stage 2)
-  const adminUrl = tunnelFor(net, id)
+  const { id } = deviceOf(listed, project, named)
+  // The device's own tunnel: the one net.devices gives it (stage 2), else its instance of the
+  // project's, which prepare asks for, as it is: a session's rules stay (per-device-tunnel)
+  const adminUrl = await deviceTunnel(net, { id, platform: 'android' })
   const health = await tunnelHealth(adminUrl)
   const serial = await serialOf(adb, id)
   const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])

@@ -264,12 +264,13 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'device',
     summary:
-      "prepare [--project p]: point the device's proxy at tunnel, and put tunnel's CA in its " +
-      'Downloads, to install from Settings, unless turtle knows the device to trust it',
-    options: { project: { type: 'string' } },
+      "prepare [--project p] [--device id]: point the device's proxy at its tunnel, and put " +
+      "tunnel's CA in its Downloads, to install from Settings, unless turtle knows the device to " +
+      'trust it',
+    options: { project: { type: 'string' }, device: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args }) =>
-      (await deviceModule()).device(args, values as { project?: string }, deps),
+      (await deviceModule()).device(args, values as { project?: string; device?: string }, deps),
   },
   {
     name: 'session',
