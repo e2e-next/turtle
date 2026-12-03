@@ -322,6 +322,39 @@ function instanceName(device: string): string {
   return name === '.' || name === '..' ? '_' : name
 }
 
+/** The tunnel-use whose tunnel opens an instance of itself for each device: before it, the
+ *  devices share the project's (per-device-tunnel) */
+export const INSTANCES_SINCE = '3.3.0'
+
+/** An instance of the project's tunnel as it lists it: its admin URL, or, one that did not start,
+ *  none and why */
+export type Instance = { adminUrl: string; error?: undefined } | { adminUrl: null; error: string }
+
+/** The instance of the project's tunnel each device has, as doctor reads it, making none: by the
+ *  device's id, a device that has none not among them. null where the tunnel opens none, a
+ *  tunnel-use before INSTANCES_SINCE (per-device-tunnel) */
+export async function instancesOf(
+  adminUrl: string,
+  devices: readonly string[],
+): Promise<Map<string, Instance> | null> {
+  const listed = await call<{
+    instances: { name: string; admin_url: string | null; error?: string }[]
+  } | null>(adminUrl, 'GET', '/instances', undefined, { gone: true })
+  if (listed === null) return null
+  const found = new Map<string, Instance>()
+  for (const device of devices) {
+    const row = listed.instances.find(({ name }) => name === instanceName(device))
+    if (row === undefined) continue
+    found.set(
+      device,
+      row.admin_url === null
+        ? { adminUrl: null, error: row.error ?? 'it did not start' }
+        : { adminUrl: row.admin_url },
+    )
+  }
+  return found
+}
+
 /**
  * The admin port of the tunnel a device's requests go through (per-device-tunnel): its own in
  * net.devices; adminUrl's for a device that is not Android's, as an iOS simulator goes through the
@@ -376,6 +409,11 @@ export async function assertOwnTunnels(
 ): Promise<void> {
   if (net === false) return
   const own = 'a tunnel of its own in net.devices of turtle.config.ts'
+  // The project's tunnel, which a tunnel-use before instances has its devices share
+  const upgrade = (device: string, adminUrl: string) =>
+    adminUrl === net.adminUrl && net.devices?.[device] === undefined
+      ? `, or upgrade tunnel-use to ${INSTANCES_SINCE} or later, whose tunnel opens one for each device`
+      : ''
   const tunnels = new Map<string, string>()
   const tunnelOfDevice = async (device: string): Promise<string> => {
     const known = tunnels.get(device)
@@ -395,7 +433,7 @@ export async function assertOwnTunnels(
           `--workers ${workers} runs ${other} and ${device} at once, through one tunnel, ` +
             `${adminUrl}: each would get the other's rules, state and requests`,
           {
-            hint: `Give one of them ${own}, or run with --workers 1`,
+            hint: `Give one of them ${own}${upgrade(device, adminUrl)}, or run with --workers 1`,
             data: { devices: [other, device], adminUrl },
           },
         )
@@ -418,7 +456,7 @@ export async function assertOwnTunnels(
       `session ${id} is open on ${on.id}, through the tunnel ${adminUrl} that ${device} goes ` +
         "through too: each would get the other's rules, state and requests",
       {
-        hint: `Close it first, turtle session close -s ${id}, or give one of the devices ${own}`,
+        hint: `Close it first, turtle session close -s ${id}, or give one of the devices ${own}${upgrade(device, adminUrl)}`,
         data: { session: id, devices: [on.id, device], adminUrl },
       },
     )

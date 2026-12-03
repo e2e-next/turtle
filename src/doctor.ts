@@ -43,7 +43,16 @@ import {
 } from './engine/mobilewright.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
-import { type Health, type Row, tunnelFor, tunnelHealth, tunnelSessions, tunnelsOf } from './net.ts'
+import {
+  type Health,
+  INSTANCES_SINCE,
+  type Instance,
+  instancesOf,
+  type Row,
+  tunnelHealth,
+  tunnelSessions,
+  tunnelsOf,
+} from './net.ts'
 import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
@@ -593,14 +602,24 @@ export async function doctor(
   const net = config?.metadata.turtle.net
   if (net) {
     // The tunnel of each device found, and each device against its own: one whose device is off
-    // is not checked (stage 2)
+    // is not checked (stage 2). The project's tunnel's instances read, none made (per-device-tunnel)
     const healths = new Map<string, Health>()
-    for (const adminUrl of tunnelsOf(net, [...serials.values()])) {
+    const ids = [...serials.values()]
+    let instances: Map<string, Instance> | null | undefined
+    for (const adminUrl of tunnelsOf(net, ids)) {
       let health: Health | undefined
       checks.push(
         await check('tunnel', async () => {
           health = await tunnelHealth(adminUrl)
-          return ok(`tunnel ${health.version} at ${adminUrl}`)
+          const line = `tunnel ${health.version} at ${adminUrl}`
+          if (adminUrl !== net.adminUrl) return ok(line)
+          instances = await instancesOf(adminUrl, ids)
+          if (instances !== null) return ok(line)
+          return degraded(
+            `${line} opens no tunnel for each device: its devices share it, one at a time`,
+            `upgrade tunnel-use to ${INSTANCES_SINCE} or later where tunnel runs, and start it ` +
+              'again',
+          )
         }),
       )
       if (health !== undefined) {
@@ -610,10 +629,40 @@ export async function doctor(
       }
     }
     for (const [serial, id] of serials) {
+      // The device's own tunnel; the project's, where it does not answer, says so itself
+      const given = net.devices?.[id]
+      if (given === undefined && instances === undefined) continue
+      const its: { adminUrl?: string } = {}
+      checks.push(
+        await check('tunnel', async () => {
+          if (given !== undefined) {
+            its.adminUrl = given
+            return ok(`${serial}: ${given}, its own, by net.devices`)
+          }
+          if (instances === null) {
+            its.adminUrl = net.adminUrl
+            return ok(`${serial}: ${net.adminUrl}, the project's, which its devices share`)
+          }
+          const instance = instances!.get(id)
+          const prepare = `npx turtle device prepare --device ${id}`
+          if (instance === undefined) {
+            return degraded(
+              `${serial} has no tunnel of its own yet`,
+              `${prepare} makes it, and points the device's proxy at it`,
+            )
+          }
+          if (instance.adminUrl === null) {
+            return degraded(`${serial}'s tunnel did not start: ${instance.error}`, `${prepare}`)
+          }
+          healths.set(instance.adminUrl, await tunnelHealth(instance.adminUrl))
+          its.adminUrl = instance.adminUrl
+          return ok(`${serial}: ${instance.adminUrl}, its instance of the project's tunnel`)
+        }),
+      )
       // A tunnel that does not answer: its own check says so
-      const adminUrl = tunnelFor(net, id)
-      const tunnel = healths.get(adminUrl)
-      if (tunnel === undefined) continue
+      const { adminUrl } = its
+      const tunnel = adminUrl === undefined ? undefined : healths.get(adminUrl)
+      if (adminUrl === undefined || tunnel === undefined) continue
       // A refusal in its log is this device's where no other device online goes through it
       const alone = aloneOn(net, adminUrl, id, [...online])
       const refusal = async (after?: string) => {

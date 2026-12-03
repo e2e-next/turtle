@@ -51,6 +51,19 @@ const { last_seq } = await tunnel.listRequests({})
 await tunnel.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
 await tunnel.deleteRule(RECORDED)
 
+/** The instance of tunnel's an emulator goes through, asked for before any test, as device prepare
+ *  asks for it: a healthy one's proxy is its port (per-device-tunnel) */
+async function instanceOf(name: string): Promise<{ admin_url: string; proxy: { port: number } }> {
+  const response = await fetch(`${adminUrl}/__admin__/instances`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  return (await response.json()) as { admin_url: string; proxy: { port: number } }
+}
+const PIXEL_TUNNEL = await instanceOf('Pixel_8_API_35')
+const PIXEL_2_TUNNEL = await instanceOf('Pixel_8_API_35_2')
+
 const SERIAL = 'emulator-5554'
 const PIXEL: DeviceInfo = {
   id: 'Pixel_8_API_35',
@@ -109,14 +122,14 @@ function saw(devices: Record<string, string>, at = new Date().toISOString()): vo
 saw({ Pixel_8_API_35: FINGERPRINT })
 
 /** What adb says to each command line doctor runs, on a Play image that turtle drives through
- *  tunnel: its proxy is tunnel's, adb cannot read its user certificates, and turtle has seen tunnel
- *  decrypt its HTTPS */
+ *  tunnel: its proxy is its own tunnel's, its instance of tunnel's, adb cannot read its user
+ *  certificates, and turtle has seen tunnel decrypt its HTTPS */
 const HEALTHY: Record<string, string | Buffer | Error> = {
   devices: devices(`${SERIAL} device`),
   [`-s ${SERIAL} emu avd name`]: avdName('Pixel_8_API_35'),
   [`-s ${SERIAL} shell ps -A -o NAME,ARGS`]: PS,
   [`-s ${SERIAL} shell dumpsys activity processes`]: PROCESSES,
-  [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
+  [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${PIXEL_TUNNEL.proxy.port}\n`,
   [`-s ${SERIAL} shell ls ${CERTS}`]: new Error(`ls: ${CERTS}: Permission denied`),
   [`-s ${SERIAL} shell pm list packages com.example.app`]: 'package:com.example.app\n',
   [`-s ${SERIAL} shell ${SCREEN_READ}`]: screenState(),
@@ -151,6 +164,7 @@ function adbOfTwo(answers: Record<string, string | Buffer | Error> = {}): Adb {
         .filter(([line]) => line.startsWith(`-s ${SERIAL} shell`))
         .map(([line, answer]) => [line.replace(SERIAL, OTHER), answer]),
     ),
+    [`-s ${OTHER} shell settings get global http_proxy`]: `10.0.2.2:${PIXEL_2_TUNNEL.proxy.port}\n`,
     ...answers,
   })
 }
@@ -298,6 +312,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['uiautomation', 'ok'],
     ['tunnel', 'ok'],
     ['recordings', 'ok'],
+    ['tunnel', 'ok'],
     ['proxy', 'ok'],
     ['ca', 'ok'],
   ])
@@ -696,7 +711,8 @@ test("a device whose proxy is not tunnel's is degraded, with the command that po
     )
 
     assert.equal(row(examined, 'proxy').status, 'degraded', proxy)
-    const globally = `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${tunnel.proxyPort}`
+    // Its own tunnel's port: its instance's (per-device-tunnel)
+    const globally = `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${PIXEL_TUNNEL.proxy.port}`
     // None for the whole device: one on the Wi-Fi network would do as well (iter-3)
     if (proxy === '10.0.2.2:8888') assert.equal(row(examined, 'proxy').fix, globally)
     else
@@ -713,7 +729,13 @@ test("where turtle saw the device decrypt, a refusal of tunnel's certificate sin
   t.after(() => own.stop())
   await own.decrypt('api.example.test')
   await own.importRecordings([await tunnel.getRequest(last_seq)], { session: 'clean' })
-  const net = { adminUrl: own.adminUrl, session: 'clean' }
+  // Both devices on it, by net.devices, which this test reads as theirs: by default each has an
+  // instance of it (per-device-tunnel)
+  const net = {
+    adminUrl: own.adminUrl,
+    session: 'clean',
+    devices: { Pixel_8_API_35: own.adminUrl, Pixel_8_API_35_2: own.adminUrl },
+  }
   saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: FINGERPRINT }, '2026-11-30T08:15:00.000Z')
   t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
   await own.check('GET', 'https://api.example.test/feed')
@@ -799,8 +821,18 @@ test('two devices of the project, each with a tunnel of its own: every device an
   const lines = (name: string, examined: Examined) =>
     examined.checks.filter((check) => check.name === name).map(({ detail }) => detail)
   assert.deepEqual(
-    lines('tunnel', right).map((detail) => detail.replace(/^tunnel \S+ at /, '')),
+    lines('tunnel', right)
+      .filter((detail) => detail.startsWith('tunnel '))
+      .map((detail) => detail.replace(/^tunnel \S+ at /, '')),
     [adminUrl, second.adminUrl],
+  )
+  // Each device's own: the Pixel's instance of the project's, the other's by net.devices
+  assert.deepEqual(
+    lines('tunnel', right).filter((detail) => !detail.startsWith('tunnel ')),
+    [
+      `${SERIAL}: ${PIXEL_TUNNEL.admin_url}, its instance of the project's tunnel`,
+      `${OTHER}: ${second.adminUrl}, its own, by net.devices`,
+    ],
   )
   assert.equal(lines('recordings', right).length, 2)
   assert.equal(lines('app', right).length, 2)
@@ -826,6 +858,126 @@ test('two devices of the project, each with a tunnel of its own: every device an
   assert.match(proxies[1]!.fix!, new RegExp(`http_proxy 10\\.0\\.2\\.2:${second.proxyPort}`))
 })
 
+test("each device online has a tunnel line of its own: its instance of the project's tunnel, which its proxy and ca are checked against; one that has none yet is degraded, as device prepare makes it. doctor reads the instances, and makes none (per-device-tunnel)", async (t) => {
+  const two = { driver: driverOf([PIXEL, PIXEL_2]) }
+  saw({ Pixel_8_API_35: FINGERPRINT, Pixel_8_API_35_2: FINGERPRINT })
+  t.after(() => saw({ Pixel_8_API_35: FINGERPRINT }))
+  const named = async (url: string) =>
+    (
+      (await (await fetch(`${url}/__admin__/instances`)).json()) as {
+        instances: { name: string }[]
+      }
+    ).instances
+      .map(({ name }) => name)
+      .sort()
+  const before = await named(adminUrl)
+  const own = (examined: Examined) =>
+    examined.checks.filter(({ name, detail }) => name === 'tunnel' && !detail.startsWith('tunnel '))
+
+  const ready = await examine(deps(project(), { ...two, adb: adbOfTwo() }))
+
+  assert.equal(ready.verdict, 'ready', ready.text)
+  assert.deepEqual(
+    own(ready).map(({ status, detail }) => [status, detail]),
+    [
+      ['ok', `${SERIAL}: ${PIXEL_TUNNEL.admin_url}, its instance of the project's tunnel`],
+      ['ok', `${OTHER}: ${PIXEL_2_TUNNEL.admin_url}, its instance of the project's tunnel`],
+    ],
+  )
+  assert.match(
+    ready.text,
+    new RegExp(
+      `^ok {7}tunnel {8}${SERIAL}: ${PIXEL_TUNNEL.admin_url.replaceAll('.', '\\.')}, `,
+      'm',
+    ),
+  )
+
+  // Its proxy still on the project's tunnel's port, as before: its requests go past its own
+  const before_ = await examine(
+    deps(project(), {
+      adb: adbOf({
+        [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
+      }),
+    }),
+  )
+
+  assert.equal(row(before_, 'proxy').status, 'degraded')
+  assert.equal(
+    row(before_, 'proxy').detail,
+    `${SERIAL}'s proxy is 10.0.2.2:${tunnel.proxyPort}, and tunnel's is port ${PIXEL_TUNNEL.proxy.port}`,
+  )
+
+  // A project's tunnel that has opened none for them yet
+  const fresh = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => fresh.stop())
+
+  const none = await examine(
+    deps(project({ adminUrl: fresh.adminUrl }), { ...two, adb: adbOfTwo() }),
+  )
+
+  assert.equal(none.verdict, 'degraded')
+  assert.deepEqual(
+    own(none).map(({ status, detail, fix }) => [status, detail, fix]),
+    [PIXEL, PIXEL_2].map(({ id }, at) => [
+      'degraded',
+      `${[SERIAL, OTHER][at]} has no tunnel of its own yet`,
+      `npx turtle device prepare --device ${id} makes it, and points the device's proxy at it`,
+    ]),
+  )
+  // Nothing to check a proxy or a CA against
+  assert.equal(
+    none.checks.some(({ name }) => name === 'proxy' || name === 'ca'),
+    false,
+  )
+  assert.deepEqual(await named(fresh.adminUrl), [])
+  assert.deepEqual(await named(adminUrl), before)
+})
+
+test(`a tunnel-use before instances: the project's tunnel line is degraded, and says to upgrade to 3.3.0 or later for a tunnel each device; its devices go through it, as before, and are checked against it (per-device-tunnel)`, async (t) => {
+  // tunnel's admin API, but for /__admin__/instances, which it does not have
+  const older = createHttpServer(async (req, res) => {
+    if (req.url!.startsWith('/__admin__/instances')) {
+      res.writeHead(404, { 'content-type': 'application/json' })
+      res.end('{"detail": "Not Found"}')
+      return
+    }
+    const body: Buffer[] = []
+    for await (const chunk of req) body.push(chunk as Buffer)
+    const answer = await fetch(`${adminUrl}${req.url}`, {
+      method: req.method,
+      headers: { 'content-type': req.headers['content-type'] ?? 'application/json' },
+      ...(body.length > 0 && { body: Buffer.concat(body) }),
+    })
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') ?? '' })
+    res.end(Buffer.from(await answer.arrayBuffer()))
+  }).listen(0, '127.0.0.1')
+  await once(older, 'listening')
+  t.after(() => older.close())
+  const shared = `http://127.0.0.1:${(older.address() as AddressInfo).port}`
+  const onIt = adbOf({
+    [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
+  })
+
+  const examined = await examine(
+    deps(project({ adminUrl: shared, session: 'clean' }), { adb: onIt }),
+  )
+
+  assert.equal(examined.verdict, 'degraded', examined.text)
+  const [line, device] = examined.checks.filter(({ name }) => name === 'tunnel')
+  assert.equal(line!.status, 'degraded')
+  assert.match(
+    line!.detail,
+    new RegExp(`^tunnel \\S+ at ${shared.replaceAll('.', '\\.')} opens no tunnel for each device`),
+  )
+  assert.match(line!.fix!, /upgrade tunnel-use to 3\.3\.0 or later/)
+  assert.deepEqual(
+    [device!.status, device!.detail],
+    ['ok', `${SERIAL}: ${shared}, the project's, which its devices share`],
+  )
+  assert.equal(row(examined, 'proxy').status, 'ok')
+  assert.equal(row(examined, 'ca').status, 'ok')
+})
+
 test('a tunnel net.devices gives a device that is not online is not checked, as the device is not: a run would not go through it (stage 2)', async () => {
   const net = {
     adminUrl,
@@ -838,7 +990,7 @@ test('a tunnel net.devices gives a device that is not online is not checked, as 
   assert.equal(examined.verdict, 'ready')
   assert.deepEqual(
     examined.checks
-      .filter(({ name }) => name === 'tunnel')
+      .filter(({ name, detail }) => name === 'tunnel' && detail.startsWith('tunnel '))
       .map(({ detail }) => detail.replace(/^tunnel \S+ at /, '')),
     [adminUrl],
   )
@@ -864,7 +1016,7 @@ test("a device with no proxy for the whole device is checked by the proxy of the
       }),
     )
 
-  const wifi = await examined(onWifi(tunnel.proxyPort))
+  const wifi = await examined(onWifi(PIXEL_TUNNEL.proxy.port))
   const elsewhere = await examined(onWifi(9999))
   // The emulator as it was dumped: its default network the mobile one, with no proxy
   const mobile = await examined(dumped)
@@ -872,7 +1024,7 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.equal(row(wifi, 'proxy').status, 'ok')
   assert.equal(
     row(wifi, 'proxy').detail,
-    `${SERIAL}: 10.0.2.2:${tunnel.proxyPort}, tunnel's proxy, set on the network it is on`,
+    `${SERIAL}: 10.0.2.2:${PIXEL_TUNNEL.proxy.port}, tunnel's proxy, set on the network it is on`,
   )
   assert.equal(row(elsewhere, 'proxy').status, 'degraded')
   assert.match(row(elsewhere, 'proxy').detail, /network has 10\.0\.2\.2:9999 as its proxy/)
@@ -1089,7 +1241,7 @@ test("turtle run --workers above 1 refuses two of its devices that go through on
   t.after(() => old.close())
   const shared = `http://127.0.0.1:${(old.address() as AddressInfo).port}`
   const own = 'http://127.0.0.1:8002'
-  const refused = (url: string) => (error: unknown) => {
+  const refused = (url: string, upgrade: boolean) => (error: unknown) => {
     assert.ok(error instanceof TurtleError, String(error))
     assert.equal(error.code, 'CONFIG_INVALID')
     assert.equal(
@@ -1099,18 +1251,20 @@ test("turtle run --workers above 1 refuses two of its devices that go through on
     )
     assert.match(error.hint ?? '', /a tunnel of its own in net\.devices/)
     assert.match(error.hint ?? '', /--workers 1/)
+    // An older tunnel-use shares the project's tunnel: a newer one opens one for each device
+    assert.equal(/upgrade tunnel-use to 3\.3\.0 or later/.test(error.hint ?? ''), upgrade)
     assert.deepEqual(error.data, { devices: ['Pixel_8_API_35', 'Pixel_8_API_35_2'], adminUrl: url })
     return true
   }
 
   const cwd = project({ adminUrl: shared })
-  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd }), refused(shared))
+  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd }), refused(shared, true))
   // net.devices that gives both the same tunnel is one tunnel as well
   const same = project({
     adminUrl: shared,
     devices: { Pixel_8_API_35: own, Pixel_8_API_35_2: own },
   })
-  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd: same }), refused(own))
+  await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd: same }), refused(own, false))
   assert.deepEqual(launched, [])
   assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
 
