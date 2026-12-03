@@ -161,5 +161,6 @@ they share with it: the App under test, the browser, and every other App that tr
 When a device is no longer used for testing, on a Pixel: Settings > Security & privacy > More
 security & privacy > Encryption & credentials > Trusted credentials > User, the certificate, then
 remove it. Clear credentials, on the Encryption & credentials screen, removes every user
-certificate. Put its proxy back as well:
+certificate. Put its proxy back as well: `npx turtle device restore --device <id>` puts back the
+proxy and the `adb reverse` port `device prepare` changed, where they are still as it set them; or
 `adb shell settings put global http_proxy :0`, or the Wi-Fi network's proxy to None.

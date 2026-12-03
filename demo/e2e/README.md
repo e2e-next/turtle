@@ -7,7 +7,7 @@ Pond's own cases, run by the turtle of this repository: `turtle-use` is `file:..
 1. `npm install` here, and `npm ci && npm run build` at the root.
 2. Build and install Pond: `cd ../android && ./gradlew assembleDebug`, then `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk`.
 3. Start the emulator `Pixel_8_API_35`.
-4. Start the server and the tunnel (below), then `npx turtle device prepare`: it points the emulator's proxy at the tunnel and puts the tunnel's CA in its Downloads. Install the CA from Settings: Security & privacy > More security & privacy > Encryption & credentials > Install a certificate > CA certificate, then `tunnel-ca.pem` in Downloads. That is once for an emulator: once a case has gone through the tunnel, `device prepare` says there is nothing to install ([`docs/ca.md`](../../docs/ca.md)).
+4. Start the server and the tunnel (below), then `npx turtle device prepare`: it points the emulator's proxy at the tunnel, unless it reaches it already, and puts the tunnel's CA in its Downloads; `npx turtle device restore` puts the proxy back. Install the CA from Settings: Security & privacy > More security & privacy > Encryption & credentials > Install a certificate > CA certificate, then `tunnel-ca.pem` in Downloads. That is once for an emulator: once a case has gone through the tunnel, `device prepare` says there is nothing to install ([`docs/ca.md`](../../docs/ca.md)).
 5. Sign in once as u01 (phone `5550101`, code `246810`) and save the App's data: `npx turtle snapshot save u01 --serial emulator-5554`. The cases start from it.
 
 `npx turtle doctor` says what is still missing.

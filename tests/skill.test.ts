@@ -318,6 +318,10 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   assert.match(text, /`npx tunnel record start --base <url>`/)
   assert.match(text, /once the session is open or the run has started/)
   assert.match(text, /`npx turtle device prepare --device <id>`/)
+  // It leaves a proxy that reaches the tunnel, adb reverse too, and restore puts back what it changed
+  // (device-proxy-keep-restore)
+  assert.match(text, /`127\.0\.0\.1`\s+through `adb reverse`/)
+  assert.match(text, /`npx turtle device restore --device <id>` puts back/)
   assert.match(text, /still the project's tunnel's port/)
   assert.match(text, /`net\.devices` gives a device a tunnel you start/)
   assert.match(text, /A `tunnel-use` before 3\.3\.0 opens no instances/)

@@ -855,8 +855,11 @@ npx turtle snapshot list | save <name> [--force] | rm <name>
   by hand goes to `npx tunnel --base <url>`, and `npx tunnel record start --base <url>` records
   what that device sends, once the session is open or the run has started: making it the project's
   again turns its recording off. `npx turtle device prepare --device <id>` points a device's proxy at its
-  own tunnel, once each device; one whose proxy is still the project's tunnel's port, as each was
-  before it had its own, is `DEVICE_NOT_READY` in `run` and `session open`. `net.devices` gives a
+  own tunnel, once each device; it leaves a proxy that reaches it already, a phone's `127.0.0.1`
+  through `adb reverse` too, whose port it forwards there again where adb no longer does, and
+  `npx turtle device restore --device <id>` puts back what it changed. One whose proxy is still the
+  project's tunnel's port, as each was before it had its own, is `DEVICE_NOT_READY` in `run` and
+  `session open`, unless `adb reverse` forwards that port to its own tunnel. `net.devices` gives a
   device a tunnel you start yourself in place of its instance, by the id `doctor`'s device line
   prints, an emulator's AVD name or a phone's serial, with its own ports and config directory and
   the recordings of the first, `tunnel serve --data-dir`; it signs with the machine's CA, so a
