@@ -352,10 +352,10 @@ const playwright = mobilewright.extend<Fixtures>({
       // network: is relative to turtle.config.ts
       const root = dirname(testInfo.config.configFile!)
       const { net: config } = testInfo.config.metadata.turtle
-      // On the tunnel of the device the pool gave this case: each has its own (stage 2)
-      const on = wrap({ device }).device.info().id
+      // On the tunnel of the device the pool gave this case: each has its own (per-device-tunnel)
+      const { id: on, platform } = wrap({ device }).device.info()
       const net = await outsideSteps(evidence, () =>
-        openNet(config, network, { id, root, device: on }),
+        openNet(config, network, { id, root, device: on, platform }),
       )
       await use(net)
       // What the case showed of the device and tunnel's CA, for doctor and device prepare

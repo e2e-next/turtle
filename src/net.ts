@@ -315,6 +315,40 @@ export function tunnelFor(net: Exclude<NetConfig, false>, device: string): strin
   return net.devices?.[device] ?? net.adminUrl
 }
 
+/** The name of a device's instance: its id, each character a name of tunnel's cannot hold made _,
+ *  as tunnel names a directory by it */
+function instanceName(device: string): string {
+  const name = device.replace(/[^A-Za-z0-9._-]/g, '_')
+  return name === '.' || name === '..' ? '_' : name
+}
+
+/**
+ * The admin port of the tunnel a device's requests go through (per-device-tunnel): its own in
+ * net.devices; adminUrl's for a device that is not Android's, as an iOS simulator goes through the
+ * Mac's proxy; else the instance adminUrl's tunnel opens for it, named for its id, which tunnel
+ * makes the first time, a copy of its settings and rules, and finds after. `sync` makes one there
+ * is that copy again. A tunnel that opens none, a tunnel-use before instances, answers 404:
+ * adminUrl's then, for every device, as before
+ */
+export async function tunnelOf(
+  net: Exclude<NetConfig, false>,
+  device: { id: string; platform?: string },
+  { sync = false }: { sync?: boolean } = {},
+): Promise<string> {
+  const own = net.devices?.[device.id]
+  if (own !== undefined) return own
+  if (device.platform !== 'android') return net.adminUrl
+  const body = { name: instanceName(device.id), ...(sync && { sync }) }
+  const instance = await call<{ admin_url: string } | null>(
+    net.adminUrl,
+    'POST',
+    '/instances',
+    body,
+    { gone: true },
+  )
+  return instance?.admin_url ?? net.adminUrl
+}
+
 /** The tunnels the devices go through, each once: a tunnel of a device that is off is none of them.
  *  With no devices given, every tunnel turtle.config.ts names; with none online, adminUrl's */
 export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly string[]): string[] {
@@ -872,15 +906,15 @@ export class CaseNet implements Net {
   }
 }
 
-/** The net of a case, or of a session opened on one: on the tunnel turtle.config.ts names for its
- *  device, with the scenario `network` names applied, and tunnel's state cleared with or without
+/** The net of a case, or of a session opened on one: on its device's tunnel (tunnelOf), with the
+ *  scenario `network` names applied, and tunnel's state cleared with or without
  *  one, as tunnel asks of each case: else the case before's script state and sequence replay's
  *  place answer this one's requests. Without a tunnel and a scenario there is none; a scenario
  *  without a tunnel is CONFIG_INVALID */
 export async function openNet(
   config: NetConfig,
   network: string | null,
-  { id, root, device }: { id: string; root: string; device: string },
+  { id, root, device, platform }: { id: string; root: string; device: string; platform?: string },
 ): Promise<CaseNet | undefined> {
   if (config === false) {
     if (network === null) return undefined
@@ -892,7 +926,7 @@ export async function openNet(
       },
     )
   }
-  const adminUrl = tunnelFor(config, device)
+  const adminUrl = await tunnelOf(config, { id: device, platform })
   const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl), { redact: config.redact })
   // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)

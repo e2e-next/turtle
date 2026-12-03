@@ -18,12 +18,14 @@ import {
   type CaseNet,
   canonicalKey,
   type Exchange,
+  type Rule,
   matchesPartly,
   NetRequests,
   openNet,
   prepareTunnel,
   restoreRules,
   tunnelFor,
+  tunnelOf,
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
@@ -53,8 +55,8 @@ function project(files: Record<string, string> = {}): string {
 
 const json = (value: unknown) => JSON.stringify(value)
 
-/** A request from the App, through the proxy port: its status. `body` goes as JSON, `text` as
- *  plain text */
+/** A request from the App, through the proxy port, the tunnel's or `port`: its status. `body` goes
+ *  as JSON, `text` as plain text */
 function send(
   method: string,
   path: string,
@@ -62,7 +64,8 @@ function send(
     body,
     text,
     headers = {},
-  }: { body?: unknown; text?: string; headers?: Record<string, string> } = {},
+    port = tunnel.proxyPort,
+  }: { body?: unknown; text?: string; headers?: Record<string, string>; port?: number } = {},
 ): Promise<number> {
   const payload = body === undefined ? text : json(body)
   const type = body === undefined ? 'text/plain' : 'application/json'
@@ -70,7 +73,7 @@ function send(
     const req = httpRequest(
       {
         host: '127.0.0.1',
-        port: tunnel.proxyPort,
+        port,
         method,
         path: `http://${HOST}${path}`,
         headers: {
@@ -415,6 +418,103 @@ test('tunnelFor: a device net.devices names goes through its own tunnel, any oth
   assert.equal(tunnelFor(net, 'Pixel_8_API_35_2'), 'http://127.0.0.1:8002')
   assert.equal(tunnelFor(net, 'Pixel_8_API_35'), adminUrl)
   assert.equal(tunnelFor({ adminUrl }, 'Pixel_8_API_35_2'), adminUrl)
+})
+
+/** One call of a tunnel's admin API at this URL, and its JSON */
+async function adminOf(url: string, method: string, path: string, body?: unknown): Promise<any> {
+  const response = await fetch(`${url}/__admin__${path}`, {
+    method,
+    ...(body !== undefined && {
+      headers: { 'content-type': 'application/json' },
+      body: json(body),
+    }),
+  })
+  return response.json()
+}
+
+/** The names of the instances adminUrl's tunnel has opened */
+async function instances(): Promise<string[]> {
+  const { instances: listed } = await adminOf(adminUrl, 'GET', '/instances')
+  return (listed as { name: string }[]).map(({ name }) => name)
+}
+
+test("a case's net on an Android device is on the instance adminUrl's tunnel opens for it: two devices each have their own, and neither has the other's rules, state or requests (per-device-tunnel)", async () => {
+  const scenario = { mocks: [{ key: LIST_TWO, mode: 'json', json_response: { tabs: [] } }] }
+  const root = project({ 'scenarios/seed.json': json(scenario) })
+  const open = (device: string, network: string | null) =>
+    openNet({ adminUrl }, network, { id: 'DEMO-001', root, device, platform: 'android' })
+
+  const one = await open('emulator-5554', 'scenarios/seed.json')
+  const two = await open('emulator-5556', null)
+
+  assert.ok(one && two)
+  assert.equal(new Set([adminUrl, one.adminUrl, two.adminUrl]).size, 3)
+  const keys = async (url: string) =>
+    ((await adminOf(url, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
+  assert.deepEqual(await keys(one.adminUrl), [LIST_TWO])
+  assert.deepEqual(await keys(two.adminUrl), [])
+  assert.deepEqual(await rules(), {})
+  // What comes through one's proxy port is in one's log alone
+  const port = (await adminOf(one.adminUrl, 'GET', '/health')).proxy.port as number
+  assert.equal(await send('GET', '/list_two', { port }), 200)
+  assert.deepEqual(await one.wait(LIST_TWO, { timeout: 2_000 }), [1])
+  assert.equal((await one.requests({ key: LIST_TWO }).read()).length, 1)
+  assert.equal((await two.requests().read()).length, 0)
+  assert.equal(await two.request(LIST_TWO).read(), null)
+  await assert.rejects(two.wait(LIST_TWO, { timeout: 100 }), failsWith('ASSERTION_FAILED'))
+  // Asked for again, the same: a case after it on the device is on it too
+  assert.equal((await open('emulator-5554', null))?.adminUrl, one.adminUrl)
+  await one.restore()
+})
+
+test("tunnelOf: net.devices first, adminUrl for a device not Android's or a tunnel with no instances, else the instance named for the device, which sync makes the same as adminUrl's again", async () => {
+  const named = { adminUrl, devices: { 'emulator-5560': 'http://127.0.0.1:8002' } }
+  assert.equal(
+    await tunnelOf(named, { id: 'emulator-5560', platform: 'android' }),
+    'http://127.0.0.1:8002',
+  )
+  assert.equal(await tunnelOf({ adminUrl }, { id: 'iPhone-16', platform: 'ios' }), adminUrl)
+  assert.deepEqual(
+    (await instances()).filter((name) => name === 'emulator-5560' || name === 'iPhone-16'),
+    [],
+  )
+
+  // A name tunnel cannot hold: an adb serial over the network, say
+  const odd = await tunnelOf({ adminUrl }, { id: '192.168.1.5:5555', platform: 'android' })
+  assert.ok((await instances()).includes('192.168.1.5_5555'))
+  assert.equal(
+    (await adminOf(adminUrl, 'GET', '/instances')).instances.find(
+      ({ name }: { name: string }) => name === '192.168.1.5_5555',
+    ).admin_url,
+    odd,
+  )
+
+  // sync: what adminUrl's tunnel has now, and the instance has not yet
+  await tunnel.setRule({ key: EVENTS, mode: 'json', json_response: {} })
+  try {
+    const keys = async () =>
+      ((await adminOf(odd, 'GET', '/mocks')).mocks as Rule[]).map(({ key }) => key)
+    const device = { id: '192.168.1.5:5555', platform: 'android' } as const
+    assert.equal(await tunnelOf({ adminUrl }, device), odd)
+    assert.deepEqual(await keys(), [])
+    assert.equal(await tunnelOf({ adminUrl }, device, { sync: true }), odd)
+    assert.deepEqual(await keys(), [EVENTS])
+  } finally {
+    await tunnel.deleteRule(EVENTS)
+  }
+
+  // A tunnel-use that opens no instances answers 404: adminUrl's, as before
+  const old = createHttpServer((_req, res) => {
+    res.writeHead(404, { 'content-type': 'application/json' })
+    res.end(json({ detail: 'Not Found' }))
+  }).listen(0, '127.0.0.1')
+  await new Promise((resolve) => old.once('listening', resolve))
+  after(() => old.close())
+  const oldUrl = `http://127.0.0.1:${(old.address() as AddressInfo).port}`
+  assert.equal(
+    await tunnelOf({ adminUrl: oldUrl }, { id: 'emulator-5562', platform: 'android' }),
+    oldUrl,
+  )
 })
 
 test("a case's net is on its device's tunnel: the scenario's rules and the reset go there, and the other tunnel is left as it was", async () => {
