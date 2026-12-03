@@ -294,6 +294,18 @@ test("Writing a case md names the settings settings.ts knows, and a setting chan
   assert.match(bullet.slice(0, bullet.indexOf('\n- ')), /as not tested/)
 })
 
+test("Several devices says that two devices at once through one tunnel are refused, by run --workers and by another device's session, with the ways out, and that a session someone else has open is not yours to close; the CONFIG_INVALID row names it (per-device-tunnel)", () => {
+  const bullet = GUIDE.slice(GUIDE.indexOf('- **Several devices**'))
+  const text = bullet.slice(0, bullet.indexOf('\n- ')).replace(/\s+/g, ' ')
+  assert.match(text, /two devices at once through one tunnel/)
+  assert.match(text, /`run --workers` above 1/)
+  assert.match(text, /a session of the directory open on another device/)
+  assert.match(text, /`--workers 1`/)
+  assert.match(text, /not yours to close/)
+  const row = GUIDE.split('\n').find((line) => line.startsWith('| `CONFIG_INVALID` |')) ?? ''
+  assert.match(row, /two devices at once through one tunnel/i)
+})
+
 test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {
   assert.match(prose('Assertions'), /`net` is an auto fixture/)
   assert.match(prose('Assertions'), /whether or not the case takes `net`/)
