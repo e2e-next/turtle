@@ -3,7 +3,8 @@
 //   npm run check-install
 //
 // It builds and packs the package, and installs the tarball into a throwaway directory, the way a
-// user gets it. There the installed turtle --version has to print this version, turtle agents the
+// user gets it. There the installed turtle --version has to print this version, the project has to
+// have a tunnel of 3.3 or later of its own, the tunnel-use that comes with turtle, turtle agents the
 // guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
 // has to find no error in the example case init wrote, which loads the config init wrote, through
 // the installed package. Then, in a git repository of an App's, whose root has a package.json and
@@ -79,6 +80,25 @@ try {
     pass(`npx turtle --version printed ${version}`)
   } else {
     fail(`npx turtle --version printed ${JSON.stringify(said.stdout)} and exited ${said.status}`)
+  }
+
+  // tunnel comes with turtle: a project that installs turtle has the tunnel command of its own, of
+  // a version that opens an instance for each device (per-device-tunnel). Its own, not npx's: npx
+  // runs a tunnel on the PATH, a global one of any version, where the project has none
+  const tunnel = spawnSync(join(project, 'node_modules', '.bin', 'tunnel'), ['--version'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const [major = 0, minor = 0] = (/^tunnel (\d+)\.(\d+)\./.exec(tunnel.stdout ?? '') ?? [])
+    .slice(1)
+    .map(Number)
+  if (tunnel.status === 0 && (major > 3 || (major === 3 && minor >= 3))) {
+    pass(`the project's own tunnel, which came with turtle, printed ${tunnel.stdout.trim()}`)
+  } else {
+    fail(
+      `the project has no tunnel 3.3 or later of its own: node_modules/.bin/tunnel --version ` +
+        `printed ${JSON.stringify((tunnel.stdout ?? '').trim())} and exited ${tunnel.status}`,
+    )
   }
 
   const agents = turtle('agents')

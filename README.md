@@ -40,7 +40,8 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
   a recording and mocking HTTPS proxy, a case runs under a scenario of rules, asserts on the
   requests the App sends (status, JSON body, headers, query, events an analytics SDK batches) and
   makes endpoints hang or fail. Each Android device has a tunnel instance of its own, so devices run
-  in parallel. Optional: without it, the App talks to its real backend.
+  in parallel. tunnel comes with turtle, and is optional: without it, the App talks to its real
+  backend.
 - **Dialogs that turn up anywhere** go in one registry, `interrupts.ts`, and are closed on every
   read of the screen. Cases hold no "close it if it is there" code.
 - **A known start.** `turtle snapshot` saves the App's data, a signed-in account say, and a case

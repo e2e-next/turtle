@@ -34,7 +34,6 @@
   "devDependencies": {
     "@types/node": "^22.18.12",
     "prettier": "^3.9.10",
-    "tunnel-use": "3.3.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
@@ -45,6 +44,7 @@
     "@mobilewright/test": "0.0.68",
     "@playwright/test": "1.63.0",
     "mobilewright": "0.0.68",
+    "tunnel-use": "^3.3.0",
     "yaml": "^2.9.1"
   }
 }
