@@ -267,6 +267,65 @@ export async function networkProxy(adb: Adb, serial: string): Promise<string | u
   }
 }
 
+/** How the device reaches its tunnel: through 10.0.2.2, an emulator's way to this machine; through
+ *  this machine's address on the network; or through adb reverse, its proxy 127.0.0.1 and the
+ *  port forwarded to the tunnel's. reverse-lost: a 127.0.0.1 proxy on a port of tunnel's, the
+ *  device's own or the project's, that adb forwards nowhere or elsewhere, as after a cable came
+ *  out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
+export interface Route {
+  /** The proxy in effect: the global one, else its network's; '' for none, undefined where the
+   *  network's cannot be read */
+  proxy: string | undefined
+  where: 'global' | 'network' | 'none'
+  via: 'emulator' | 'lan' | 'reverse' | 'reverse-lost' | 'other'
+  /** For a 127.0.0.1 proxy on a port of tunnel's: the port of this machine adb reverse forwards
+   *  it to, null for none */
+  reverse?: number | null
+}
+
+const NO_PROXY = ['null', ':0', '']
+
+/** The device's route to its tunnel, whose proxy port is `own`; `project`, the port of the
+ *  project's tunnel its instance is opened from, which a device set up before it had one still
+ *  names */
+export async function route(
+  adb: Adb,
+  serial: string,
+  { own, project, lanIps }: { own: number; project?: number; lanIps: readonly string[] },
+): Promise<Route> {
+  const global = String(
+    await adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']),
+  ).trim()
+  const network = NO_PROXY.includes(global) ? await networkProxy(adb, serial) : undefined
+  const [proxy, where] = !NO_PROXY.includes(global)
+    ? [global, 'global' as const]
+    : network
+      ? [network, 'network' as const]
+      : [network, 'none' as const]
+  const at = { proxy, where }
+  if (proxy === `10.0.2.2:${own}`) return { ...at, via: 'emulator' }
+  if (lanIps.some((ip) => proxy === `${ip}:${own}`)) return { ...at, via: 'lan' }
+  const port = Number(/^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(proxy ?? '')?.[1])
+  if (port !== own && port !== project) return { ...at, via: 'other' }
+  const reverse = await reverseOf(adb, serial, port)
+  return { ...at, via: reverse === own ? 'reverse' : 'reverse-lost', reverse }
+}
+
+/** The port of this machine adb reverse forwards the device's `port` to; null for none, or a
+ *  list adb cannot give. A line of `adb reverse --list` is `<transport> tcp:<device> tcp:<host>` */
+async function reverseOf(adb: Adb, serial: string, port: number): Promise<number | null> {
+  try {
+    const said = String(await adb(['-s', serial, 'reverse', '--list']))
+    for (const line of said.split('\n')) {
+      const found = /tcp:(\d+)\s+tcp:(\d+)/.exec(line)
+      if (found !== null && Number(found[1]) === port) return Number(found[2])
+    }
+  } catch {
+    // No list: no rule turtle can count on
+  }
+  return null
+}
+
 /** The language the App has of its own, which Android 13 and on let it have apart from the
  *  device's (iter-3): `cmd locale get-app-locales` lists it. '' when it has none, or the device
  *  cannot say, below Android 13 say */

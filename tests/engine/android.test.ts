@@ -17,6 +17,7 @@ import {
   deviceTime,
   languageOf,
   networkProxy,
+  route,
   grantPermissions,
   restoreSnapshot,
   saveSnapshot,
@@ -575,6 +576,85 @@ test('networkProxy: the proxy of the network the device takes by default, as dum
     '10.0.2.2:8891',
   )
   assert.equal(await of('nothing of the kind'), undefined)
+})
+
+test("route: how the device reaches its tunnel, its proxy the global one, else its network's: 10.0.2.2 or this machine's address on the tunnel's port; 127.0.0.1 on a port of tunnel's, the device's own or the project's, through adb reverse to its own, or reverse-lost where adb forwards it nowhere or elsewhere; else other (device-proxy-keep-restore)", async () => {
+  const dumped = readFileSync(
+    new URL('../fixtures/dumpsys-connectivity.txt', import.meta.url),
+    'utf8',
+  )
+  const OWN = 8893
+  const PROJECT = 8891
+  const of = (global: string, more: Record<string, string | Error> = {}) =>
+    route(
+      fakeAdb({ '-s R58M40ABCDE shell settings get global http_proxy': `${global}\n`, ...more })
+        .adb,
+      'R58M40ABCDE',
+      { own: OWN, project: PROJECT, lanIps: ['192.168.1.20'] },
+    )
+  const reversed = (...lines: string[]) => ({
+    '-s R58M40ABCDE reverse --list': lines.map((line) => `UsbFfs ${line}\n`).join(''),
+  })
+
+  assert.deepEqual(await of(`10.0.2.2:${OWN}`), {
+    proxy: `10.0.2.2:${OWN}`,
+    where: 'global',
+    via: 'emulator',
+  })
+  assert.equal((await of(`192.168.1.20:${OWN}`)).via, 'lan')
+  assert.deepEqual(await of(`127.0.0.1:${OWN}`, reversed(`tcp:${OWN} tcp:${OWN}`)), {
+    proxy: `127.0.0.1:${OWN}`,
+    where: 'global',
+    via: 'reverse',
+    reverse: OWN,
+  })
+  // Set up before the device had a tunnel of its own: the project's port, forwarded to its own
+  assert.equal(
+    (await of(`localhost:${PROJECT}`, reversed('tcp:5037 tcp:5037', `tcp:${PROJECT} tcp:${OWN}`)))
+      .via,
+    'reverse',
+  )
+  assert.deepEqual(await of(`127.0.0.1:${PROJECT}`, reversed(`tcp:${PROJECT} tcp:${PROJECT}`)), {
+    proxy: `127.0.0.1:${PROJECT}`,
+    where: 'global',
+    via: 'reverse-lost',
+    reverse: PROJECT,
+  })
+  assert.deepEqual(await of(`127.0.0.1:${OWN}`), {
+    proxy: `127.0.0.1:${OWN}`,
+    where: 'global',
+    via: 'reverse-lost',
+    reverse: null,
+  })
+  const unlisted = { '-s R58M40ABCDE reverse --list': new Error('adb: error: closed') }
+  assert.equal((await of(`127.0.0.1:${OWN}`, unlisted)).reverse, null)
+  // 127.0.0.1 on a port of no tunnel's, another proxy on this machine say: not tunnel's
+  assert.equal((await of('127.0.0.1:8888', reversed('tcp:8888 tcp:8888'))).via, 'other')
+  assert.equal((await of(`10.0.2.2:${PROJECT}`)).via, 'other')
+
+  // None for the whole device: its network's, which a phone has on its Wi-Fi network
+  const network = (proxy: string) =>
+    dumped
+      .replace('Active default network: 106', 'Active default network: 107')
+      .replace('10.0.2.2] 8891', proxy)
+  const dumpsys = '-s R58M40ABCDE shell dumpsys connectivity'
+  assert.deepEqual(
+    await of('null', {
+      [dumpsys]: network(`127.0.0.1] ${OWN}`),
+      ...reversed(`tcp:${OWN} tcp:${OWN}`),
+    }),
+    { proxy: `127.0.0.1:${OWN}`, where: 'network', via: 'reverse', reverse: OWN },
+  )
+  assert.deepEqual(await of(':0', { [dumpsys]: dumped }), {
+    proxy: '',
+    where: 'none',
+    via: 'other',
+  })
+  assert.deepEqual(await of('', { [dumpsys]: 'nothing of the kind' }), {
+    proxy: undefined,
+    where: 'none',
+    via: 'other',
+  })
 })
 
 test("density: pixels a dp, wm density's override where one is set, else its physical density, over 160; a device that says neither is DEVICE_NOT_READY (iter-3)", async () => {
