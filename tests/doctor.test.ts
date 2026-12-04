@@ -1738,7 +1738,7 @@ test('settings a run or a session set on the device and did not put back, as tur
       keptFile(PIXEL.id),
       JSON.stringify({
         by,
-        at: '2026-12-04T01:02:03.000Z',
+        at: new Date().toISOString(),
         settings: { timeZone: 'Asia/Tokyo', timeFormat: '24h' },
         places: { zone: { was: 'Europe/London', set: 'Asia/Tokyo' } },
       }),
@@ -1769,7 +1769,7 @@ test('settings a run or a session set on the device and did not put back, as tur
   assert.equal(stopped.status, 'degraded')
   assert.match(
     stopped.detail,
-    /^emulator-5554: timeZone Asia\/Tokyo, timeFormat 24h, which a run or a session set at 2026-12-04 \d\d:02:03 and did not put back$/,
+    /^emulator-5554: timeZone Asia\/Tokyo, timeFormat 24h, which a run or a session set at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d and did not put back$/,
   )
   assert.equal(stopped.fix, 'npx turtle device restore --device Pixel_8_API_35')
   assert.deepEqual(
@@ -1787,6 +1787,22 @@ test('settings a run or a session set on the device and did not put back, as tur
     ],
   )
   assert.equal(closed.status, 'degraded')
+
+  // With several projects, the fix names the project, which device restore wants then: a
+  // directory of its own, as Node keeps a config once loaded
+  const two = project()
+  const config = join(two, 'turtle.config.ts')
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8').replace(
+      /projects: \[\{ name: 'android-emu', use: (\{[^}]*\}) \}\]/,
+      "projects: [{ name: 'android-emu', use: $1 }, { name: 'android-other', use: $1 }]",
+    ),
+  )
+  leave({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  const named = row(await examine(deps(two)), 'settings')
+  rmSync(keptFile(PIXEL.id))
+  assert.equal(named.fix, 'npx turtle device restore --project android-emu --device Pixel_8_API_35')
 })
 
 test('animations off that turtle keeps it set says so and leaves it to the settings line, whose fix puts back what they were; with nothing kept, the commands that turn them on (doctor-settings-leftover)', async () => {

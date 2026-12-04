@@ -2,9 +2,9 @@
 // and puts back as it was; and what is wrong with one
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { Adb } from '../src/engine/android.ts'
 import {
@@ -254,7 +254,9 @@ test("who holds what is kept: a turtle running now as another pid, or a session 
     network: null,
     startedAt: new Date().toISOString(),
   })
-  const by = (holder: object) => holderOf({ by: holder as never, at: '', settings: {}, places: {} })
+  const now = new Date().toISOString()
+  const by = (holder: object, at = now) =>
+    holderOf({ by: holder as never, at, settings: {}, places: {} })
 
   const open = by({ session: session.id, cwd })
   saveSession(cwd, { ...session, closedAt: new Date().toISOString() })
@@ -265,6 +267,44 @@ test("who holds what is kept: a turtle running now as another pid, or a session 
   assert.equal(by({ session: 'ffffff', cwd }), undefined)
   assert.equal(by(ME), undefined)
   assert.equal(by({ pid: GONE }), undefined)
+  // A pid that started after they were set is another process's now, as after a restart (review 3)
+  assert.equal(by({ pid: process.ppid }, '2000-01-01T00:00:00.000Z'), undefined)
+  // A session.json caught as it is written: a session of the directory is in use (review 6)
+  const busy = createSession(cwd, { ...session, startedAt: now })
+  writeFileSync(join(cwd, '.turtle', 'sessions', busy.id, 'session.json'), '{"id": ')
+  assert.equal(
+    by({ session: session.id, cwd }),
+    `a session in ${cwd}, whose state turtle cannot read now`,
+  )
+})
+
+test('what turtle cannot keep, a directory a sandbox keeps it out of, stops nothing: the settings are set, and none kept; a file turtle did not write is nothing kept (doctor-settings-leftover, review 1 and 6)', async () => {
+  const config = process.env.XDG_CONFIG_HOME!
+  chmodSync(config, 0o500)
+  const { adb, calls } = fakeAdb()
+
+  try {
+    const previous = await applySettings(
+      adb,
+      'emulator-5554',
+      { timeFormat: '24h' },
+      {
+        id: 'Pixel_8',
+        by: ME,
+      },
+    )
+    await restoreSettings(adb, 'emulator-5554', previous, { id: 'Pixel_8', by: ME })
+  } finally {
+    chmodSync(config, 0o700)
+  }
+
+  assert.ok(calls.includes('-s emulator-5554 shell settings put system time_12_24 24'))
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+  mkdirSync(dirname(keptFile('Pixel_8')), { recursive: true })
+  for (const written of ['null', '[]', '{"places": {}}', '{"by": {}, "places": {}}', '{']) {
+    writeFileSync(keptFile('Pixel_8'), written)
+    assert.equal(keptSettings('Pixel_8'), undefined, written)
+  }
 })
 
 test('handSettings gives what one holder keeps to another, session open to its session; what another keeps it leaves (doctor-settings-leftover)', async () => {
@@ -282,6 +322,22 @@ test('handSettings gives what one holder keeps to another, session open to its s
 
   assert.deepEqual(left, ME)
   assert.deepEqual(keptSettings('Pixel_8')?.by, session)
+})
+
+test('putBackSettings leaves a zone the device had none of before, which Android takes none of back, and says it changed nothing (review 5)', async () => {
+  const shell = '-s emulator-5554 shell'
+  const { adb, calls } = fakeAdb({ [`${shell} getprop persist.sys.timezone`]: 'Asia/Tokyo\n' })
+  const kept = {
+    by: { pid: GONE },
+    at: '2026-12-04T00:00:00.000Z',
+    settings: { timeZone: 'Asia/Tokyo' },
+    places: { zone: { was: null, set: 'Asia/Tokyo' } },
+  }
+
+  const done = await putBackSettings(adb, 'emulator-5554', kept)
+
+  assert.deepEqual(done, [{ at: 'zone', was: 'Asia/Tokyo', now: 'Asia/Tokyo', changed: false }])
+  assert.deepEqual(calls, [`${shell} getprop persist.sys.timezone`])
 })
 
 test('putBackSettings puts back each place that holds what turtle set still, the last set first, and leaves one changed since; it reads the device, not what was kept (doctor-settings-leftover)', async () => {

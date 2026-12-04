@@ -961,7 +961,7 @@ test('device restore puts back the settings a run or a session left on the devic
       keptFile(PIXEL.id),
       JSON.stringify({
         by,
-        at: '2026-12-04T01:02:03.000Z',
+        at: new Date().toISOString(),
         settings: { timeZone: 'Asia/Tokyo', timeFormat: '24h' },
         places: {
           'global/auto_time_zone': { was: '1', set: '0' },
@@ -1028,6 +1028,7 @@ test('device restore puts back the settings a run or a session left on the devic
   leave({ pid: process.ppid })
   const held = await restore(asSet)
   assert.deepEqual(held.calls, [])
+  assert.equal(held.data.restored, false)
   assert.deepEqual(held.data.settings, {
     holder: `the turtle running now as pid ${process.ppid}`,
     changed: false,
@@ -1040,6 +1041,23 @@ test('device restore puts back the settings a run or a session left on the devic
     ),
   )
   assert.equal(existsSync(keptFile(PIXEL.id)), true)
+
+  // A zone the device had none of before: left, and said so (review 5)
+  writeFileSync(
+    keptFile(PIXEL.id),
+    JSON.stringify({
+      by: { pid: spawnSync(process.execPath, ['-e', '']).pid },
+      at: new Date().toISOString(),
+      settings: { timeZone: 'Asia/Tokyo' },
+      places: { zone: { was: null, set: 'Asia/Tokyo' } },
+    }),
+  )
+  const none = await turtle(project(), emulator(':0', asSet).adb, 'device', 'restore')
+  assert.match(
+    none.out,
+    /^settings: the time zone Asia\/Tokyo: the device had none before, which Android cannot set back: left as it is$/m,
+  )
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

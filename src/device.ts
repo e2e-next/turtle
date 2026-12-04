@@ -376,9 +376,11 @@ async function restore(
     }
   }
   const lines = [head]
-  const data: Record<string, unknown> = { project: projectName, serial, restored: true }
+  const holder = left && holderOf(left)
+  // Nothing done where the settings are another's still and prepare changed nothing (review 4)
+  const restored = change !== undefined || holder === undefined
+  const data: Record<string, unknown> = { project: projectName, serial, restored }
   if (left !== undefined) {
-    const holder = holderOf(left)
     if (holder !== undefined) {
       const set = Object.entries(left.settings).map(([name, value]) => `${name} ${value}`)
       lines.push(
@@ -393,7 +395,10 @@ async function restore(
         lines.push(
           changed
             ? `settings: ${placeName(at)} ${set}, put back to ${now ?? 'none, the default'}`
-            : `settings: ${placeName(at)} ${was}, not the ${set} a run or a session set: left as it is`,
+            : was === set
+              ? `settings: ${placeName(at)} ${set}: the device had none before, which Android ` +
+                'cannot set back: left as it is'
+              : `settings: ${placeName(at)} ${was}, not the ${set} a run or a session set: left as it is`,
         )
       }
       data.settings = done

@@ -613,6 +613,13 @@ test('session open that fails after it set the device settings puts them back an
     'window_animation_scale 0',
   ])
   assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+  // Not put back: kept by session open's process, for doctor once it is gone
+  // (doctor-settings-leftover)
+  assert.deepEqual(keptSettings(PIXEL.id)?.by, { pid: process.pid })
+  // Put back: forgotten
+  const back = await json(cwd, on, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(back.code, 4)
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
 })
 
 test("session open says the device's time zone, its 12 or 24 hours and how far its clock is behind this machine's, which session.json and the acceptance report keep; a device that says none of it opens all the same (iter-2)", async () => {

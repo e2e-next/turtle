@@ -11,6 +11,7 @@
 // What each place held is kept outside the device as it is set, and forgotten once put back, so
 // that a run or a session stopped before it put them back leaves what doctor finds and device
 // restore puts back (doctor-settings-leftover).
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { trustFile } from './ca-trust.ts'
@@ -185,23 +186,38 @@ export function keptFile(id: string): string {
   return join(dirname(trustFile()), 'settings', `${encodeURIComponent(id)}.json`)
 }
 
-/** What turtle keeps of the device: undefined for nothing, or a file turtle cannot read */
+const isObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** What turtle keeps of the device: undefined for nothing, or a file turtle did not write */
 export function keptSettings(id: string): Kept | undefined {
   try {
     const kept = JSON.parse(readFileSync(keptFile(id), 'utf8')) as Kept
-    return typeof kept?.places === 'object' && kept.places !== null ? kept : undefined
+    const valid =
+      isObject(kept) &&
+      isObject(kept.by) &&
+      typeof kept.at === 'string' &&
+      isObject(kept.settings) &&
+      isObject(kept.places)
+    return valid ? kept : undefined
   } catch {
     return undefined
   }
 }
 
-/** Whole or not at all, for the doctor that reads it meanwhile */
+/** Whole or not at all, for the doctor that reads it meanwhile. It fails nothing, as recordSeen
+ *  does not: a directory a sandbox keeps turtle out of, and nothing is kept, as before turtle kept
+ *  them (review 1) */
 function keep(id: string, kept: Kept): void {
-  const file = keptFile(id)
-  mkdirSync(dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}`
-  writeFileSync(temporary, `${JSON.stringify(kept, null, 2)}\n`)
-  renameSync(temporary, file)
+  try {
+    const file = keptFile(id)
+    mkdirSync(dirname(file), { recursive: true })
+    const temporary = `${file}.${process.pid}`
+    writeFileSync(temporary, `${JSON.stringify(kept, null, 2)}\n`)
+    renameSync(temporary, file)
+  } catch {
+    // Nothing kept: what is left, doctor cannot tell of
+  }
 }
 
 const same = (a: Holder, b: Holder) => JSON.stringify(a) === JSON.stringify(b)
@@ -209,7 +225,12 @@ const same = (a: Holder, b: Holder) => JSON.stringify(a) === JSON.stringify(b)
 /** Forgets what is kept of the device, where `by` keeps it: another's stays */
 export function forgetSettings(id: string, by: Holder): void {
   const kept = keptSettings(id)
-  if (kept !== undefined && same(kept.by, by)) rmSync(keptFile(id), { force: true })
+  if (kept === undefined || !same(kept.by, by)) return
+  try {
+    rmSync(keptFile(id), { force: true })
+  } catch {
+    // Left: device restore finds the places put back, and forgets them
+  }
 }
 
 /** Hands what `from` keeps of the device over to `to`: session open's process to its session */
@@ -218,10 +239,21 @@ export function handSettings(id: string, from: Holder, to: Holder): void {
   if (kept !== undefined && same(kept.by, from)) keep(id, { ...kept, by: to })
 }
 
+/** When a process started, ms since the epoch, as ps says it: undefined where it cannot */
+function startOf(pid: number): number | undefined {
+  const ps = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
+  })
+  const at = Date.parse(ps.stdout?.trim() ?? '')
+  return Number.isNaN(at) ? undefined : at
+}
+
 /** Who holds what is kept, as it says it: a turtle running now, other than this one, which puts
  *  them back as it is done, or a session open still. Undefined for one stopped before it put them
- *  back, whose settings are left on the device */
-export function holderOf({ by }: Kept): string | undefined {
+ *  back, whose settings are left on the device. A pid the system gave another process since, one
+ *  that started after they were set, holds nothing (review 3) */
+export function holderOf({ by, at }: Kept): string | undefined {
   if ('pid' in by) {
     if (by.pid === process.pid) return undefined
     try {
@@ -229,11 +261,18 @@ export function holderOf({ by }: Kept): string | undefined {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EPERM') return undefined
     }
+    // ps says the second it started: within it is the one that set them
+    const started = startOf(by.pid)
+    if (started !== undefined && started > Date.parse(at) + 1000) return undefined
     return `the turtle running now as pid ${by.pid}`
   }
-  const open = listSessions(by.cwd).some(
-    ({ id, closedAt }) => id === by.session && closedAt === null,
-  )
+  let open: boolean
+  try {
+    open = listSessions(by.cwd).some(({ id, closedAt }) => id === by.session && closedAt === null)
+  } catch {
+    // A session.json caught as it is written: one of the directory's is in use (review 6)
+    return `a session in ${by.cwd}, whose state turtle cannot read now`
+  }
   return open ? `session ${by.session}, open in ${by.cwd}` : undefined
 }
 
@@ -251,11 +290,11 @@ export async function putBackSettings(
   const done = []
   for (const [at, { was, set }] of Object.entries(places).reverse()) {
     const now = await read(adb, serial, at)
-    if (now === set) await write(adb, serial, at, was)
+    // A zone the device had none of, Android takes none of back (review 5)
+    const back = now === set && !(at === ZONE && was === null)
+    if (back) await write(adb, serial, at, was)
     done.push(
-      now === set
-        ? { at, was: now, now: was, changed: true }
-        : { at, was: now, now, changed: false },
+      back ? { at, was: now, now: was, changed: true } : { at, was: now, now, changed: false },
     )
   }
   return done
