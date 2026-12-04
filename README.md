@@ -68,7 +68,7 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 You need Node 22.18 or newer, an Android emulator or phone that adb sees, and a test build of your
 App that turtle can drive: [docs/app-test-build.md](docs/app-test-build.md).
 
-turtle is on npm as `turtle-use`. In your App's repository:
+turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). In your App's repository:
 
 ```sh
 mkdir turtle && cd turtle
@@ -85,8 +85,9 @@ In the order of the commands:
 2. `npm i` installs the latest `turtle-use` from npm, and `--save-exact` pins that version.
 3. `init` writes the config, the interrupt registry, an example case and the Skill for your agent:
    `--claude` for Claude Code, `--codex` for Codex, or both. Do not leave it out: without the
-   Skill, an agent does not know turtle. After an upgrade of turtle, run it again: it upgrades the
-   Skill and leaves the files the project already has as they are.
+   Skill, an agent does not know turtle. After an upgrade of turtle,
+   `npm i -D --save-exact turtle-use@latest`, run it again: it upgrades the Skill and leaves the
+   files the project already has as they are.
 4. `doctor` says, check by check, what is still missing: the device, the App, the Skill, and the
    tunnel once the config names one.
 

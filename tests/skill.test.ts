@@ -203,6 +203,9 @@ test("the README says what turtle is, then sends an agent by what it is here to 
   assert.match(quick, /^npm i -D --save-exact turtle-use$/m)
   assert.match(quick, /^2\. `npm i` installs .*turtle-use.* from npm/m)
   assert.doesNotMatch(quick, /tarball/i)
+  // where it is on npm, and how a project upgrades it
+  assert.match(quick, /\[`turtle-use`\]\(https:\/\/www\.npmjs\.com\/package\/turtle-use\)/)
+  assert.match(quick, /`npm i -D --save-exact turtle-use@latest`/)
   assert.match(quick, /^npx turtle init --claude .*# or --codex$/m)
   assert.match(quick, /^3\. `init` writes .* the Skill for your agent/m)
   assert.match(quick, /without the\s+Skill, an agent does not know turtle/)
