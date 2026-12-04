@@ -82,7 +82,7 @@ In the order of the commands:
 
 1. The project is a directory of its own, `turtle/`, with its own `package.json`: nothing of
    turtle's goes into the rest of the repository.
-2. `npm i` installs the version the tarball is, and pins it.
+2. `npm i` installs the latest `turtle-use` from npm, and `--save-exact` pins that version.
 3. `init` writes the config, the interrupt registry, an example case and the Skill for your agent:
    `--claude` for Claude Code, `--codex` for Codex, or both. Do not leave it out: without the
    Skill, an agent does not know turtle. After an upgrade of turtle, run it again: it upgrades the

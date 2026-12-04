@@ -199,6 +199,10 @@ test("the README says what turtle is, then sends an agent by what it is here to 
     commands,
     commands.toSorted((a, b) => a - b),
   )
+  // turtle-use from npm, its version pinned: no tarball
+  assert.match(quick, /^npm i -D --save-exact turtle-use$/m)
+  assert.match(quick, /^2\. `npm i` installs .*turtle-use.* from npm/m)
+  assert.doesNotMatch(quick, /tarball/i)
   assert.match(quick, /^npx turtle init --claude .*# or --codex$/m)
   assert.match(quick, /^3\. `init` writes .* the Skill for your agent/m)
   assert.match(quick, /without the\s+Skill, an agent does not know turtle/)
