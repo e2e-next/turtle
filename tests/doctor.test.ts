@@ -2,7 +2,7 @@
 // and in mobilecli's listing, in a project directory of the test's own, against a real tunnel
 // started in this process; and the checks turtle run makes of a device before it starts.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import {
@@ -12,12 +12,13 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, type TestContext, test } from 'node:test'
 import { rootCertificates } from 'node:tls'
@@ -35,7 +36,8 @@ import { loadConfig } from '../src/load-config.ts'
 import { type RunInfo, run } from '../src/run.ts'
 import { deviceOf } from '../src/session/ops.ts'
 import type { Running } from '../src/session/mobilecli.ts'
-import { createSession } from '../src/session/state.ts'
+import { createSession, saveSession } from '../src/session/state.ts'
+import { keptFile } from '../src/settings.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 import {
@@ -325,6 +327,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
     ['device', 'ok'],
     ['app', 'ok'],
     ['animations', 'ok'],
+    ['settings', 'ok'],
     ['screen', 'ok'],
     ['mobilecli', 'ok'],
     ['server', 'ok'],
@@ -704,6 +707,7 @@ test('a tunnel that does not answer, or something else at adminUrl, is blocked, 
       'device',
       'app',
       'animations',
+      'settings',
       'screen',
       'mobilecli',
       'server',
@@ -1724,6 +1728,92 @@ test('animations off with no session open is degraded, with the commands that tu
       .join(' && '),
   )
   assert.equal(row(open, 'animations').status, 'ok')
+})
+
+test('settings a run or a session set on the device and did not put back, as turtle keeps them outside it: degraded where the one that set them is gone, a run stopped or a session closed, with device restore for it; ok with none, and where a turtle running now or a session open holds them (doctor-settings-leftover)', async () => {
+  const cwd = project()
+  const leave = (by: object) => {
+    mkdirSync(dirname(keptFile(PIXEL.id)), { recursive: true })
+    writeFileSync(
+      keptFile(PIXEL.id),
+      JSON.stringify({
+        by,
+        at: '2026-12-04T01:02:03.000Z',
+        settings: { timeZone: 'Asia/Tokyo', timeFormat: '24h' },
+        places: { zone: { was: 'Europe/London', set: 'Asia/Tokyo' } },
+      }),
+    )
+  }
+  const settingsRow = async () => row(await examine(deps(cwd)), 'settings')
+  const session = createSession(cwd, {
+    project: 'android-emu',
+    device: { id: PIXEL.id, platform: 'android', type: 'emulator', serial: SERIAL },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+  })
+
+  const none = await settingsRow()
+  leave({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  const stopped = await settingsRow()
+  leave({ pid: process.ppid })
+  const running = await settingsRow()
+  leave({ session: session.id, cwd })
+  const open = await settingsRow()
+  saveSession(cwd, { ...session, closedAt: new Date().toISOString() })
+  const closed = await settingsRow()
+  rmSync(keptFile(PIXEL.id))
+
+  assert.deepEqual([none.status, none.detail], ['ok', 'emulator-5554: nothing turtle set is left'])
+  assert.equal(stopped.status, 'degraded')
+  assert.match(
+    stopped.detail,
+    /^emulator-5554: timeZone Asia\/Tokyo, timeFormat 24h, which a run or a session set at 2026-12-04 \d\d:02:03 and did not put back$/,
+  )
+  assert.equal(stopped.fix, 'npx turtle device restore --device Pixel_8_API_35')
+  assert.deepEqual(
+    [running.status, running.detail],
+    [
+      'ok',
+      `emulator-5554: timeZone Asia/Tokyo, timeFormat 24h, set by the turtle running now as pid ${process.ppid}`,
+    ],
+  )
+  assert.deepEqual(
+    [open.status, open.detail],
+    [
+      'ok',
+      `emulator-5554: timeZone Asia/Tokyo, timeFormat 24h, set by session ${session.id}, open in ${cwd}`,
+    ],
+  )
+  assert.equal(closed.status, 'degraded')
+})
+
+test('animations off that turtle keeps it set says so and leaves it to the settings line, whose fix puts back what they were; with nothing kept, the commands that turn them on (doctor-settings-leftover)', async () => {
+  const cwd = project()
+  const off = (key: string) => `-s emulator-5554 shell settings get global ${key}`
+  const adb = adbOf()
+  const scales: Adb = async (args) =>
+    args.join(' ') === off('animator_duration_scale') ? Buffer.from('0\n') : adb(args)
+  mkdirSync(dirname(keptFile(PIXEL.id)), { recursive: true })
+  writeFileSync(
+    keptFile(PIXEL.id),
+    JSON.stringify({
+      by: { pid: spawnSync(process.execPath, ['-e', '']).pid },
+      at: '2026-12-04T01:02:03.000Z',
+      settings: { animations: 'off' },
+      places: { 'global/animator_duration_scale': { was: '0.5', set: '0' } },
+    }),
+  )
+
+  const kept = await examine(deps(cwd, { adb: scales }))
+  rmSync(keptFile(PIXEL.id))
+
+  assert.deepEqual(
+    [row(kept, 'animations').status, row(kept, 'animations').detail],
+    ['ok', 'emulator-5554: off, as turtle set them: the settings line says whether they are back'],
+  )
+  assert.equal(row(kept, 'settings').status, 'degraded')
 })
 
 test("the turtle Skill the agents find here: ok, each named, where all are this turtle's version; degraded with none, or with one of another version, and the fix for each (iter-1)", async () => {

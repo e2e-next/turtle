@@ -285,8 +285,9 @@ const COMMANDS: readonly Command[] = [
       "reaches it already, through adb reverse too, and put tunnel's CA in its Downloads, to " +
       'install from Settings, unless turtle knows the device to trust it; on an iOS simulator, ' +
       "install tunnel's CA as a trusted root, the proxy handed to the App at each launch | " +
-      'restore [--project p] [--device id]: put back the proxy and adb reverse prepare changed; ' +
-      'on an iOS simulator, take out the CA it installed and the proxy the App kept',
+      'restore [--project p] [--device id]: put back the proxy and adb reverse prepare changed, ' +
+      'and the settings a run or a session stopped before it put them back left; on an iOS ' +
+      'simulator, take out the CA it installed and the proxy the App kept',
     options: { project: { type: 'string' }, device: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args }) =>

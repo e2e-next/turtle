@@ -72,7 +72,7 @@ import {
 import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
-import { animationsOff, SCALES } from './settings.ts'
+import { animationsOff, holderOf, keptSettings, SCALES } from './settings.ts'
 import { compareVersions, readSkill, skillPlaces } from './skill.ts'
 import { version } from './version.ts'
 
@@ -570,15 +570,36 @@ function skill(cwd: string, home: string): Found {
 }
 
 /** The device's animations are on, unless an open session turned them off: off with none open,
- *  a run or a session stopped before it put back the settings its case or intent asked for (iter-1) */
-async function animations(adb: Adb, serial: string, cwd: string): Promise<Found> {
+ *  a run or a session stopped before it put back the settings its case or intent asked for (iter-1).
+ *  Off as turtle keeps them set, the settings line says the rest (doctor-settings-leftover) */
+async function animations(adb: Adb, serial: string, id: string, cwd: string): Promise<Found> {
   if (!(await animationsOff(adb, serial))) return ok(`${serial}: on`)
+  if (keptSettings(id)?.settings.animations === 'off') {
+    return ok(`${serial}: off, as turtle set them: the settings line says whether they are back`)
+  }
   if (listSessions(cwd).some(({ closedAt }) => closedAt === null)) {
     return ok(`${serial}: off, as a session open now may have set them`)
   }
   return degraded(
     `${serial}: off, and no session is open: a run or a session stopped before it put them back`,
     SCALES.map((key) => `adb -s ${serial} shell settings put global ${key} 1`).join(' && '),
+  )
+}
+
+/** What a run or a session set on the device and did not put back, as turtle keeps it outside the
+ *  device till it does: what a turtle running now or a session open holds is theirs to put back
+ *  (doctor-settings-leftover) */
+function settingsLeft(serial: string, id: string, restore: string): Found {
+  const kept = keptSettings(id)
+  if (kept === undefined) return ok(`${serial}: nothing turtle set is left`)
+  const set = Object.entries(kept.settings)
+    .map(([name, value]) => `${name} ${value}`)
+    .join(', ')
+  const holder = holderOf(kept)
+  if (holder !== undefined) return ok(`${serial}: ${set}, set by ${holder}`)
+  return degraded(
+    `${serial}: ${set}, which a run or a session set at ${local(kept.at)} and did not put back`,
+    restore,
   )
 }
 
@@ -777,7 +798,11 @@ export async function doctor(
           ),
         )
       }
-      checks.push(await check('animations', () => animations(adb, online, cwd)))
+      const id = serials.get(online)!
+      checks.push(await check('animations', () => animations(adb, online, id, cwd)))
+      const named = config!.projects.length > 1 ? `--project ${project.name} ` : ''
+      const restore = `npx turtle device restore ${named}--device ${id}`
+      checks.push(await check('settings', async () => settingsLeft(online, id, restore)))
       checks.push(await check('screen', () => screen(adb, online)))
     }
     // A simulator has no screen to lock, animations turtle sets, or UiAutomation to share

@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
@@ -32,6 +33,7 @@ import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
+import { holderOf, keptFile, keptSettings } from '../../src/settings.ts'
 import { type Launch, run } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import type { Session } from '../../src/session/state.ts'
@@ -529,6 +531,44 @@ test("session open --case sets the device settings of the case's md, as turtle r
       'settings: no setting fontScale: turtle knows animations, timeFormat, timeZone',
     ],
   )
+})
+
+test('session open keeps the settings it sets outside the device, by the session it opens, which close forgets once they are back; a close that cannot put them back leaves them kept, by a session closed now (doctor-settings-leftover)', async () => {
+  const cwd = project()
+  write(cwd, {
+    'cases/DEMO-SET.md': md('DEMO-SET').replace(
+      '---\n## 步骤',
+      'settings:\n  animations: off\n---\n## 步骤',
+    ),
+  })
+  const on = phone()
+  const failing: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        if (args.join(' ').endsWith('settings put global animator_duration_scale '))
+          throw new Error('adb: gone')
+        return on.deps.adb(args)
+      },
+    },
+  }
+
+  const opened = await json(cwd, on, 'session', 'open', '--case', 'DEMO-SET')
+  const whileOpen = keptSettings(PIXEL.id)
+  await turtle(cwd, on, 'session', 'close')
+  const afterClose = existsSync(keptFile(PIXEL.id))
+  const again = await json(cwd, failing, 'session', 'open', '--case', 'DEMO-SET')
+  const notBack = await json(cwd, failing, 'session', 'close')
+  const left = keptSettings(PIXEL.id)
+
+  assert.deepEqual(whileOpen?.by, { session: opened.data.sessionId, cwd })
+  assert.deepEqual(whileOpen?.settings, { animations: 'off' })
+  assert.equal(afterClose, false)
+  assert.equal(notBack.data.settingsRestored, false)
+  assert.deepEqual(left?.by, { session: again.data.sessionId, cwd })
+  assert.equal(holderOf(left!), undefined)
+  rmSync(keptFile(PIXEL.id))
 })
 
 test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {

@@ -3,7 +3,7 @@
 // whose proxy port and CA the device is pointed at. What turtle has seen the device decrypt is in a
 // directory of each test's own, for XDG_CONFIG_HOME.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import {
   copyFileSync,
@@ -15,13 +15,14 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, beforeEach, test } from 'node:test'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { trustFile } from '../src/ca-trust.ts'
 import type { Exec } from '../src/engine/ios-app.ts'
+import { keptFile } from '../src/settings.ts'
 import { main } from '../src/cli.ts'
 import { proxiesFile, proxyFor } from '../src/device.ts'
 import type { Adb } from '../src/engine/android.ts'
@@ -949,6 +950,96 @@ test("what prepare changes it keeps, what it was the person's: device restore pu
     `-s ${SERIAL} reverse tcp:${PORT} tcp:9999`,
   ])
   assert.deepEqual(record(), {})
+})
+
+test('device restore puts back the settings a run or a session left on the device, each place that holds what turtle set still, the last set first, and forgets them; one changed since is left and said; what a turtle running now or a session open holds it leaves; with neither settings nor a proxy kept, nothing (doctor-settings-leftover)', async () => {
+  const GET_AUTO = `-s ${SERIAL} shell settings get global auto_time_zone`
+  const GET_ZONE = `-s ${SERIAL} shell getprop persist.sys.timezone`
+  const leave = (by: object) => {
+    mkdirSync(dirname(keptFile(PIXEL.id)), { recursive: true })
+    writeFileSync(
+      keptFile(PIXEL.id),
+      JSON.stringify({
+        by,
+        at: '2026-12-04T01:02:03.000Z',
+        settings: { timeZone: 'Asia/Tokyo', timeFormat: '24h' },
+        places: {
+          'global/auto_time_zone': { was: '1', set: '0' },
+          zone: { was: 'Europe/London', set: 'Asia/Tokyo' },
+          'system/time_12_24': { was: null, set: '24' },
+        },
+      }),
+    )
+  }
+  const changes = (calls: string[]) =>
+    calls.filter((call) => /settings (put|delete)|set-timezone/.test(call))
+  const restore = async (more: Record<string, string>) => {
+    const phone = emulator(':0', more)
+    const run = await turtle(project(), phone.adb, 'device', 'restore', '--json')
+    assert.equal(run.code, 0, run.err)
+    const said = await turtle(project(), emulator(':0', more).adb, 'device', 'restore')
+    return { calls: changes(phone.calls), data: JSON.parse(run.out).data, said }
+  }
+  const asSet = {
+    [GET_AUTO]: '0\n',
+    [GET_ZONE]: 'Asia/Tokyo\n',
+    [`-s ${SERIAL} shell settings get system time_12_24`]: '24\n',
+  }
+
+  // Left by a run that stopped: each put back, the last set first, and forgotten
+  leave({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  const back = await restore(asSet)
+  assert.deepEqual(back.calls, [
+    `-s ${SERIAL} shell settings delete system time_12_24`,
+    `-s ${SERIAL} shell cmd alarm set-timezone Europe/London`,
+    `-s ${SERIAL} shell settings put global auto_time_zone 1`,
+  ])
+  assert.equal(back.data.restored, true)
+  assert.deepEqual(back.data.settings, [
+    { at: 'system/time_12_24', was: '24', now: null, changed: true },
+    { at: 'zone', was: 'Asia/Tokyo', now: 'Europe/London', changed: true },
+    { at: 'global/auto_time_zone', was: '0', now: '1', changed: true },
+  ])
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
+  assert.match(back.said.out, /Nothing to put back/)
+
+  // The zone changed since: left, and said; the rest put back
+  leave({ session: 'abc123', cwd: project() })
+  const theirs = await restore({ ...asSet, [GET_ZONE]: 'America/Chicago\n' })
+  assert.ok(!theirs.calls.some((call) => call.includes('set-timezone')))
+  assert.equal(theirs.calls.length, 2)
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
+
+  // Said, as text
+  leave({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  const text = await turtle(
+    project(),
+    emulator(':0', { ...asSet, [GET_ZONE]: 'America/Chicago\n' }).adb,
+    'device',
+    'restore',
+  )
+  assert.deepEqual(text.out.split('\n').slice(1, 4), [
+    'settings: system/time_12_24 24, put back to none, the default',
+    'settings: the time zone America/Chicago, not the Asia/Tokyo a run or a session set: left as it is',
+    'settings: global/auto_time_zone 0, put back to 1',
+  ])
+
+  // A turtle running now holds them: left, and kept
+  leave({ pid: process.ppid })
+  const held = await restore(asSet)
+  assert.deepEqual(held.calls, [])
+  assert.deepEqual(held.data.settings, {
+    holder: `the turtle running now as pid ${process.ppid}`,
+    changed: false,
+  })
+  assert.match(
+    held.said.out,
+    new RegExp(
+      `^settings: timeZone Asia/Tokyo, timeFormat 24h, set by the turtle running now as pid ${process.ppid}, which puts them back: left as they are$`,
+      'm',
+    ),
+  )
+  assert.equal(existsSync(keptFile(PIXEL.id)), true)
 })
 
 test('without net in turtle.config.ts there is no tunnel to point the device at: CONFIG_INVALID', async () => {

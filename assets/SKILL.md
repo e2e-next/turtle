@@ -904,7 +904,8 @@ npx turtle device prepare [--project p] [--device id]
     CA in its Downloads to install from Settings, unless turtle knows the device to trust it. On an
     iOS simulator it sets no proxy and installs tunnel's CA as a trusted root itself
 npx turtle device restore [--project p] [--device id]
-    puts back the proxy and the adb reverse prepare changed, where they are still as it set them;
+    puts back the proxy and the adb reverse prepare changed, where they are still as it set them,
+    and the settings a run or a session stopped before it put them back left, which doctor names;
     on an iOS simulator, takes out the CA prepare installed and the proxy the App kept
 ```
 
@@ -1528,9 +1529,12 @@ network: scenarios/cart.scenario.json
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
   `run` and `session open --case` set before the App starts and put back after: `animations: off`
   or `on`; `timeFormat: 12h` or `24h`, the device's clock; `timeZone`, an IANA zone such as
-  `Asia/Tokyo`, with the automatic zone off while it is set. On an iOS simulator `timeZone` is the
-  App's own, which its launch by turtle takes, and `animations` is not set, which `run` and
-  `session open` say: iOS has no such setting. A setting the person's case changes
+  `Asia/Tokyo`, with the automatic zone off while it is set. A run or a session stopped before it
+  put them back leaves them on the device: `doctor`'s `settings` line says so, with the
+  `device restore` that puts them back, and the next run or session that sets settings on the
+  device puts them back first. On an iOS simulator `timeZone` is the App's own, which its launch by
+  turtle takes, and `animations` is not set, which `run` and `session open` say: iOS has no such
+  setting. A setting the person's case changes
   half way, the zone before a cold start say, makes two cases, one for each value. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case

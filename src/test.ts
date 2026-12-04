@@ -436,12 +436,15 @@ const playwright = mobilewright.extend<Fixtures>({
         return
       }
       const serial = await outsideSteps(evidence, () => serialOf(adb, id))
+      // Kept outside the device by this worker till they are back, for doctor and device restore
+      // where the run stops before (doctor-settings-leftover)
+      const keeping = { id, by: { pid: process.pid } }
       const previous = await outsideSteps(evidence, () =>
-        applySettings(adb, serial, settings as Settings),
+        applySettings(adb, serial, settings as Settings, keeping),
       )
       await use()
       // After a failure too, as the rules are
-      await outsideSteps(evidence, () => restoreSettings(adb, serial, previous))
+      await outsideSteps(evidence, () => restoreSettings(adb, serial, previous, keeping))
     },
     { auto: true },
   ],

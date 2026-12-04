@@ -61,6 +61,7 @@ import { crashIn, systemErrorOn } from '../report/triage.ts'
 import {
   applyIosSettings,
   applySettings,
+  handSettings,
   iosLaunchEnvironment,
   notSetOnIos,
   restoreIosSettings,
@@ -777,6 +778,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let time: DeviceTime | null = null
   let screen: Session['screen'] = null
   let setting: Session['settings']
+  const keeping = { id: device.id, by: { pid: process.pid } }
   try {
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
     // A proxy still on the project's tunnel, as before the device had its own: its requests would
@@ -802,9 +804,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       }
     }
     const port = await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
-    // Before the App starts, as a run's fixture sets them: Android's alone so far
+    // Before the App starts, as a run's fixture sets them: Android's alone so far. Kept outside
+    // the device by this process, then by the session (doctor-settings-leftover)
     if (settings !== null && serial !== null) {
-      setting = { applied: settings, previous: await applySettings(deps.adb, serial, settings) }
+      setting = {
+        applied: settings,
+        previous: await applySettings(deps.adb, serial, settings, keeping),
+      }
     } else if (settings !== null && simulator) {
       const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings)
       // What iOS has none of is said on a line of its own
@@ -844,7 +850,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // and the failure is the one that stopped the session, not one of putting things back (review 4)
     if (setting && simulator) {
       await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous).catch(() => {})
-    } else if (setting) await restoreSettings(deps.adb, serial!, setting.previous).catch(() => {})
+    } else if (setting) {
+      await restoreSettings(deps.adb, serial!, setting.previous, keeping).catch(() => {})
+    }
     await net?.restore().catch(() => {})
     throw error
   }
@@ -867,6 +875,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(setting && { settings: setting }),
     ...(intent && { intent }),
   })
+  if (setting) handSettings(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
   appendLine(deps.cwd, {
     ts,
     session: session.id,
@@ -2931,11 +2940,12 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
   const { serial, platform, id } = session.device
   let settingsBack = ''
   let settingsRestored: { settingsRestored: boolean; settingsError?: string } | object = {}
+  const kept = { id, by: { session: session.id, cwd: deps.cwd } }
   const restore =
     session.settings === undefined
       ? undefined
       : serial !== null
-        ? () => restoreSettings(deps.adb, serial, session.settings!.previous)
+        ? () => restoreSettings(deps.adb, serial, session.settings!.previous, kept)
         : platform === 'ios'
           ? () => restoreIosSettings(deps.exec ?? realExec, id, session.settings!.previous)
           : undefined

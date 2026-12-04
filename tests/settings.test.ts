@@ -1,16 +1,33 @@
 // Device settings (iter-1): what a settings: of the front matter writes on the device, read first,
 // and puts back as it was; and what is wrong with one
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, test } from 'node:test'
+import type { Adb } from '../src/engine/android.ts'
 import {
   animationsOff,
   applySettings,
+  forgetSettings,
+  handSettings,
+  holderOf,
+  keptFile,
+  keptSettings,
+  putBackSettings,
   restoreSettings,
   settingsMessage,
   settingsProblems,
 } from '../src/settings.ts'
 import { TurtleError } from '../src/errors.ts'
+import { createSession, saveSession } from '../src/session/state.ts'
 import { fakeAdb } from './support/fake-adb.ts'
+
+// What turtle keeps of a device goes in XDG_CONFIG_HOME: a directory of each test's own
+beforeEach(() => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+})
 
 const KEYS = ['animator_duration_scale', 'transition_animation_scale', 'window_animation_scale']
 const get = (key: string) => `-s emulator-5554 shell settings get global ${key}`
@@ -161,4 +178,196 @@ test('a setting that fails half way puts back the keys it set before the failure
     '-s emulator-5554 shell settings put global transition_animation_scale 1.0',
     '-s emulator-5554 shell settings put global animator_duration_scale 1.0',
   ])
+})
+
+/** A pid no process has: one that ran and is gone */
+const GONE = spawnSync(process.execPath, ['-e', '']).pid
+
+const ME = { pid: process.pid }
+
+test('with a device to keep them for, each place is kept outside the device before it changes, with what it held and what turtle set; restore forgets them once all are back (doctor-settings-leftover)', async () => {
+  const shell = '-s emulator-5554 shell'
+  const seen: (object | undefined)[] = []
+  const { adb: answers, calls } = fakeAdb({
+    [`${shell} settings get global auto_time_zone`]: '1\n',
+    [`${shell} getprop persist.sys.timezone`]: ['Europe/London\n', 'Asia/Tokyo\n'],
+  })
+  // What is kept as each place changes
+  const adb: Adb = async (args) => {
+    if (/ (settings put|cmd alarm) /.test(args.join(' ')))
+      seen.push(keptSettings('Pixel_8')?.places)
+    return answers(args)
+  }
+
+  const previous = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeZone: 'Asia/Tokyo' },
+    {
+      id: 'Pixel_8',
+      by: ME,
+    },
+  )
+  const kept = keptSettings('Pixel_8')
+  await restoreSettings(adb, 'emulator-5554', previous, { id: 'Pixel_8', by: ME })
+
+  assert.deepEqual(seen.slice(0, 2), [
+    { 'global/auto_time_zone': { was: '1', set: '0' } },
+    {
+      'global/auto_time_zone': { was: '1', set: '0' },
+      zone: { was: 'Europe/London', set: 'Asia/Tokyo' },
+    },
+  ])
+  assert.deepEqual([kept?.by, kept?.settings], [ME, { timeZone: 'Asia/Tokyo' }])
+  assert.ok(!Number.isNaN(Date.parse(kept!.at)))
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+  assert.equal(calls.at(-1), `${shell} settings put global auto_time_zone 1`)
+})
+
+test('restore that fails leaves them kept; one for another holder forgets nothing; without a device to keep them for nothing is kept (doctor-settings-leftover)', async () => {
+  const failing = fakeAdb({
+    [get('animator_duration_scale')]: '1\n',
+    '-s emulator-5554 shell settings put global animator_duration_scale 1': new Error('offline'),
+  })
+  const keeping = { id: 'Pixel_8', by: ME }
+
+  const previous = await applySettings(failing.adb, 'emulator-5554', { animations: 'off' }, keeping)
+  await assert.rejects(restoreSettings(failing.adb, 'emulator-5554', previous, keeping))
+  const afterFailure = keptSettings('Pixel_8')?.settings
+  forgetSettings('Pixel_8', { session: 'abc123', cwd: '/elsewhere' })
+  const another = keptSettings('Pixel_8')?.settings
+  forgetSettings('Pixel_8', ME)
+  await applySettings(fakeAdb().adb, 'emulator-5554', { animations: 'off' })
+
+  assert.deepEqual(afterFailure, { animations: 'off' })
+  assert.deepEqual(another, { animations: 'off' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+})
+
+test("who holds what is kept: a turtle running now as another pid, or a session open still; this process's own, a pid that is gone, and a session closed or never made hold nothing, their settings left (doctor-settings-leftover)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const session = createSession(cwd, {
+    project: 'android-emu',
+    device: { id: 'Pixel_8', platform: 'android', type: 'emulator', serial: 'emulator-5554' },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+  })
+  const by = (holder: object) => holderOf({ by: holder as never, at: '', settings: {}, places: {} })
+
+  const open = by({ session: session.id, cwd })
+  saveSession(cwd, { ...session, closedAt: new Date().toISOString() })
+
+  assert.equal(by({ pid: process.ppid }), `the turtle running now as pid ${process.ppid}`)
+  assert.equal(open, `session ${session.id}, open in ${cwd}`)
+  assert.equal(by({ session: session.id, cwd }), undefined)
+  assert.equal(by({ session: 'ffffff', cwd }), undefined)
+  assert.equal(by(ME), undefined)
+  assert.equal(by({ pid: GONE }), undefined)
+})
+
+test('handSettings gives what one holder keeps to another, session open to its session; what another keeps it leaves (doctor-settings-leftover)', async () => {
+  await applySettings(
+    fakeAdb().adb,
+    'emulator-5554',
+    { timeFormat: '24h' },
+    { id: 'Pixel_8', by: ME },
+  )
+  const session = { session: 'abc123', cwd: '/project' }
+
+  handSettings('Pixel_8', { pid: GONE }, session)
+  const left = keptSettings('Pixel_8')?.by
+  handSettings('Pixel_8', ME, session)
+
+  assert.deepEqual(left, ME)
+  assert.deepEqual(keptSettings('Pixel_8')?.by, session)
+})
+
+test('putBackSettings puts back each place that holds what turtle set still, the last set first, and leaves one changed since; it reads the device, not what was kept (doctor-settings-leftover)', async () => {
+  const shell = '-s emulator-5554 shell'
+  const { adb, calls } = fakeAdb({
+    [`${shell} settings get global auto_time_zone`]: '0\n',
+    [`${shell} getprop persist.sys.timezone`]: 'Asia/Tokyo\n',
+    [`${shell} settings get system time_12_24`]: '12\n',
+  })
+  const kept = {
+    by: { pid: GONE },
+    at: '2026-12-04T00:00:00.000Z',
+    settings: { timeZone: 'Asia/Tokyo', timeFormat: '24h' },
+    places: {
+      'global/auto_time_zone': { was: '1', set: '0' },
+      zone: { was: 'Europe/London', set: 'Asia/Tokyo' },
+      'system/time_12_24': { was: null, set: '24' },
+    },
+  }
+
+  const done = await putBackSettings(adb, 'emulator-5554', kept)
+
+  assert.deepEqual(done, [
+    { at: 'system/time_12_24', was: '12', now: '12', changed: false },
+    { at: 'zone', was: 'Asia/Tokyo', now: 'Europe/London', changed: true },
+    { at: 'global/auto_time_zone', was: '0', now: '1', changed: true },
+  ])
+  assert.deepEqual(
+    calls.filter((call) => !call.includes(' get') && !call.includes('getprop')),
+    [
+      `${shell} cmd alarm set-timezone Europe/London`,
+      `${shell} settings put global auto_time_zone 1`,
+    ],
+  )
+})
+
+test('what a turtle stopped before it put them back left on the device, the next one that sets settings on it puts back first, and reads the device as it was then; what a turtle running now holds it leaves, and keeps nothing over it (doctor-settings-leftover)', async () => {
+  const shell = '-s emulator-5554 shell'
+  const zone = `${shell} getprop persist.sys.timezone`
+  // The zone the stopped run set, put back to London, then set to Tokyo again, and read back
+  const { adb, calls } = fakeAdb({
+    [`${shell} settings get global auto_time_zone`]: ['0\n', '1\n'],
+    [zone]: ['Asia/Tokyo\n', 'Europe/London\n', 'Asia/Tokyo\n'],
+  })
+  await applySettings(
+    fakeAdb({
+      [zone]: ['Europe/London\n', 'Asia/Tokyo\n'],
+      [`${shell} settings get global auto_time_zone`]: '1\n',
+    }).adb,
+    'emulator-5554',
+    { timeZone: 'Asia/Tokyo' },
+    { id: 'Pixel_8', by: { pid: GONE } },
+  )
+
+  const previous = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeZone: 'Asia/Tokyo' },
+    {
+      id: 'Pixel_8',
+      by: ME,
+    },
+  )
+
+  assert.deepEqual(previous, { 'global/auto_time_zone': '1', zone: 'Europe/London' })
+  assert.deepEqual(calls.slice(0, 4), [
+    zone,
+    `${shell} cmd alarm set-timezone Europe/London`,
+    `${shell} settings get global auto_time_zone`,
+    `${shell} settings put global auto_time_zone 1`,
+  ])
+  assert.deepEqual(keptSettings('Pixel_8')?.by, ME)
+
+  // Another turtle running now: its own stays as it is, and nothing of this one is kept
+  const theirs = { pid: process.ppid }
+  await applySettings(
+    fakeAdb().adb,
+    'emulator-5555',
+    { animations: 'off' },
+    { id: 'Pixel_9', by: theirs },
+  )
+  const again = fakeAdb()
+  await applySettings(again.adb, 'emulator-5555', { timeFormat: '12h' }, { id: 'Pixel_9', by: ME })
+
+  assert.deepEqual(keptSettings('Pixel_9')?.by, theirs)
+  assert.deepEqual(keptSettings('Pixel_9')?.settings, { animations: 'off' })
+  assert.ok(!again.calls.some((call) => call.includes('animator_duration_scale 1')))
+  assert.match(readFileSync(keptFile('Pixel_9'), 'utf8'), /"pid"/)
 })

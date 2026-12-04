@@ -31,6 +31,7 @@ import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
+import { forgetSettings, holderOf, keptSettings, placeName, putBackSettings } from './settings.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -347,7 +348,8 @@ function keep(
 }
 
 /** turtle device restore: puts back what device prepare changed on the device, where it is still
- *  what prepare set; what the person changed since is left, and said */
+ *  what prepare set, and the settings a run or a session left on it, where each place holds what
+ *  it set still (doctor-settings-leftover); what the person changed since is left, and said */
 async function restore(
   project: ReturnType<typeof projectOf>,
   named: string | undefined,
@@ -363,15 +365,41 @@ async function restore(
   const serial = await serialOf(adb, id)
   const all = kept()
   const change = all[id]
+  const left = keptSettings(id)
   const head = `${projectName}: ${serial}`
-  if (change === undefined) {
+  if (change === undefined && left === undefined) {
     return {
       data: { project: projectName, serial, restored: false },
-      text: `${head}\nNothing to put back: device prepare changed nothing on it\n`,
+      text:
+        `${head}\nNothing to put back: device prepare changed nothing on it, and no run or ` +
+        'session left settings on it\n',
     }
   }
   const lines = [head]
   const data: Record<string, unknown> = { project: projectName, serial, restored: true }
+  if (left !== undefined) {
+    const holder = holderOf(left)
+    if (holder !== undefined) {
+      const set = Object.entries(left.settings).map(([name, value]) => `${name} ${value}`)
+      lines.push(
+        `settings: ${set.join(', ')}, set by ${holder}, which puts them back: left as they are`,
+      )
+      data.settings = { holder, changed: false }
+    } else {
+      const done = await putBackSettings(adb, serial, left)
+      forgetSettings(id, left.by)
+      for (const { at, was, now, changed } of done) {
+        const { set } = left.places[at]!
+        lines.push(
+          changed
+            ? `settings: ${placeName(at)} ${set}, put back to ${now ?? 'none, the default'}`
+            : `settings: ${placeName(at)} ${was}, not the ${set} a run or a session set: left as it is`,
+        )
+      }
+      data.settings = done
+    }
+  }
+  if (change === undefined) return { data, text: `${lines.join('\n')}\n` }
   // What is put back is forgotten as it goes: a failure after leaves the rest to do again
   const forget = (piece: () => void) => {
     piece()

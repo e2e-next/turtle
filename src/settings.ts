@@ -8,9 +8,16 @@
 // timeFormat in the simulator's global defaults, which an App reads as it starts and launch
 // arguments do not reach; timeZone as the App's TZ, which its launch takes, the simulator having
 // this Mac's zone; animations not at all, which is said: iOS has no setting that turns them off.
+// What each place held is kept outside the device as it is set, and forgotten once put back, so
+// that a run or a session stopped before it put them back leaves what doctor finds and device
+// restore puts back (doctor-settings-leftover).
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { trustFile } from './ca-trust.ts'
 import type { Adb } from './engine/android.ts'
 import type { Exec } from './engine/ios-app.ts'
 import { TurtleError } from './errors.ts'
+import { listSessions } from './session/state.ts'
 
 /** Where Android keeps the time zone, which is no settings key: read from its property, set
  *  through the alarm service, as Settings > Date & time does */
@@ -157,16 +164,133 @@ async function write(adb: Adb, serial: string, at: string, value: string | null)
   else await shell(adb, serial, 'settings', 'put', namespace, key, value)
 }
 
-/** Sets the settings on the device, each place read first: what they held, for restoreSettings */
+/** Who set what is kept: a run's worker by its pid, or `session open`'s; then the session it
+ *  opened, by its id and the directory of its turtle.config.ts */
+export type Holder = { pid: number } | { session: string; cwd: string }
+
+/** What turtle set on a device, kept outside it as it sets it, till it puts it back */
+export interface Kept {
+  by: Holder
+  /** ISO 8601, as it set them */
+  at: string
+  /** The settings set, by name */
+  settings: Settings
+  /** Each place set, in the order set: what it held, null for nothing, and what turtle set */
+  places: Record<string, { was: string | null; set: string }>
+}
+
+/** A device's, by the id mobilecli knows it by: beside proxies.json, what device prepare changed.
+ *  One file a device, as the workers of a run set theirs at once */
+export function keptFile(id: string): string {
+  return join(dirname(trustFile()), 'settings', `${encodeURIComponent(id)}.json`)
+}
+
+/** What turtle keeps of the device: undefined for nothing, or a file turtle cannot read */
+export function keptSettings(id: string): Kept | undefined {
+  try {
+    const kept = JSON.parse(readFileSync(keptFile(id), 'utf8')) as Kept
+    return typeof kept?.places === 'object' && kept.places !== null ? kept : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whole or not at all, for the doctor that reads it meanwhile */
+function keep(id: string, kept: Kept): void {
+  const file = keptFile(id)
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.${process.pid}`
+  writeFileSync(temporary, `${JSON.stringify(kept, null, 2)}\n`)
+  renameSync(temporary, file)
+}
+
+const same = (a: Holder, b: Holder) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Forgets what is kept of the device, where `by` keeps it: another's stays */
+export function forgetSettings(id: string, by: Holder): void {
+  const kept = keptSettings(id)
+  if (kept !== undefined && same(kept.by, by)) rmSync(keptFile(id), { force: true })
+}
+
+/** Hands what `from` keeps of the device over to `to`: session open's process to its session */
+export function handSettings(id: string, from: Holder, to: Holder): void {
+  const kept = keptSettings(id)
+  if (kept !== undefined && same(kept.by, from)) keep(id, { ...kept, by: to })
+}
+
+/** Who holds what is kept, as it says it: a turtle running now, other than this one, which puts
+ *  them back as it is done, or a session open still. Undefined for one stopped before it put them
+ *  back, whose settings are left on the device */
+export function holderOf({ by }: Kept): string | undefined {
+  if ('pid' in by) {
+    if (by.pid === process.pid) return undefined
+    try {
+      process.kill(by.pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') return undefined
+    }
+    return `the turtle running now as pid ${by.pid}`
+  }
+  const open = listSessions(by.cwd).some(
+    ({ id, closedAt }) => id === by.session && closedAt === null,
+  )
+  return open ? `session ${by.session}, open in ${by.cwd}` : undefined
+}
+
+/** A place as a person reads it */
+export const placeName = (at: string) => (at === ZONE ? 'the time zone' : at)
+
+/** Puts back what a run or a session left on the device, as kept: each place that holds what
+ *  turtle set still, the last set first, as restoreSettings does; one changed since is left. Each
+ *  place, with what it held and holds now */
+export async function putBackSettings(
+  adb: Adb,
+  serial: string,
+  { places }: Kept,
+): Promise<{ at: string; was: string | null; now: string | null; changed: boolean }[]> {
+  const done = []
+  for (const [at, { was, set }] of Object.entries(places).reverse()) {
+    const now = await read(adb, serial, at)
+    if (now === set) await write(adb, serial, at, was)
+    done.push(
+      now === set
+        ? { at, was: now, now: was, changed: true }
+        : { at, was: now, now, changed: false },
+    )
+  }
+  return done
+}
+
+/** Sets the settings on the device, each place read first: what they held, for restoreSettings.
+ *  With `keeping`, kept outside the device as it goes, the device by its id, for the holder to
+ *  forget once put back; what a run or a session stopped before left there is put back first, as
+ *  device restore would, and the device then read as it was before that one. What another turtle
+ *  holds now it leaves, and keeps nothing of its own over it */
 export async function applySettings(
   adb: Adb,
   serial: string,
   settings: Settings,
+  keeping?: { id: string; by: Holder },
 ): Promise<Previous> {
+  const left = keeping && keptSettings(keeping.id)
+  const held = left && holderOf(left)
+  if (left && held === undefined) {
+    await putBackSettings(adb, serial, left)
+    forgetSettings(keeping!.id, left.by)
+  }
+  const kept: Kept | undefined =
+    keeping && held === undefined
+      ? { by: keeping.by, at: new Date().toISOString(), settings, places: {} }
+      : undefined
   const previous: Previous = {}
   try {
     for (const [at, value] of writes(settings)) {
       previous[at] = await read(adb, serial, at)
+      // Kept before the device changes: a turtle stopped between the two leaves nothing unkept
+      if (kept) {
+        kept.places[at] = { was: previous[at], set: value }
+        keep(keeping!.id, kept)
+      }
       await write(adb, serial, at, value)
       // A zone the device does not know leaves its own: the case would run in it, and say nothing
       const now = at === ZONE ? await read(adb, serial, at) : value
@@ -180,17 +304,24 @@ export async function applySettings(
     }
   } catch (error) {
     // The keys set so far go back before the failure is said (review 4): the device may not take
-    // that either, which leaves the failure as it was
-    await restoreSettings(adb, serial, previous).catch(() => {})
+    // that either, which leaves the failure as it was, and them kept
+    await restoreSettings(adb, serial, previous, keeping).catch(() => {})
     throw error
   }
   return previous
 }
 
 /** Puts the places back as they were, the last set first: the zone while the automatic one is off
- *  still, which may not take a zone once on. A key that had no value loses the one set */
-export async function restoreSettings(adb: Adb, serial: string, previous: Previous): Promise<void> {
+ *  still, which may not take a zone once on. A key that had no value loses the one set. With
+ *  `kept`, what its holder keeps of the device is forgotten once they are all back */
+export async function restoreSettings(
+  adb: Adb,
+  serial: string,
+  previous: Previous,
+  kept?: { id: string; by: Holder },
+): Promise<void> {
   for (const [at, was] of Object.entries(previous).reverse()) await write(adb, serial, at, was)
+  if (kept) forgetSettings(kept.id, kept.by)
 }
 
 /** Whether any of the animation scales is 0: a run or a session stopped before it put them back */
