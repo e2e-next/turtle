@@ -514,9 +514,11 @@ it is false:
   `toContainText` with the md's words. Never copy a string off the screen in place of the md's.
 - **Language:** a case holds in one UI language, the `locale` of its project in
   `turtle.config.ts`. The md quotes the App's text in that language, and the ts asserts it as the
-  md quotes it: never translate the md's text, and never switch the device's language. A device in
-  another language is `DEVICE_NOT_READY`: `doctor` says so, and `run` and `session open` stop
-  before anything starts. Where the md states a number, a count or a state, its assertion holds in
+  md quotes it: never translate the md's text, and never switch the device's language. An Android
+  device in another language is `DEVICE_NOT_READY`: `doctor` says so, and `run` and `session open`
+  stop before anything starts. On an iOS simulator turtle launches the App alone in that language,
+  by its launch arguments, each launch: the simulator keeps its own, which its system's alerts are
+  in. Where the md states a number, a count or a state, its assertion holds in
   any language, `toHaveText('7')` on the badge, `toHaveCount(3)`, `toBeChecked()`; every text the
   md quotes is asserted all the same.
 - **An element with no text of its own**, a row or a card, reads the texts of the elements in it,
@@ -767,7 +769,8 @@ npx turtle logs [-s S] [--grep re [--wait ms]] [--all]  the App's log since the 
                                                     what the App said that no screen shows; --grep the lines that
                                                     match, --wait, with --grep, for one logged since the call
                                                     before it ended, the action whose effect it waits for.
-                                                    An Android device's alone
+                                                    On an iOS simulator, what the App logs with Logger,
+                                                    os_log or NSLog: print() is in no log
 npx turtle note [-s S] <text> [--file path]           what came from outside the session, a curl's answer or a build
                                                     record compared, as evidence of the behavior under way. The
                                                     text loses its Bearer tokens and JWTs alone, as a sentence:
@@ -1408,7 +1411,9 @@ network: scenarios/cart.scenario.json
   `settings`, what the device needs set for the case, as `settings: { animations: off }`, which
   `run` and `session open --case` set before the App starts and put back after: `animations: off`
   or `on`; `timeFormat: 12h` or `24h`, the device's clock; `timeZone`, an IANA zone such as
-  `Asia/Tokyo`, with the automatic zone off while it is set. A setting the person's case changes
+  `Asia/Tokyo`, with the automatic zone off while it is set. On an iOS simulator `timeZone` is the
+  App's own, which its launch by turtle takes, and `animations` is not set, which `run` and
+  `session open` say: iOS has no such setting. A setting the person's case changes
   half way, the zone before a cold start say, makes two cases, one for each value. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case

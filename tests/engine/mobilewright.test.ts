@@ -16,6 +16,7 @@ import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
 import type { Exec } from '../../src/engine/ios-app.ts'
 import {
+  type AppTarget,
   connect,
   appNotResponding,
   deviceNotReady,
@@ -1444,6 +1445,8 @@ async function appOnSimulator({
   state = 'Booted',
   stays = false,
   answers = {} as Record<string, string>,
+  target = {} as Partial<AppTarget>,
+  envs = [] as (Record<string, string> | undefined)[],
 } = {}) {
   const sim = simulator()
   const driver = new FakeDriver(SETTINGS)
@@ -1464,11 +1467,12 @@ async function appOnSimulator({
     return raw(method)
   }
   const faked = fakeExec(sim, answers)
-  const exec: Exec = async (file, args, input) => {
+  const exec: Exec = async (file, args, input, env) => {
     const line = [file, ...args].join(' ')
     if (file === 'xcrun') calls.push(['exec', line])
     const said = await faked.exec(file, args, input)
-    if (!stays && line === `xcrun simctl launch ${UDID} ${APP}`) driver.bringToFront(APP)
+    if (line.startsWith('xcrun simctl launch ')) envs.push(env)
+    if (!stays && line.startsWith(`xcrun simctl launch ${UDID} ${APP}`)) driver.bringToFront(APP)
     return said
   }
   const run: RunSync = (file, args) => {
@@ -1477,7 +1481,7 @@ async function appOnSimulator({
     return { status: 0, stdout: JSON.stringify({ devices }) }
   }
   const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
-  const app = wrapApp(device, { bundleId: APP, snapshots }, fakeAdb().adb, { exec, run })
+  const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, { exec, run })
   return { driver, calls, app, snapshots, sim }
 }
 
@@ -1494,6 +1498,30 @@ test("on an iOS simulator, app.launch() finds the simulator booted, reads the fr
   calls.length = 0
   await app.launch({ resume: true })
   assert.deepEqual(calls, [SIMCTL_LIST, ['front'], SIMCTL_LAUNCH, ['front']])
+})
+
+test("on an iOS simulator, app.launch() launches the App with the target's launch arguments and environment, the project's language and the case's time zone, each launch (ios-logs-locale-settings)", async () => {
+  const envs: (Record<string, string> | undefined)[] = []
+  const { calls, app } = await appOnSimulator({
+    envs,
+    target: {
+      launchArguments: ['-AppleLanguages', '(fr)', '-AppleLocale', 'fr'],
+      launchEnvironment: { TZ: 'Asia/Tokyo' },
+    },
+  })
+
+  await app.launch()
+  await app.launch({ resume: true })
+
+  const launched = [
+    'exec',
+    `xcrun simctl launch ${UDID} ${APP} -AppleLanguages (fr) -AppleLocale fr`,
+  ]
+  assert.deepEqual(
+    calls.filter(([kind, line]) => kind === 'exec' && String(line).includes(' launch ')),
+    [launched, launched],
+  )
+  assert.deepEqual(envs, [{ SIMCTL_CHILD_TZ: 'Asia/Tokyo' }, { SIMCTL_CHILD_TZ: 'Asia/Tokyo' }])
 })
 
 test("on an iOS simulator, app.launch() takes SpringBoard's alert in front, with the App's process running, for the App in front: the permission's alert it asked for before it was stopped stays up over it, and an interrupt closes it", async () => {

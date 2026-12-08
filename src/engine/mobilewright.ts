@@ -988,12 +988,29 @@ export interface AppTarget {
   bundleId: string
   launchActivity?: string
   snapshots: string
+  /** On an iOS simulator, what the App launches with each time (ios-logs-locale-settings): the
+   *  launch arguments of the project's language, and the environment of the settings, TZ */
+  launchArguments?: string[]
+  launchEnvironment?: Record<string, string>
 }
 
 /** The device's type as the driver connected to it, which a run's device pool picks: a simulator,
  *  an emulator or a real device */
 function deviceType(device: MwDevice): string | undefined {
   return (device.driver as unknown as { session?: { deviceType?: string } }).session?.deviceType
+}
+
+/** The App in front, as mobilecli reads it: its bundle id, and what of it, which Mobilewright's
+ *  getForegroundApp() leaves out. Its driver's call is private in its types, a plain method at run
+ *  time */
+function frontOf(device: MwDevice): () => Promise<iosApp.Front> {
+  return async () => {
+    const { call } = device.driver as unknown as {
+      call(method: string): Promise<{ bundleId?: string; packageName?: string; activity?: string }>
+    }
+    const said = await call.call(device.driver, 'device.apps.foreground')
+    return { bundleId: said.bundleId ?? said.packageName ?? '', activity: said.activity }
+  }
 }
 
 /** What runs simctl and the commands on the simulator's files, for the App on an iOS simulator:
@@ -1038,10 +1055,11 @@ function noSnapshot(dir: string, name: string, platform: 'android' | 'ios'): Tur
  *  call as the case wrote it */
 export function wrapApp(
   device: MwDevice,
-  { bundleId, launchActivity, snapshots }: AppTarget,
+  target: AppTarget,
   adb: android.Adb = android.adb,
   { exec = iosApp.exec, run = runSync }: Simulator = {},
 ): App {
+  const { bundleId, launchActivity, snapshots } = target
   const { hook } = wrap({ device })
   const logged = <T>(method: string, args: unknown[], work: () => Promise<T>) =>
     hook.logged(`app.${callCode(method, args)}`, work)
@@ -1061,16 +1079,7 @@ export function wrapApp(
   }
   const files = (name: string) => android.snapshotFiles(snapshots, name)
   const iosFiles = (name: string) => iosApp.iosSnapshotFiles(snapshots, name)
-  /** The App in front, as mobilecli reads it: its bundle id, and what of it, which Mobilewright's
-   *  getForegroundApp() leaves out. Its driver's call is private in its types, a plain method at
-   *  run time */
-  const front = async (): Promise<iosApp.Front> => {
-    const { call } = device.driver as unknown as {
-      call(method: string): Promise<{ bundleId?: string; packageName?: string; activity?: string }>
-    }
-    const said = await call.call(device.driver, 'device.apps.foreground')
-    return { bundleId: said.bundleId ?? said.packageName ?? '', activity: said.activity }
-  }
+  const front = frontOf(device)
   /** On an iOS simulator: turtle launches the App with simctl, which takes launch arguments, and
    *  waits for it in front itself */
   const launchOnSimulator = async (opts: { snapshot?: string; resume?: boolean }) => {
@@ -1094,7 +1103,10 @@ export function wrapApp(
       // Playwright shows what a test writes to stderr with the test
       for (const warning of warnings) console.warn(warning)
     }
-    await iosApp.launch(exec, device.id, bundleId)
+    await iosApp.launch(exec, device.id, bundleId, {
+      arguments: target.launchArguments,
+      environment: target.launchEnvironment,
+    })
     await iosApp.waitInFront(front, bundleId, {
       running: () => iosApp.appRunning(exec, device.id, bundleId),
     })
@@ -1253,6 +1265,9 @@ export function mobilecliDriver(
 /** A session's connection to its device: one per CLI call */
 export interface Connection extends Wrapped {
   app: App
+  /** On an iOS simulator, what is in front when it is not the App, as iosApp.away() says it:
+   *  Android's is read by adb (ios-logs-locale-settings) */
+  away?: () => Promise<{ front: string; running: boolean } | null>
   /** Lets the device go: till then, the connection keeps the process alive */
   disconnect(): Promise<void>
 }
@@ -1282,9 +1297,16 @@ export async function connect(
     deviceType: device.type,
     driver: driver ?? mobilecliDriver(port, { agentChecked }),
   })
+  const simulator = device.platform === 'ios' && device.type === 'simulator'
   return {
     ...wrap({ device: connected, adb }),
     app: wrapApp(connected, app, adb, { exec, run }),
+    ...(simulator && {
+      away: () =>
+        iosApp.away(frontOf(connected), app.bundleId, () =>
+          iosApp.appRunning(exec ?? iosApp.exec, device.id, app.bundleId),
+        ),
+    }),
     disconnect: () => connected.disconnect(),
   }
 }

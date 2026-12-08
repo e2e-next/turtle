@@ -28,8 +28,13 @@ import { TurtleError } from './errors.ts'
 import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
+import { appLog as iosAppLog, exec, localeArguments } from './engine/ios-app.ts'
 import {
+  applyIosSettings,
   applySettings,
+  iosLaunchEnvironment,
+  notSetOnIos,
+  restoreIosSettings,
   restoreSettings,
   type Settings,
   settingsMessage,
@@ -239,16 +244,23 @@ export function launchTarget(
   turtle: TurtleMetadata,
   project: string,
   bundleId: string | undefined,
+  /** The case's settings: on an iOS simulator, timeZone is the App's TZ */
+  settings: Settings | null = null,
 ): AppTarget {
   if (bundleId === undefined) {
     throw new TurtleError('CONFIG_INVALID', `project ${project} has no bundleId`, {
       hint: 'Each project in turtle.config.ts names the bundleId of its App',
     })
   }
+  const { launchActivity, locale } = turtle.projects[project] ?? {}
+  // On an iOS simulator, the App alone in the cases' language and zone, which Android checks
+  const launchEnvironment = settings === null ? {} : iosLaunchEnvironment(settings)
   return {
     bundleId,
-    launchActivity: turtle.projects[project]?.launchActivity,
+    launchActivity,
     snapshots: turtle.snapshots,
+    ...(locale !== undefined && { launchArguments: localeArguments(locale) }),
+    ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
 }
 
@@ -334,7 +346,17 @@ const playwright = mobilewright.extend<Fixtures>({
   },
   app: async ({ device, bundleId }, use, testInfo) => {
     const { turtle } = testInfo.config.metadata
-    await use(wrapApp(device, launchTarget(turtle, testInfo.project.name, bundleId)))
+    // The case's settings, which the settings fixture checks: on an iOS simulator its time zone is
+    // the App's own, which its launch takes
+    const { settings } = readCase(process.env.TURTLE_CASES_DIR, caseIdOf(testInfo.annotations))
+    const right = settings !== null && settingsProblems(settings).length === 0
+    const target = launchTarget(
+      turtle,
+      testInfo.project.name,
+      bundleId,
+      right ? (settings as Settings) : null,
+    )
+    await use(wrapApp(device, target))
   },
   interrupts: [
     async ({ device, evidence }, use, testInfo) => {
@@ -365,12 +387,13 @@ const playwright = mobilewright.extend<Fixtures>({
     },
     { auto: true },
   ],
-  // After the net: torn down before it. Android's alone, as the settings are so far
+  // After the net: torn down before it. On an iOS simulator, the ones that are its global
+  // defaults; its time zone the App's launch takes, and what iOS has none of is said
   settings: [
     async ({ device, evidence, net: _net }, use, testInfo) => {
       const { settings } = readCase(process.env.TURTLE_CASES_DIR, caseIdOf(testInfo.annotations))
       const { id, platform } = wrap({ device }).device.info()
-      if (settings === null || platform !== 'android') return use()
+      if (settings === null) return use()
       const problems = settingsProblems(settings)
       if (problems.length > 0) {
         throw new TurtleError(
@@ -380,6 +403,16 @@ const playwright = mobilewright.extend<Fixtures>({
             hint: 'turtle lint says what the md has wrong',
           },
         )
+      }
+      if (platform === 'ios') {
+        // Playwright shows what a test writes to stderr with the test
+        for (const said of notSetOnIos(settings as Settings)) console.warn(`turtle: ${said}`)
+        const previous = await outsideSteps(evidence, () =>
+          applyIosSettings(exec, id, settings as Settings),
+        )
+        await use()
+        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous))
+        return
       }
       const serial = await outsideSteps(evidence, () => serialOf(adb, id))
       const previous = await outsideSteps(evidence, () =>
@@ -399,7 +432,10 @@ const playwright = mobilewright.extend<Fixtures>({
     const sources: StepSources = {
       hook,
       ...(net && { net: () => net.stepExchanges() }),
-      logs: async (since) => appLog(adb, await serialOf(adb, device.id), bundleId!, since),
+      logs: async (since) =>
+        wrap({ device }).device.info().platform === 'ios'
+          ? iosAppLog(exec, device.id, bundleId!, since)
+          : appLog(adb, await serialOf(adb, device.id), bundleId!, since),
       ...(net && { redactor: () => net.redaction() }),
       screenshot: () => screen.screenshot(),
       bundleId,

@@ -46,15 +46,26 @@ import {
   type Suggestion,
 } from '../engine/tree.ts'
 import { type RunSync, simulatorDown } from '../engine/ios.ts'
-import { exec as realExec, appVersion as iosAppVersion, type Exec } from '../engine/ios-app.ts'
+import {
+  appLog as iosAppLog,
+  exec as realExec,
+  appVersion as iosAppVersion,
+  type Exec,
+  localeArguments,
+} from '../engine/ios-app.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
 import { acceptanceReport } from '../report/acceptance.ts'
 import { crashIn, systemErrorOn } from '../report/triage.ts'
 import {
+  applyIosSettings,
   applySettings,
+  iosLaunchEnvironment,
+  notSetOnIos,
+  restoreIosSettings,
   restoreSettings,
+  setOnIos,
   type Settings,
   settingsMessage,
   settingsProblems,
@@ -339,10 +350,11 @@ async function call(
     // The App gone from the front, crashed or behind another App: said where the call read the
     // screen, and not at close alone (review of Pond's pages)
     const { serial } = session.device
-    if (app === undefined && connection && serial !== null && session.executor === undefined) {
-      const gone = SCREEN_OPS.includes(op)
-        ? await away(deps.adb, serial, session.app.bundleId!)
-        : null
+    // Android's by adb, an iOS simulator's by what mobilecli says is in front and simctl
+    const awayNow =
+      serial !== null ? () => away(deps.adb, serial, session.app.bundleId!) : connection?.away
+    if (app === undefined && connection && awayNow && session.executor === undefined) {
+      const gone = SCREEN_OPS.includes(op) ? await awayNow().catch(() => null) : null
       if (gone !== null) {
         const said = awaySaid(gone)
         if (failure instanceof TurtleError) {
@@ -464,19 +476,34 @@ function logRedaction(session: Session, cwd: string): Promise<Redaction> {
     .catch(() => redaction())
 }
 
+/** What reads the App's log of the session's device since a time, its last `lines`: adb's logcat
+ *  on Android, log show on an iOS simulator (ios-logs-locale-settings). None elsewhere */
+function logReader(
+  session: Session,
+  deps: Pick<Deps, 'adb' | 'exec'>,
+): ((since: number, lines?: number) => Promise<string>) | undefined {
+  const { serial, platform, type, id } = session.device
+  const bundleId = session.app.bundleId!
+  if (serial !== null) return (since, lines) => appLog(deps.adb, serial, bundleId, since, lines)
+  if (platform === 'ios' && type === 'simulator') {
+    return (since, lines) => iosAppLog(deps.exec ?? realExec, id, bundleId, since, lines)
+  }
+  return undefined
+}
+
 /** The App's log since the session opened, redacted, in `file` of the session's directory, as a
- *  run keeps a failed step's: its last lines, or as many as `lines` says. Android's alone. A log
- *  that cannot be read leaves none, which is no failure of the call */
+ *  run keeps a failed step's: its last lines, or as many as `lines` says. A log that cannot be
+ *  read leaves none, which is no failure of the call */
 async function keepLog(
   session: Session,
-  deps: Pick<Deps, 'adb' | 'cwd'>,
+  deps: Pick<Deps, 'adb' | 'cwd' | 'exec'>,
   file: string,
   lines?: number,
 ): Promise<{ path: string; log: string } | undefined> {
-  const { serial } = session.device
-  if (serial === null || session.logSince === undefined) return undefined
+  const read = logReader(session, deps)
+  if (read === undefined || session.logSince === undefined) return undefined
   try {
-    const raw = await appLog(deps.adb, serial, session.app.bundleId!, session.logSince, lines)
+    const raw = await read(session.logSince, lines)
     // No token of the App's own requests gets out through the session's evidence (iter-2)
     const log = (await logRedaction(session, deps.cwd)).text(raw)
     const path = join(sessionDir(deps.cwd, session.id), file)
@@ -713,11 +740,19 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           }),
           () => null,
         )
+  // On an iOS simulator the App alone launches in the cases' language and the settings' zone, each
+  // launch of the session: session.json keeps them (ios-logs-locale-settings)
+  const simulator = device.platform === 'ios' && device.type === 'simulator'
+  const { locale: cases } = turtle.projects[project.name] ?? {}
+  const launchEnvironment = simulator && settings !== null ? iosLaunchEnvironment(settings) : {}
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,
     snapshots: turtle.snapshots,
+    ...(simulator && cases !== undefined && { launchArguments: localeArguments(cases) }),
+    ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
+  const notSet = simulator && settings !== null ? notSetOnIos(settings) : []
   let serial: string | null
   let appVersion: Session['appVersion'] = null
   let time: DeviceTime | null = null
@@ -751,6 +786,10 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // Before the App starts, as a run's fixture sets them: Android's alone so far
     if (settings !== null && serial !== null) {
       setting = { applied: settings, previous: await applySettings(deps.adb, serial, settings) }
+    } else if (settings !== null && simulator) {
+      const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings)
+      // What iOS has none of is said on a line of its own
+      setting = { applied: setOnIos(settings), previous }
     }
     const connection = await connect(device, app, {
       adb: deps.adb,
@@ -775,11 +814,18 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           ? await iosAppVersion(deps.exec ?? realExec, device.id, app.bundleId!).catch(() => null)
           : null
     // What a time on the screen is read against, and the device's log by this machine's (iter-2)
-    time = serial === null ? null : await deviceTime(deps.adb, serial).catch(() => null)
+    time =
+      serial !== null
+        ? await deviceTime(deps.adb, serial).catch(() => null)
+        : simulator
+          ? simulatorTime(settings)
+          : null
   } catch (error) {
     // No session to close: the settings and the rules go back now, each whatever the other does,
     // and the failure is the one that stopped the session, not one of putting things back (review 4)
-    if (setting) await restoreSettings(deps.adb, serial!, setting.previous).catch(() => {})
+    if (setting && simulator) {
+      await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous).catch(() => {})
+    } else if (setting) await restoreSettings(deps.adb, serial!, setting.previous).catch(() => {})
     await net?.restore().catch(() => {})
     throw error
   }
@@ -832,6 +878,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
             .join(', ')}, ${fromIntent.settings ? "the intent's" : "the case's"}`,
         ]
       : []),
+    ...notSet.map((said) => `settings: ${said}`),
     // A draft is verified with what its requirement leaves open in view (iter-2)
     ...(intent?.status === 'draft' ? ['status: draft'] : []),
     ...(questions.length > 0 || (intent?.moreQuestions ?? 0) > 0
@@ -871,8 +918,21 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       ...(setting && {
         settings: { applied: setting.applied, from: fromIntent.settings ? 'intent' : 'case' },
       }),
+      ...(notSet.length > 0 && { notSet }),
     },
     text: `${lines.join('\n')}\n`,
+  }
+}
+
+/** The time the App reads on an iOS simulator (ios-logs-locale-settings): this Mac's clock, which
+ *  the simulator's is; the settings' zone, which is the App's TZ, else this Mac's, which the
+ *  simulator has; the hours timeFormat forced, else the language's */
+function simulatorTime(settings: Settings | null): DeviceTime {
+  const hours = settings?.timeFormat
+  return {
+    timeZone: settings?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    hours: hours === '12h' ? '12' : hours === '24h' ? '24' : null,
+    behindMs: 0,
   }
 }
 
@@ -2307,13 +2367,13 @@ async function windowErrors(
 ): Promise<
   { errors: NonNullable<NonNullable<Line['window']>['errors']>; total: number } | undefined
 > {
-  const { serial } = session.device
-  if (serial === null || session.logSince === undefined) return undefined
+  const read = logReader(session, deps)
+  if (read === undefined || session.logSince === undefined) return undefined
   try {
     const now = findSession(deps.cwd, session.id, { closed: true })
     const since = now.logFrom ?? session.logSince
     const [log, redact] = await Promise.all([
-      appLog(deps.adb, serial, session.app.bundleId!, since, Number.POSITIVE_INFINITY),
+      read(since, Number.POSITIVE_INFINITY),
       logRedaction(session, deps.cwd),
     ])
     const seen = new Set(
@@ -2711,7 +2771,7 @@ const LOG_POLL_MS = 1_000
  *  was checked, a failure that showed on no screen say, as evidence in the session rather than an
  *  adb call outside it. --grep keeps the lines that match; --wait waits for one logged after the
  *  call starts, which is how to wait for something the App does that no screen shows. The lines go
- *  in the session's logs/ as well. It reads the device by adb alone */
+ *  in the session's logs/ as well. It reads the device by adb, an iOS simulator by log show */
 export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Output> {
   const more: Pick<Line, 'logs'> = {}
   return call(
@@ -2720,9 +2780,11 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
     'logs',
     args,
     async (session, _device, no) => {
-      const { serial } = session.device
-      if (serial === null || session.logSince === undefined) {
-        throw usage(`logs reads an Android device's log, and session ${session.id} has none`)
+      const reader = logReader(session, deps)
+      if (reader === undefined || session.logSince === undefined) {
+        throw usage(
+          `logs reads an Android device's log or an iOS simulator's, and session ${session.id} has none`,
+        )
       }
       let pattern: RegExp | undefined
       if (args.grep !== undefined) {
@@ -2742,9 +2804,7 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
       const redact = await logRedaction(session, deps.cwd)
       const read = async (since: number) =>
         redact
-          .text(
-            await appLog(deps.adb, serial, session.app.bundleId!, since, Number.POSITIVE_INFINITY),
-          )
+          .text(await reader(since, Number.POSITIVE_INFINITY))
           .split('\n')
           .filter((line) => line.trim() !== '' && (pattern === undefined || pattern.test(line)))
       let found: string[]
@@ -2844,11 +2904,19 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
 async function closed(session: Session, deps: Deps): Promise<Output> {
   // The device settings first, as they were before the session (iter-1): a device that does not
   // answer keeps them, which close says, and doctor
-  const { serial } = session.device
+  const { serial, platform, id } = session.device
   let settingsBack = ''
   let settingsRestored: { settingsRestored: boolean; settingsError?: string } | object = {}
-  if (session.settings && serial !== null) {
-    settingsBack = await restoreSettings(deps.adb, serial, session.settings.previous).then(
+  const restore =
+    session.settings === undefined
+      ? undefined
+      : serial !== null
+        ? () => restoreSettings(deps.adb, serial, session.settings!.previous)
+        : platform === 'ios'
+          ? () => restoreIosSettings(deps.exec ?? realExec, id, session.settings!.previous)
+          : undefined
+  if (restore !== undefined) {
+    settingsBack = await restore().then(
       () => {
         settingsRestored = { settingsRestored: true }
         return ', put back the device settings'

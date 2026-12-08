@@ -4,7 +4,12 @@
 // for each case, a session as it closes. animations: Android's three animation scales, which its
 // accessibility setting "Remove animations" turns to 0 together; timeFormat, its 12 or 24 hours;
 // timeZone, its zone, with the automatic one off, which would set it again (qa-pilot-issues).
+// On an iOS simulator (ios-logs-locale-settings) each is done as near the App alone as iOS lets:
+// timeFormat in the simulator's global defaults, which an App reads as it starts and launch
+// arguments do not reach; timeZone as the App's TZ, which its launch takes, the simulator having
+// this Mac's zone; animations not at all, which is said: iOS has no setting that turns them off.
 import type { Adb } from './engine/android.ts'
+import type { Exec } from './engine/ios-app.ts'
 import { TurtleError } from './errors.ts'
 
 /** Where Android keeps the time zone, which is no settings key: read from its property, set
@@ -16,6 +21,12 @@ const ZONE = 'zone'
 interface Setting {
   values: readonly string[] | typeof ZONE
   android: (value: string) => [string, string][]
+  /** On an iOS simulator: the global defaults a value writes, each a bool; the App's environment
+   *  it launches with; or why iOS has none of it */
+  ios:
+    | { defaults: (value: string) => [string, boolean][] }
+    | { environment: (value: string) => Record<string, string> }
+    | { none: string }
 }
 
 /** Android's three animation scales, which doctor reads too */
@@ -29,10 +40,27 @@ export const SETTINGS: Record<string, Setting> = {
   animations: {
     values: ['off', 'on'],
     android: (value) => SCALES.map((key) => [`global/${key}`, value === 'off' ? '0' : '1']),
+    // Reduce Motion is no setting of this: the App's own animations go on, other ones in its place
+    ios: {
+      none: 'iOS has no setting that turns animations off; XCUITest waits for them to end',
+    },
   },
   timeFormat: {
     values: ['12h', '24h'],
     android: (value) => [['system/time_12_24', value === '12h' ? '12' : '24']],
+    // The one forced, the other not, which a simulator in another language may have
+    ios: {
+      defaults: (value) =>
+        value === '24h'
+          ? [
+              ['AppleICUForce24HourTime', true],
+              ['AppleICUForce12HourTime', false],
+            ]
+          : [
+              ['AppleICUForce12HourTime', true],
+              ['AppleICUForce24HourTime', false],
+            ],
+    },
   },
   timeZone: {
     values: ZONE,
@@ -40,6 +68,7 @@ export const SETTINGS: Record<string, Setting> = {
       ['global/auto_time_zone', '0'],
       [ZONE, value],
     ],
+    ios: { environment: (value) => ({ TZ: value }) },
   },
 }
 
@@ -170,4 +199,89 @@ export async function animationsOff(adb: Adb, serial: string): Promise<boolean> 
     if ((await shell(adb, serial, 'settings', 'get', 'global', key)) === '0') return true
   }
   return false
+}
+
+/** Where Previous keeps a global default of an iOS simulator's */
+const IOS = 'ios/'
+
+/** What `simctl spawn defaults` runs on the simulator */
+const defaults = (run: Exec, udid: string, ...args: string[]) =>
+  run('xcrun', ['simctl', 'spawn', udid, 'defaults', ...args])
+
+/** A global default of the simulator, as defaults reads a bool, 1 or 0: null where it has none,
+ *  which defaults says by failing */
+async function readGlobal(run: Exec, udid: string, key: string): Promise<string | null> {
+  return defaults(run, udid, 'read', '-g', key).then(
+    (value) => value.trim(),
+    () => null,
+  )
+}
+
+/** Writes a bool of the global defaults, or takes the key away for null */
+async function writeGlobal(run: Exec, udid: string, key: string, was: string | null) {
+  if (was === null) await defaults(run, udid, 'delete', '-g', key)
+  else await defaults(run, udid, 'write', '-g', key, '-bool', was === '0' ? 'NO' : 'YES')
+}
+
+/** Sets the settings that are the simulator's global defaults, each key read first: what they
+ *  held, for restoreIosSettings. An App reads them as it starts, so before the launch */
+export async function applyIosSettings(
+  run: Exec,
+  udid: string,
+  settings: Settings,
+): Promise<Previous> {
+  const previous: Previous = {}
+  try {
+    for (const [name, value] of Object.entries(settings)) {
+      const { ios } = SETTINGS[name]!
+      if (!('defaults' in ios)) continue
+      for (const [key, on] of ios.defaults(value)) {
+        previous[`${IOS}${key}`] = await readGlobal(run, udid, key)
+        await writeGlobal(run, udid, key, on ? '1' : '0')
+      }
+    }
+  } catch (error) {
+    await restoreIosSettings(run, udid, previous).catch(() => {})
+    throw error
+  }
+  return previous
+}
+
+/** Puts the simulator's global defaults back as they were, the last set first */
+export async function restoreIosSettings(
+  run: Exec,
+  udid: string,
+  previous: Previous,
+): Promise<void> {
+  for (const [at, was] of Object.entries(previous).reverse()) {
+    if (at.startsWith(IOS)) await writeGlobal(run, udid, at.slice(IOS.length), was)
+  }
+}
+
+/** The App's environment the settings ask for, which its launch on a simulator takes */
+export function iosLaunchEnvironment(settings: Settings): Record<string, string> {
+  return Object.assign(
+    {},
+    ...Object.entries(settings).map(([name, value]) => {
+      const { ios } = SETTINGS[name]!
+      return 'environment' in ios ? ios.environment(value) : {}
+    }),
+  ) as Record<string, string>
+}
+
+/** Each setting iOS has none of, said with why: a case that asks for it runs without it */
+export function notSetOnIos(settings: Settings): string[] {
+  return Object.entries(settings).flatMap(([name, value]) => {
+    const { ios } = SETTINGS[name]!
+    return 'none' in ios
+      ? [`${name}: ${value} is not set on iOS, which ${ios.none.replace(/^iOS /, '')}`]
+      : []
+  })
+}
+
+/** The settings iOS has, which a session says it set: notSetOnIos() says the rest */
+export function setOnIos(settings: Settings): Settings {
+  return Object.fromEntries(
+    Object.entries(settings).filter(([name]) => !('none' in SETTINGS[name]!.ios)),
+  )
 }

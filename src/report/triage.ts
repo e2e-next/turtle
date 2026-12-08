@@ -203,11 +203,41 @@ function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefin
   return exchanges.filter((exchange) => keyMatches(unliteral(key!), exchange)).at(-1)
 }
 
+/** A signal that ends an iOS App's process and is no crash: a stop's, turtle's or the system's */
+const STOPPED = new Set(['SIGKILL', 'SIGTERM'])
+
+/** A crash in an iOS App's log, as appLog() of an iOS simulator writes it: launchd's line of the
+ *  App's process ending on a signal, with what Swift's runtime or an uncaught exception said last
+ *  before it (ios-logs-locale-settings) */
+function iosCrashIn(lines: readonly string[], lang: 'zh' | 'en'): string | undefined {
+  const at = lines.findIndex((line) => {
+    const signal = / F launchd: \S+ exited due to (SIG[A-Z]+)/.exec(line)?.[1]
+    return signal !== undefined && !STOPPED.has(signal)
+  })
+  if (at === -1) return undefined
+  const signal = / exited due to (SIG[A-Z]+)/.exec(lines[at]!)![1]!
+  const said = lines
+    .slice(0, at)
+    .reverse()
+    .map(
+      (line) =>
+        / F [^:]+: (.*(?:Fatal error: |Terminating app due to uncaught exception).*)$/.exec(
+          line,
+        )?.[1],
+    )
+    .find((reason) => reason !== undefined)
+  return lang === 'en'
+    ? `${signal} (${said ?? 'no reason said'})`
+    : `${signal}（${said ?? '没有说原因'}）`
+}
+
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
  *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of. Said in
  *  Chinese, as triage's reasons are, or in English, as a session's output is */
 export function crashIn(logs: string | undefined, lang: 'zh' | 'en' = 'zh'): string | undefined {
   const lines = logs?.split('\n') ?? []
+  const ios = iosCrashIn(lines, lang)
+  if (ios !== undefined) return ios
   const at = lines.findIndex((line) => /FATAL EXCEPTION|Fatal signal /.test(line))
   if (at === -1) return undefined
   const signal = /Fatal signal .*/.exec(lines[at]!)?.[0]

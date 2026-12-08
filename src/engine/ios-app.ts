@@ -34,14 +34,21 @@ export class ExecFailed extends Error {
 
 /** Runs a command to its end, with `input` on its stdin: what it wrote to stdout. One that ends
  *  other than 0 rejects with ExecFailed. Tests fake it */
-export type Exec = (file: string, args: readonly string[], input?: string) => Promise<string>
+export type Exec = (
+  file: string,
+  args: readonly string[],
+  input?: string,
+  /** Variables the command gets besides this process's own */
+  env?: Record<string, string>,
+) => Promise<string>
 
-export const exec: Exec = (file, args, input) =>
+export const exec: Exec = (file, args, input, env) =>
   new Promise((done, fail) => {
     // stdin for the input alone: written to a command that ends without reading it, as tar and
     // plutil do, it fails with EPIPE now and then
     const child = spawn(file, args, {
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      ...(env !== undefined && { env: { ...process.env, ...env } }),
     })
     const out: Buffer[] = []
     const err: Buffer[] = []
@@ -104,11 +111,33 @@ export async function containerOf(
   }
 }
 
+/** What the App starts with on a simulator besides itself (ios-logs-locale-settings): launch
+ *  arguments, which iOS puts in the App's UserDefaults, -AppleLanguages say, and variables of its
+ *  environment, TZ say */
+export interface LaunchWith {
+  arguments?: readonly string[]
+  environment?: Readonly<Record<string, string>>
+}
+
 /** Launches the App: one already running comes to the front as it is, which a resume is. simctl
- *  exits 4 for an App not installed (FBSOpenApplicationServiceErrorDomain, code 4) */
-export async function launch(run: Exec, udid: string, bundleId: string): Promise<void> {
+ *  exits 4 for an App not installed (FBSOpenApplicationServiceErrorDomain, code 4). simctl hands
+ *  the App its own variables named SIMCTL_CHILD_<name>, as <name> */
+export async function launch(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+  { arguments: args = [], environment = {} }: LaunchWith = {},
+): Promise<void> {
+  const env = Object.fromEntries(
+    Object.entries(environment).map(([name, value]) => [`SIMCTL_CHILD_${name}`, value]),
+  )
   try {
-    await simctl(run, 'launch', udid, bundleId)
+    await run(
+      'xcrun',
+      ['simctl', 'launch', udid, bundleId, ...args],
+      undefined,
+      Object.keys(env).length > 0 ? env : undefined,
+    )
   } catch (error) {
     if (error instanceof ExecFailed && error.status === 4) throw notInstalled(udid, bundleId)
     throw simctlFailed(error, `simctl could not launch ${bundleId} on simulator ${udid}`)
@@ -139,6 +168,22 @@ export async function appRunning(run: Exec, udid: string, bundleId: string): Pro
     const [pid, , label = ''] = line.split('\t')
     return /^\d+$/.test(pid ?? '') && label.startsWith(`UIKitApplication:${bundleId}[`)
   })
+}
+
+/** What is in front, when it is not the App, and whether the App's process runs, which a crash or
+ *  a stop ends, as Android's away() says it (ios-logs-locale-settings). Null with the App in
+ *  front, SpringBoard's alert over it with the App running, the App's own as on Android, and with
+ *  nothing named in front, when nothing can be told */
+export async function away(
+  front: () => Promise<Front>,
+  bundleId: string,
+  running: () => Promise<boolean>,
+): Promise<{ front: string; running: boolean } | null> {
+  const { bundleId: inFront, activity } = await front()
+  if (inFront === '' || inFront === bundleId) return null
+  const up = await running()
+  if (up && inFront === SPRINGBOARD && activity === SYSTEM_ALERT) return null
+  return { front: inFront, running: up }
 }
 
 /** Waits for the App launched to come to the front, as `front` reads it. A read that fails is not
@@ -465,4 +510,156 @@ export async function grantServices(
       throw simctlFailed(error, `simctl could not grant ${service} to ${bundleId}`)
     }
   }
+}
+
+/** The launch arguments that put the App alone in a language, the simulator left in its own
+ *  (ios-logs-locale-settings): AppleLanguages, a list of the tag, which Bundle picks the App's
+ *  strings by, and AppleLocale, which Locale.current is, its region after an underscore as
+ *  Foundation's identifiers have it: zh-Hans-CN is zh-Hans_CN. mobilecli's --locale sets the
+ *  first alone, and Locale.current stays the simulator's (ios-sim-spike) */
+export function localeArguments(locale: string): string[] {
+  const appleLocale = locale.replace(/-([A-Za-z]{2}|\d{3})$/, '_$1')
+  return ['-AppleLanguages', `(${locale})`, '-AppleLocale', appleLocale]
+}
+
+/** The simulator's own first language, as its global AppleLanguages lists them, which its system's
+ *  alerts are in: '' where it has none */
+export async function simulatorLanguage(run: Exec, udid: string): Promise<string> {
+  const listed = await simctl(run, 'spawn', udid, 'defaults', 'read', '-g', 'AppleLanguages')
+    .then(String)
+    .catch(() => '')
+  // A plist's array as defaults writes it: ( en, "zh-Hans-SG" ), a tag with a - quoted
+  const tags = listed.replace(/[()"]/g, '').split(/[,\s]+/)
+  return tags.find((tag) => tag !== '') ?? ''
+}
+
+/** The most lines of the App's log that a failure keeps, as on Android */
+const LOG_LINES = 1000
+
+/** Who else logs in the App's process what is the App's: NSLog, Foundation's; Swift's runtime, its
+ *  fatal errors; an Objective-C exception no one caught, CoreFoundation's. The rest of Apple's
+ *  frameworks log hundreds of lines at each start, which would bury the App's */
+const OWN_SENDERS = '{"Foundation", "libswiftCore.dylib"}'
+const UNCAUGHT = 'Terminating app due to uncaught exception'
+
+/** An event of `log show --style ndjson` */
+interface LogEvent {
+  timestamp?: string
+  messageType?: string
+  eventMessage?: string
+  subsystem?: string
+  category?: string
+  processID?: string | number
+  threadID?: string | number
+  senderImagePath?: string
+}
+
+/** logcat's letter for a level of the unified log's: Default is its notice */
+const LEVEL: Record<string, string> = {
+  Fault: 'F',
+  Error: 'E',
+  Default: 'I',
+  Info: 'I',
+  Debug: 'D',
+}
+
+/** A time as log show's --start takes it, to the second, in UTC */
+function logStart(ms: number): string {
+  const iso = new Date(Math.floor(ms / 1000) * 1000).toISOString()
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)}+0000`
+}
+
+/** log show's timestamp, 2026-12-08 19:26:48.324667+0800, in ms since the epoch */
+function eventMs(timestamp: string): number {
+  const [, date, time, ms = '', sign, hours, minutes] =
+    /^(\S+) (\d\d:\d\d:\d\d)(?:\.(\d+))?([+-])(\d\d)(\d\d)$/.exec(timestamp) ?? []
+  if (date === undefined) return Number.NaN
+  return Date.parse(`${date}T${time}.${ms.padEnd(3, '0').slice(0, 3)}${sign}${hours}:${minutes}`)
+}
+
+/** An event as logcat's threadtime format writes a line, one for each line of its message: its
+ *  time as the simulator's clock shows it, which is this Mac's, the process, the thread, the
+ *  level and a tag, the subsystem and category, else the sender. The App's process ending on a
+ *  signal, launchd's line, and Swift's fatal error and an uncaught exception, which come before
+ *  it, are F: the App died */
+function threadtime(event: LogEvent, bundleId: string, exe: string): string[] {
+  const { timestamp = '', eventMessage = '', subsystem = '', category = '' } = event
+  const time = /^\d{4}-(\d\d-\d\d) (\d\d:\d\d:\d\d)(\.\d{3})?/.exec(timestamp)
+  const sender = event.senderImagePath?.split('/').at(-1) ?? ''
+  const died = /^exited due to SIG/.test(eventMessage) && /\/UIKitApplication:/.test(subsystem)
+  const fatal =
+    died ||
+    (sender === 'libswiftCore.dylib' && / Fatal error: /.test(eventMessage)) ||
+    eventMessage.includes(UNCAUGHT)
+  const level = fatal ? 'F' : (LEVEL[event.messageType ?? ''] ?? 'I')
+  const pid = died ? (/\[(\d+)\]$/.exec(subsystem)?.[1] ?? event.processID) : event.processID
+  const tag = died
+    ? 'launchd'
+    : subsystem !== ''
+      ? [subsystem, category].filter(Boolean).join(':')
+      : sender === exe || sender === ''
+        ? exe
+        : sender
+  const said = died ? `${bundleId} ${eventMessage}` : eventMessage
+  const head = `${time?.[1] ?? ''} ${time?.[2] ?? ''}${time?.[3] ?? '.000'} ${pid} ${event.threadID} ${level} ${tag}`
+  return said.split('\n').map((line) => `${head}: ${line}`)
+}
+
+/**
+ * The App's lines of the simulator's log since `since`, ms since the epoch, which the simulator's
+ * clock shares with this Mac's, the last LOG_LINES of them, as logcat writes lines, so that what
+ * reads Android's App log reads it (ios-logs-locale-settings). log show reads the unified log: the
+ * lines the App's process logged that its bundle sent, the App and its frameworks, with Logger,
+ * os_log or NSLog, and Swift's runtime's and an uncaught exception's, without Apple's frameworks'
+ * own; and launchd's line of the App's process ending on a signal, which a crash is. What the App
+ * prints is not in it: print() writes to its stdout, which no log keeps. Info and Debug lines are,
+ * which log show leaves out unless asked
+ */
+export async function appLog(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+  since: number,
+  /** How many of the last lines: all with Infinity, as a session's close reads them */
+  lines = LOG_LINES,
+): Promise<string> {
+  const app = await containerOf(run, udid, bundleId, 'app')
+  const exe =
+    (await plistValue(run, join(app, 'Info.plist'), 'CFBundleExecutable')) || basename(app, '.app')
+  const own =
+    `process == "${exe}" AND (senderImagePath BEGINSWITH "${app}/" OR sender IN ${OWN_SENDERS} ` +
+    `OR (sender == "CoreFoundation" AND eventMessage CONTAINS "${UNCAUGHT}")) AND NOT ` +
+    // What the system says of the process in its name, an assertion of libxpc's at each start
+    'subsystem BEGINSWITH "com.apple."'
+  const died =
+    `process == "launchd_sim" AND subsystem CONTAINS "/UIKitApplication:${bundleId}[" AND ` +
+    'eventMessage BEGINSWITH "exited due to SIG"'
+  const out = await simctl(
+    run,
+    'spawn',
+    udid,
+    'log',
+    'show',
+    '--start',
+    logStart(since),
+    '--info',
+    '--debug',
+    '--style',
+    'ndjson',
+    '--predicate',
+    `(${own}) OR (${died})`,
+  )
+  const kept = out.split('\n').flatMap((line) => {
+    let event: LogEvent
+    try {
+      event = JSON.parse(line) as LogEvent
+    } catch {
+      return []
+    }
+    // --start is to the second
+    if (event.timestamp === undefined || !(eventMs(event.timestamp) >= since)) return []
+    return threadtime(event, bundleId, exe)
+  })
+  const last = Number.isFinite(lines) ? kept.slice(-lines) : kept
+  return last.length > 0 ? `${last.join('\n')}\n` : ''
 }

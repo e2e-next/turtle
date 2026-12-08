@@ -1,0 +1,116 @@
+// A case's settings: on an iOS simulator (ios-logs-locale-settings). timeFormat is the simulator's
+// global AppleICUForce24HourTime and AppleICUForce12HourTime, which an App reads as it starts, put
+// back after; timeZone is the App's own TZ, which its launch takes; animations iOS has no setting
+// of, which is said, not done.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Exec } from '../src/engine/ios-app.ts'
+import { ExecFailed } from '../src/engine/ios-app.ts'
+import {
+  applyIosSettings,
+  iosLaunchEnvironment,
+  notSetOnIos,
+  restoreIosSettings,
+  setOnIos,
+} from '../src/settings.ts'
+
+const UDID = 'FF92E4D7-0000-0000-0000-000000000001'
+
+/** A simulator's global defaults, as `simctl spawn defaults` reads and writes them */
+function simulator(global: Record<string, string> = {}) {
+  const lines: string[] = []
+  const exec: Exec = async (file, args) => {
+    const line = [file, ...args].join(' ')
+    lines.push(line)
+    const [, verb, key, value] =
+      /^xcrun simctl spawn \S+ defaults (read|write|delete) -g (\S+)(?: -bool (YES|NO))?$/.exec(
+        line,
+      ) ?? []
+    if (verb === 'read') {
+      if (global[key!] === undefined) {
+        throw new ExecFailed(
+          line,
+          1,
+          `The domain/default pair of (kCFPreferencesAnyApplication, ${key}) does not exist`,
+        )
+      }
+      return `${global[key!]}\n`
+    }
+    if (verb === 'write') global[key!] = value === 'YES' ? '1' : '0'
+    else if (verb === 'delete') delete global[key!]
+    else throw new Error(`no answer for ${line}`)
+    return ''
+  }
+  return { exec, lines, global }
+}
+
+test("applyIosSettings() sets timeFormat in the simulator's global defaults, each key read first, and restoreIosSettings() puts them back, a key that had none taken away", async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+
+  const previous = await applyIosSettings(sim.exec, UDID, {
+    timeFormat: '24h',
+    timeZone: 'Asia/Tokyo',
+  })
+
+  assert.deepEqual(sim.global, { AppleICUForce24HourTime: '1', AppleICUForce12HourTime: '0' })
+  assert.deepEqual(previous, {
+    'ios/AppleICUForce24HourTime': null,
+    'ios/AppleICUForce12HourTime': '1',
+  })
+  assert.deepEqual(sim.lines, [
+    `xcrun simctl spawn ${UDID} defaults read -g AppleICUForce24HourTime`,
+    `xcrun simctl spawn ${UDID} defaults write -g AppleICUForce24HourTime -bool YES`,
+    `xcrun simctl spawn ${UDID} defaults read -g AppleICUForce12HourTime`,
+    `xcrun simctl spawn ${UDID} defaults write -g AppleICUForce12HourTime -bool NO`,
+  ])
+
+  await restoreIosSettings(sim.exec, UDID, previous)
+
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+})
+
+test('applyIosSettings() with 12h forces 12 hours and takes 24 off; with nothing to set it reads nothing', async () => {
+  const sim = simulator()
+  await applyIosSettings(sim.exec, UDID, { timeFormat: '12h' })
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+
+  const none = simulator()
+  assert.deepEqual(
+    await applyIosSettings(none.exec, UDID, { animations: 'off', timeZone: 'UTC' }),
+    {},
+  )
+  assert.deepEqual(none.lines, [])
+})
+
+test('applyIosSettings() that fails puts back what it set so far, and fails as it did', async () => {
+  const sim = simulator()
+  const failing: Exec = async (file, args, input, env) => {
+    if (args.includes('AppleICUForce12HourTime') && args.includes('write')) {
+      throw new ExecFailed('', 1, 'cfprefsd is gone')
+    }
+    return sim.exec(file, args, input, env)
+  }
+  await assert.rejects(applyIosSettings(failing, UDID, { timeFormat: '24h' }), /cfprefsd is gone/)
+  assert.deepEqual(sim.global, {})
+})
+
+test("iosLaunchEnvironment() is the App's TZ for timeZone, which its launch takes: iOS has one zone for the whole simulator, this Mac's", () => {
+  assert.deepEqual(iosLaunchEnvironment({ timeZone: 'Asia/Tokyo', timeFormat: '24h' }), {
+    TZ: 'Asia/Tokyo',
+  })
+  assert.deepEqual(iosLaunchEnvironment({ animations: 'off' }), {})
+})
+
+test('notSetOnIos() says each setting iOS has none of, with why: animations', () => {
+  assert.deepEqual(notSetOnIos({ animations: 'off', timeZone: 'UTC' }), [
+    'animations: off is not set on iOS, which has no setting that turns animations off; XCUITest waits for them to end',
+  ])
+  assert.deepEqual(notSetOnIos({ timeFormat: '24h' }), [])
+})
+
+test('setOnIos() is the settings iOS has, which a session says it set', () => {
+  assert.deepEqual(setOnIos({ animations: 'off', timeFormat: '24h', timeZone: 'UTC' }), {
+    timeFormat: '24h',
+    timeZone: 'UTC',
+  })
+})

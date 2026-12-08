@@ -434,6 +434,29 @@ test("the App is the project's bundleId, launched with the project's launchActiv
   assert.throws(() => launchTarget(turtle, 'android-emu', undefined), failsWith('CONFIG_INVALID'))
 })
 
+test("on an iOS simulator the App launches in the project's language, by launch arguments, and in the time zone of the case's settings, by its TZ: the simulator stays as it is (ios-logs-locale-settings)", () => {
+  const turtle: TurtleMetadata = {
+    cases: '/e2e/cases',
+    runs: '/e2e/runs',
+    snapshots: '/e2e/.turtle/snapshots',
+    net: false,
+    projects: { 'ios-sim': { locale: 'fr-FR' }, 'ios-plain': {} },
+  }
+
+  assert.deepEqual(launchTarget(turtle, 'ios-sim', 'com.example.app', { timeZone: 'Asia/Tokyo' }), {
+    bundleId: 'com.example.app',
+    launchActivity: undefined,
+    snapshots: '/e2e/.turtle/snapshots',
+    launchArguments: ['-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR'],
+    launchEnvironment: { TZ: 'Asia/Tokyo' },
+  })
+  assert.deepEqual(launchTarget(turtle, 'ios-plain', 'com.example.app', { animations: 'off' }), {
+    bundleId: 'com.example.app',
+    launchActivity: undefined,
+    snapshots: '/e2e/.turtle/snapshots',
+  })
+})
+
 test("pathInfo: path.md's head from what turtle run left for the run, the sync state of each case and TURTLE_RUN_INFO, with the md and the ts from the directory of turtle.config.ts", (t) => {
   const root = mkdtempSync(join(tmpdir(), 'turtle-path-'))
   const runDir = join(root, 'runs', 'r1')

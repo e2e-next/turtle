@@ -2365,6 +2365,205 @@ test('on an iOS simulator, a call that fails with the simulator shut down is DEV
   await assert.rejects(json(cwd, simulator('Booted'), 'observe'), { message: said })
 })
 
+/** A session's project on an iOS simulator, with the project's locale and the case DEMO-SET with
+ *  `settings`; the simulator's global defaults, its log and what is in front, which the test
+ *  changes (ios-logs-locale-settings) */
+function iosSimulatorSession(settings: string[]) {
+  const udid = '1A2B3C4D-0000-4000-8000-000000000002'
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    interrupts: REGISTRY,
+    net: false,
+    projects: { 'ios-sim': { locale: 'fr-FR' } },
+  }
+  const use = `{ platform: 'ios', deviceType: 'simulator', deviceId: '${udid}', bundleId: '${PKG}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-sim', use: ${use} }] }\n`,
+  )
+  write(cwd, {
+    'cases/DEMO-SET.md': md('DEMO-SET').replace(
+      '---\n## 步骤',
+      ['settings:', ...settings.map((line) => `  ${line}`), '---\n## 步骤'].join('\n'),
+    ),
+  })
+  const on = phone()
+  on.state.listed = [
+    { id: udid, name: 'iPhone 16', platform: 'ios', type: 'simulator', state: 'online' },
+  ]
+  const sim = fakeSimulator()
+  const state = {
+    global: { AppleLanguages: '(\n    "en-US"\n)' } as Record<string, string>,
+    log: '',
+    running: true,
+    launches: [] as { line: string; env?: Record<string, string> }[],
+    lines: [] as string[],
+  }
+  const { exec } = fakeExec(sim, {
+    [`xcrun simctl get_app_container ${udid} ${PKG} app`]: `${sim.app}\n`,
+  })
+  const ios: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      run: () => {
+        const devices = { 'iOS-18-3': [{ udid, state: 'Booted', name: 'iPhone 16' }] }
+        return { status: 0, stdout: JSON.stringify({ devices }) }
+      },
+      exec: async (
+        file: string,
+        args: readonly string[],
+        input?: string,
+        env?: Record<string, string>,
+      ) => {
+        const line = [file, ...args].join(' ')
+        state.lines.push(line)
+        const global =
+          /^xcrun simctl spawn \S+ defaults (read|write|delete) -g (\S+)(?: -bool (YES|NO))?$/.exec(
+            line,
+          )
+        if (global !== null) {
+          const [, verb, key, value] = global
+          if (verb === 'read') {
+            if (state.global[key!] === undefined) throw new Error(`no ${key}`)
+            return `${state.global[key!]}\n`
+          }
+          if (verb === 'write') state.global[key!] = value === 'YES' ? '1' : '0'
+          else delete state.global[key!]
+          return ''
+        }
+        if (line.includes(' log show ')) return state.log
+        if (line.endsWith(' launchctl list')) {
+          return state.running ? `4242\t0\tUIKitApplication:${PKG}[d4b8][rb-legacy]\n` : ''
+        }
+        const said = await exec(file, args, input)
+        if (args[1] === 'launch') {
+          state.launches.push({ line, ...(env !== undefined && { env }) })
+          on.state.drivers.at(-1)!.bringToFront(PKG)
+        }
+        return said
+      },
+    },
+  }
+  return { cwd, on, ios, state, udid }
+}
+
+/** The App's log on the simulator, as log show writes it: a line of its own, an error, and one of
+ *  another time */
+function iosLog(when: number) {
+  const at = (ms: number) => {
+    const local = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString()
+    const offset = -new Date(ms).getTimezoneOffset()
+    const sign = offset >= 0 ? '+' : '-'
+    const hhmm = `${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}${String(Math.abs(offset) % 60).padStart(2, '0')}`
+    return `${local.slice(0, 10)} ${local.slice(11, 23)}000${sign}${hhmm}`
+  }
+  const event = (ms: number, messageType: string, eventMessage: string) =>
+    JSON.stringify({
+      timestamp: at(ms),
+      messageType,
+      eventMessage,
+      subsystem: PKG,
+      category: 'sync',
+      processID: '4242',
+      threadID: '7',
+      senderImagePath: '/x/Example.app/Example',
+    })
+  return [
+    event(when + 1000, 'Info', 'sync started'),
+    event(when + 2000, 'Error', 'sync failed: token=abc'),
+  ].join('\n')
+}
+
+test("on an iOS simulator, session open launches the App in the project's language and the case's time zone, by its launch arguments and TZ, sets timeFormat in the simulator's global defaults, says what iOS has no setting of, and says the time the App reads: this Mac's clock, the case's zone, the hours set. session close puts the defaults back (ios-logs-locale-settings)", async () => {
+  const { cwd, ios, state } = iosSimulatorSession([
+    'animations: off',
+    'timeFormat: 24h',
+    'timeZone: Asia/Tokyo',
+  ])
+
+  const opened = await turtle(cwd, ios, 'session', 'open', '--case', 'DEMO-SET')
+  const id = /^session ([0-9a-f]+)/.exec(opened.out)?.[1] ?? ''
+
+  assert.ok(id !== '', opened.out + opened.err)
+  assert.deepEqual(state.launches, [
+    {
+      line: `xcrun simctl launch 1A2B3C4D-0000-4000-8000-000000000002 ${PKG} -AppleLanguages (fr-FR) -AppleLocale fr_FR`,
+      env: { SIMCTL_CHILD_TZ: 'Asia/Tokyo' },
+    },
+  ])
+  assert.deepEqual(state.global, {
+    AppleLanguages: '(\n    "en-US"\n)',
+    AppleICUForce24HourTime: '1',
+    AppleICUForce12HourTime: '0',
+  })
+  assert.deepEqual(sessionFile(cwd, id).deviceTime, {
+    timeZone: 'Asia/Tokyo',
+    hours: '24',
+    behindMs: 0,
+  })
+  assert.match(opened.out, /^device time: Asia\/Tokyo, 24-hour, /m)
+  assert.match(opened.out, /^settings: timeFormat 24h, timeZone Asia\/Tokyo, the case's$/m)
+  assert.match(
+    opened.out,
+    /^settings: animations: off is not set on iOS, which has no setting that turns animations off; XCUITest waits for them to end$/m,
+  )
+  assert.deepEqual(sessionFile(cwd, id).app.launchEnvironment, { TZ: 'Asia/Tokyo' })
+
+  // A launch in the session launches it the same
+  await json(cwd, ios, 'act', 'launch')
+  assert.equal(state.launches.length, 2)
+  assert.deepEqual(state.launches[1], state.launches[0])
+
+  const closed = await json(cwd, ios, 'session', 'close')
+  assert.equal(closed.code, 0)
+  assert.deepEqual(state.global, { AppleLanguages: '(\n    "en-US"\n)' })
+})
+
+test("on an iOS simulator, a session reads the App's log: logs and --grep, redacted, as on Android (ios-logs-locale-settings)", async () => {
+  const { cwd, ios, state } = iosSimulatorSession(['timeFormat: 24h'])
+  const opened = await json(cwd, ios, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened.error))
+  state.log = iosLog(Date.now())
+
+  const logs = await turtle(cwd, ios, 'logs')
+  const grep = await json(cwd, ios, 'logs', '--grep', 'failed')
+
+  assert.match(logs.out, / 4242 7 I com\.example\.app:sync: sync started$/m)
+  // Redacted as Android's is
+  assert.match(logs.out, / 4242 7 E com\.example\.app:sync: sync failed: token=\[REDACTED\]$/m)
+  assert.equal(grep.data.lines, 1)
+  assert.ok(state.lines.some((line) => line.includes(' log show --start ')))
+})
+
+test("on an iOS simulator, a call that reads the screen says the App is gone from the front: not running, crashed or stopped, or another App in front; SpringBoard's alert over the App running is the App's (ios-logs-locale-settings)", async () => {
+  const { cwd, ios, state, on } = iosSimulatorSession(['timeFormat: 24h'])
+  const opened = await json(cwd, ios, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened.error))
+
+  state.running = false
+  on.state.broken = (d) =>
+    d.bringToFront('com.apple.springboard', 'WidgetRenderer.SecureHostingController')
+  const crashed = await turtle(cwd, ios, 'observe')
+  assert.match(
+    crashed.out,
+    /^app: the App is not running, crashed or stopped: com\.apple\.springboard is in front\. /m,
+  )
+
+  state.running = true
+  on.state.broken = (d) => d.bringToFront('com.apple.mobilesafari', 'BrowserViewController')
+  const other = await json(cwd, ios, 'observe')
+  assert.equal(other.data.away, 'the App is not in front: com.apple.mobilesafari is in front')
+
+  on.state.broken = (d) => d.bringToFront('com.apple.springboard', '_SBAlertController')
+  const prompt = await turtle(cwd, ios, 'observe')
+  assert.doesNotMatch(prompt.out, /^app: /m)
+})
+
 /** The App behind the system's dialog for it, as Android 15 draws it, its ids in full: frozen, or
  *  with `crashed`, keeping on stopping */
 function systemDialog(crashed = false): ViewNode[] {
