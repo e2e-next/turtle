@@ -3,14 +3,14 @@
 #   scripts/tunnel.sh live     api.pond.test goes to the Pond server on 127.0.0.1:8787
 #   scripts/tunnel.sh replay   no such rule: the host answers only from recordings and cases' rules
 #   scripts/tunnel.sh stop
-# Admin 8100, proxy 8990, its config, state and recordings in .tunnel, which git ignores. Each
-# emulator goes through an instance of it, which turtle asks for and makes the same as it as a run
-# starts and a session opens: the base rules reach the emulators then. Every one signs with the
-# machine's CA, in ~/.config/tunnel.
+# Admin 8101 (not 8100: mobilecli's agent takes that one, on iOS), proxy 8990, its config, state
+# and recordings in .tunnel, which git ignores. Each emulator goes through an instance of it, which
+# turtle asks for and makes the same as it as a run starts and a session opens: the base rules
+# reach the emulators then. Every one signs with the machine's CA, in ~/.config/tunnel.
 set -eu
 cd "$(dirname "$0")/.."
 mode=${1:-live}
-admin=8100 proxy=8990
+admin=8101 proxy=8990
 base=http://127.0.0.1:$admin
 server=${POND_SERVER:-http://127.0.0.1:8787}
 tunnel() { npx --no-install tunnel --base "$base" "$@"; }

@@ -7,7 +7,7 @@ export default defineConfig({
   interrupts: 'interrupts.ts',
   // Pond's tunnel: each emulator goes through an instance of it of its own, which turtle asks for
   net: {
-    adminUrl: 'http://127.0.0.1:8100',
+    adminUrl: 'http://127.0.0.1:8101',
     session: 'default',
     // The sign-in's verification code, which turtle's own words leave alone
     redact: ['code'],

@@ -16,7 +16,7 @@ Pond's own cases, run by the turtle of this repository: `turtle-use` is `file:..
 
 ```sh
 (cd ../server && npm start) &          # the Pond server on 127.0.0.1:8787
-scripts/tunnel.sh live                 # the tunnel, admin 8100, proxy 8990
+scripts/tunnel.sh live                 # the tunnel, admin 8101, proxy 8990
 curl -X POST http://127.0.0.1:8787/debug/reset   # the seed again, before a full run
 npx turtle run --all
 ```
