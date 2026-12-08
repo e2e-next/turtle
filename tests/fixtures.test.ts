@@ -1,8 +1,10 @@
 // The public check: turtle's tree fixtures are Pond's. Every text, label, placeholder, value, id and
 // class in tests/fixtures/trees/*.json is found in the source of Pond, turtle's demo App (demo/),
 // or in tests/fixtures/system.json: Android's own ids and texts, and what is made at run time (a
-// clock, a count, a date), each with the reason it is there. Pond's source is read as it stands, so
-// a fixture and the page it was captured from that part ways fail in the same commit.
+// clock, a count, a date), each with the reason it is there. The trees in trees/ios/ are Pond for
+// iOS's: they are checked against demo/ios, and against system.json's "ios", iOS's own. Pond's
+// source is read as it stands, so a fixture and the page it was captured from that part ways fail
+// in the same commit.
 import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,31 +15,38 @@ import { fileURLToPath } from 'node:url'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const DEMO = join(ROOT, 'demo')
 const TREES = join(ROOT, 'tests', 'fixtures', 'trees')
+const IOS_TREES = join(TREES, 'ios')
 
 /** What Pond's source can put on screen */
 interface Pond {
-  /** Pond's applicationId: the package of its Views' ids */
+  platform: 'android' | 'ios'
+  /** Pond's applicationId: the package of its Views' ids. None on iOS, whose ids are bare */
   app: string
   /** Strings, seed texts and numbers, as they show */
   texts: Set<string>
   /** Strings with format placeholders, `%1$s` or `%d` matched by what may stand there */
   patterns: RegExp[]
-  /** Layout ids and Compose testTags, bare */
+  /** Layout ids and Compose testTags, bare; on iOS, accessibilityIdentifiers */
   ids: Set<string>
 }
 
 interface Allowed {
   why: string
 }
-/** tests/fixtures/system.json */
-interface System {
+/** What a platform puts on screen of its own, and what a run makes */
+interface Rules {
   /** Packages of system UI: a node whose resource-id is in one is skipped whole */
   packages: (Allowed & { package: string })[]
-  /** Ids Android gives an App's nodes, bare */
+  /** Ids the system gives an App's nodes, or its own (iOS's status bar), bare */
   ids: (Allowed & { id: string })[]
   texts: (Allowed & { text: string })[]
   /** Texts made at run time, matched whole */
   patterns: (Allowed & { pattern: string })[]
+}
+
+/** tests/fixtures/system.json: Android's, and iOS's under "ios" */
+interface System extends Rules {
+  ios: Omit<Rules, 'packages'>
 }
 
 interface Node {
@@ -55,7 +64,23 @@ interface Miss {
 }
 
 const FIELDS = ['text', 'label', 'placeholder', 'value', 'paneTitle']
-const FORMAT = /%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?([sdfx%])/g
+// Android's %1$s and %d, and iOS's %1$@ and %ld
+const FORMAT = /%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?(?:ll|l|q|z)?([sdfx%@u])/g
+/** XCUIElement.ElementType's names, as mobilecli gives an iOS node's type */
+const XCUI_TYPES = new Set(
+  (
+    'Any Other Application Group Window Sheet Drawer Alert Dialog Button RadioButton RadioGroup ' +
+    'CheckBox DisclosureTriangle PopUpButton ComboBox MenuButton ToolbarButton Popover Keyboard ' +
+    'Key NavigationBar TabBar TabGroup Toolbar StatusBar Table TableRow TableColumn Outline ' +
+    'OutlineRow Browser CollectionView Slider PageIndicator ProgressIndicator ' +
+    'ActivityIndicator SegmentedControl Picker PickerWheel Switch Toggle Link Image Icon ' +
+    'SearchField ScrollView ScrollBar StaticText TextField SecureTextField DatePicker TextView ' +
+    'Menu MenuItem MenuBar MenuBarItem Map WebView IncrementArrow DecrementArrow Timeline ' +
+    'RatingIndicator ValueIndicator SplitGroup Splitter RelevanceIndicator ColorWell HelpTag ' +
+    'Matte DockItem Ruler RulerMarker Grid LevelIndicator Cell LayoutArea LayoutItem Handle ' +
+    'Stepper Tab TouchBar StatusItem'
+  ).split(' '),
+)
 const escape = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')
 
 function filesUnder(dir: string, match: (name: string) => boolean): string[] {
@@ -100,7 +125,13 @@ function formatPattern(text: string): RegExp | undefined {
     source += escape(before)
     const kind = spec[1]
     source +=
-      kind === '%' ? '%' : kind === 's' ? '[\\s\\S]+' : kind === 'x' ? '[0-9a-f]+' : '-?[\\d,.]+'
+      kind === '%'
+        ? '%'
+        : kind === 's' || kind === '@'
+          ? '[\\s\\S]+'
+          : kind === 'x'
+            ? '[0-9a-f]+'
+            : '-?[\\d,.]+'
     last = spec.index + spec[0].length
   }
   literal += text.slice(last)
@@ -121,7 +152,7 @@ function readPond(): Pond {
   const gradle = readFileSync(join(DEMO, 'android', 'app', 'build.gradle.kts'), 'utf8')
   const app = /applicationId\s*=\s*"([^"]+)"/.exec(gradle)?.[1]
   assert.ok(app, 'demo/android/app/build.gradle.kts names no applicationId')
-  const pond: Pond = { app, texts: new Set(), patterns: [], ids: new Set() }
+  const pond: Pond = { platform: 'android', app, texts: new Set(), patterns: [], ids: new Set() }
 
   const res = join(android, 'res')
   for (const file of filesUnder(res, (name) => name.endsWith('.xml'))) {
@@ -154,9 +185,71 @@ function readPond(): Pond {
       pond.texts.add(text)
   }
 
+  readSeed(pond)
+  return pond
+}
+
+/** The server's seed: names, captions, prices, as the App shows them */
+function readSeed(pond: Pond): void {
   const seed = join(DEMO, 'server', 'seed')
   for (const file of filesUnder(seed, (name) => name.endsWith('.json')))
     seedValues(JSON.parse(readFileSync(file, 'utf8')), pond.texts)
+}
+
+/** A text of Pond for iOS, a string or a pattern of one with format arguments */
+function addText(pond: Pond, text: string): void {
+  const pattern = formatPattern(text)
+  if (pattern && text.match(FORMAT)) pond.patterns.push(pattern)
+  else pond.texts.add(text)
+}
+
+/** A .strings value's text: its escapes undone */
+function stringsText(quoted: string): string {
+  return quoted.replace(/\\(U[0-9a-fA-F]{4}|.)/g, (_, c: string) =>
+    c === 'n'
+      ? '\n'
+      : c === 't'
+        ? '\t'
+        : c.length === 5
+          ? String.fromCharCode(parseInt(c.slice(1), 16))
+          : c,
+  )
+}
+
+/** Everything Pond for iOS can show, read from demo/ios: its .strings and .stringsdict, the
+ *  names of its images (an image with no label of its own is labelled by its name), its
+ *  accessibilityIdentifiers, and the server's seed */
+function readPondIos(): Pond {
+  const ios = join(DEMO, 'ios', 'Pond')
+  const pond: Pond = { platform: 'ios', app: '', texts: new Set(), patterns: [], ids: new Set() }
+  for (const file of filesUnder(ios, (name) => name.endsWith('.strings'))) {
+    for (const [, value = ''] of readFileSync(file, 'utf8').matchAll(
+      /^"(?:[^"\\]|\\.)*"\s*=\s*"((?:[^"\\]|\\.)*)";/gm,
+    ))
+      addText(pond, stringsText(value))
+  }
+  for (const file of filesUnder(ios, (name) => name.endsWith('.stringsdict'))) {
+    for (const [, value = ''] of readFileSync(file, 'utf8').matchAll(
+      /<string>([^<]*)<\/string>/g,
+    )) {
+      const text = resourceText(value)
+      // The plural's rule and type, and the key that names the variable, are not texts
+      if (!text.startsWith('NSString') && !text.includes('%#@') && !/^l?[d@u]$/.test(text))
+        addText(pond, text)
+    }
+  }
+  for (const entry of readdirSync(ios, { recursive: true, withFileTypes: true }))
+    if (entry.isDirectory() && entry.name.endsWith('.imageset'))
+      pond.texts.add(entry.name.slice(0, -'.imageset'.length))
+  for (const file of filesUnder(ios, (name) => name.endsWith('.swift'))) {
+    const swift = readFileSync(file, 'utf8')
+    // .accessibilityIdentifier("…"), and the ids a component takes, testTag: "…", titleTestTag: "…"
+    for (const [, id = '', tag = ''] of swift.matchAll(
+      /\baccessibilityIdentifier(?:\(\s*|\s*=\s*)"([^"\\]+)"|\b(?:testTag|\w+TestTag):\s*"([^"\\]+)"/g,
+    ))
+      pond.ids.add(id || tag)
+  }
+  readSeed(pond)
   return pond
 }
 
@@ -168,9 +261,14 @@ function readSystem(): System {
  * What in the fixtures of `dir` neither Pond nor system.json has. `used` collects the system.json
  * entries that let something through.
  */
-function check(dir: string, pond: Pond, system: System, used = new Set<Allowed>()): Miss[] {
+function check(
+  dir: string,
+  pond: Pond,
+  system: Omit<Rules, 'packages'> & Partial<Rules>,
+  used = new Set<Allowed>(),
+): Miss[] {
   const misses = new Map<string, Miss>()
-  const packages = new Map(system.packages.map((entry) => [entry.package, entry]))
+  const packages = new Map((system.packages ?? []).map((entry) => [entry.package, entry]))
   const ids = new Map(system.ids.map((entry) => [entry.id, entry]))
   const texts = new Map(system.texts.map((entry) => [entry.text, entry]))
   const patterns = system.patterns.map((entry) => ({
@@ -183,14 +281,16 @@ function check(dir: string, pond: Pond, system: System, used = new Set<Allowed>(
   }
 
   function knownText(text: string): boolean {
-    if (pond.texts.has(text) || pond.patterns.some((re) => re.test(text))) return true
+    // Pond for iOS's components put a space around a text of its own, as Text("\(prompt) ")
+    const own = pond.platform === 'ios' ? text.trim() : text
+    if (pond.texts.has(own) || pond.patterns.some((re) => re.test(own))) return true
     const entry = texts.get(text) ?? patterns.find(({ re }) => re.test(text))?.entry
     if (entry) used.add(entry)
     return entry !== undefined
   }
 
   function knownId(identifier: string): boolean {
-    const at = identifier.indexOf(':id/')
+    const at = pond.platform === 'ios' ? -1 : identifier.indexOf(':id/')
     if (at >= 0 && identifier.slice(0, at) !== pond.app) return false
     const id = at >= 0 ? identifier.slice(at + 4) : identifier
     if (pond.ids.has(id)) return true
@@ -200,6 +300,7 @@ function check(dir: string, pond: Pond, system: System, used = new Set<Allowed>(
   }
 
   function knownType(type: string): boolean {
+    if (pond.platform === 'ios') return XCUI_TYPES.has(type)
     return /^androidx?\./.test(type) || type.startsWith(`${pond.app}.`)
   }
 
@@ -220,6 +321,10 @@ function check(dir: string, pond: Pond, system: System, used = new Set<Allowed>(
         const id = fields.identifier
         if (typeof id === 'string' && id !== '' && !knownId(id))
           miss(file, `${where}identifier`, id)
+        // mobilecli's name of an iOS node: its identifier, else its label
+        const name = where === 'raw.' && pond.platform === 'ios' ? fields.name : undefined
+        if (typeof name === 'string' && name !== '' && !knownId(name) && !knownText(name))
+          miss(file, `${where}name`, name)
         const type = fields.type
         if (typeof type === 'string' && !knownType(type)) miss(file, `${where}type`, type)
       }
@@ -227,8 +332,9 @@ function check(dir: string, pond: Pond, system: System, used = new Set<Allowed>(
     for (const child of node.children ?? []) visit(file, child)
   }
 
-  for (const file of readdirSync(dir)
-    .filter((name) => name.endsWith('.json'))
+  for (const file of readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => entry.name)
     .sort()) {
     const tree: Node[] = JSON.parse(readFileSync(join(dir, file), 'utf8'))
     for (const node of tree) visit(file, node)
@@ -244,11 +350,30 @@ test("every text, id and class of the tree fixtures is Pond's or Android's", () 
   assert.deepEqual(misses, [], `not in demo/ nor in tests/fixtures/system.json:\n${report(misses)}`)
 })
 
+test("every text, id and type of the iOS tree fixtures is Pond for iOS's or iOS's", () => {
+  const misses = check(IOS_TREES, readPondIos(), readSystem().ios)
+  assert.deepEqual(
+    misses,
+    [],
+    `not in demo/ios nor in tests/fixtures/system.json's ios:\n${report(misses)}`,
+  )
+})
+
 test('every entry of system.json says why, and some fixture needs it', () => {
   const system = readSystem()
   const used = new Set<Allowed>()
   check(TREES, readPond(), system, used)
-  const entries = [...system.packages, ...system.ids, ...system.texts, ...system.patterns]
+  check(IOS_TREES, readPondIos(), system.ios, used)
+  const { ios } = system
+  const entries = [
+    ...system.packages,
+    ...system.ids,
+    ...system.texts,
+    ...system.patterns,
+    ...ios.ids,
+    ...ios.texts,
+    ...ios.patterns,
+  ]
   assert.deepEqual(
     entries.filter((entry) => !entry.why?.trim()),
     [],
@@ -298,6 +423,46 @@ test("the check fails on a text, an id or a package Pond doesn't have", () => {
         value: 'org.example.shop:id/messages_row_reply',
       },
     ])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the check of the iOS trees fails on a text, an id, a name or a type Pond for iOS doesn't have", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-fixtures-'))
+  try {
+    cpSync(IOS_TREES, dir, { recursive: true })
+    const file = join(dir, 'tabs.json')
+    const tree: Node[] = JSON.parse(readFileSync(file, 'utf8'))
+    const find = (nodes: Node[], id: string): Node | undefined => {
+      for (const node of nodes) {
+        const found = node.identifier === id ? node : find(node.children ?? [], id)
+        if (found) return found
+      }
+      return undefined
+    }
+    const badge = find(tree, 'tab_badge')
+    const me = find(tree, 'tab_me')
+    assert.ok(badge?.raw && me)
+    badge.label = 'Harbor Lantern Bakery'
+    badge.raw.name = 'lantern_badge'
+    me.identifier = 'lantern_tab'
+    me.type = 'UILabel'
+    writeFileSync(file, JSON.stringify(tree))
+
+    const pond = readPondIos()
+    const { ios } = readSystem()
+    assert.deepEqual(check(IOS_TREES, pond, ios), [], 'the fixtures as they are pass')
+    assert.deepEqual(check(dir, pond, ios), [
+      { file: 'tabs.json', field: 'label', value: 'Harbor Lantern Bakery' },
+      { file: 'tabs.json', field: 'raw.name', value: 'lantern_badge' },
+      { file: 'tabs.json', field: 'identifier', value: 'lantern_tab' },
+      { file: 'tabs.json', field: 'type', value: 'UILabel' },
+    ])
+    // Android's ids and texts let nothing of an iOS tree through, nor iOS's an Android one's
+    const android = readSystem()
+    assert.notDeepEqual(check(IOS_TREES, pond, { ...android, ios: undefined } as never), [])
+    assert.notDeepEqual(check(TREES, readPond(), ios), [])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

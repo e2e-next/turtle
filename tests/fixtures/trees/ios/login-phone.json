@@ -1,0 +1,200 @@
+[
+  {
+    "type": "Button",
+    "label": "Back",
+    "identifier": "login_back",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 16, "y": 71, "width": 40, "height": 40 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "Button",
+      "label": "Back",
+      "name": "login_back",
+      "identifier": "login_back",
+      "rect": { "x": 16, "y": 71, "width": 40, "height": 40 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "Sign in with phone",
+    "identifier": "login_phone_title",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 139, "width": 215, "height": 29 },
+    "children": [],
+    "raw": {
+      "ref": "@e2",
+      "type": "StaticText",
+      "label": "Sign in with phone",
+      "name": "login_phone_title",
+      "identifier": "login_phone_title",
+      "rect": { "x": 24, "y": 139, "width": 215, "height": 29 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "We will send a verification code to your phone number.",
+    "identifier": "login_phone_subtitle",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 180, "width": 268, "height": 39 },
+    "children": [],
+    "raw": {
+      "ref": "@e3",
+      "type": "StaticText",
+      "label": "We will send a verification code to your phone number.",
+      "name": "login_phone_subtitle",
+      "identifier": "login_phone_subtitle",
+      "rect": { "x": 24, "y": 180, "width": 268, "height": 39 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "+1",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 40, "y": 271, "width": 15, "height": 17 },
+    "children": [],
+    "raw": {
+      "ref": "@e4",
+      "type": "StaticText",
+      "label": "+1",
+      "name": "+1",
+      "rect": { "x": 40, "y": 271, "width": 15, "height": 17 }
+    }
+  },
+  {
+    "type": "TextField",
+    "identifier": "login_phone",
+    "value": "5550101",
+    "placeholder": "Phone number",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": true,
+    "bounds": { "x": 88, "y": 271, "width": 264, "height": 18 },
+    "children": [],
+    "raw": {
+      "ref": "@e5",
+      "type": "TextField",
+      "name": "login_phone",
+      "value": "5550101",
+      "placeholder": "Phone number",
+      "identifier": "login_phone",
+      "rect": { "x": 88, "y": 271, "width": 264, "height": 18 },
+      "focused": true
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Send Code",
+    "identifier": "login_get_code",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 343, "width": 345, "height": 52 },
+    "children": [],
+    "raw": {
+      "ref": "@e6",
+      "type": "Button",
+      "label": "Send Code",
+      "name": "login_get_code",
+      "identifier": "login_get_code",
+      "rect": { "x": 24, "y": 343, "width": 345, "height": 52 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "UIKeyboardLayoutStar Preview",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 561, "width": 393, "height": 233 },
+    "children": [],
+    "raw": {
+      "ref": "@e7",
+      "type": "Other",
+      "name": "UIKeyboardLayoutStar Preview",
+      "identifier": "UIKeyboardLayoutStar Preview",
+      "rect": { "x": 0, "y": 561, "width": 393, "height": 233 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Dictate",
+    "identifier": "dictation",
+    "isVisible": true,
+    "isEnabled": false,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 316, "y": 783, "width": 68, "height": 68 },
+    "children": [],
+    "raw": {
+      "ref": "@e8",
+      "type": "Button",
+      "label": "Dictate",
+      "name": "dictation",
+      "identifier": "dictation",
+      "rect": { "x": 316, "y": 783, "width": 68, "height": 68 },
+      "enabled": false
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "3:08 PM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 52, "y": 19, "width": 37, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e9",
+      "type": "StaticText",
+      "label": "3:08 PM",
+      "name": "3:08 PM",
+      "rect": { "x": 52, "y": 19, "width": 37, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e10",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

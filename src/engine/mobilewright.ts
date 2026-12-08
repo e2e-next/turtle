@@ -1086,6 +1086,9 @@ export interface ListedDevice {
   platform: DeviceInfo['platform']
   type: 'emulator' | 'simulator' | 'real'
   state: 'online' | 'offline'
+  /** As mobilecli says it: Pixel 8, com.apple.CoreSimulator.SimDeviceType.iPhone-16 */
+  model?: string
+  osVersion?: string
 }
 
 /** What a session connects to: its type spares Mobilewright a listing of the devices to find it */

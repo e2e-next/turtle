@@ -1,0 +1,251 @@
+[
+  {
+    "type": "StaticText",
+    "label": "Pond",
+    "identifier": "onboarding_logo",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 160, "y": 83, "width": 72, "height": 24 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "Pond",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 192, "y": 85, "width": 40, "height": 20 },
+        "children": [],
+        "raw": {
+          "ref": "@e2",
+          "type": "StaticText",
+          "label": "Pond",
+          "name": "Pond",
+          "rect": { "x": 192, "y": 85, "width": 40, "height": 20 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "StaticText",
+      "label": "Pond",
+      "name": "onboarding_logo",
+      "identifier": "onboarding_logo",
+      "rect": { "x": 160, "y": 83, "width": 72, "height": 24 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "onboarding_collage",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 147, "width": 345, "height": 307 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "#OurPond",
+        "identifier": "onboarding_tag",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 292, "y": 428, "width": 49, "height": 12 },
+        "children": [],
+        "raw": {
+          "ref": "@e4",
+          "type": "StaticText",
+          "label": "#OurPond",
+          "name": "onboarding_tag",
+          "identifier": "onboarding_tag",
+          "rect": { "x": 292, "y": 428, "width": 49, "height": 12 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e3",
+      "type": "Other",
+      "name": "onboarding_collage",
+      "identifier": "onboarding_collage",
+      "rect": { "x": 24, "y": 147, "width": 345, "height": 307 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Continue with phone",
+    "identifier": "onboarding_start",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 494, "width": 345, "height": 52 },
+    "children": [
+      {
+        "type": "Image",
+        "label": "ic_call",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 32, "y": 502, "width": 36, "height": 36 },
+        "children": [],
+        "raw": {
+          "ref": "@e6",
+          "type": "Image",
+          "label": "ic_call",
+          "name": "ic_call",
+          "rect": { "x": 32, "y": 502, "width": 36, "height": 36 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Continue with phone",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 494, "width": 345, "height": 52 },
+        "children": [],
+        "raw": {
+          "ref": "@e7",
+          "type": "StaticText",
+          "label": "Continue with phone",
+          "name": "Continue with phone",
+          "rect": { "x": 24, "y": 494, "width": 345, "height": 52 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e5",
+      "type": "Button",
+      "label": "Continue with phone",
+      "name": "onboarding_start",
+      "identifier": "onboarding_start",
+      "rect": { "x": 24, "y": 494, "width": 345, "height": 52 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Read our community guidelines",
+    "identifier": "onboarding_guidelines",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 558, "width": 345, "height": 52 },
+    "children": [],
+    "raw": {
+      "ref": "@e8",
+      "type": "Button",
+      "label": "Read our community guidelines",
+      "name": "onboarding_guidelines",
+      "identifier": "onboarding_guidelines",
+      "rect": { "x": 24, "y": 558, "width": 345, "height": 52 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "Or",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 188, "y": 635, "width": 15, "height": 16 },
+    "children": [],
+    "raw": {
+      "ref": "@e9",
+      "type": "StaticText",
+      "label": "Or",
+      "name": "Or",
+      "rect": { "x": 188, "y": 635, "width": 15, "height": 16 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "Already have an account? ",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 93, "y": 678, "width": 162, "height": 16 },
+    "children": [],
+    "raw": {
+      "ref": "@e10",
+      "type": "StaticText",
+      "label": "Already have an account? ",
+      "name": "Already have an account? ",
+      "rect": { "x": 93, "y": 678, "width": 162, "height": 16 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Sign in",
+    "identifier": "onboarding_sign_in",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 256, "y": 676, "width": 43, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e11",
+      "type": "Button",
+      "label": "Sign in",
+      "name": "onboarding_sign_in",
+      "identifier": "onboarding_sign_in",
+      "rect": { "x": 256, "y": 676, "width": 43, "height": 20 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "3:08 PM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 52, "y": 19, "width": 37, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e12",
+      "type": "StaticText",
+      "label": "3:08 PM",
+      "name": "3:08 PM",
+      "rect": { "x": 52, "y": 19, "width": 37, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e13",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

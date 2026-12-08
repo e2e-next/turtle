@@ -1,0 +1,441 @@
+[
+  {
+    "type": "Other",
+    "identifier": "cart_coming_soon",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 100, "y": 101, "width": 191, "height": 235 },
+    "children": [
+      {
+        "type": "Image",
+        "label": "ic_buy",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 168, "y": 193, "width": 15, "height": 15 },
+        "children": [],
+        "raw": {
+          "ref": "@e2",
+          "type": "Image",
+          "label": "ic_buy",
+          "name": "ic_buy",
+          "rect": { "x": 168, "y": 193, "width": 15, "height": 15 }
+        }
+      },
+      {
+        "type": "Image",
+        "label": "ic_sparkle",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 100, "y": 101, "width": 17, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e3",
+          "type": "Image",
+          "label": "ic_sparkle",
+          "name": "ic_sparkle",
+          "rect": { "x": 100, "y": 101, "width": 17, "height": 17 }
+        }
+      },
+      {
+        "type": "Image",
+        "label": "ic_sparkle",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 278, "y": 160, "width": 13, "height": 13 },
+        "children": [],
+        "raw": {
+          "ref": "@e4",
+          "type": "Image",
+          "label": "ic_sparkle",
+          "name": "ic_sparkle",
+          "rect": { "x": 278, "y": 160, "width": 13, "height": 13 }
+        }
+      },
+      {
+        "type": "Image",
+        "label": "ic_sparkle",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 101, "y": 240, "width": 21, "height": 21 },
+        "children": [],
+        "raw": {
+          "ref": "@e5",
+          "type": "Image",
+          "label": "ic_sparkle",
+          "name": "ic_sparkle",
+          "rect": { "x": 101, "y": 240, "width": 21, "height": 21 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "On its way",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 139, "y": 310, "width": 113, "height": 26 },
+        "children": [],
+        "raw": {
+          "ref": "@e6",
+          "type": "StaticText",
+          "label": "On its way",
+          "name": "On its way",
+          "rect": { "x": 139, "y": 310, "width": 113, "height": 26 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Other",
+      "name": "cart_coming_soon",
+      "identifier": "cart_coming_soon",
+      "rect": { "x": 100, "y": 101, "width": 191, "height": 235 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Discover",
+    "identifier": "tab_discover",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 8, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 8, "y": 757, "width": 75, "height": 61 },
+        "children": [
+          {
+            "type": "Image",
+            "label": "ic_discovery",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 33, "y": 783, "width": 24, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e9",
+              "type": "Image",
+              "label": "ic_discovery",
+              "name": "ic_discovery",
+              "rect": { "x": 33, "y": 783, "width": 24, "height": 24 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e8",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 8, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e7",
+      "type": "Button",
+      "label": "Discover",
+      "name": "tab_discover",
+      "identifier": "tab_discover",
+      "rect": { "x": 8, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Feed",
+    "identifier": "tab_feed",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 83, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 83, "y": 757, "width": 75, "height": 61 },
+        "children": [
+          {
+            "type": "Image",
+            "label": "ic_home",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 109, "y": 783, "width": 24, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e12",
+              "type": "Image",
+              "label": "ic_home",
+              "name": "ic_home",
+              "rect": { "x": 109, "y": 783, "width": 24, "height": 24 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e11",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 83, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e10",
+      "type": "Button",
+      "label": "Feed",
+      "name": "tab_feed",
+      "identifier": "tab_feed",
+      "rect": { "x": 83, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Messages",
+    "identifier": "tab_messages",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 158, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 158, "y": 757, "width": 75, "height": 61 },
+        "children": [
+          {
+            "type": "Image",
+            "label": "ic_chat",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 184, "y": 783, "width": 24, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e15",
+              "type": "Image",
+              "label": "ic_chat",
+              "name": "ic_chat",
+              "rect": { "x": 184, "y": 783, "width": 24, "height": 24 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e14",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 158, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e13",
+      "type": "Button",
+      "label": "Messages",
+      "name": "tab_messages",
+      "identifier": "tab_messages",
+      "rect": { "x": 158, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Cart",
+    "identifier": "tab_cart",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": true,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 234, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 260, "y": 783, "width": 24, "height": 24 },
+        "children": [
+          {
+            "type": "Image",
+            "label": "ic_buy_filled",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 260, "y": 783, "width": 24, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e18",
+              "type": "Image",
+              "label": "ic_buy_filled",
+              "name": "ic_buy_filled",
+              "rect": { "x": 260, "y": 783, "width": 24, "height": 24 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e17",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 260, "y": 783, "width": 24, "height": 24 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "3",
+        "identifier": "tab_badge",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 274, "y": 773, "width": 20, "height": 20 },
+        "children": [],
+        "raw": {
+          "ref": "@e19",
+          "type": "StaticText",
+          "label": "3",
+          "name": "tab_badge",
+          "identifier": "tab_badge",
+          "rect": { "x": 274, "y": 773, "width": 20, "height": 20 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e16",
+      "type": "Button",
+      "label": "Cart",
+      "name": "tab_cart",
+      "identifier": "tab_cart",
+      "rect": { "x": 234, "y": 757, "width": 75, "height": 61 },
+      "selected": true
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Me",
+    "identifier": "tab_me",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 309, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 309, "y": 757, "width": 75, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e21",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 309, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e20",
+      "type": "Button",
+      "label": "Me",
+      "name": "tab_me",
+      "identifier": "tab_me",
+      "rect": { "x": 309, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "3:09 PM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 52, "y": 19, "width": 37, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e22",
+      "type": "StaticText",
+      "label": "3:09 PM",
+      "name": "3:09 PM",
+      "rect": { "x": 52, "y": 19, "width": 37, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e23",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

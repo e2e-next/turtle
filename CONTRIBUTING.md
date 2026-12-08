@@ -26,19 +26,22 @@ Pond is an Android App with its own server and its own turtle project. How to bu
 
 ## Tree fixtures
 
-`tests/fixtures/trees/*.json` are screens of Pond, captured with `scripts/capture-tree.ts` through the same driver turtle reads a screen with. To capture one, bring Pond up on an emulator (see `demo/README.md`), open the page in the state you want, then:
+`tests/fixtures/trees/*.json` are screens of Pond, captured with `scripts/capture-tree.ts` through the same driver turtle reads a screen with, and `tests/fixtures/trees/ios/*.json` screens of Pond for iOS. To capture one, bring Pond up on an emulator, or Pond for iOS on a simulator (see `demo/README.md` and `demo/ios/README.md`), open the page in the state you want, then:
 
 ```sh
 node scripts/capture-tree.ts <name> --serial emulator-5554 --page "Messages" \
   --state "u01, seeded" --reached "signed in from the snapshot u01, the Messages tab" \
   --notes "what the tests rely on in it"
+# Pond for iOS, on a simulator by its udid (xcrun simctl list devices booted)
+node scripts/capture-tree.ts <name> --device <udid> --page "Onboarding" \
+  --state "a fresh install" --reached "launched after the install" --notes "…"
 ```
 
-It writes `tests/fixtures/trees/<name>.json` and the file's row in `tests/fixtures/trees/SOURCES.md`: the page, its state, how it was reached, turtle's commit and the date. Never write or edit a fixture by hand.
+It writes `tests/fixtures/trees/<name>.json`, or `ios/<name>.json`, and the file's row in `tests/fixtures/trees/SOURCES.md`: the device, the page, its state, how it was reached, turtle's commit and the date. Never write or edit a fixture by hand.
 
 When you change a page of Pond, capture again, in the same commit, every fixture `SOURCES.md` lists for that page, and update the tests that rely on them.
 
-`tests/fixtures.test.ts`, part of `npm test`, reads Pond's source (its strings, layout ids, Compose testTags and the server's seed) and fails on any text, label, placeholder, value or id of a fixture that Pond does not have. `tests/fixtures/system.json` holds the rest: Android's own ids and texts, and texts made at run time (a clock, a count, a date), each with the reason it is there. Add to it only what Android or the run makes, never a text of an App.
+`tests/fixtures.test.ts`, part of `npm test`, reads Pond's source (its strings, layout ids, Compose testTags and the server's seed) and fails on any text, label, placeholder, value or id of a fixture that Pond does not have; an iOS fixture it checks against `demo/ios` (its `.strings` and `.stringsdict`, its images' names, its `accessibilityIdentifier`s and the seed). `tests/fixtures/system.json` holds the rest: Android's own ids and texts, iOS's under `ios` (its status bar, its keyboard), and texts made at run time (a clock, a count, a date), each with the reason it is there. Add to it only what the system or the run makes, never a text of an App.
 
 ## Versions
 

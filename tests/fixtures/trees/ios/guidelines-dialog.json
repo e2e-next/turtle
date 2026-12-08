@@ -1,0 +1,117 @@
+[
+  {
+    "type": "Alert",
+    "identifier": "onboarding_guidelines_dialog",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 20, "y": 316, "width": 353, "height": 237 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "Pond's guidelines",
+        "identifier": "onboarding_guidelines_title",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 48, "y": 349, "width": 157, "height": 22 },
+        "children": [],
+        "raw": {
+          "ref": "@e2",
+          "type": "StaticText",
+          "label": "Pond's guidelines",
+          "name": "onboarding_guidelines_title",
+          "identifier": "onboarding_guidelines_title",
+          "rect": { "x": 48, "y": 349, "width": 157, "height": 22 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Be kind in the comments, credit the maker when you share their work, and sell only what you made or own.",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 48, "y": 392, "width": 286, "height": 62 },
+        "children": [],
+        "raw": {
+          "ref": "@e3",
+          "type": "StaticText",
+          "label": "Be kind in the comments, credit the maker when you share their work, and sell only what you made or own.",
+          "name": "Be kind in the comments, credit the maker when you share their work, and sell only what you made or own.",
+          "rect": { "x": 48, "y": 392, "width": 286, "height": 62 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Got it",
+        "identifier": "onboarding_guidelines_ok",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 48, "y": 481, "width": 297, "height": 48 },
+        "children": [],
+        "raw": {
+          "ref": "@e4",
+          "type": "Button",
+          "label": "Got it",
+          "name": "onboarding_guidelines_ok",
+          "identifier": "onboarding_guidelines_ok",
+          "rect": { "x": 48, "y": 481, "width": 297, "height": 48 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Alert",
+      "name": "onboarding_guidelines_dialog",
+      "identifier": "onboarding_guidelines_dialog",
+      "rect": { "x": 20, "y": 316, "width": 353, "height": 237 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "3:08 PM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 52, "y": 19, "width": 37, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e5",
+      "type": "StaticText",
+      "label": "3:08 PM",
+      "name": "3:08 PM",
+      "rect": { "x": 52, "y": 19, "width": 37, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e6",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

@@ -50,5 +50,37 @@
       "pattern": "Mon|Tue|Wed|Thu|Fri|Sat|Sun",
       "why": "A Messages row's time for a message from earlier this week: the day, as the App's locale writes it"
     }
-  ]
+  ],
+  "ios": {
+    "ids": [
+      {
+        "id": "3 of 3 Wi-Fi bars",
+        "why": "The status bar's Wi-Fi, a root of its own: iOS gives it its label as identifier"
+      },
+      {
+        "id": "UIKeyboardLayoutStar Preview",
+        "why": "UIKit's keyboard, as the tree has it while the keyboard is up: an Other with this identifier, no key in it for the number pad"
+      },
+      {
+        "id": "dictation",
+        "why": "The keyboard's dictation key, which iOS shows beside a number pad too"
+      }
+    ],
+    "texts": [
+      {
+        "text": "SSID, 3 of 3 Wi-Fi bars",
+        "why": "The status bar's Wi-Fi: its value, as iOS writes it on a simulator"
+      },
+      {
+        "text": "Dictate",
+        "why": "The label of the keyboard's dictation key (dictation)"
+      }
+    ],
+    "patterns": [
+      {
+        "pattern": "[0-9]{1,2}:[0-9]{2}\\u202f(AM|PM)",
+        "why": "The status bar's clock, a root of its own: the time the fixture was captured, as iOS writes it in English, with a narrow no-break space (U+202F) before AM or PM"
+      }
+    ]
+  }
 }
