@@ -17,6 +17,7 @@ import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
+import { ensureAgent, type RunSync } from './ios.ts'
 import { drawnOver, isTextField } from './tree.ts'
 import type {
   ActionOptions,
@@ -545,7 +546,7 @@ export interface Wrapped {
 
 /** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, and the
  *  taps checked for what covers their point */
-const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress'] as const
+const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress', 'pressButton'] as const
 
 /** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
  *  Mobilewright's (test.ts), on the same driver. With the driver's own properties the façade
@@ -590,6 +591,7 @@ export function wrap({
   )
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
   if (info(device).platform === 'android') hook.hidden = () => unseenOn(device.driver)
+  if (info(device).platform === 'ios') noBackOnIos(device.driver)
   tapUncovered(device.driver, hook, async () =>
     info(device).platform === 'android'
       ? android.keyboard(adb, await android.serialOf(adb, device.id))
@@ -617,6 +619,25 @@ export function unwrap(driver: object): void {
     else Object.defineProperty(driver, name, descriptor)
   }
   wrapped.delete(driver)
+}
+
+/** BACK on iOS, which has no such button, as USAGE that says how a person goes back, before the
+ *  driver sends it: mobilecli's answer is an RpcError, "unsupported button: BACK". Not a swipe from
+ *  the left edge in its place, which a sheet or a page of the App's own takes for something else
+ *  or nothing, and the action would pass where the case went astray (ios-engine-tree) */
+function noBackOnIos(driver: MobilewrightDriver): void {
+  const press = driver.pressButton.bind(driver)
+  driver.pressButton = async (button) => {
+    if (button === 'BACK') {
+      throw new TurtleError('USAGE', "screen.pressButton('BACK') has no button to press on iOS", {
+        hint:
+          "iOS has no back button. Go back as a person does: tap the page's back button, by its " +
+          "testID, or a sheet's close button; where the page takes a swipe from the left edge, " +
+          "screen.swipe('right', { startX: 1 })",
+      })
+    }
+    return press(button)
+  }
 }
 
 /** A position on an element, each share from 0 to 1, or USAGE (iter-3) */
@@ -824,6 +845,22 @@ function nodeSaid(node: ViewNode): string {
         : node.type
 }
 
+/** How mobilecli says the device opened nothing for a URL: on an iOS simulator, with simctl's exit
+ *  status, 194 for a scheme no App takes */
+const UNOPENED = /^failed to open URL on device \S+: /
+
+/** A deep link the device opened nothing for, as USAGE with what mobilecli said */
+function unopened(error: unknown, url: string): TurtleError | undefined {
+  if (!(error instanceof Error) || !UNOPENED.test(error.message)) return undefined
+  return new TurtleError('USAGE', `the device opened nothing for ${url}`, {
+    hint:
+      "No App on the device takes the URL: check its scheme and host, and that the App's build " +
+      'on the device declares them. A URL of the system the device keeps to itself, as prefs: ' +
+      'on iOS, cannot be opened this way',
+    data: { url, error: error.message },
+  })
+}
+
 /** Device makes the id public, and keeps the platform in the session connect() returned */
 function info(device: MwDevice): DeviceInfo {
   const { session } = device as unknown as { session: { platform: DeviceInfo['platform'] } }
@@ -906,7 +943,12 @@ export function wrapApp(
         await android.waitInFront(adb, serial, bundleId)
       }),
     terminate: () => logged('terminate', [], terminate),
-    deeplink: (url) => logged('deeplink', [url], () => device.openUrl(url)),
+    deeplink: (url) =>
+      logged('deeplink', [url], () =>
+        device.openUrl(url).catch((error: unknown) => {
+          throw unopened(error, url) ?? error
+        }),
+      ),
     snapshot: (name, opts = {}) =>
       logged('snapshot', [name, opts], async () => {
         const serial = await serialFor('app.snapshot()')
@@ -949,10 +991,35 @@ export function mobilecliBinary(): string {
   return resolveMobilecliBinary()
 }
 
+/** The iOS devices whose agent this process has checked: it does not come and go */
+const agentChecked = new Set<string>()
+
 /** Mobilewright's driver for the mobilecli server on the port of localhost; with none, on its
- *  default, 12000. One that finds no server there starts one, and stops it once done with it */
-export function mobilecliDriver(port?: number): Driver {
-  return new MobilecliDriver(port === undefined ? {} : { url: `ws://localhost:${port}/ws` })
+ *  default, 12000. One that finds no server there starts one, and stops it once done with it. On
+ *  iOS, turtle's check of mobilecli's agent stands in for Mobilewright's (ios-driver-errors), once
+ *  in a process, and not at all with `agentChecked`: a session's calls, each a process of its own,
+ *  after the open that checked it, which spares each of them half a second */
+export function mobilecliDriver(
+  port?: number,
+  {
+    agentChecked: checked = false,
+    run,
+    say,
+  }: { agentChecked?: boolean; run?: RunSync; say?: (line: string) => void } = {},
+): Driver {
+  const driver = new MobilecliDriver(port === undefined ? {} : { url: `ws://localhost:${port}/ws` })
+  // Private in its types, a plain method at run time, which connect() calls on the instance
+  const own = driver as unknown as {
+    ensureAgentInstalled(device: { id: string; platform: string; type: string }): void
+  }
+  const theirs = own.ensureAgentInstalled.bind(driver)
+  own.ensureAgentInstalled = (device) => {
+    if (device.platform !== 'ios') return theirs(device)
+    if (checked || agentChecked.has(device.id)) return
+    ensureAgent(device, { binary: resolveMobilecliBinary(), run, say })
+    agentChecked.add(device.id)
+  }
+  return driver
 }
 
 /** A session's connection to its device: one per CLI call */
@@ -967,13 +1034,18 @@ export interface Connection extends Wrapped {
 export async function connect(
   device: DeviceSpec,
   app: AppTarget,
-  { adb, driver, port }: { adb?: android.Adb; driver?: Driver; port?: number } = {},
+  {
+    adb,
+    driver,
+    port,
+    agentChecked,
+  }: { adb?: android.Adb; driver?: Driver; port?: number; agentChecked?: boolean } = {},
 ): Promise<Connection> {
   const connected = await connectDevice({
     platform: device.platform,
     deviceId: device.id,
     deviceType: device.type,
-    driver: driver ?? mobilecliDriver(port),
+    driver: driver ?? mobilecliDriver(port, { agentChecked }),
   })
   return {
     ...wrap({ device: connected, adb }),
@@ -1026,12 +1098,47 @@ const NO_STATE_DIR =
  *  (device-refused-event) */
 const REFUSED_EVENT = /: agent error -?\d+: device refused \w*Event\b/
 
+/** How mobilecli says the App is not on the device, as it stops or starts it: on an iOS simulator,
+ *  `failed to terminate app on device <udid>: <bundle> not installed` */
+const NOT_INSTALLED = /^failed to \w+ app on device (\S+): (\S+) not installed$/
+
+/** What Mobilewright's device pool says over HTTP, as a run's worker gets it: `HTTP 503:
+ *  {"error":"no device matches criteria …"}`, the error inside it said as the pool said it */
+function unwrapped(message: string): string {
+  const [, body] = /^HTTP \d+: (\{.*\})$/s.exec(message) ?? []
+  if (body === undefined) return message
+  try {
+    const { error } = JSON.parse(body) as { error?: unknown }
+    return typeof error === 'string' ? error : message
+  } catch {
+    return message
+  }
+}
+
 /** A failure of Mobilewright's driver, or of the mobilecli it runs, that means there is no device to
  *  talk to, as DEVICE_NOT_READY with what it said; `hint` is what to do about a device that stopped
  *  answering. Anything else, a bug of turtle's say, is not one: undefined */
 export function deviceNotReady(error: unknown, hint: string): TurtleError | undefined {
   if (!(error instanceof Error) || error instanceof TurtleError) return undefined
   const data = { error: error.message }
+  const said = unwrapped(error.message)
+  const [, device, app] = NOT_INSTALLED.exec(said) ?? []
+  if (device !== undefined && app !== undefined) {
+    return new TurtleError(
+      'DEVICE_NOT_READY',
+      `the App ${app} is not installed on device ${device}`,
+      {
+        hint: [
+          "Install the App's build on it: on an iOS simulator, xcrun simctl install " +
+            `${device} <the .app>. Or the project names another App: check its bundleId`,
+          hint,
+        ]
+          .filter(Boolean)
+          .join('. '),
+        data,
+      },
+    )
+  }
   if (NO_STATE_DIR.test(error.message)) {
     return new TurtleError('DEVICE_NOT_READY', 'mobilecli cannot write its state directory', {
       hint:
@@ -1050,7 +1157,7 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
       data,
     })
   }
-  const [, message] = OTHERWISE.find(([pattern]) => pattern.test(error.message)) ?? []
+  const [, message] = OTHERWISE.find(([pattern]) => pattern.test(said)) ?? []
   if (message !== undefined) return new TurtleError('DEVICE_NOT_READY', message, { hint, data })
   if (!UNREACHABLE.some((pattern) => pattern.test(error.message))) return undefined
   return new TurtleError('DEVICE_NOT_READY', 'the device did not answer through mobilecli', {

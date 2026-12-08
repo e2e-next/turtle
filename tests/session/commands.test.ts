@@ -26,6 +26,7 @@ import { seenOf } from '../../src/ca-trust.ts'
 import { main } from '../../src/cli.ts'
 import type { Adb } from '../../src/engine/android.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
+import type { RunSync } from '../../src/engine/ios.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
@@ -151,6 +152,8 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
         return running === undefined ? ('stopped' as const) : { running }
       },
     },
+    // simctl, which an iOS simulator's tests fake
+    run: undefined as RunSync | undefined,
   }
   return { state, adb, deps }
 }
@@ -2261,6 +2264,71 @@ test('a dump that fails as the device goes offline is DEVICE_NOT_READY, which ad
   assert.equal(transcript(cwd, id).at(-1)!.code, 'DEVICE_NOT_READY')
 
   await assert.rejects(json(cwd, on, 'observe'), { message: said })
+})
+
+test('on an iOS simulator, a call that fails with the simulator shut down is DEVICE_NOT_READY, which simctl tells, with simctl boot to run: not "the agent is not installed", which mobilecli says of it. With the simulator booted, the failure is thrown as it is (ios-driver-errors)', async () => {
+  const udid = '1A2B3C4D-0000-4000-8000-000000000001'
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    interrupts: REGISTRY,
+    net: false,
+    projects: { 'ios-sim': {} },
+  }
+  const use = `{ platform: 'ios', deviceType: 'simulator', deviceId: '${udid}', bundleId: '${PKG}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-sim', use: ${use} }] }\n`,
+  )
+  const on = phone()
+  on.state.listed = [
+    { id: udid, name: 'iPhone 16', platform: 'ios', type: 'simulator', state: 'online' },
+  ]
+  const { data } = await json(cwd, on, 'session', 'open')
+  const id = data.sessionId as string
+  // What mobilecli said of a dump on a simulator shut down is not known: one deviceNotReady does
+  // not know of, as it would be
+  const said = `failed to dump UI from device ${udid}: device not booted`
+  on.state.broken = (driver) => {
+    driver.getViewHierarchy = async () => {
+      throw new Error(said)
+    }
+  }
+  const asked: string[] = []
+  const simulator = (state: string): Phone => ({
+    ...on,
+    deps: {
+      ...on.deps,
+      run: (file: string, args: string[]) => {
+        asked.push([file, ...args].join(' '))
+        const devices = { 'iOS-18-3': [{ udid, state, name: 'iPhone 16' }] }
+        return { status: 0, stdout: JSON.stringify({ devices }) }
+      },
+    },
+  })
+
+  const down = await json(cwd, simulator('Shutdown'), 'observe')
+
+  assert.deepEqual(
+    [down.code, down.error.code, down.error.message, down.error.data],
+    [
+      4,
+      'DEVICE_NOT_READY',
+      `simulator ${udid} is not booted: Shutdown`,
+      { error: said, state: 'Shutdown' },
+    ],
+  )
+  assert.match(
+    down.error.hint,
+    new RegExp(
+      `^Boot it, with xcrun simctl boot ${udid} or in Xcode's Simulator, then turtle session close -s ${id}, then turtle session open`,
+    ),
+  )
+  assert.deepEqual(asked, ['xcrun simctl list devices --json'])
+  await assert.rejects(json(cwd, simulator('Booted'), 'observe'), { message: said })
 })
 
 /** The App behind the system's dialog for it, as Android 15 draws it, its ids in full: frozen, or

@@ -9,6 +9,7 @@ import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
+import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
@@ -36,7 +37,7 @@ import {
   tarBytes,
   topResumed,
 } from '../support/fake-adb.ts'
-import { FakeDriver, fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { FakeDriver, fakeDevice, fakeDeviceOn, node, screenOf } from '../support/fake-driver.ts'
 
 const LIKE = node({
   identifier: 'com.example:id/button_a',
@@ -1072,6 +1073,26 @@ test("the screen's own calls go to the device", async () => {
   ])
 })
 
+test("on iOS, screen.pressButton('BACK') is USAGE that says how a person goes back, and nothing reaches the device: iOS has no back button, and mobilecli's answer is an RpcError. Its other buttons go to the device (ios-driver-errors)", async () => {
+  const { driver, device } = await fakeDeviceOn('ios', SETTINGS)
+  const { screen } = wrap({ device })
+
+  const error = await screen.pressButton('BACK').then(
+    () => assert.fail('it pressed'),
+    (error: unknown) => error,
+  )
+  await screen.pressButton('HOME')
+
+  assert.ok(error instanceof TurtleError)
+  assert.equal(error.code, 'USAGE')
+  assert.equal(error.message, "screen.pressButton('BACK') has no button to press on iOS")
+  assert.match(error.hint ?? '', /tap the page's back button, by its testID/)
+  assert.match(error.hint ?? '', /screen\.swipe\('right', \{ startX: 1 \}\)/)
+  assert.deepEqual(driver.calls, [['pressButton', 'HOME']])
+  unwrap(device.driver)
+  assert.equal(Object.hasOwn(driver, 'pressButton'), false)
+})
+
 test('device.info() names the device Mobilewright connected', async () => {
   const { device } = await fakeDevice(SETTINGS)
 
@@ -1244,6 +1265,31 @@ test('app.terminate() stops the App, and app.deeplink() opens the URL', async ()
     ['terminateApp', PKG],
     ['openUrl', 'example://list'],
   ])
+})
+
+test('app.deeplink() of a URL the device opens nothing for is USAGE, with the URL and what mobilecli said; any other failure is thrown as it is (ios-driver-errors)', async () => {
+  const { driver, app } = await appOn('ios')
+  // As mobilecli says it on an iOS simulator, through Mobilewright's RpcError
+  const said = 'failed to open URL on device 1A2B3C4D-0000-4000-8000-000000000001: exit status 194'
+  driver.openUrl = async () => {
+    throw new Error(said)
+  }
+
+  const error = await app.deeplink('nosuch://list').then(
+    () => assert.fail('it opened'),
+    (error: unknown) => error,
+  )
+
+  assert.ok(error instanceof TurtleError)
+  assert.equal(error.code, 'USAGE')
+  assert.equal(error.message, 'the device opened nothing for nosuch://list')
+  assert.deepEqual(error.data, { url: 'nosuch://list', error: said })
+  assert.match(error.hint ?? '', /No App on the device takes the URL/)
+  const other = new Error('WebSocket is not connected')
+  driver.openUrl = async () => {
+    throw other
+  }
+  assert.equal(await app.deeplink('example://list').catch((error: unknown) => error), other)
 })
 
 test('app.launch({ snapshot }) puts the snapshot in place of the App data on the device, then starts the App cold', async () => {
@@ -1440,6 +1486,50 @@ test("mobilecliDriver() is Mobilewright's driver for the mobilecli server on the
   assert.equal(url(mobilecliDriver()), 'ws://localhost:12000/ws')
 })
 
+test("on iOS, mobilecliDriver()'s check of mobilecli's agent is turtle's, once a process for each device, and none at all where the caller checked it, a session's call after the open: on Android it is Mobilewright's own (ios-driver-errors)", () => {
+  type Check = { ensureAgentInstalled(device: object): void }
+  const proto = MobilecliDriver.prototype as unknown as Check
+  const theirs = proto.ensureAgentInstalled
+  const android: object[] = []
+  proto.ensureAgentInstalled = (device) => void android.push(device)
+  try {
+    const lines: string[] = []
+    const run = (file: string, args: string[]) => {
+      lines.push([file.endsWith('mobilecli-darwin-arm64') ? 'mobilecli' : file, ...args].join(' '))
+      return { status: 0, stdout: '{"status":"ok"}' }
+    }
+    const id = `${process.pid}-agent-once`
+    const ios = { id, platform: 'ios', type: 'simulator' }
+    const pixel = { id: 'Pixel_8_API_35', platform: 'android', type: 'emulator' }
+
+    const check = (driver: Driver) => (driver as unknown as Check).ensureAgentInstalled
+    check(mobilecliDriver(50_123, { run, agentChecked: true }))(ios)
+    check(mobilecliDriver(50_123, { run }))(ios)
+    check(mobilecliDriver(50_123, { run }))(ios)
+    check(mobilecliDriver(50_123, { run }))(pixel)
+
+    assert.deepEqual(lines, [`mobilecli agent status --device ${id}`])
+    assert.deepEqual(android, [pixel])
+  } finally {
+    proto.ensureAgentInstalled = theirs
+  }
+})
+
+test("mobilecli saying the App is not on the device, as it stops or starts it, is DEVICE_NOT_READY that names the App and the device, and says to install it, not mobilecli's RpcError (ios-driver-errors)", () => {
+  const udid = '1A2B3C4D-0000-4000-8000-000000000001'
+  const said = `failed to terminate app on device ${udid}: com.example.app not installed`
+
+  const error = deviceNotReady(new Error(said), 'Open the session again')
+
+  assert.ok(error instanceof TurtleError)
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.equal(error.message, `the App com.example.app is not installed on device ${udid}`)
+  assert.match(error.hint ?? '', new RegExp(`xcrun simctl install ${udid} <the \\.app>`))
+  assert.match(error.hint ?? '', /\. Open the session again$/)
+  assert.deepEqual(error.data, { error: said })
+  assert.doesNotMatch(deviceNotReady(new Error(said), '')?.hint ?? '', /\. $/)
+})
+
 test("the driver's ways of saying it cannot reach the device are DEVICE_NOT_READY, with what it said; nothing else is", () => {
   const hint = 'Open the session again'
   for (const said of [
@@ -1519,6 +1609,8 @@ test("Mobilewright's test fixture finding no device the project names online, or
     // driver.js of @mobilewright/driver-mobilecli
     'no device matches criteria {"platform":"android","deviceNamePattern":"NoSuchDevice","deviceType":"emulator"}.\n' +
       'Available: Pixel 8 API 35 (Pixel_8_API_35, online)',
+    // The same, as a run's worker gets it from the device pool over HTTP (ios-driver-errors)
+    'HTTP 503: {"error":"no device matches criteria {\\"platform\\":\\"ios\\",\\"deviceId\\":\\"1A2B3C4D-0000-4000-8000-000000000001\\",\\"deviceType\\":\\"simulator\\"}.\\nNo devices found."}',
     // fixtures.js of @mobilewright/test, and device-pool.js of mobilewright
     'device allocation timed out after 30000ms (use.allocationTimeout)',
     'device allocation timed out after 30000ms',

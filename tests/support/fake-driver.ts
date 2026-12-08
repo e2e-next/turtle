@@ -104,14 +104,22 @@ export class FakeDriver {
 
 /** A connected Mobilewright Device on a fake driver. Polls and the stability check go without
  *  pauses, and an element that never shows fails after 1 s rather than 5 */
-export async function fakeDevice(
+export function fakeDevice(
+  ...trees: ViewNode[][]
+): Promise<{ driver: FakeDriver; device: Device }> {
+  return fakeDeviceOn('android', ...trees)
+}
+
+/** The same on the platform: an iOS simulator's, say, which the façade treats as iOS */
+export async function fakeDeviceOn(
+  platform: 'android' | 'ios',
   ...trees: ViewNode[][]
 ): Promise<{ driver: FakeDriver; device: Device }> {
   const driver = new FakeDriver(...trees)
   const device = new Device(driver as unknown as MobilewrightDriver, {
     locatorDefaults: { timeout: 1000, pollInterval: 0, stabilityDelay: 0 },
   })
-  await device.connect({ platform: 'android' })
+  await device.connect({ platform })
   return { driver, device }
 }
 

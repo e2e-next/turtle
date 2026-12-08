@@ -32,6 +32,8 @@ export interface CliDeps {
    *  ones unless a test fakes them */
   driver?: SessionDeps['driver']
   server?: SessionDeps['server']
+  /** What runs simctl, which tells an iOS simulator shut down: the real one unless a test fakes it */
+  run?: SessionDeps['run']
   /** The user's home, where init --user and doctor find the user's skills: the real one unless a
    *  test gives another (iter-1) */
   home?: string

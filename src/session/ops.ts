@@ -45,6 +45,7 @@ import {
   shortId,
   type Suggestion,
 } from '../engine/tree.ts'
+import { type RunSync, simulatorDown } from '../engine/ios.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -114,6 +115,8 @@ export interface Deps {
   driver?: (port?: number) => Driver
   /** The detached server of mobilecli.ts, unless a test fakes it */
   server?: Server
+  /** What runs simctl, which tells an iOS simulator shut down, unless a test fakes it */
+  run?: RunSync
 }
 
 const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
@@ -188,16 +191,28 @@ const BUGS = [TypeError, ReferenceError, SyntaxError, RangeError]
 const GET_STATE_MS = 3_000
 
 /** What deviceNotReady does not know of the driver's failures, as DEVICE_NOT_READY when adb says
- *  the device is not online now, a phone that came off its cable say (iter-1): a dump that failed
- *  with the device online may be the App's, and stays as it is */
+ *  the device is not online now, a phone that came off its cable say (iter-1), or simctl that an
+ *  iOS simulator is not booted: a dump that failed with the device online may be the App's, and
+ *  stays as it is */
 async function offline(
   error: unknown,
   session: Session,
   adb: Adb,
+  run?: RunSync,
 ): Promise<TurtleError | undefined> {
   const { serial } = session.device
-  if (serial === null || !(error instanceof Error) || error instanceof TurtleError) return undefined
+  if (!(error instanceof Error) || error instanceof TurtleError) return undefined
   if (BUGS.some((bug) => error instanceof bug)) return undefined
+  // An iOS simulator shut down: simctl tells (ios-driver-errors). One that cannot be asked leaves
+  // the failure as it is
+  if (session.device.platform === 'ios' && session.device.type === 'simulator') {
+    try {
+      return simulatorDown(session.device.id, run, { error: error.message }, startOver(session.id))
+    } catch {
+      return undefined
+    }
+  }
+  if (serial === null) return undefined
   let timer: NodeJS.Timeout | undefined
   const state = await Promise.race([
     adb(['-s', serial, 'get-state']).then(
@@ -268,6 +283,8 @@ async function call(
       adb: deps.adb,
       driver: deps.driver?.(port),
       port,
+      // The open checked it, which a simulator shut down since is told by below
+      agentChecked: true,
     })
     connection.hook.install(interrupts)
     // The entries the session turned off (iter-2)
@@ -289,7 +306,7 @@ async function call(
     } catch (error) {
       failure =
         deviceNotReady(error, startOver(session.id)) ??
-        (await offline(error, session, deps.adb)) ??
+        (await offline(error, session, deps.adb, deps.run)) ??
         appNotResponding(error, APP_HINT) ??
         error
     }
