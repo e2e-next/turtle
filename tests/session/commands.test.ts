@@ -27,6 +27,8 @@ import { main } from '../../src/cli.ts'
 import type { Adb } from '../../src/engine/android.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
+import type { Exec } from '../../src/engine/ios-app.ts'
+import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
@@ -154,6 +156,7 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
     },
     // simctl, which an iOS simulator's tests fake
     run: undefined as RunSync | undefined,
+    exec: undefined as Exec | undefined,
   }
   return { state, adb, deps }
 }
@@ -2287,7 +2290,33 @@ test('on an iOS simulator, a call that fails with the simulator shut down is DEV
   on.state.listed = [
     { id: udid, name: 'iPhone 16', platform: 'ios', type: 'simulator', state: 'online' },
   ]
-  const { data } = await json(cwd, on, 'session', 'open')
+  const asked: string[] = []
+  // The App on the simulator: simctl launches it, which brings it to the front, and its bundle
+  // says its version (ios-app-snapshot)
+  const sim = fakeSimulator()
+  const { exec } = fakeExec(sim, {
+    [`xcrun simctl get_app_container ${udid} ${PKG} app`]: `${sim.app}\n`,
+  })
+  const simulatorIn = (state: string): Phone => ({
+    ...on,
+    deps: {
+      ...on.deps,
+      run: (file: string, args: string[]) => {
+        asked.push([file, ...args].join(' '))
+        const devices = { 'iOS-18-3': [{ udid, state, name: 'iPhone 16' }] }
+        return { status: 0, stdout: JSON.stringify({ devices }) }
+      },
+      exec: async (file: string, args: readonly string[], input?: string) => {
+        const said = await exec(file, args, input)
+        if (args[1] === 'launch') on.state.drivers.at(-1)!.bringToFront(PKG)
+        return said
+      },
+    },
+  })
+  const opened = await json(cwd, simulatorIn('Booted'), 'session', 'open')
+  const { data } = opened
+  assert.deepEqual([data.appVersion.versionName, data.appVersion.versionCode], ['2.11.0', '1130'])
+  asked.length = 0
   const id = data.sessionId as string
   // What mobilecli said of a dump on a simulator shut down is not known: one deviceNotReady does
   // not know of, as it would be
@@ -2297,19 +2326,7 @@ test('on an iOS simulator, a call that fails with the simulator shut down is DEV
       throw new Error(said)
     }
   }
-  const asked: string[] = []
-  const simulator = (state: string): Phone => ({
-    ...on,
-    deps: {
-      ...on.deps,
-      run: (file: string, args: string[]) => {
-        asked.push([file, ...args].join(' '))
-        const devices = { 'iOS-18-3': [{ udid, state, name: 'iPhone 16' }] }
-        return { status: 0, stdout: JSON.stringify({ devices }) }
-      },
-    },
-  })
-
+  const simulator = simulatorIn
   const down = await json(cwd, simulator('Shutdown'), 'observe')
 
   assert.deepEqual(

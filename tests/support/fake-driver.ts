@@ -18,11 +18,16 @@ export class FakeDriver {
   onSwipe: (() => void) | undefined
   /** What connect() was given */
   connected: { platform?: string; deviceId?: string; deviceType?: string } | undefined
+  /** The device's type, as Mobilewright's driver keeps it once connected */
+  session: { deviceType?: string } | undefined
+  /** Reads of the App in front */
+  foregroundReads = 0
   /** The devices listDevices() lists */
   devices: DeviceInfo[] = []
   #trees: ViewNode[][]
   /** The App launched last, which Mobilewright waits to see in the foreground */
   #foreground = ''
+  #activity: string | undefined
 
   constructor(...trees: ViewNode[][]) {
     this.#trees = trees
@@ -38,8 +43,9 @@ export class FakeDriver {
     return (this.#trees.length > 1 ? this.#trees.shift() : this.#trees[0]) ?? []
   }
 
-  async connect(config: { platform: 'ios' | 'android'; deviceId?: string }) {
+  async connect(config: { platform: 'ios' | 'android'; deviceId?: string; deviceType?: string }) {
     this.connected = config
+    this.session = { deviceType: config.deviceType }
     return { deviceId: config.deviceId ?? 'emulator-5554', platform: config.platform }
   }
 
@@ -94,7 +100,21 @@ export class FakeDriver {
   }
 
   async getForegroundApp() {
+    this.foregroundReads += 1
     return { bundleId: this.#foreground }
+  }
+
+  /** The App in front from now on, as one simctl launched is, and what of it */
+  bringToFront(bundleId: string, activity?: string): void {
+    this.#foreground = bundleId
+    this.#activity = activity
+  }
+
+  /** mobilecli's RPC, as Mobilewright's driver makes it: the App in front as mobilecli says it */
+  async call(method: string) {
+    if (method !== 'device.apps.foreground') throw new Error(`no fake of ${method}`)
+    this.foregroundReads += 1
+    return { packageName: this.#foreground, activity: this.#activity }
   }
 
   async openUrl(url: string) {
@@ -119,7 +139,10 @@ export async function fakeDeviceOn(
   const device = new Device(driver as unknown as MobilewrightDriver, {
     locatorDefaults: { timeout: 1000, pollInterval: 0, stabilityDelay: 0 },
   })
-  await device.connect({ platform })
+  await device.connect({
+    platform,
+    deviceType: platform === 'ios' ? 'simulator' : 'emulator',
+  } as Parameters<Device['connect']>[0])
   return { driver, device }
 }
 

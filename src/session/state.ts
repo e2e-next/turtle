@@ -56,7 +56,8 @@ export interface Session {
   logFrom?: number
   /** The App the session verifies, as the device said when it opened: null when it could not say,
    *  and off Android (iter-1) */
-  appVersion?: { versionName: string; versionCode: number; installedAt: string } | null
+  /** versionCode is a number on Android, CFBundleVersion as written on iOS (ios-app-snapshot) */
+  appVersion?: { versionName: string; versionCode: number | string; installedAt: string } | null
   /** The device's time zone, its 12 or 24 hours, and how far its clock is behind this machine's,
    *  as it opened: null when it could not say, and off Android (iter-2) */
   deviceTime?: DeviceTime | null

@@ -2,7 +2,7 @@
 // trees back. Where Mobilewright does the work, the façade is held to what the same call does
 // without it: the same driver calls, and no more reads of the device.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -13,6 +13,8 @@ import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
+import type { RunSync } from '../../src/engine/ios.ts'
+import type { Exec } from '../../src/engine/ios-app.ts'
 import {
   connect,
   appNotResponding,
@@ -38,6 +40,7 @@ import {
   topResumed,
 } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, fakeDeviceOn, node, screenOf } from '../support/fake-driver.ts'
+import { APP, fakeExec, simulator, UDID } from '../support/fake-simulator.ts'
 
 const LIKE = node({
   identifier: 'com.example:id/button_a',
@@ -1143,10 +1146,14 @@ const SCREEN = `-s emulator-5554 shell ${SCREEN_READ}`
 /** The App on a fake device of the platform, with a fake adb whose calls land in the driver's
  *  calls, so that their order with the driver's shows. The App is in front, once launched. The
  *  snapshots directory starts empty */
-async function appOn(platform: 'android' | 'ios', answers: Record<string, string | Buffer> = {}) {
+async function appOn(
+  platform: 'android' | 'ios',
+  answers: Record<string, string | Buffer> = {},
+  deviceType?: 'emulator' | 'simulator' | 'real',
+) {
   const driver = new FakeDriver(SETTINGS)
   const device = new Device(driver as unknown as MobilewrightDriver)
-  await device.connect({ platform })
+  await device.connect({ platform, deviceType } as Parameters<Device['connect']>[0])
   const fake = fakeAdb({
     devices: devices('emulator-5554 device'),
     [FRONT]: topResumed(`${PKG}/.Login`),
@@ -1225,8 +1232,8 @@ test('app.launch() on a screen off or locked is DEVICE_NOT_READY, which says so,
   assert.deepEqual(driver.calls.at(-1), ['adb', FRONT])
 })
 
-test('on iOS, app.launch() leaves the wait for the App in front to Mobilewright, and reads nothing through adb', async () => {
-  const { driver, app } = await appOn('ios')
+test('on a real iOS device, app.launch() leaves the wait for the App in front to Mobilewright, and reads nothing through adb', async () => {
+  const { driver, app } = await appOn('ios', {}, 'real')
 
   await app.launch()
 
@@ -1409,8 +1416,8 @@ test("the App's calls are logged to the step under way as the case writes them, 
   ])
 })
 
-test('on iOS, snapshots and permissions are USAGE that says they are Android only, and nothing runs', async () => {
-  const { driver, app, snapshots } = await appOn('ios')
+test('on a real iOS device, snapshots and permissions are USAGE that says they work on Android and an iOS simulator only, and nothing runs', async () => {
+  const { driver, app, snapshots } = await appOn('ios', {}, 'real')
   writeFileSync(join(snapshots, 'logged-in.tar'), tarBytes())
   const calls: [string, () => Promise<void>][] = [
     ['app.launch({ snapshot })', () => app.launch({ snapshot: 'logged-in' })],
@@ -1423,11 +1430,186 @@ test('on iOS, snapshots and permissions are USAGE that says they are Android onl
       assert.ok(error instanceof TurtleError)
       assert.equal(error.code, 'USAGE')
       assert.ok(error.message.startsWith(`${name} `), error.message)
-      assert.match(error.message, /Android/)
+      assert.match(error.message, /Android and on an iOS simulator only/)
       return true
     })
   }
   assert.deepEqual(driver.calls, [])
+})
+
+/** The App on a fake iOS simulator, booted unless `state` says otherwise: the driver's calls, the
+ *  simctl lines run and the reads of the App in front, in order, in `calls`. simctl launch brings
+ *  the App to the front, unless `stays` */
+async function appOnSimulator({
+  state = 'Booted',
+  stays = false,
+  answers = {} as Record<string, string>,
+} = {}) {
+  const sim = simulator()
+  const driver = new FakeDriver(SETTINGS)
+  const device = new Device(driver as unknown as MobilewrightDriver)
+  await device.connect({ platform: 'ios', deviceId: UDID, deviceType: 'simulator' } as Parameters<
+    Device['connect']
+  >[0])
+  const calls = driver.calls
+  // Both reads of the front: Mobilewright's, and the raw one turtle's wait makes
+  const front = driver.getForegroundApp.bind(driver)
+  driver.getForegroundApp = async () => {
+    calls.push(['front'])
+    return front()
+  }
+  const raw = driver.call.bind(driver)
+  driver.call = async (method: string) => {
+    calls.push(['front'])
+    return raw(method)
+  }
+  const faked = fakeExec(sim, answers)
+  const exec: Exec = async (file, args, input) => {
+    const line = [file, ...args].join(' ')
+    if (file === 'xcrun') calls.push(['exec', line])
+    const said = await faked.exec(file, args, input)
+    if (!stays && line === `xcrun simctl launch ${UDID} ${APP}`) driver.bringToFront(APP)
+    return said
+  }
+  const run: RunSync = (file, args) => {
+    calls.push(['run', [file, ...args].join(' ')])
+    const devices = { 'iOS-18-3': [{ udid: UDID, state, name: 'iPhone 16' }] }
+    return { status: 0, stdout: JSON.stringify({ devices }) }
+  }
+  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const app = wrapApp(device, { bundleId: APP, snapshots }, fakeAdb().adb, { exec, run })
+  return { driver, calls, app, snapshots, sim }
+}
+
+const SIMCTL_LIST = ['run', 'xcrun simctl list devices --json']
+const SIMCTL_LAUNCH = ['exec', `xcrun simctl launch ${UDID} ${APP}`]
+
+test("on an iOS simulator, app.launch() finds the simulator booted, reads the front first, which starts mobilecli's agent, stops the App, launches it with simctl, and waits for it in front itself; resumed, it does not stop it (ios-app-snapshot)", async () => {
+  const { calls, app } = await appOnSimulator()
+
+  await app.launch()
+
+  assert.deepEqual(calls, [SIMCTL_LIST, ['front'], ['terminateApp', APP], SIMCTL_LAUNCH, ['front']])
+
+  calls.length = 0
+  await app.launch({ resume: true })
+  assert.deepEqual(calls, [SIMCTL_LIST, ['front'], SIMCTL_LAUNCH, ['front']])
+})
+
+test("on an iOS simulator, app.launch() takes SpringBoard's alert in front, with the App's process running, for the App in front: the permission's alert it asked for before it was stopped stays up over it, and an interrupt closes it", async () => {
+  const launchctl = `xcrun simctl spawn ${UDID} launchctl list`
+  const { driver, calls, app } = await appOnSimulator({
+    stays: true,
+    answers: { [launchctl]: `88296\t0\tUIKitApplication:${APP}[d4b8][rb-legacy]\n` },
+  })
+  driver.bringToFront('com.apple.springboard', '_SBAlertController')
+
+  await app.launch()
+
+  assert.deepEqual(calls.slice(-3), [SIMCTL_LAUNCH, ['front'], ['exec', launchctl]])
+})
+
+test('on an iOS simulator shut down, app.launch() is DEVICE_NOT_READY that says so at once, and stops and starts nothing', async () => {
+  const { calls, app } = await appOnSimulator({ state: 'Shutdown' })
+
+  await assert.rejects(app.launch(), (error) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(error.message, `simulator ${UDID} is not booted: Shutdown`)
+    return true
+  })
+  assert.deepEqual(calls, [SIMCTL_LIST])
+})
+
+test("on an iOS simulator, app.snapshot() saves the App's data under ios/, and app.launch({ snapshot }) puts it back with the App stopped, then launches it", async () => {
+  const { calls, app, snapshots, sim } = await appOnSimulator()
+
+  await app.snapshot('logged-in')
+  writeFileSync(join(sim.data, 'Documents', 'token.txt'), 'logged-out')
+  calls.length = 0
+  await app.launch({ snapshot: 'logged-in' })
+
+  assert.ok(existsSync(join(snapshots, 'ios', 'logged-in.tar')))
+  assert.equal(existsSync(join(snapshots, 'logged-in.tar')), false)
+  assert.equal(readFileSync(join(sim.data, 'Documents', 'token.txt'), 'utf8'), 'logged-in')
+  const order = calls.map(([what, line]) =>
+    what === 'exec' ? String(line).split(' ').slice(0, 3).join(' ') : what,
+  )
+  assert.deepEqual(order.slice(0, 4), [
+    'run',
+    'front',
+    'terminateApp',
+    'xcrun simctl get_app_container',
+  ])
+  assert.deepEqual(calls.slice(-2), [SIMCTL_LAUNCH, ['front']])
+})
+
+test("a snapshot of the name that this platform has none of, and the other platform has, is USAGE that says it is the other's: one saved on Android is not put back on an iOS simulator, nor one saved on iOS on Android", async () => {
+  const ios = await appOnSimulator()
+  writeFileSync(join(ios.snapshots, 'logged-in.tar'), tarBytes())
+  const android = await appOn('android')
+  mkdirSync(join(android.snapshots, 'ios'))
+  writeFileSync(join(android.snapshots, 'ios', 'logged-in.tar'), 'tar')
+
+  for (const [{ app }, other, here] of [
+    [ios, 'Android', 'an iOS simulator'],
+    [android, 'iOS', 'an Android device'],
+  ] as const) {
+    await assert.rejects(app.launch({ snapshot: 'logged-in' }), (error) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'USAGE')
+      assert.equal(
+        error.message,
+        `snapshot logged-in was saved on ${other}, and is not put back on ${here}`,
+      )
+      assert.match(error.hint ?? '', /Each platform keeps snapshots of its own/)
+      return true
+    })
+  }
+  assert.deepEqual(ios.calls, [SIMCTL_LIST])
+  assert.ok(!android.driver.calls.some(([what]) => what === 'terminateApp' || what === 'launchApp'))
+})
+
+test("on an iOS simulator, app.grantPermissions() takes the short names, and grants each with simctl privacy; Android's full name is USAGE, and nothing runs", async () => {
+  const { calls, app } = await appOnSimulator()
+
+  await app.grantPermissions(['location', 'photos'])
+  const full = await app.grantPermissions(['android.permission.CAMERA']).then(
+    () => assert.fail('it granted'),
+    (error: unknown) => error,
+  )
+
+  assert.deepEqual(calls, [
+    ['exec', `xcrun simctl get_app_container ${UDID} ${APP} app`],
+    ['exec', `xcrun simctl privacy ${UDID} grant location ${APP}`],
+    ['exec', `xcrun simctl privacy ${UDID} grant photos ${APP}`],
+  ])
+  assert.ok(full instanceof TurtleError)
+  assert.equal(full.code, 'USAGE')
+})
+
+test("on Android, app.grantPermissions() of a short name grants the permissions of it that the App's manifest asks for", async () => {
+  const dump = [
+    'Packages:',
+    `  Package [${PKG}] (6c1e2f0):`,
+    '    requested permissions:',
+    '      android.permission.ACCESS_FINE_LOCATION',
+    '      android.permission.ACCESS_COARSE_LOCATION',
+    '    install permissions:',
+    '',
+  ].join('\n')
+  const { driver, app } = await appOn('android', {
+    [`-s emulator-5554 shell dumpsys package ${PKG}`]: dump,
+  })
+
+  await app.grantPermissions(['location'])
+
+  assert.deepEqual(driver.calls, [
+    ['adb', 'devices'],
+    ['adb', `-s emulator-5554 shell dumpsys package ${PKG}`],
+    ['adb', `-s emulator-5554 shell pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`],
+    ['adb', `-s emulator-5554 shell pm grant ${PKG} android.permission.ACCESS_COARSE_LOCATION`],
+  ])
 })
 
 test('connect() reaches the device by its mobilecli id and type, and hands on the façade, its hook and the App', async () => {

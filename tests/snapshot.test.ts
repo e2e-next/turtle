@@ -4,12 +4,14 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { main } from '../src/cli.ts'
 import type { Adb } from '../src/engine/android.ts'
+import type { Exec } from '../src/engine/ios-app.ts'
 import { devices, dumpsys, fakeAdb, tarBytes } from './support/fake-adb.ts'
+import { APP, fakeExec, OTHER, simulator, UDID } from './support/fake-simulator.ts'
 
 const PKG = 'com.example.app'
 
@@ -46,8 +48,10 @@ function projectWithSnapshots() {
   return { dir, snapshots }
 }
 
-/** main() in process, in `cwd` and on `adb`: its exit code, and what it wrote as text */
-async function turtle(cwd: string, adb: Adb, ...argv: string[]) {
+/** main() in process, in `cwd` and on `adb`, and on the simulator `exec` runs simctl on: its exit
+ *  code, and what it wrote as text */
+async function turtle(cwd: string, adb: Adb | { adb: Adb; exec: Exec }, ...argv: string[]) {
+  const { adb: on, exec } = typeof adb === 'function' ? { adb, exec: undefined } : adb
   let out = ''
   let err = ''
   const collect = (keep: (text: string) => void): Writable =>
@@ -58,7 +62,7 @@ async function turtle(cwd: string, adb: Adb, ...argv: string[]) {
       },
     })
   const io = { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) }
-  const code = await main(argv, io, { adb, cwd })
+  const code = await main(argv, io, { adb: on, cwd, ...(exec && { exec }) })
   return { code, out, err }
 }
 
@@ -278,29 +282,190 @@ test('save with no device online is DEVICE_NOT_READY', async () => {
   assert.match(err, /^DEVICE_NOT_READY: /)
 })
 
-test('save takes the one Android App of the config: none, or two, is CONFIG_INVALID', async () => {
-  for (const uses of [
-    [{ platform: 'ios' as const, bundleId: PKG }],
-    [
-      { platform: 'android' as const, bundleId: PKG },
-      { platform: 'android' as const, bundleId: 'com.example.other' },
-    ],
-  ]) {
-    const { dir } = project(...uses)
-    const { adb, calls } = adbWith('emulator-5554')
-
-    const { code, err } = await turtle(dir, adb, 'snapshot', 'save', 'fresh')
-
-    assert.equal(code, 2)
-    assert.match(err, /^CONFIG_INVALID: /)
-    assert.deepEqual(calls, [])
-  }
-  // Two projects of the one App are the one App
+test('save takes the one Android App of the config: two is CONFIG_INVALID', async () => {
   const { dir } = project(
+    { platform: 'android', bundleId: PKG },
+    { platform: 'android', bundleId: 'com.example.other' },
+  )
+  const { adb, calls } = adbWith('emulator-5554')
+
+  const { code, err } = await turtle(dir, adb, 'snapshot', 'save', 'fresh')
+
+  assert.equal(code, 2)
+  assert.match(err, /^CONFIG_INVALID: turtle\.config\.ts has 2 Android Apps/)
+  assert.deepEqual(calls, [])
+  // Two projects of the one App are the one App
+  const one = project(
     { platform: 'android', bundleId: PKG },
     { platform: 'android', bundleId: PKG },
   )
-  assert.equal((await turtle(dir, adbWith('emulator-5554').adb, 'snapshot', 'save', 'x')).code, 0)
+  assert.equal(
+    (await turtle(one.dir, adbWith('emulator-5554').adb, 'snapshot', 'save', 'x')).code,
+    0,
+  )
+})
+
+/** The fake simulator, booted alone, or beside another */
+function booted(sim: ReturnType<typeof simulator>, ...udids: string[]) {
+  const list = JSON.stringify({
+    devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-18-3': udids.map((udid) => ({
+        udid,
+        state: 'Booted',
+        name: 'iPhone 16',
+      })),
+    },
+  })
+  return fakeExec(sim, { 'xcrun simctl list devices booted --json': list })
+}
+
+test("save on an iOS project: the App's data off the one simulator booted, under ios/, and no adb (ios-app-snapshot)", async () => {
+  const { dir, snapshots } = project({ platform: 'ios', bundleId: APP })
+  const sim = simulator()
+  const { exec, lines } = booted(sim, UDID)
+  const { adb, calls } = fakeAdb()
+
+  const text = await turtle(dir, { adb, exec }, 'snapshot', 'save', 'fresh')
+  const json = await turtle(dir, { adb, exec }, 'snapshot', 'save', 'again', '--json')
+
+  assert.deepEqual(text, {
+    code: 0,
+    out: `saved fresh from ${UDID}: ${APP} 2.11.0 (1130)\n`,
+    err: '',
+  })
+  assert.equal(lines[0], 'xcrun simctl list devices booted --json')
+  assert.deepEqual(calls, [])
+  assert.ok(existsSync(join(snapshots, 'ios', 'fresh.tar')))
+  assert.ok(existsSync(join(snapshots, 'ios', 'fresh.json')))
+  const { data } = JSON.parse(json.out)
+  assert.deepEqual(
+    [data.name, data.platform, data.device, data.versionName, data.versionCode],
+    ['again', 'ios', UDID, '2.11.0', '1130'],
+  )
+})
+
+test('save on iOS with several simulators booted takes --device, and without it is USAGE; with none booted it is DEVICE_NOT_READY', async () => {
+  const { dir, snapshots } = project({ platform: 'ios', bundleId: APP })
+  const sim = simulator()
+
+  const two = await turtle(
+    dir,
+    { adb: fakeAdb().adb, exec: booted(sim, UDID, OTHER).exec },
+    'snapshot',
+    'save',
+    'fresh',
+  )
+  const none = await turtle(
+    dir,
+    { adb: fakeAdb().adb, exec: booted(sim).exec },
+    'snapshot',
+    'save',
+    'fresh',
+  )
+  const named = booted(sim, UDID, OTHER)
+  const saved = await turtle(
+    dir,
+    { adb: fakeAdb().adb, exec: named.exec },
+    'snapshot',
+    'save',
+    'fresh',
+    '--device',
+    UDID,
+  )
+
+  assert.equal(two.code, 2)
+  assert.match(two.err, /^USAGE: 2 simulators are booted: name one with --device/)
+  assert.equal(none.code, 4)
+  assert.match(none.err, /^DEVICE_NOT_READY: no iOS simulator is booted/)
+  assert.equal(saved.code, 0)
+  assert.equal(named.lines[0], `xcrun simctl get_app_container ${UDID} ${APP} data`)
+  assert.ok(existsSync(join(snapshots, 'ios', 'fresh.tar')))
+})
+
+test('save on a config of both platforms takes --project, or --serial for Android: with neither it is USAGE that names the projects', async () => {
+  const { dir, snapshots } = project(
+    { platform: 'android', bundleId: PKG },
+    { platform: 'ios', bundleId: APP },
+  )
+  const sim = simulator()
+
+  const neither = await turtle(
+    dir,
+    { adb: adbWith('emulator-5554').adb, exec: booted(sim, UDID).exec },
+    'snapshot',
+    'save',
+    'fresh',
+  )
+  const android = await turtle(
+    dir,
+    adbWith('emulator-5554').adb,
+    'snapshot',
+    'save',
+    'fresh',
+    '--serial',
+    'emulator-5554',
+  )
+  const ios = await turtle(
+    dir,
+    { adb: fakeAdb().adb, exec: booted(sim, UDID).exec },
+    'snapshot',
+    'save',
+    'fresh',
+    '--project',
+    'project-1',
+  )
+  const unknown = await turtle(dir, fakeAdb().adb, 'snapshot', 'save', 'fresh', '--project', 'nope')
+
+  assert.equal(neither.code, 2)
+  assert.match(
+    neither.err,
+    /^USAGE: turtle\.config\.ts tests an App on Android and on iOS: name one/,
+  )
+  assert.match(neither.err, /--project <project>.*project-0, project-1/)
+  assert.deepEqual([android.code, ios.code], [0, 0])
+  assert.ok(existsSync(join(snapshots, 'fresh.tar')))
+  assert.ok(existsSync(join(snapshots, 'ios', 'fresh.tar')))
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.err, /^USAGE: turtle\.config\.ts has no project nope/)
+})
+
+test('list has a platform column once there is an iOS snapshot, the same name on both listed twice; rm takes the name off both', async () => {
+  const { dir, snapshots } = projectWithSnapshots()
+  const sim = simulator()
+  const exec = booted(sim, UDID).exec
+  mkdirSync(join(dirname(snapshots), 'unused'), { recursive: true })
+  writeFileSync(
+    join(dir, 'turtle.config.ts'),
+    readFileSync(join(dir, 'turtle.config.ts'), 'utf8').replace(
+      ']}',
+      `,{"name":"ios","use":{"platform":"ios","bundleId":"${APP}"}}]}`,
+    ),
+  )
+  await turtle(dir, { adb: fakeAdb().adb, exec }, 'snapshot', 'save', 'a', '--project', 'ios')
+
+  const { code, out } = await turtle(dir, fakeAdb().adb, 'snapshot', 'list')
+  const json = await turtle(dir, fakeAdb().adb, 'snapshot', 'list', '--json')
+
+  assert.equal(code, 0)
+  const lines = out.split('\n')
+  assert.match(lines[0]!, /^name +platform +size +saved +version$/)
+  assert.match(lines[1]!, /^a +android +1\.5 MB +2026-11-09T05:00:00\.000Z +2\.11\.0 \(1130\)$/)
+  assert.match(lines[2]!, /^b +android +0\.3 MB +unknown +unknown$/)
+  assert.match(lines[3]!, /^a +ios +\d+\.\d MB +\d{4}-.+Z +2\.11\.0 \(1130\)$/)
+  const ios = JSON.parse(json.out).data.snapshots[2]
+  assert.deepEqual(
+    [ios.name, ios.platform, ios.device, ios.versionCode],
+    ['a', 'ios', UDID, '1130'],
+  )
+
+  const removed = await turtle(dir, fakeAdb().adb, 'snapshot', 'rm', 'a')
+  assert.deepEqual(removed, { code: 0, out: 'removed a\n', err: '' })
+  assert.deepEqual(
+    ['a.tar', 'a.json', 'b.tar', 'ios/a.tar', 'ios/a.json', 'ios/a.keychain.sql'].map((file) =>
+      existsSync(join(snapshots, file)),
+    ),
+    [false, false, true, false, false, false],
+  )
 })
 
 test('without turtle.config.ts in the directory, snapshot is CONFIG_INVALID', async () => {

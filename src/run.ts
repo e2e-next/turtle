@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { join, matchesGlob, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Adb, adb as realAdb, installed } from './engine/android.ts'
+import { type Exec, exec as realExec, appVersion as iosAppVersion } from './engine/ios-app.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
@@ -39,11 +40,13 @@ export interface RunOptions {
 }
 
 /** What ran a run, which the workers and the reporter get as TURTLE_RUN_INFO: turtle, by its
- *  commit, and the App of each Android project, as the device has it when the run starts */
+ *  commit, and the App of each Android project and each iOS simulator's, as the device has it when
+ *  the run starts */
 export interface RunInfo {
   /** sha and dirty are null where turtle is not in a git checkout, as a package from npm */
   turtle: { version: string; sha: string | null; dirty: boolean | null }
-  apps: Record<string, { versionName: string; versionCode: number }>
+  /** versionCode is a number on Android, CFBundleVersion as written on iOS (ios-app-snapshot) */
+  apps: Record<string, { versionName: string; versionCode: number | string }>
 }
 
 /** How turtle run picked the cases, which the reporter gets as TURTLE_SELECTION: by --affected,
@@ -263,12 +266,15 @@ export async function run(
     driver,
     stdin = () => readFileSync(0, 'utf8'),
     monitor,
+    exec = realExec,
   }: {
     launch: Launch
     json: boolean
     cwd: string
     adb?: Adb
     driver?: () => Driver
+    /** What runs simctl, for an iOS simulator's App, unless a test fakes it */
+    exec?: Exec
     stdin?: () => string
     monitor?: (cwd: string) => Promise<string>
   },
@@ -370,7 +376,7 @@ export async function run(
   readQuarantine(cwd)
   // Before anything starts: a device that is not online, that another tool holds, or in another
   // language than the cases, fails the run later, with an error that says none of it
-  const { assertDevicesReady } = await import('./doctor.ts')
+  const { assertDevicesReady, runSimulators } = await import('./doctor.ts')
   const devices = await assertDevicesReady(
     config,
     options.project,
@@ -386,14 +392,8 @@ export async function run(
   const { assertOwnTunnels } = await import('./net.ts')
   await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
-  for (const [name, found] of Object.entries(devices)) {
-    const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
-    const apps = new Map<string, RunInfo['apps'][string]>()
-    for (const { serial } of found) {
-      // adb that fails here fails the run as well, which says so itself
-      const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
-      if (app !== undefined) apps.set(serial, app)
-    }
+  /** The project's App on each device, by its id there: one of them, or none where none was read */
+  const keepApp = (name: string, apps: Map<string, RunInfo['apps'][string]>) => {
     // run.json has one App a project: its devices have to have the same (stage 2)
     const said = (app: RunInfo['apps'][string]) =>
       app.versionName === '' ? 'none' : `${app.versionName} (${app.versionCode})`
@@ -410,6 +410,36 @@ export async function run(
     }
     const [app] = apps.values()
     if (app !== undefined) info.apps[name] = app
+  }
+  for (const [name, found] of Object.entries(devices)) {
+    const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
+    const apps = new Map<string, RunInfo['apps'][string]>()
+    for (const { serial } of found) {
+      // adb that fails here fails the run as well, which says so itself
+      const app = await installed(adb ?? realAdb, serial, bundleId).catch(() => undefined)
+      if (app !== undefined) apps.set(serial, app)
+    }
+    keepApp(name, apps)
+  }
+  // An iOS simulator's App, as its Info.plist says (ios-app-snapshot)
+  const simulators = await runSimulators(
+    config,
+    options.project,
+    driver,
+    Number(workers ?? 1),
+    device,
+  )
+  for (const [name, udids] of Object.entries(simulators)) {
+    const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
+    const apps = new Map<string, RunInfo['apps'][string]>()
+    for (const udid of udids) {
+      // One not installed, the run says so as it launches the App
+      const app = await iosAppVersion(exec, udid, bundleId).catch(() => undefined)
+      if (app !== undefined) {
+        apps.set(udid, { versionName: app.versionName, versionCode: app.versionCode })
+      }
+    }
+    keepApp(name, apps)
   }
 
   // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and

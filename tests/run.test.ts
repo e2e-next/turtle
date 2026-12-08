@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { type CaseSync, sync } from '../src/case/sync.ts'
+import type { Driver } from '../src/engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import {
@@ -27,6 +28,11 @@ import {
   type Selection,
   turtleGit,
 } from '../src/run.ts'
+import { FakeDriver } from './support/fake-driver.ts'
+import { APP, fakeExec, simulator, UDID } from './support/fake-simulator.ts'
+
+/** A second simulator */
+const SIM_2 = '1A2B3C4D-0000-4000-8000-000000000003'
 
 interface Launched {
   args: readonly string[]
@@ -916,4 +922,60 @@ test("a run starts its events.jsonl before Playwright does, with its process and
   err = ''
   await run({ all: true }, { launch, json: false, cwd })
   assert.equal(err, '')
+})
+
+test("an iOS simulator's App is run.json's as well, as its bundle says it, read on the simulators the run takes, --workers of them; of different versions it is DEVICE_NOT_READY, each named (ios-app-snapshot)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
+  const use = { platform: 'ios', deviceType: 'simulator', bundleId: APP }
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [{ name: 'ios-sim', use }] })}\n`,
+  )
+  const driver = new FakeDriver()
+  const iPhone = { name: 'iPhone 16', platform: 'ios', state: 'online' } as const
+  driver.devices = [
+    { ...iPhone, id: UDID, type: 'simulator' },
+    { ...iPhone, id: '00008101-000A', type: 'real' },
+    { ...iPhone, id: SIM_2, type: 'simulator' },
+  ]
+  const infos: string[] = []
+  const launch: Launch = (_args, env) => {
+    infos.push(env.TURTLE_RUN_INFO!)
+    return 0
+  }
+  const sim = simulator()
+  const older = simulator()
+  writeFileSync(
+    join(older.app, 'Info.plist'),
+    readFileSync(join(older.app, 'Info.plist'), 'utf8')
+      .replace('2.11.0', '2.10.0')
+      .replace('1130', '1100'),
+  )
+  const on = (second: ReturnType<typeof simulator>) =>
+    fakeExec(sim, { [`xcrun simctl get_app_container ${SIM_2} ${APP} app`]: `${second.app}\n` })
+      .exec
+  const go = (workers: string, second = sim) =>
+    run(
+      { all: true, workers },
+      { launch, json: false, cwd, driver: () => driver as unknown as Driver, exec: on(second) },
+    )
+
+  await go('2')
+  assert.deepEqual((JSON.parse(infos[0]!) as RunInfo).apps, {
+    'ios-sim': { versionName: '2.11.0', versionCode: '1130' },
+  })
+  await assert.rejects(go('2', older), (error) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(
+      error.message,
+      `the devices of project ios-sim have different Apps: ${UDID} 2.11.0 (1130), ${SIM_2} 2.10.0 (1100)`,
+    )
+    return true
+  })
+  // One worker reads the first simulator alone
+  await go('1', older)
+  assert.equal(infos.length, 2)
 })

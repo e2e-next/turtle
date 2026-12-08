@@ -1,6 +1,7 @@
 // engine-mobilewright (A§4.1): the façade over Mobilewright's Device, Screen and Locator. A locator
 // keeps the code that built it, which describe() returns. Single-element calls are strict: more
 // than one visible match fails at once, where Mobilewright would use the first.
+import { existsSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
@@ -17,7 +18,9 @@ import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
-import { ensureAgent, type RunSync } from './ios.ts'
+import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
+import * as iosApp from './ios-app.ts'
+import { allFull, androidPermissions, iosServices } from './permissions.ts'
 import { drawnOver, isTextField } from './tree.ts'
 import type {
   ActionOptions,
@@ -875,26 +878,115 @@ export interface AppTarget {
   snapshots: string
 }
 
+/** The device's type as the driver connected to it, which a run's device pool picks: a simulator,
+ *  an emulator or a real device */
+function deviceType(device: MwDevice): string | undefined {
+  return (device.driver as unknown as { session?: { deviceType?: string } }).session?.deviceType
+}
+
+/** What runs simctl and the commands on the simulator's files, for the App on an iOS simulator:
+ *  the real ones unless a test fakes them */
+export interface Simulator {
+  exec?: iosApp.Exec
+  run?: RunSync
+}
+
+/** A snapshot of the name that this platform has none of: USAGE, which says so where the other
+ *  platform has one of that name, since each keeps its own (ios-app-snapshot) */
+function noSnapshot(dir: string, name: string, platform: 'android' | 'ios'): TurtleError {
+  const other = platform === 'ios' ? 'Android' : 'iOS'
+  const there =
+    platform === 'ios'
+      ? existsSync(android.snapshotFiles(dir, name).tar)
+      : existsSync(iosApp.iosSnapshotFiles(dir, name).tar)
+  const here = platform === 'ios' ? 'an iOS simulator' : 'an Android device'
+  if (!there) {
+    const { tar } =
+      platform === 'ios' ? iosApp.iosSnapshotFiles(dir, name) : android.snapshotFiles(dir, name)
+    return new TurtleError('USAGE', `no snapshot ${tar}`, {
+      hint: 'turtle snapshot list lists the snapshots; app.snapshot(name) saves one',
+    })
+  }
+  return new TurtleError(
+    'USAGE',
+    `snapshot ${name} was saved on ${other}, and is not put back on ${here}`,
+    {
+      hint:
+        `Each platform keeps snapshots of its own, of the same name too: save ${name} on ${here} ` +
+        `as well, with app.snapshot('${name}') or turtle snapshot save ${name} --project <one of ` +
+        'its projects>, and a case run on both puts back each its own',
+      data: { snapshot: name },
+    },
+  )
+}
+
 /** The façade over the App on a device Mobilewright connected. Its data and its permissions, which
- *  mobilecli does not reach, go through adb, as does the wait for it in front after a launch on
- *  Android. The step logs each call as the case wrote it */
+ *  mobilecli does not reach, go through adb on Android and through simctl on an iOS simulator, as
+ *  does its launch there, and the wait for it in front after a launch on both. The step logs each
+ *  call as the case wrote it */
 export function wrapApp(
   device: MwDevice,
   { bundleId, launchActivity, snapshots }: AppTarget,
   adb: android.Adb = android.adb,
+  { exec = iosApp.exec, run = runSync }: Simulator = {},
 ): App {
   const { hook } = wrap({ device })
   const logged = <T>(method: string, args: unknown[], work: () => Promise<T>) =>
     hook.logged(`app.${callCode(method, args)}`, work)
   const terminate = () => terminateAppIfRunning(device, bundleId)
+  const { platform } = info(device)
+  const simulator = platform === 'ios' && deviceType(device) === 'simulator'
   /** The serial adb knows the device by, which mobilecli's id is not for an emulator */
   const serialFor = (call: string): Promise<string> => {
-    if (info(device).platform !== 'android') {
-      throw new TurtleError('USAGE', `${call} works on Android only: turtle does it with adb`)
+    if (platform !== 'android') {
+      throw new TurtleError(
+        'USAGE',
+        `${call} works on Android and on an iOS simulator only: turtle cannot reach the App's ` +
+          'data or permissions on a real iOS device',
+      )
     }
     return android.serialOf(adb, device.id)
   }
   const files = (name: string) => android.snapshotFiles(snapshots, name)
+  const iosFiles = (name: string) => iosApp.iosSnapshotFiles(snapshots, name)
+  /** The App in front, as mobilecli reads it: its bundle id, and what of it, which Mobilewright's
+   *  getForegroundApp() leaves out. Its driver's call is private in its types, a plain method at
+   *  run time */
+  const front = async (): Promise<iosApp.Front> => {
+    const { call } = device.driver as unknown as {
+      call(method: string): Promise<{ bundleId?: string; packageName?: string; activity?: string }>
+    }
+    const said = await call.call(device.driver, 'device.apps.foreground')
+    return { bundleId: said.bundleId ?? said.packageName ?? '', activity: said.activity }
+  }
+  /** On an iOS simulator: turtle launches the App with simctl, which takes launch arguments, and
+   *  waits for it in front itself */
+  const launchOnSimulator = async (opts: { snapshot?: string; resume?: boolean }) => {
+    // A simulator shut down says so now, not 30 s on as an App that did not come to the front
+    const down = simulatorDown(device.id, run)
+    if (down !== undefined) throw down
+    if (opts.snapshot !== undefined && !existsSync(iosFiles(opts.snapshot).tar)) {
+      throw noSnapshot(snapshots, opts.snapshot, 'ios')
+    }
+    // mobilecli's agent first: one that starts after the App sends it to the background, which
+    // Mobilewright's own launch reads the front for as well
+    await device.getForegroundApp().catch(() => {})
+    if (opts.resume !== true) await terminate()
+    if (opts.snapshot !== undefined) {
+      const warnings = await iosApp.restoreSnapshot(
+        exec,
+        device.id,
+        bundleId,
+        iosFiles(opts.snapshot),
+      )
+      // Playwright shows what a test writes to stderr with the test
+      for (const warning of warnings) console.warn(warning)
+    }
+    await iosApp.launch(exec, device.id, bundleId)
+    await iosApp.waitInFront(front, bundleId, {
+      running: () => iosApp.appRunning(exec, device.id, bundleId),
+    })
+  }
   return {
     launch: (opts = {}) =>
       logged('launch', [opts], async () => {
@@ -919,14 +1011,18 @@ export function wrapApp(
             'app.launch() takes { snapshot } or { resume: true }, not both: a snapshot is put back with the App stopped',
           )
         }
+        if (simulator) return launchOnSimulator(opts)
         // Read once, for the snapshot and the wait in front
-        const serial =
-          info(device).platform === 'android' ? await android.serialOf(adb, device.id) : undefined
+        const serial = platform === 'android' ? await android.serialOf(adb, device.id) : undefined
         // A screen off or locked says so now, before the data is put back, not 30 s after the
         // launch as an App that did not come to the front
         if (serial !== undefined) await android.assertScreenReady(adb, serial)
         if (opts.snapshot !== undefined) {
           const at = serial ?? (await serialFor('app.launch({ snapshot })'))
+          // Android's own, else the iOS one of the name, said
+          if (!existsSync(files(opts.snapshot).tar)) {
+            throw noSnapshot(snapshots, opts.snapshot, 'android')
+          }
           const warning = await android.restoreSnapshot(adb, at, bundleId, files(opts.snapshot))
           // Playwright shows what a test writes to stderr with the test
           if (warning !== undefined) console.warn(warning)
@@ -951,13 +1047,30 @@ export function wrapApp(
       ),
     snapshot: (name, opts = {}) =>
       logged('snapshot', [name, opts], async () => {
+        if (simulator) {
+          await iosApp.saveSnapshot(exec, device.id, bundleId, iosFiles(name), opts)
+          return
+        }
         const serial = await serialFor('app.snapshot()')
         await android.saveSnapshot(adb, serial, bundleId, files(name), opts)
       }),
     grantPermissions: (perms) =>
       logged('grantPermissions', [perms], async () => {
+        if (simulator) {
+          await iosApp.grantServices(exec, device.id, bundleId, iosServices(perms))
+          return
+        }
         const serial = await serialFor('app.grantPermissions()')
-        await android.grantPermissions(adb, serial, bundleId, perms)
+        // Full names as they are; a short name reads what the App asks for first
+        const requested = allFull(perms)
+          ? []
+          : await android.requestedPermissions(adb, serial, bundleId)
+        await android.grantPermissions(
+          adb,
+          serial,
+          bundleId,
+          androidPermissions(perms, requested, bundleId),
+        )
       }),
   }
 }
@@ -1039,7 +1152,14 @@ export async function connect(
     driver,
     port,
     agentChecked,
-  }: { adb?: android.Adb; driver?: Driver; port?: number; agentChecked?: boolean } = {},
+    exec,
+    run,
+  }: {
+    adb?: android.Adb
+    driver?: Driver
+    port?: number
+    agentChecked?: boolean
+  } & Simulator = {},
 ): Promise<Connection> {
   const connected = await connectDevice({
     platform: device.platform,
@@ -1049,7 +1169,7 @@ export async function connect(
   })
   return {
     ...wrap({ device: connected, adb }),
-    app: wrapApp(connected, app, adb),
+    app: wrapApp(connected, app, adb, { exec, run }),
     disconnect: () => connected.disconnect(),
   }
 }

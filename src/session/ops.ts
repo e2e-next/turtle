@@ -46,6 +46,7 @@ import {
   type Suggestion,
 } from '../engine/tree.ts'
 import { type RunSync, simulatorDown } from '../engine/ios.ts'
+import { exec as realExec, appVersion as iosAppVersion, type Exec } from '../engine/ios-app.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -117,6 +118,9 @@ export interface Deps {
   server?: Server
   /** What runs simctl, which tells an iOS simulator shut down, unless a test fakes it */
   run?: RunSync
+  /** What runs simctl and the commands on an iOS simulator's files, for its App, unless a test
+   *  fakes it (ios-app-snapshot) */
+  exec?: Exec
 }
 
 const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
@@ -285,6 +289,8 @@ async function call(
       port,
       // The open checked it, which a simulator shut down since is told by below
       agentChecked: true,
+      exec: deps.exec,
+      run: deps.run,
     })
     connection.hook.install(interrupts)
     // The entries the session turned off (iter-2)
@@ -748,6 +754,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       adb: deps.adb,
       driver: deps.driver?.(port),
       port,
+      exec: deps.exec,
+      run: deps.run,
     })
     try {
       if (snapshot !== undefined) await connection.app.launch({ snapshot })
@@ -757,7 +765,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     }
     // Which App this is: a session on another build than the one meant verifies nothing (iter-1)
     appVersion =
-      serial === null ? null : await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
+      serial !== null
+        ? await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
+        : device.platform === 'ios' && device.type === 'simulator'
+          ? await iosAppVersion(deps.exec ?? realExec, device.id, app.bundleId!).catch(() => null)
+          : null
     // What a time on the screen is read against, and the device's log by this machine's (iter-2)
     time = serial === null ? null : await deviceTime(deps.adb, serial).catch(() => null)
   } catch (error) {

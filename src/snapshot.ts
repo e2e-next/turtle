@@ -1,7 +1,9 @@
 // turtle snapshot (A§6.6): the App's data, saved for app.launch({ snapshot }) to put back. The
-// snapshots are .turtle/snapshots in the config's directory: list and rm read that alone, and save
-// reads the App's data from the one Android device online, or from --serial.
+// snapshots are .turtle/snapshots in the config's directory, an iOS simulator's in its ios/ (ios-app-
+// snapshot): list and rm read that alone, and save reads the App's data from the one Android device
+// online, or from --serial; or from the one iOS simulator booted, or from --device.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 // Not through engine/index.ts, which loads Mobilewright: the CLI does not (tests/boundary.test.ts)
 import {
   type Adb,
@@ -10,6 +12,14 @@ import {
   type SnapshotMeta,
   snapshotFiles,
 } from './engine/android.ts'
+import {
+  bootedSimulators,
+  type Exec,
+  exec as realExec,
+  type IosSnapshotMeta,
+  iosSnapshotFiles,
+  saveSnapshot as saveIosSnapshot,
+} from './engine/ios-app.ts'
 import { TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 
@@ -23,20 +33,24 @@ interface Output {
 export interface SnapshotOptions {
   serial?: string
   force?: boolean
+  /** The project whose App, and so whose platform: where the config has both */
+  project?: string
+  /** An iOS simulator's udid, where several are booted */
+  device?: string
 }
 
 /** turtle snapshot save <name> | list | rm <name>, in the directory `cwd` */
 export async function snapshot(
   args: readonly string[],
   options: SnapshotOptions,
-  { adb, cwd }: { adb: Adb; cwd: string },
+  { adb, cwd, exec = realExec }: { adb: Adb; cwd: string; exec?: Exec },
 ): Promise<Output> {
   const [action, name, ...rest] = args
   if (rest.length === 0) {
     if (action === 'list' && name === undefined) return list(await loadConfig(cwd))
     if (action === 'rm' && name !== undefined) return remove(await loadConfig(cwd), name)
     if (action === 'save' && name !== undefined) {
-      return save(await loadConfig(cwd), name, options, adb)
+      return save(await loadConfig(cwd), name, options, adb, exec)
     }
   }
   throw new TurtleError('USAGE', 'turtle snapshot takes save <name>, list or rm <name>', {
@@ -46,15 +60,18 @@ export async function snapshot(
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
-function list(config: LoadedConfig): Output {
-  const dir = config.metadata.turtle.snapshots
-  const names = existsSync(dir)
+/** The names of the snapshots in `dir`, by their tars */
+const namesIn = (dir: string) =>
+  existsSync(dir)
     ? readdirSync(dir)
         .filter((file) => file.endsWith('.tar'))
         .map((file) => file.slice(0, -'.tar'.length))
         .sort()
     : []
-  const snapshots = names.map((name) => {
+
+function list(config: LoadedConfig): Output {
+  const dir = config.metadata.turtle.snapshots
+  const snapshots: Record<string, unknown>[] = namesIn(dir).map((name) => {
     const { tar, json } = snapshotFiles(dir, name)
     // A snapshot without its json was saved before turtle kept one
     const meta: Partial<SnapshotMeta> = existsSync(json)
@@ -68,19 +85,36 @@ function list(config: LoadedConfig): Output {
       versionCode: meta.versionCode ?? null,
     }
   })
+  // An iOS simulator's, apart: Android's above are as they were before there were any
+  const ios = namesIn(join(dir, 'ios')).map((name) => {
+    const { tar, json } = iosSnapshotFiles(dir, name)
+    const meta = JSON.parse(readFileSync(json, 'utf8')) as IosSnapshotMeta
+    return {
+      name,
+      platform: 'ios',
+      size: statSync(tar).size,
+      savedAt: meta.savedAt,
+      versionName: meta.versionName,
+      versionCode: meta.versionCode,
+      device: meta.device,
+    }
+  })
+  snapshots.push(...ios)
   if (snapshots.length === 0) {
     return {
       data: { dir, snapshots },
       text: `no snapshots in ${dir}: turtle snapshot save <name> saves one\n`,
     }
   }
+  const platform = ios.length > 0
   const rows = [
-    ['name', 'size', 'saved', 'version'],
-    ...snapshots.map(({ name, size, savedAt, versionName, versionCode }) => [
-      name,
-      megabytes(size),
-      savedAt ?? 'unknown',
-      versionName === null ? 'unknown' : `${versionName} (${versionCode})`,
+    ['name', ...(platform ? ['platform'] : []), 'size', 'saved', 'version'],
+    ...snapshots.map((each) => [
+      String(each.name),
+      ...(platform ? [String(each.platform ?? 'android')] : []),
+      megabytes(each.size as number),
+      (each.savedAt as string | null) ?? 'unknown',
+      each.versionName === null ? 'unknown' : `${each.versionName} (${each.versionCode})`,
     ]),
   ]
   const widths = rows[0]!.map((_, column) => Math.max(...rows.map((row) => row[column]!.length)))
@@ -95,40 +129,110 @@ function list(config: LoadedConfig): Output {
 
 function remove(config: LoadedConfig, name: string): Output {
   const dir = config.metadata.turtle.snapshots
-  const { tar, json } = snapshotFiles(dir, name)
-  if (!existsSync(tar)) {
+  // Each platform's of the name
+  const files = [snapshotFiles(dir, name), iosSnapshotFiles(dir, name)].filter(({ tar }) =>
+    existsSync(tar),
+  )
+  if (files.length === 0) {
     throw new TurtleError('USAGE', `no snapshot ${name} in ${dir}`, {
       hint: 'turtle snapshot list lists the snapshots',
     })
   }
-  rmSync(tar)
-  rmSync(json, { force: true })
+  for (const each of files) {
+    for (const file of Object.values(each)) rmSync(file, { force: true })
+  }
   return { data: { name }, text: `removed ${name}\n` }
 }
 
 async function save(
   config: LoadedConfig,
   name: string,
-  { serial, force }: SnapshotOptions,
+  { serial, force, project, device }: SnapshotOptions,
   adb: Adb,
+  exec: Exec,
 ): Promise<Output> {
-  // Snapshots are adb's: the App is the one the Android projects test
-  const android = config.projects.filter(({ use }) => use.platform === 'android')
-  const apps = [...new Set(android.map(({ use }) => use.bundleId))]
+  const platform = platformOf(config, project, serial)
+  // The App is the one the platform's projects, or the project named, test
+  const projects = config.projects.filter(
+    ({ name: each, use }) =>
+      use.platform === platform && (project === undefined || each === project),
+  )
+  const apps = [...new Set(projects.map(({ use }) => use.bundleId))]
+  const which = platform === 'ios' ? 'iOS' : 'Android'
   if (apps.length !== 1) {
-    throw new TurtleError('CONFIG_INVALID', `turtle.config.ts has ${apps.length} Android Apps`, {
-      hint: 'turtle snapshot save takes the one Android App of turtle.config.ts',
+    throw new TurtleError('CONFIG_INVALID', `turtle.config.ts has ${apps.length} ${which} Apps`, {
+      hint: `turtle snapshot save takes the one ${which} App of turtle.config.ts`,
       data: { apps },
     })
   }
   const pkg = apps[0]!
-  const device = serial ?? (await onlyDevice(adb))
-  const files = snapshotFiles(config.metadata.turtle.snapshots, name)
-  const meta = await saveSnapshot(adb, device, pkg, files, { force })
-  return {
-    data: { name, serial: device, ...meta },
-    text: `saved ${name} from ${device}: ${pkg} ${meta.versionName} (${meta.versionCode})\n`,
+  if (platform === 'ios') {
+    const udid = device ?? (await onlySimulator(exec))
+    const meta = await saveIosSnapshot(exec, udid, pkg, iosSnapshotFiles(dir(config), name), {
+      force,
+    })
+    return {
+      data: { name, ...meta },
+      text: `saved ${name} from ${udid}: ${pkg} ${meta.versionName} (${meta.versionCode})\n`,
+    }
   }
+  const at = serial ?? (await onlyDevice(adb))
+  const files = snapshotFiles(dir(config), name)
+  const meta = await saveSnapshot(adb, at, pkg, files, { force })
+  return {
+    data: { name, serial: at, ...meta },
+    text: `saved ${name} from ${at}: ${pkg} ${meta.versionName} (${meta.versionCode})\n`,
+  }
+}
+
+const dir = (config: LoadedConfig) => config.metadata.turtle.snapshots
+
+/** The platform whose App save takes: the named project's; else the config's one platform, or
+ *  Android where --serial names an adb device. A config of both, with neither, is USAGE */
+function platformOf(
+  config: LoadedConfig,
+  project: string | undefined,
+  serial: string | undefined,
+): 'android' | 'ios' {
+  if (project !== undefined) {
+    const named = config.projects.find(({ name }) => name === project)
+    if (named === undefined) {
+      throw new TurtleError('USAGE', `turtle.config.ts has no project ${project}`, {
+        hint: `Its projects: ${config.projects.map(({ name }) => name).join(', ')}`,
+      })
+    }
+    return named.use.platform === 'ios' ? 'ios' : 'android'
+  }
+  const platforms = new Set(config.projects.map(({ use }) => use.platform))
+  if (serial !== undefined || !platforms.has('ios')) return 'android'
+  if (!platforms.has('android')) return 'ios'
+  throw new TurtleError('USAGE', 'turtle.config.ts tests an App on Android and on iOS: name one', {
+    hint:
+      'turtle snapshot save <name> --project <project> saves the App of that project, on its ' +
+      `platform: ${config.projects.map(({ name }) => name).join(', ')}`,
+    data: { projects: config.projects.map(({ name }) => name) },
+  })
+}
+
+/** The udid of the one iOS simulator booted */
+async function onlySimulator(exec: Exec): Promise<string> {
+  const booted = await bootedSimulators(exec)
+  if (booted.length === 0) {
+    throw new TurtleError('DEVICE_NOT_READY', 'no iOS simulator is booted', {
+      hint: "xcrun simctl list devices lists the simulators: boot one, in Xcode's Simulator say",
+    })
+  }
+  if (booted.length > 1) {
+    throw new TurtleError(
+      'USAGE',
+      `${booted.length} simulators are booted: name one with --device`,
+      {
+        hint: 'xcrun simctl list devices booted lists their udids',
+        data: { booted },
+      },
+    )
+  }
+  return booted[0]!
 }
 
 /** The serial of the one device online */

@@ -34,6 +34,9 @@ export interface CliDeps {
   server?: SessionDeps['server']
   /** What runs simctl, which tells an iOS simulator shut down: the real one unless a test fakes it */
   run?: SessionDeps['run']
+  /** What runs simctl and the commands on an iOS simulator's files, for its App: the real one
+   *  unless a test fakes it (ios-app-snapshot) */
+  exec?: SessionDeps['exec']
   /** The user's home, where init --user and doctor find the user's skills: the real one unless a
    *  test gives another (iter-1) */
   home?: string
@@ -211,6 +214,7 @@ const COMMANDS: readonly Command[] = [
           adb: deps.adb,
           driver: deps.driver,
           monitor: deps.monitor,
+          exec: deps.exec,
         }),
         text: '',
       })
@@ -261,9 +265,16 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'snapshot',
     summary:
-      "the App's data: save <name> [--serial s] [--force] | list | rm <name>; --serial the device " +
-      'by its adb serial where several are online, --force over one of that name',
-    options: { serial: { type: 'string' }, force: { type: 'boolean' } },
+      "the App's data: save <name> [--project p] [--serial s | --device udid] [--force] | list | " +
+      'rm <name>; --project the App, and its platform, where the config tests one on Android and ' +
+      'iOS; --serial an Android device by its adb serial, --device an iOS simulator by its udid, ' +
+      'where several are online; --force over one of that name',
+    options: {
+      serial: { type: 'string' },
+      force: { type: 'boolean' },
+      project: { type: 'string' },
+      device: { type: 'string' },
+    },
     takesArgs: true,
     run: (values, { deps, args }) => snapshot(args, values as SnapshotOptions, deps),
   },

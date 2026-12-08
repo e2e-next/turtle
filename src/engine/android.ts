@@ -562,6 +562,26 @@ export async function grantPermissions(
   for (const perm of perms) await adb(['-s', serial, 'shell', 'pm', 'grant', pkg, perm])
 }
 
+/** The permissions the App's manifest asks for, as dumpsys lists them under `requested
+ *  permissions:`, one a line, some with `: restricted=true` after (ios-app-snapshot) */
+export async function requestedPermissions(
+  adb: Adb,
+  serial: string,
+  pkg: string,
+): Promise<string[]> {
+  const lines = String(await adb(['-s', serial, 'shell', 'dumpsys', 'package', pkg])).split('\n')
+  const start = lines.findIndex((line) => line.trim() === 'requested permissions:')
+  if (start === -1) return []
+  const perms: string[] = []
+  for (const line of lines.slice(start + 1)) {
+    const perm = /^\s+([\w.]+)(?::\s.*)?$/.exec(line)?.[1]
+    // The next list starts with its heading, `install permissions:` say
+    if (perm === undefined || line.trimEnd().endsWith(':')) break
+    perms.push(perm)
+  }
+  return perms
+}
+
 /** How many ms the device's clock is behind this machine's, a negative number when it is ahead:
  *  the emulator's runs some seconds behind. null when the device does not say its time */
 export async function clockBehind(adb: Adb, serial: string): Promise<number | null> {

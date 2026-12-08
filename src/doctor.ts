@@ -844,3 +844,29 @@ export async function assertDevicesReady(
   }
   return serials
 }
+
+/** The iOS simulators online that each iOS project of the run describes, as many as its workers
+ *  take, or the one --device names, for the version of the App the run reports (ios-app-snapshot).
+ *  The checks before a run on iOS are ios-doctor-run-checks': a listing that fails lists none */
+export async function runSimulators(
+  config: LoadedConfig,
+  project: string | undefined,
+  driver: (() => Driver) | undefined,
+  workers = 1,
+  device?: string,
+): Promise<Record<string, string[]>> {
+  const projects = config.projects.filter(
+    ({ name, use }) => use.platform === 'ios' && (project === undefined || name === project),
+  )
+  if (projects.length === 0) return {}
+  const listed = await listDevices('ios', driver?.()).catch(() => [])
+  return Object.fromEntries(
+    projects.map((each) => [
+      each.name,
+      devicesOf(listed, each)
+        .filter(({ id, type }) => type === 'simulator' && (device === undefined || id === device))
+        .slice(0, workers)
+        .map(({ id }) => id),
+    ]),
+  )
+}

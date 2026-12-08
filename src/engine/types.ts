@@ -174,21 +174,29 @@ export interface Device {
   info(): DeviceInfo
 }
 
-/** The App under test, by the project's bundleId. Snapshots and permissions are Android's, and a
- *  snapshot takes a debug build, whose data run-as reads */
+/** The App under test, by the project's bundleId. Snapshots and permissions work on Android, where a
+ *  snapshot takes a debug build, whose data run-as reads, and on an iOS simulator, whose App's data
+ *  is on this Mac (ios-app-snapshot); not on a real iOS device */
 export interface App {
   /** A cold start: a running App is stopped first. With the project's launchActivity, which a
    *  debug build with two LAUNCHER activities needs. With a snapshot, the App's data is put back
    *  to that snapshot first, its runtime permissions left as they are. With resume, not a cold
-   *  start: the App is not stopped, and comes back to the front where it was left (iter-3) */
+   *  start: the App is not stopped, and comes back to the front where it was left (iter-3). On an
+   *  iOS simulator, turtle launches it with simctl. On both, it waits for the App in front */
   launch(opts?: { snapshot?: string; resume?: boolean }): Promise<void>
   terminate(): Promise<void>
   /** Opens the URL on the device, for the App that handles it */
   deeplink(url: string): Promise<void>
-  /** Saves the App's data, as it is now, as the snapshot `name` in .turtle/snapshots. A snapshot
-   *  of that name already there is USAGE, unless `force` */
+  /** Saves the App's data, as it is now, as the snapshot `name` in .turtle/snapshots, an iOS
+   *  simulator's in .turtle/snapshots/ios: each platform keeps its own, of the same name too. On an
+   *  iOS simulator its keychain items as well, which it puts back on that simulator alone. A
+   *  snapshot of that name already there is USAGE, unless `force` */
   snapshot(name: string, opts?: { force?: boolean }): Promise<void>
-  /** Runtime permissions by their full names, 'android.permission.POST_NOTIFICATIONS' */
+  /** Permissions by short names, the same on Android and an iOS simulator: location,
+   *  location-always, photos, contacts, calendar, microphone, motion; reminders on iOS alone,
+   *  camera and notifications on Android alone. On Android, a permission's full name as well,
+   *  'android.permission.POST_NOTIFICATIONS'. Grant them before app.launch(): on an iOS simulator,
+   *  some grants stop the App where it runs */
   grantPermissions(perms: string[]): Promise<void>
 }
 
