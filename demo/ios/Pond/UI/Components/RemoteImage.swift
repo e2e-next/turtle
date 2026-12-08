@@ -15,9 +15,7 @@ struct RemoteImage: View {
         placeholder
             .overlay {
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    FillImage(image: image)
                 }
             }
             .clipped()
@@ -60,5 +58,28 @@ actor ImageLoader {
         loading[url] = nil
         if let image { cache.setObject(image, forKey: url as NSURL) }
         return image
+    }
+}
+
+/// The photo cropped to fill exactly the frame it is given. SwiftUI's scaledToFill would draw a view
+/// larger than the frame, clipped, and the accessibility frame of a container around it would take
+/// the larger size: a UIImageView keeps both to the frame.
+private struct FillImage: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFill
+        view.clipsToBounds = true
+        view.isAccessibilityElement = false
+        return view
+    }
+
+    func updateUIView(_ view: UIImageView, context: Context) {
+        view.image = image
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIImageView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
     }
 }
