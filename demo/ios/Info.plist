@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Pond uses the camera to take your profile photo.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>inter_regular.ttf</string>
+		<string>inter_medium.ttf</string>
+		<string>inter_semibold.ttf</string>
+		<string>inter_bold.ttf</string>
+		<string>tinos_bold.ttf</string>
+		<string>poppins_semibold.ttf</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
+</dict>
+</plist>

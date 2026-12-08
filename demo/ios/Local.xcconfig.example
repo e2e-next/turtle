@@ -1,0 +1,9 @@
+// Copy to Local.xcconfig (git-ignored) and fill in your own.
+//
+// A bundle id can be registered by one Apple team only, anywhere in the world:
+// io.github.e2e-next.pond is taken, so use a reverse domain of your own. Pond is
+// $(BUNDLE_PREFIX).pond, and scripts/build-agent.sh builds mobilecli's agent as
+// $(BUNDLE_PREFIX).turtle-agent.
+
+DEVELOPMENT_TEAM =
+BUNDLE_PREFIX = com.example.yourname
