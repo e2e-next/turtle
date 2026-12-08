@@ -582,6 +582,16 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
     const reason = `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`
     return verdict('environment', reason, null, code)
   }
+  // On iOS, a call the device's agent took and did not answer in time, waiting on the App
+  // (ios-engine-tree)
+  if (code === 'APP_NOT_RESPONDING') {
+    return verdict(
+      'app',
+      `失败码是 APP_NOT_RESPONDING（run.json）：设备上的代理接了调用、等 App 超时了：App 卡住了，也可能是设备太慢：${firstLine(message)}`,
+      null,
+      'APP_NOT_RESPONDING',
+    )
+  }
   // mobilecli's agent timed out, with no dialog of the system's yet to say so: the App frozen where
   // adb still read its log as the step ended, the device gone where it read none
   if (AGENT_TIMED_OUT.test(message)) {

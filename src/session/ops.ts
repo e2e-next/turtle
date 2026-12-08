@@ -293,6 +293,7 @@ async function call(
       run: deps.run,
     })
     connection.hook.install(interrupts)
+    if (session.screen) connection.hook.knowSize(session.screen)
     // The entries the session turned off (iter-2)
     if (session.except?.length) connection.hook.except(...session.except)
     return connection
@@ -720,6 +721,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   let serial: string | null
   let appVersion: Session['appVersion'] = null
   let time: DeviceTime | null = null
+  let screen: Session['screen'] = null
   let setting: Session['settings']
   try {
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
@@ -760,6 +762,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     try {
       if (snapshot !== undefined) await connection.app.launch({ snapshot })
       else if (!params.attach) await connection.app.launch()
+      const { width, height } = await connection.hook.screenSize()
+      screen = width > 0 && height > 0 ? { width, height } : null
     } finally {
       await connection.disconnect()
     }
@@ -789,6 +793,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     logSince: Date.parse(ts),
     appVersion,
     deviceTime: time,
+    screen,
     ...(setting && { settings: setting }),
     ...(intent && { intent }),
   })
@@ -1486,7 +1491,7 @@ function textsOf(given: string): string[] {
   return texts
 }
 
-/** size's --min-width and --min-height, dp above 0, one at least (iter-3) */
+/** size's --min-width and --min-height, dp above 0, one at least (iter-3); pt on iOS */
 function sizeOf({ minWidth, minHeight }: Omit<ExpectParams, 'sessionId'>) {
   const dp = (flag: string, given: number | string | undefined) => {
     if (given === undefined) return undefined

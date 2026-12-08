@@ -45,10 +45,44 @@ export interface Outline {
 export const shortId = (node: ViewNode): string | undefined =>
   node.identifier?.replace(/^[^:]*:id\//, '') || undefined
 
+/** An iOS node: XCUITest's types are bare, `Button`, where Android's are classes, `a.b.Button` */
+const onIos = (node: ViewNode) => !node.type.includes('.')
+
+/** The types XCUITest has take a tap of their own, by bareTypeName (ios-engine-tree): iOS's tree
+ *  says nothing of what is clickable, nor does mobilecli's raw dump, and the type is what is
+ *  read the same way every time. A view an App makes tappable with a gesture, an Other or a
+ *  StaticText, is not among them, as a view on Android that sets no clickable */
+const IOS_TAPPABLE = new Set([
+  'button',
+  'cell',
+  'link',
+  'switch',
+  'toggle',
+  'slider',
+  'stepper',
+  'segmentedcontrol',
+  'textfield',
+  'securetextfield',
+  'searchfield',
+  'textview',
+  'menuitem',
+  'menubutton',
+  'popupbutton',
+  'checkbox',
+  'radiobutton',
+  'picker',
+  'pickerwheel',
+  'datepicker',
+  'key',
+  'tab',
+])
+
 /** mobilecli reports clickable as a boolean, Appium-style drivers as a string, as Mobilewright's
- *  isClickable reads it */
+ *  isClickable reads it. On iOS, a node of a type that takes a tap, enabled */
 export const clickable = (node: ViewNode) =>
-  node.raw?.clickable === true || node.raw?.clickable === 'true'
+  node.raw?.clickable === true ||
+  node.raw?.clickable === 'true' ||
+  (onIos(node) && node.isEnabled && IOS_TAPPABLE.has(bareTypeName(node.type)))
 
 /** The states a line names: only where a node is not a plain one */
 const FLAGS: [string, (node: ViewNode) => boolean | undefined][] = [
@@ -220,6 +254,31 @@ function call(level: LocatorLevel): { strategy: LocatorStrategy; code: string } 
   }
 }
 
+/** Whether a strategy ends in a match by text or by label, getByText or getByLabel, on the screen
+ *  or chained from another locator */
+const byText = (strategy: LocatorStrategy): boolean =>
+  strategy.kind === 'text' ||
+  strategy.kind === 'label' ||
+  (strategy.kind === 'chain' && byText(strategy.child))
+
+/** Whether a node holds one of the nodes, below itself */
+const holds = (node: ViewNode, nodes: Set<ViewNode>): boolean =>
+  node.children.some((child) => nodes.has(child) || holds(child, nodes))
+
+/**
+ * What a strategy matches in a tree, as turtle counts: each node once, in Mobilewright's order, and
+ * by text or by label the innermost alone, a node that holds another match left out (ios-engine-
+ * tree). An iOS row is a Button labelled as the StaticText inside it, and Mobilewright matches
+ * both; Playwright's getByText finds the smallest element with the text, and a tap of the text
+ * lands within the row. Two matches apart, neither inside the other, are both still there
+ */
+export function found(tree: ViewNode[], strategy: LocatorStrategy): ViewNode[] {
+  const nodes = [...new Set(queryAll(tree, strategy))]
+  if (!byText(strategy)) return nodes
+  const all = new Set(nodes)
+  return nodes.filter((node) => !holds(node, all))
+}
+
 /** As Mobilewright's screen and locators build it from the same calls */
 const strategyOf = (locator: LocatorSpec) =>
   locator.reduce<LocatorStrategy>(
@@ -281,13 +340,13 @@ function suggester(
       roles.set(node, [...(roles.get(node) ?? []), role])
     }
   }
-  const found = new Map<string, ViewNode[]>()
+  const known = new Map<string, ViewNode[]>()
   const matches = (locator: LocatorSpec): ViewNode[] => {
     const key = JSON.stringify(locator)
-    const known = found.get(key)
-    if (known !== undefined) return known
-    const nodes = queryAll(tree, strategyOf(locator))
-    found.set(key, nodes)
+    const already = known.get(key)
+    if (already !== undefined) return already
+    const nodes = found(tree, strategyOf(locator))
+    known.set(key, nodes)
     return nodes
   }
   const alone = (locator: LocatorSpec, node: ViewNode) => {
@@ -409,7 +468,10 @@ export function outline(
       visit(child, [node, ...ancestors], listed ? depth + 1 : depth, inside)
     }
   }
-  for (const root of tree) visit(root, [], 0, scope === undefined)
+  const system = iosSystem(tree)
+  for (const root of tree) {
+    if (!system.has(root)) visit(root, [], 0, scope === undefined)
+  }
   const said = lines.map(({ content }) => content).join('\n')
   return {
     outline: lines.map(({ content, box }) => `${content} ${box}`).join('\n'),
@@ -462,7 +524,8 @@ export function popupAlone(
   screen: { width: number; height: number },
 ): { x: number; y: number; width: number; height: number } | null {
   if (screen.width <= 0 || screen.height <= 0) return null
-  const windows = tree.filter((root) => !isBar(root, screen))
+  const system = iosSystem(tree)
+  const windows = tree.filter((root) => !isBar(root, screen) && !system.has(root))
   if (windows.length !== 1) return null
   const { x, y, width, height } = windows[0]!.bounds
   if (width * height >= (screen.width * screen.height) / 2) return null
@@ -512,5 +575,104 @@ export function coveringAt(node: ViewNode, point: { x: number; y: number }): Vie
     }
   }
   visit(node)
+  return found
+}
+
+/** How far down iOS's status bar reaches at most, in points: 54 on an iPhone 16, 59 on the
+ *  largest, 20 on the oldest */
+export const STATUS_BAR_REACH = 60
+
+/** The status bar's roots of an iOS tree: it has no node of its own, and its time, its Wi-Fi and
+ *  the rest each come as a root, after the App's and the keyboard's, at the top of the screen. The
+ *  roots at the tree's end that lie within its reach */
+function iosStatusBar(tree: readonly ViewNode[]): ViewNode[] {
+  const roots: ViewNode[] = []
+  for (const root of [...tree].reverse()) {
+    const { y, height } = root.bounds
+    if (!onIos(root) || y < 0 || y + height > STATUS_BAR_REACH) break
+    roots.unshift(root)
+  }
+  return roots
+}
+
+/** The ids UIKit's keyboard comes with into the tree while it is up, each a root: the bar of
+ *  suggestions over the keys, the keys, and the intro to sliding over them a keyboard shows once */
+const KEYBOARD_IDS = new Set([
+  'SystemInputAssistantView',
+  'UIKeyboardLayoutStar Preview',
+  'UIContinuousPathIntroductionView',
+])
+
+/** The keyboard of an iOS tree, while it is up: its roots, from the first of those ids on the ones
+ *  as low, its next-keyboard and dictation keys too, and their frame, which reaches the screen's
+ *  bottom. null while it is down */
+export function iosKeyboard(
+  tree: readonly ViewNode[],
+): { bounds: ViewNode['bounds']; roots: ViewNode[] } | null {
+  const first = tree.findIndex(
+    (root) => onIos(root) && KEYBOARD_IDS.has(root.identifier ?? '') && root.isVisible,
+  )
+  if (first === -1) return null
+  const top = tree[first]!.bounds.y
+  const status = new Set(iosStatusBar(tree))
+  const roots = tree
+    .slice(first)
+    .filter((root) => !status.has(root) && root.bounds.y >= top && root.isVisible)
+  const left = Math.min(...roots.map(({ bounds }) => bounds.x))
+  const right = Math.max(...roots.map(({ bounds }) => bounds.x + bounds.width))
+  const bottom = Math.max(...roots.map(({ bounds }) => bounds.y + bounds.height))
+  return { bounds: { x: left, y: top, width: right - left, height: bottom - top }, roots }
+}
+
+/** The roots of an iOS tree that are the system's, the status bar's and the keyboard's, which the
+ *  outline leaves out as Android's system UI. None in an Android tree */
+export function iosSystem(tree: readonly ViewNode[]): Set<ViewNode> {
+  return new Set([...iosStatusBar(tree), ...(iosKeyboard(tree)?.roots ?? [])])
+}
+
+/** The tree with each node that the screen does not show hidden, a copy (ios-engine-tree): a node
+ *  whose frame lies wholly off the screen, and every node inside one, as UIKit reports the
+ *  children of a cell scrolled off at places that are not theirs. iOS's tree says nothing of what
+ *  is visible, and keeps a table's cells off the screen; Android's leaves those out. As it is
+ *  where the screen's size is not known */
+export function offScreen(tree: ViewNode[], screen: { width: number; height: number }): ViewNode[] {
+  if (screen.width <= 0 || screen.height <= 0) return tree
+  const off = ({ bounds: { x, y, width, height } }: ViewNode) =>
+    x >= screen.width || y >= screen.height || x + width <= 0 || y + height <= 0
+  const copy = (nodes: ViewNode[], hidden: boolean): ViewNode[] =>
+    nodes.map((node) => {
+      const gone = hidden || off(node)
+      return { ...node, ...(gone && { isVisible: false }), children: copy(node.children, gone) }
+    })
+  return copy(tree, false)
+}
+
+/** The bars iOS draws over the page, whose content scrolls under them: they come before the page's
+ *  nodes in the tree, so that the tree's order does not say they are over them */
+const IOS_BARS = new Set(['navigationbar', 'tabbar', 'toolbar'])
+
+/** Whether the node is the root or inside it */
+const holdsOrIs = (root: ViewNode, node: ViewNode): boolean =>
+  root === node || root.children.some((child) => holdsOrIs(child, node))
+
+/** The bar of iOS's, a navigation bar, a tab bar or a toolbar, that `point` is on and `node` is not
+ *  part of: what a tap there reaches instead of the node, a row scrolled under the navigation bar
+ *  say (ios-engine-tree). None on Android */
+export function iosBarOver(
+  tree: ViewNode[],
+  node: ViewNode,
+  point: { x: number; y: number },
+): ViewNode | undefined {
+  let found: ViewNode | undefined
+  const visit = (nodes: ViewNode[]) => {
+    for (const each of nodes) {
+      const { x, y, width, height } = each.bounds
+      const on = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+      const bar = onIos(each) && IOS_BARS.has(bareTypeName(each.type)) && each.isVisible
+      if (bar && on && !holdsOrIs(each, node)) found ??= each
+      visit(each.children)
+    }
+  }
+  visit(tree)
   return found
 }

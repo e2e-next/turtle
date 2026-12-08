@@ -10,7 +10,14 @@ import type { Done } from './engine/hook.ts'
 // Not through engine/index.ts, which loads Playwright: a session asserts without it, and a case
 // hands in Playwright's runner, with its expect
 import type { expect as playwrightExpect } from './engine/index.ts'
-import { densityOf, escapeInvisible, literal, nodesWith, seeing } from './engine/mobilewright.ts'
+import {
+  densityOf,
+  escapeInvisible,
+  literal,
+  nodesWith,
+  seeing,
+  unitOf,
+} from './engine/mobilewright.ts'
 import { isTextField } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
 import { fromCaller, TurtleError } from './errors.ts'
@@ -113,7 +120,8 @@ export interface LocatorAssertions {
   /** Its bounds all within the other's */
   toBeInside(other: Locator, opts?: MatcherOptions): Promise<void>
   /** At least this wide or high, or both, in dp, the device's density read by adb: a touch target
-   *  of 48 dp say, 1 px short allowed for rounding (iter-3). Android only */
+   *  of 48 dp say, 1 px short allowed for rounding (iter-3). On iOS in points, which its sizes are
+   *  in, and which are what dp are on Android: 44 pt say (ios-engine-tree) */
   toHaveSize(size: { minWidth?: number; minHeight?: number }, opts?: MatcherOptions): Promise<void>
   /** The texts of a list's items, in order, from where the list is to its end (stage 2): the list
    *  is dragged a screen at a time, the last item it shows to near its top, the items `item` finds
@@ -625,9 +633,10 @@ class Assertions implements LocatorAssertions {
         ),
       )
     }
+    const unit = unitOf(this.#locator)
     const expected = [
-      ...(minWidth === undefined ? [] : [`${minWidth} dp wide`]),
-      ...(minHeight === undefined ? [] : [`${minHeight} dp high`]),
+      ...(minWidth === undefined ? [] : [`${minWidth} ${unit} wide`]),
+      ...(minHeight === undefined ? [] : [`${minHeight} ${unit} high`]),
     ].join(' and ')
     let density = 1
     const dp = (px: number) => Math.round((px / density) * 10) / 10
@@ -647,7 +656,11 @@ class Assertions implements LocatorAssertions {
         const high = minHeight === undefined || height + SLACK >= minHeight * density
         return {
           pass: wide && high,
-          actual: `${dp(width)} by ${dp(height)} dp, ${width} by ${height} px`,
+          // On iOS the bounds are the points themselves
+          actual:
+            unit === 'pt'
+              ? `${width} by ${height} pt`
+              : `${dp(width)} by ${dp(height)} dp, ${width} by ${height} px`,
         }
       },
     })

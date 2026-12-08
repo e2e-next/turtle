@@ -82,6 +82,12 @@ export class Hook {
   /** What reads the nodes the device does not show, as class, id and bounds: none where the
    *  driver cannot say */
   hidden: (() => Promise<Unseen[]>) | undefined = undefined
+  /** The unit of a size the density turns pixels into: dp on Android, pt on iOS, whose sizes are in
+   *  points already */
+  unit: 'dp' | 'pt' = 'dp'
+  /** What every read hands its tree through before anything sees it: on iOS, the nodes off the
+   *  screen marked hidden, which its tree does not say (ios-engine-tree). None on Android */
+  marks: ((tree: ViewNode[]) => Promise<ViewNode[]>) | undefined = undefined
   /** Why every read fails from now on, one under way as well, and no step starts: the case's
    *  timeout cut the step short, and its body, which Playwright leaves running, would go on
    *  polling the device, or go on to the next step, while the fixtures are torn down */
@@ -133,6 +139,12 @@ export class Hook {
       return { width: 0, height: 0 }
     })
     return this.#sized
+  }
+
+  /** The screen's size as known already, which screenSize() then gives without reading it: a
+   *  session's, as it opened (ios-engine-tree) */
+  knowSize(size: { width: number; height: number }): void {
+    this.#sized = Promise.resolve(size)
   }
 
   /** The device's density, pixels a dp, read once a connection, which a size in dp needs (iter-3) */
@@ -239,6 +251,7 @@ export class Hook {
   async #dump(): Promise<ViewNode[]> {
     const started = performance.now()
     let tree = await this.#original()
+    if (this.marks !== undefined) tree = await this.marks(tree)
     if (this.visibility > 0 && this.hidden !== undefined) {
       tree = hide(tree, await this.hidden().catch(() => []))
     }

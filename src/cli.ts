@@ -408,7 +408,7 @@ const COMMANDS: readonly Command[] = [
       '[--timeout ms]: visible, hidden, text, containText, value, count, enabled, disabled, ' +
       'checked, selected, focused, attribute; above, below, leftOf, rightOf, inside, the ' +
       'expected the other element: a ref, id=testID or text=text; size --min-width dp ' +
-      '--min-height dp; texts \'["a","b"]\' --item id=testID: a list read to its end; or [-s S] ' +
+      '--min-height dp, pt on iOS; texts \'["a","b"]\' --item id=testID: a list read to its end; or [-s S] ' +
       '<status|json|header|query|requests|item> ' +
       '<METHOD:host/path> <expected> [--header name] [--timeout ms]: the requests sent since the ' +
       'session opened, or since its last verdict or finding, item the JSON of one item of an ' +

@@ -24,6 +24,13 @@ export class FakeDriver {
   foregroundReads = 0
   /** The devices listDevices() lists */
   devices: DeviceInfo[] = []
+  /** The screen's size, as mobilecli's device info gives it: pixels on Android, points on iOS */
+  screenSize = { width: 1080, height: 2400, scale: 1 }
+  /** Reads of the screen's size, mobilecli's device info */
+  sizeReads = 0
+  /** mobilecli's raw dump, as its RPC answers device.dump.ui in the raw format; reads of it counted */
+  rawData: unknown = undefined
+  rawReads = 0
   #trees: ViewNode[][]
   /** The App launched last, which Mobilewright waits to see in the foreground */
   #foreground = ''
@@ -87,7 +94,8 @@ export class FakeDriver {
   }
 
   async getScreenSize() {
-    return { width: 1080, height: 2400, scale: 1 }
+    this.sizeReads += 1
+    return this.screenSize
   }
 
   async launchApp(bundleId: string, opts?: object) {
@@ -110,8 +118,13 @@ export class FakeDriver {
     this.#activity = activity
   }
 
-  /** mobilecli's RPC, as Mobilewright's driver makes it: the App in front as mobilecli says it */
-  async call(method: string) {
+  /** mobilecli's RPC, as Mobilewright's driver makes it: the App in front as mobilecli says it, and
+   *  the raw dump a test gives */
+  async call(method: string, params?: { format?: string }) {
+    if (method === 'device.dump.ui' && params?.format === 'raw' && this.rawData !== undefined) {
+      this.rawReads += 1
+      return { rawData: this.rawData }
+    }
     if (method !== 'device.apps.foreground') throw new Error(`no fake of ${method}`)
     this.foregroundReads += 1
     return { packageName: this.#foreground, activity: this.#activity }

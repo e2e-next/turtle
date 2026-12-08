@@ -1180,6 +1180,22 @@ test("mobilecli's agent timing out is the App's, APP_NOT_RESPONDING, where adb s
   assert.equal(triage(frozen, stepDir({ logs: CRASH })).code, 'APP_CRASHED')
 })
 
+test("APP_NOT_RESPONDING in run.json, which turtle gives on iOS where the agent took a call and did not answer it in time, is the App's (ios-engine-tree)", () => {
+  const frozen = triage(
+    {
+      step: 2,
+      code: 'APP_NOT_RESPONDING',
+      message:
+        "the device's agent did not answer device.dump.ui in time, waiting on the App: the App is not responding, or the device is too slow for it",
+      expect: null,
+    },
+    stepDir({}),
+  )
+
+  assert.deepEqual([frozen.category, frozen.code], ['app', 'APP_NOT_RESPONDING'])
+  assert.match(frozen.reason, /APP_NOT_RESPONDING.*run\.json/)
+})
+
 test("a step that ended with the system's bars alone in its tree, a page that is loading say, is not put down to the App's having removed what was looked for: the triage says the tree has no node of the App's, that it may be loading or not the App, and to look at the screenshot; so does a failure no rule decides (stage 2, G3)", () => {
   const NAV_BAR = ['framelayout id=navigation_bar_frame (0,2274,1080,126)']
   const bare = stepDir({ before: [...STATUS_BAR, ...HOME], after: [...STATUS_BAR, ...NAV_BAR] })

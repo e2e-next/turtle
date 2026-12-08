@@ -526,8 +526,9 @@ it is false:
 - **Layout**: `toBeAbove`, `toBeBelow`, `toBeLeftOf`, `toBeRightOf` and `toBeInside` take another
   locator and compare the two elements' bounds, read at the one moment, 1 px either way allowed:
   "above" is its bottom no lower than the other's top. A failure gives both bounds.
-  `toHaveSize({ minWidth, minHeight })` is in dp, by the device's density, on Android. What only
-  the eye can say, faces that overlap, a colour, is `expect.ai`.
+  `toHaveSize({ minWidth, minHeight })` is in dp, by the device's density, on Android, and in pt on
+  iOS: one size in a case holds on both. What only the eye can say, faces that overlap, a colour,
+  is `expect.ai`.
 - **Timeouts, not sleeps.** A matcher reads the screen every 100 ms until it holds, for 5 s by
   default; an action waits up to 5 s for its element to be visible, enabled and still. When the App
   needs longer, pass `{ timeout }`. After `app.launch()` a cold start takes 15–20 s: give the first
@@ -726,7 +727,7 @@ npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] 
 npx turtle expect [-s S] <above|below|leftOf|rightOf|inside> <ref | --id testID | --text text> <ref | id=testID | text=text>
     where the first element is against the second, by their bounds, as toBeAbove(other) in a case
 npx turtle expect [-s S] size <ref | --id testID | --text text> [--min-width dp] [--min-height dp]
-    at least that wide or high, in dp, as toHaveSize({ minWidth, minHeight })
+    at least that wide or high, in dp (pt on iOS), as toHaveSize({ minWidth, minHeight })
 npx turtle expect [-s S] texts <ref | --id testID | --text text> '["A","B"]' --item id=testID
     the list's items' texts to its end, in order, as toHaveTexts(['A', 'B'], { item }): one pass,
     no --timeout

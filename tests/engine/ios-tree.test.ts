@@ -1,0 +1,453 @@
+// The tree on iOS (ios-engine-tree), on Pond for iOS's screens as mobilecli reported them on an
+// iPhone 16 simulator (tests/fixtures/trees/SOURCES.md, ios/): what takes a tap, what the outline
+// leaves out as the system's, what a covered tap is, what is off the screen, a text and the row
+// that holds it, and sizes in points. Where a test needs a place no screen of Pond's has yet, it
+// moves one node of a captured tree there, and says so.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { expect as playwrightExpect } from '../../src/engine/index.ts'
+import { deviceNotReady, unwrap, wrap } from '../../src/engine/mobilewright.ts'
+import { clickable, outline, popupAlone, rebuild, shortId, toText } from '../../src/engine/tree.ts'
+import type { ViewNode } from '../../src/engine/types.ts'
+import { TurtleError } from '../../src/errors.ts'
+import { createExpect, type Tier0Failure } from '../../src/expect.ts'
+import { type FakeDriver, fakeDeviceOn, node } from '../support/fake-driver.ts'
+
+const fixture = (name: string): ViewNode[] =>
+  JSON.parse(readFileSync(new URL(`../fixtures/trees/ios/${name}.json`, import.meta.url), 'utf8'))
+
+/** Onboarding: SwiftUI's page as roots, a Button with a StaticText of its label inside, the status
+ *  bar's time and Wi-Fi as roots after the page's */
+const ONBOARDING = fixture('onboarding')
+/** Sign in's phone step: the field focused, the number pad up */
+const LOGIN = fixture('login-phone')
+/** The guidelines dialog, an Alert, alone in the tree but for the status bar */
+const DIALOG = fixture('guidelines-dialog')
+/** The tab bar: five Buttons, each with an Image inside */
+const TABS = fixture('tabs')
+
+/** An iPhone 16's screen, in points, as mobilecli's device info gives it */
+const IPHONE = { width: 393, height: 852, scale: 3 }
+
+/** The status bar as mobilecli's raw dump has it on an iPhone 16: a StatusBar, elementType 25 */
+const RAW_STATUS_BAR = {
+  children: [
+    {
+      elementType: 2,
+      frame: { X: 0, Y: 0, Width: 393, Height: 852 },
+      children: [{ elementType: 4, frame: { X: 0, Y: 0, Width: 393, Height: 852 }, children: [] }],
+    },
+    {
+      elementType: 0,
+      frame: { X: 0, Y: 0, Width: 0, Height: 0 },
+      children: [{ elementType: 25, frame: { X: 0, Y: 0, Width: 393, Height: 54 }, children: [] }],
+    },
+  ],
+}
+
+function find(tree: ViewNode[], match: (node: ViewNode) => boolean): ViewNode | undefined {
+  for (const node of tree) {
+    const found = match(node) ? node : find(node.children, match)
+    if (found) return found
+  }
+  return undefined
+}
+
+function byId(tree: ViewNode[], id: string): ViewNode {
+  const found = find(tree, (node) => shortId(node) === id)
+  assert.ok(found, id)
+  return found
+}
+
+/** A copy of the tree with the node of the id at `to`, its subtree moved with it; with `children`
+ *  false, its children left where they were, as UIKit reports the children of a cell off the
+ *  screen */
+function moved(
+  tree: ViewNode[],
+  id: string,
+  to: { x?: number; y?: number },
+  { children = true }: { children?: boolean } = {},
+): ViewNode[] {
+  const shift = (node: ViewNode, dx: number, dy: number): ViewNode => ({
+    ...node,
+    bounds: { ...node.bounds, x: node.bounds.x + dx, y: node.bounds.y + dy },
+    children: node.children.map((child) => shift(child, dx, dy)),
+  })
+  const copy = (nodes: ViewNode[]): ViewNode[] =>
+    nodes.map((node) => {
+      if (shortId(node) !== id) return { ...node, children: copy(node.children) }
+      const dx = (to.x ?? node.bounds.x) - node.bounds.x
+      const dy = (to.y ?? node.bounds.y) - node.bounds.y
+      const own = shift(node, dx, dy)
+      return children ? own : { ...own, children: node.children }
+    })
+  const result = copy(tree)
+  byId(result, id)
+  return result
+}
+
+/** The façade on a fake iPhone 16 simulator that shows the trees */
+async function iphone(...trees: ViewNode[][]) {
+  const { driver, device } = await fakeDeviceOn('ios', ...trees)
+  driver.screenSize = IPHONE
+  const { screen, hook } = wrap({ device })
+  return { driver, screen, hook }
+}
+
+const taps = (calls: unknown[][]) =>
+  calls.filter(([call]) => call === 'tap' || call === 'longPress' || call === 'fill')
+
+async function failure(work: Promise<unknown>): Promise<TurtleError> {
+  return work.then(
+    () => assert.fail('it went through'),
+    (error: unknown) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      return error
+    },
+  )
+}
+
+test('on iOS, a node takes a tap by its type, as XCUITest has it, and enabled: a Button does, its Image and a StaticText do not, nor a Button disabled; the outline says clickable as on Android', () => {
+  const tab = byId(TABS, 'tab_cart')
+  const dictation = byId(LOGIN, 'dictation')
+
+  assert.equal(clickable(tab), true)
+  assert.equal(clickable(byId(TABS, 'tab_icon')), false)
+  assert.equal(clickable(byId(TABS, 'tab_badge')), false)
+  assert.equal(clickable(byId(LOGIN, 'login_phone')), true)
+  assert.equal(dictation.isEnabled, false)
+  assert.equal(clickable(dictation), false)
+  assert.match(outline(TABS).outline, /^e\d+ button label="Cart" id=tab_cart clickable selected /m)
+  assert.match(outline(TABS).outline, /^ {2}e\d+ image id=tab_icon \(/m)
+})
+
+test("on iOS, the outline leaves out the status bar's roots and the keyboard's, as it leaves out Android's system UI; toText, the evidence, keeps them", () => {
+  const login = outline(LOGIN).outline
+  const onboarding = outline(ONBOARDING).outline
+
+  for (const gone of [/Wi-Fi/, / PM/, /UIKeyboardLayoutStar/, /dictation/, /Dictate/]) {
+    assert.doesNotMatch(login, gone)
+    assert.match(toText(LOGIN), gone)
+  }
+  assert.doesNotMatch(onboarding, /Wi-Fi| PM/)
+  assert.match(login, /id=login_phone/)
+  assert.match(login, /id=login_get_code/)
+  // The last line is the page's last root: Sign in
+  assert.match(onboarding.split('\n').at(-1)!, /id=onboarding_sign_in/)
+})
+
+test("on iOS, popupAlone finds a dialog alone in the tree but for the status bar's roots; a page of roots is none", () => {
+  assert.deepEqual(popupAlone(DIALOG, IPHONE), { x: 20, y: 316, width: 353, height: 237 })
+  assert.equal(popupAlone(ONBOARDING, IPHONE), null)
+  assert.equal(popupAlone(LOGIN, IPHONE), null)
+})
+
+test('getByText and getByLabel find the innermost of a node and the one inside it with the same text, as Playwright finds the smallest element with the text: the tap lands within both; getByRole still finds the button; two apart are still ambiguous', async () => {
+  const { driver, screen } = await iphone(ONBOARDING)
+  const caption = find(
+    byId(ONBOARDING, 'onboarding_start').children,
+    (node) => node.label === 'Continue with phone',
+  )!
+
+  assert.deepEqual(await screen.getByText('Continue with phone', { exact: true }).nodes(), [
+    caption,
+  ])
+  assert.deepEqual(await screen.getByLabel('Continue with phone', { exact: true }).nodes(), [
+    caption,
+  ])
+  assert.equal(await screen.getByText('continue', { exact: false }).count(), 1)
+  const [logo] = await screen.getByText('Pond', { exact: true }).nodes()
+  assert.deepEqual(logo, byId(ONBOARDING, 'onboarding_logo').children[0])
+  assert.deepEqual(await screen.getByRole('button', { name: 'Continue with phone' }).nodes(), [
+    byId(ONBOARDING, 'onboarding_start'),
+  ])
+  await screen.getByText('Continue with phone', { exact: true }).tap()
+  await screen.getByText('Continue with phone', { exact: true }).nth(0).tap()
+  assert.deepEqual(taps(driver.calls), [
+    ['tap', 197, 520],
+    ['tap', 197, 520],
+  ])
+
+  const tabs = await iphone(TABS)
+  const sparkles = await failure(tabs.screen.getByText('ic_sparkle', { exact: true }).tap())
+  assert.equal(sparkles.code, 'AMBIGUOUS_LOCATOR')
+  assert.equal(await tabs.screen.getByText('ic_sparkle', { exact: true }).count(), 3)
+})
+
+test("the outline's ref for a text inside a node of the same text is the text alone, which finds it, and the node keeps its id", () => {
+  const { outline: text, refs } = outline(ONBOARDING)
+  const ref = (pattern: RegExp) => {
+    const line = text.split('\n').find((line) => pattern.test(line))
+    assert.ok(line, String(pattern))
+    return refs[line.trim().split(' ')[0]!]!
+  }
+
+  assert.equal(
+    ref(/^ {2}e\d+ statictext label="Continue with phone"/).code,
+    "getByText('Continue with phone', { exact: true })",
+  )
+  assert.equal(ref(/id=onboarding_start/).code, "getByTestId('onboarding_start')")
+  assert.equal(ref(/^ {2}e\d+ statictext label="Pond"/).code, "getByText('Pond', { exact: true })")
+  assert.equal(
+    Object.values(refs).some(({ ambiguous }) => ambiguous),
+    false,
+  )
+})
+
+test("for an executor's session, a node of an iOS tree with nothing to locate it by gets a ref by its place, its type and nth(), which finds it alone on the façade (the Me tab's label and id taken off)", async () => {
+  const bare = TABS.map((root) =>
+    shortId(root) === 'tab_me' ? { ...root, label: undefined, identifier: undefined } : root,
+  )
+  const { refs, outline: text } = outline(bare, undefined, { positional: true })
+  const line = text.split('\n').find((line) => line.includes('[needs a testID, by its place]'))
+  assert.ok(line, text)
+  const ref = refs[line.trim().split(' ')[0]!]!
+  assert.equal(ref.code, "getByType('Button').nth(4)")
+  const { screen } = await iphone(bare)
+  const [found] = await rebuild(screen, ref.locator).nodes()
+  assert.deepEqual(found!.bounds, { x: 309, y: 757, width: 75, height: 61 })
+  assert.equal(await rebuild(screen, ref.locator).count(), 1)
+})
+
+test("on iOS, a node off the screen is hidden, and one inside a node off the screen, as UIKit reports a cell's children at places that are not theirs: toBeHidden holds, a tap fails as not visible and taps nothing, and the outline leaves it out (ios-engine-tree; Sign in moved below the screen)", async () => {
+  // Sign in below the screen, as a row of a list scrolled out of it
+  const below = moved(ONBOARDING, 'onboarding_sign_in', { y: 1000 })
+  // The collage below the screen, its tag left at its place, as UIKit's cells off the screen
+  const cell = moved(ONBOARDING, 'onboarding_collage', { y: 900 }, { children: false })
+  const { driver, screen, hook } = await iphone(below)
+  const expect = createExpect({
+    timeout: () => 20,
+    failSoftly: () => {},
+    expect: playwrightExpect,
+  })
+
+  await expect(screen.getByTestId('onboarding_sign_in')).toBeHidden()
+  await expect(screen.getByTestId('onboarding_start')).toBeVisible()
+  const error = await failure(screen.getByTestId('onboarding_sign_in').tap({ timeout: 50 }))
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.match(error.message, /the element is not visible/)
+  assert.deepEqual(taps(driver.calls), [])
+  // A leaf the screen does not show has no line, as on Android, whose tree leaves it out
+  assert.doesNotMatch(outline(hook.lastTree!).outline, /onboarding_sign_in/)
+  assert.equal(byId(hook.lastTree!, 'onboarding_sign_in').isVisible, false)
+
+  driver.show(cell)
+  await expect(screen.getByTestId('onboarding_tag')).toBeHidden()
+  // A container off the screen still has its line, saying so
+  assert.match(outline(hook.lastTree!).outline, /id=onboarding_collage hidden \(24,900,/)
+  await expect(screen.getByTestId('onboarding_start')).toBeVisible()
+})
+
+test("on iOS, a tap, a long press or a fill whose point the keyboard holds fails as covered by it, its frame the keyboard's nodes in the tree; a tap above it goes (Send Code moved under the number pad)", async () => {
+  const under = moved(LOGIN, 'login_get_code', { y: 700 })
+  const { driver, screen } = await iphone(under)
+
+  const tapped = await failure(screen.getByTestId('login_get_code').tap())
+  const pressed = await failure(screen.getByTestId('login_get_code').longPress())
+  await screen.getByTestId('login_back').tap()
+
+  assert.equal(tapped.code, 'ASSERTION_FAILED')
+  assert.equal(
+    tapped.message,
+    "getByTestId('login_get_code').tap(): covered: the point it taps, (197,726), is under the keyboard (0,561,393,290)",
+  )
+  assert.doesNotMatch(tapped.hint ?? '', /BACK/)
+  assert.match(tapped.hint ?? '', /keyboard/)
+  assert.match(pressed.message, /\.longPress\(\): covered: .* under the keyboard/)
+  assert.deepEqual(taps(driver.calls), [['tap', 36, 91]])
+})
+
+test("on iOS, a tap whose point is under the status bar fails as covered by it, its frame read from mobilecli's raw dump, and only for a point near the top (Continue with phone moved under the status bar)", async () => {
+  const top = moved(ONBOARDING, 'onboarding_start', { y: 0 })
+  const { driver, screen } = await iphone(top)
+  driver.rawData = RAW_STATUS_BAR
+
+  await screen.getByTestId('onboarding_sign_in').tap()
+  assert.equal(driver.rawReads, 0)
+  const error = await failure(screen.getByTestId('onboarding_start').tap())
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.equal(
+    error.message,
+    "getByTestId('onboarding_start').tap(): covered: the point it taps, (197,26), is under the status bar (0,0,393,54)",
+  )
+  assert.match(error.hint ?? '', /scroll it/)
+  assert.deepEqual(taps(driver.calls), [['tap', 278, 686]])
+  // Once a connection
+  await failure(screen.getByTestId('onboarding_start').tap())
+  assert.equal(driver.rawReads, 1)
+})
+
+test('on iOS, a fill whose point a button drawn over the field holds fails as covered, now that a Button takes a tap (Send Code moved over the phone field)', async () => {
+  const over = moved(LOGIN, 'login_get_code', { y: 254 })
+  const { driver, screen } = await iphone(over)
+
+  const error = await failure(screen.getByTestId('login_phone').fill('5550101'))
+
+  assert.match(
+    error.message,
+    /^getByTestId\('login_phone'\)\.fill\(\): covered: the point it taps, \(220,280\), is on label="Send Code" \(24,254,345,52\), drawn over it, which would take the tap$/,
+  )
+  assert.deepEqual(taps(driver.calls), [])
+})
+
+test('on iOS, toHaveSize compares in points, which a size on iOS is in, as dp on Android: a tab of 75 by 61 pt is 44 pt wide and high, not 80 wide', async () => {
+  const { screen } = await iphone(TABS)
+  const expect = createExpect({
+    timeout: () => 20,
+    failSoftly: () => {},
+    expect: playwrightExpect,
+  })
+
+  await expect(screen.getByTestId('tab_cart')).toHaveSize({ minWidth: 44, minHeight: 44 })
+  const error = await failure(expect(screen.getByTestId('tab_cart')).toHaveSize({ minWidth: 80 }))
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  const { elapsed, ...data } = error.data as Tier0Failure
+  assert.equal(typeof elapsed, 'number')
+  assert.deepEqual(data, {
+    kind: 'mismatch',
+    matcher: 'toHaveSize',
+    expected: 'at least 80 pt wide',
+    actual: '75 by 61 pt',
+    locator: "getByTestId('tab_cart')",
+  })
+})
+
+test("on iOS, a tap whose point is on a navigation bar, a tab bar or a toolbar it is not part of fails as covered, though the bar comes before it in the tree: iOS draws its bars over the page scrolled under them, as Settings' list under its navigation bar (a NavigationBar put over Pond's onboarding, which hides the system's bar)", async () => {
+  const bar = node({
+    type: 'NavigationBar',
+    identifier: 'Onboarding',
+    bounds: { x: 0, y: 500, width: 393, height: 44 },
+    children: [
+      node({ type: 'Button', label: 'Back', bounds: { x: 0, y: 500, width: 80, height: 44 } }),
+    ],
+  })
+  const { driver, screen } = await iphone([bar, ...ONBOARDING])
+
+  const error = await failure(screen.getByTestId('onboarding_start').tap())
+  await screen.getByRole('button', { name: 'Back' }).tap()
+  await screen.getByTestId('onboarding_guidelines').tap()
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.equal(
+    error.message,
+    "getByTestId('onboarding_start').tap(): covered: the point it taps, (197,520), is under navigationbar id=Onboarding (0,500,393,44), a bar iOS draws over the page",
+  )
+  assert.deepEqual(taps(driver.calls), [
+    ['tap', 40, 522],
+    ['tap', 197, 584],
+  ])
+})
+
+/** The driver's calls through mobilecli's RPC, as Mobilewright's makes them: the tree read and the
+ *  tap go through call(), which answers as `answer` says */
+function throughRpc(driver: FakeDriver, answer: (method: string) => Promise<unknown>) {
+  const said: string[] = []
+  Object.assign(driver, {
+    call: async (method: string) => {
+      said.push(method)
+      return answer(method)
+    },
+    getViewHierarchy: async () => {
+      await driver.call('device.dump.ui')
+      return ONBOARDING
+    },
+    tap: async () => {
+      await driver.call('device.io.tap')
+    },
+  })
+  return said
+}
+
+/** How Mobilewright's RPC client gives up on the mobilecli server */
+const GAVE_UP = (method: string) => new Error(`RPC call "${method}" timed out after 30000ms`)
+/** How mobilecli says the agent took a call and did not answer it in time */
+const DEADLINE = (method: string) =>
+  new Error(
+    `failed to tap on device FF92E4D7: RPC call ${method} failed: Post "http://localhost:13025/rpc": context deadline exceeded`,
+  )
+
+/** The façade on a fake iOS simulator whose agent is busy or not, as `busy` says, and what was
+ *  asked of it */
+async function held(answer: (method: string) => Promise<unknown>, busy: boolean) {
+  const { driver, device } = await fakeDeviceOn('ios', ONBOARDING)
+  driver.screenSize = IPHONE
+  const said = throughRpc(driver, answer)
+  const asked: string[] = []
+  const { screen } = wrap({
+    device,
+    busy: async (id) => {
+      asked.push(id)
+      return busy
+    },
+  })
+  return { driver, device, screen, said, asked }
+}
+
+const reject = (error: (method: string) => Error) => async (method: string) => {
+  throw error(method)
+}
+
+test("on iOS, a call the device's agent took and did not answer in time is APP_NOT_RESPONDING with mobilecli's words, as an App frozen on its main thread holds XCUITest up: a tap mobilecli says so of; a read of the tree Mobilewright's client gave up on, with the agent busy; with the agent free, the mobilecli server's doing, the error stays as it was, which is DEVICE_NOT_READY (a frozen App on an iPhone 16 simulator)", async () => {
+  const frozen = await held(reject(GAVE_UP), true)
+  const read = await failure(frozen.screen.getByTestId('onboarding_start').count())
+
+  assert.equal(read.code, 'APP_NOT_RESPONDING')
+  assert.equal(
+    read.message,
+    "the device's agent did not answer device.dump.ui in time, waiting on the App: the App is not responding, or the device is too slow for it",
+  )
+  assert.deepEqual(read.data, {
+    method: 'device.dump.ui',
+    error: 'RPC call "device.dump.ui" timed out after 30000ms',
+  })
+  assert.match(read.hint ?? '', /main thread/)
+  assert.deepEqual(frozen.asked, [frozen.device.id])
+
+  // A tap mobilecli says the agent did not answer: no need to ask
+  const tapped = await held(async (method) => {
+    if (method === 'device.io.tap') throw DEADLINE(method)
+    return {}
+  }, false)
+  const tap = await failure(tapped.screen.getByTestId('onboarding_start').tap())
+  assert.equal(tap.code, 'APP_NOT_RESPONDING')
+  assert.match(tap.message, /device\.io\.tap/)
+  assert.deepEqual(tapped.asked, [])
+
+  // The agent free: the server did not answer
+  const free = await held(reject(GAVE_UP), false)
+  const away = await free.screen
+    .getByTestId('onboarding_start')
+    .count()
+    .then(
+      () => assert.fail('it read'),
+      (error: unknown) => error,
+    )
+  assert.ok(!(away instanceof TurtleError))
+  assert.equal(deviceNotReady(away, '')?.code, 'DEVICE_NOT_READY')
+
+  // unwrap() puts the driver's own call back
+  const own = Object.getOwnPropertyDescriptor(frozen.driver, 'call')
+  unwrap(frozen.device.driver)
+  assert.notEqual(Object.getOwnPropertyDescriptor(frozen.driver, 'call')?.value, own?.value)
+  await frozen.driver.call('device.info').catch(() => {})
+  assert.equal(frozen.said.at(-1), 'device.info')
+})
+
+test('on Android, a call that runs out of time goes as it was: the agent says itself when the App holds it up', async () => {
+  const { driver, device } = await fakeDeviceOn('android', ONBOARDING)
+  const said = throughRpc(driver, reject(GAVE_UP))
+  const asked: string[] = []
+  const error = await wrap({ device, busy: async (id) => Boolean(asked.push(id)) })
+    .screen.getByTestId('onboarding_start')
+    .count()
+    .then(
+      () => assert.fail('it read'),
+      (error: unknown) => error,
+    )
+  assert.ok(!(error instanceof TurtleError))
+  assert.deepEqual(said, ['device.dump.ui'])
+  assert.deepEqual(asked, [])
+})

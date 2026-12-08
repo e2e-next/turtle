@@ -266,6 +266,7 @@ test("session open: the project's device, a mobilecli server, the App launched w
     // The fake device says no version of the App, and nothing of its time
     appVersion: null,
     deviceTime: null,
+    screen: { width: 1080, height: 2400 },
     hash: null,
     closedAt: null,
   })
@@ -1369,6 +1370,22 @@ test('observe: the outline with its refs and its hash, and refs.json; the same s
   )
   assert.deepEqual(lines[2]?.args, {})
   assert.deepEqual(lines[3]?.args, { full: true })
+})
+
+test("session open keeps the screen's size in session.json, and each call after it gives it to the hook rather than reading it again: a read of mobilecli's device info costs an iOS simulator's observe 0.2 s (ios-engine-tree)", async () => {
+  const { cwd, on, id } = await opened()
+
+  await json(cwd, on, 'observe')
+  await json(cwd, on, 'observe')
+
+  assert.deepEqual(sessionFile(cwd, id).screen, { width: 1080, height: 2400 })
+  // The open's read, and none since: the two observes' drivers are the last two
+  const reads = on.state.drivers.map(({ sizeReads }) => sizeReads)
+  assert.equal(
+    reads.reduce((all, one) => all + one),
+    1,
+  )
+  assert.deepEqual(reads.slice(-2), [0, 0])
 })
 
 test('observe keeps the outline it read as evidence, once a screen: screens/outline-<hash>.txt, which the transcript names, an unchanged observe the same file (iter-2)', async () => {

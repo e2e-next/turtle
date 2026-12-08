@@ -1,10 +1,12 @@
 // engine-mobilewright (A§4.1): the façade over Mobilewright's Device, Screen and Locator. A locator
 // keeps the code that built it, which describe() returns. Single-element calls are strict: more
 // than one visible match fails at once, where Mobilewright would use the first.
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
+  bareTypeName,
   LocatorError,
   queryAll,
   type Device as MwDevice,
@@ -21,7 +23,16 @@ import { Hook, type Unseen } from './hook.ts'
 import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
 import * as iosApp from './ios-app.ts'
 import { allFull, androidPermissions, iosServices } from './permissions.ts'
-import { drawnOver, isTextField } from './tree.ts'
+import {
+  drawnOver,
+  found,
+  iosBarOver,
+  iosKeyboard,
+  iosSystem,
+  isTextField,
+  offScreen,
+  STATUS_BAR_REACH,
+} from './tree.ts'
 import type {
   ActionOptions,
   App,
@@ -65,7 +76,7 @@ const internals = (locator: MwLocator) => locator as unknown as Internals
 
 /** What a locator matches in a tree, as the façade counts: each node once, in Mobilewright's order,
  *  where Mobilewright has a node a chain finds once for each ancestor of it that the chain's parent
- *  matches. `all` is Mobilewright's own list, which `strategy` matches: the locator's, with each
+ *  matches, and by text or label the innermost (found()). `all` is Mobilewright's own list, which `strategy` matches: the locator's, with each
  *  nth() counted as the façade counts */
 interface Matching {
   nodes: ViewNode[]
@@ -75,8 +86,7 @@ interface Matching {
 
 function matching(tree: ViewNode[], strategy: LocatorStrategy): Matching {
   const counted = countedOnce(tree, strategy)
-  const all = queryAll(tree, counted)
-  return { nodes: [...new Set(all)], all, strategy: counted }
+  return { nodes: found(tree, counted), all: queryAll(tree, counted), strategy: counted }
 }
 
 /** The strategy with each nth() counting each node once: its index made the place the node it picks
@@ -87,7 +97,7 @@ function countedOnce(tree: ViewNode[], strategy: LocatorStrategy): LocatorStrate
     case 'nth': {
       const parent = countedOnce(tree, strategy.parent)
       const all = queryAll(tree, parent)
-      const node = [...new Set(all)].at(strategy.index)
+      const node = found(tree, parent).at(strategy.index)
       // Past the end of Mobilewright's list, which matches nothing, as past the end of ours
       return { kind: 'nth', parent, index: node === undefined ? all.length : all.indexOf(node) }
     }
@@ -149,9 +159,15 @@ export function nodesWith(locator: Locator, other: Locator): Promise<[ViewNode[]
   return TurtleLocator.both(locator, other)
 }
 
-/** The density of the device a locator reads, pixels a dp: once a connection, by adb (iter-3) */
+/** The density of the device a locator reads, pixels a dp: once a connection, by adb (iter-3); 1
+ *  on iOS, whose sizes are in points */
 export function densityOf(locator: Locator): Promise<number> {
   return TurtleLocator.density(locator)
+}
+
+/** The unit a size of the device a locator reads is in, past its density: dp, or pt on iOS */
+export function unitOf(locator: Locator): 'dp' | 'pt' {
+  return TurtleLocator.unit(locator)
 }
 
 /** What `read` reads of a locator's device with the device's own visibility, which a visibility
@@ -246,6 +262,11 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   /** The density of a locator's device (iter-3) */
   static density(locator: Locator): Promise<number> {
     return (locator as TurtleLocator).hook.density()
+  }
+
+  /** The unit of a locator's device's sizes (ios-engine-tree) */
+  static unit(locator: Locator): 'dp' | 'pt' {
+    return (locator as TurtleLocator).hook.unit
   }
 
   first(): Locator {
@@ -443,10 +464,10 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     const aimed = internals(target).strategy as Extract<LocatorStrategy, { kind: 'nth' }>
     const aim = (tree: ViewNode[]) => {
       const { nodes, all, strategy } = this.#matching(tree)
-      const visible = this.#visibleOne(nodes)
+      const picked = this.#visibleOne(nodes) ?? nodes[0]
       aimed.parent = strategy
       // With none visible, the first match, which Mobilewright waits on as on its own
-      aimed.index = visible === undefined ? 0 : all.indexOf(visible)
+      aimed.index = picked === undefined ? 0 : all.indexOf(picked)
     }
     const tree = await this.#read()
     aim(tree)
@@ -547,9 +568,9 @@ export interface Wrapped {
   hook: Hook
 }
 
-/** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, and the
- *  taps checked for what covers their point */
-const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress', 'pressButton'] as const
+/** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, the
+ *  taps checked for what covers their point, and on iOS the RPC every call goes through */
+const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress', 'pressButton', 'call'] as const
 
 /** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
  *  Mobilewright's (test.ts), on the same driver. With the driver's own properties the façade
@@ -564,10 +585,13 @@ const wrapped = new WeakMap<
 export function wrap({
   device,
   adb = android.adb,
+  busy = agentBusy,
 }: {
   device: MwDevice
   /** What reads the density, which a size in dp needs (iter-3) */
   adb?: android.Adb
+  /** What asks an iOS device's agent whether it is busy (ios-engine-tree) */
+  busy?: AgentBusy
 }): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known.facade
@@ -582,24 +606,37 @@ export function wrap({
     device.driver,
     () => screen,
     (locator, tree) => matching(tree, internals(TurtleLocator.raw(locator)).strategy).nodes,
-    async () => {
-      if (info(device).platform !== 'android') {
-        throw new TurtleError(
-          'USAGE',
-          'toHaveSize() works on Android only: turtle reads the density with adb',
-        )
-      }
-      return android.density(adb, await android.serialOf(adb, device.id))
-    },
+    // iOS's sizes are in points already, which are what dp are on Android (ios-engine-tree)
+    async () =>
+      info(device).platform === 'ios'
+        ? 1
+        : android.density(adb, await android.serialOf(adb, device.id)),
   )
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
-  if (info(device).platform === 'android') hook.hidden = () => unseenOn(device.driver)
-  if (info(device).platform === 'ios') noBackOnIos(device.driver)
-  tapUncovered(device.driver, hook, async () =>
-    info(device).platform === 'android'
-      ? android.keyboard(adb, await android.serialOf(adb, device.id))
-      : null,
-  )
+  if (info(device).platform === 'android') {
+    hook.hidden = () => unseenOn(device.driver)
+    tapUncovered(device.driver, hook, {
+      keyboardOf: async (tree) =>
+        focusedField(tree) ? android.keyboard(adb, await android.serialOf(adb, device.id)) : null,
+    })
+  }
+  if (info(device).platform === 'ios') {
+    noBackOnIos(device.driver)
+    heldUpByTheApp(device.driver, device.id, busy)
+    hook.unit = 'pt'
+    hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
+    let statusBar: Promise<Bounds | null> | undefined
+    tapUncovered(device.driver, hook, {
+      ios: true,
+      keyboardOf: async (tree) => iosKeyboard(tree)?.bounds ?? null,
+      // Read once a connection, and only for a tap near the top: it costs a dump of its own
+      statusBarOf: () =>
+        (statusBar ??= statusBarOn(device.driver).catch(() => {
+          statusBar = undefined
+          return null
+        })),
+    })
+  }
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {
     screen,
@@ -778,9 +815,67 @@ const COVERED_HINT =
   "Bring it out first: scroll it up into the open, or put the keyboard away (screen.pressButton('BACK') " +
   'in a case, act press BACK in a session); or tap another part of it, tap({ position })'
 
+/** The same on iOS, which has no BACK: a tap where nothing takes one puts the keyboard away */
+const COVERED_HINT_IOS =
+  'Bring it out first: scroll it into the open, out from under the bar or the keyboard, or put ' +
+  'the keyboard away (tap a part of the screen that takes no tap, or press ENTER where the ' +
+  "keyboard's return key closes it); or tap another part of it, tap({ position })"
+
+/** How tapUncovered() reads what can be over a tap's point beside the tree's nodes: the keyboard,
+ *  and on iOS the status bar */
+interface Covers {
+  /** iOS's: the keyboard and the status bar are nodes of the tree */
+  ios?: true
+  keyboardOf: (tree: ViewNode[]) => Promise<Bounds | null>
+  statusBarOf?: () => Promise<Bounds | null>
+}
+
+/** Whether the point is within the bounds */
+const within = ({ x, y, width, height }: Bounds, point: { x: number; y: number }) =>
+  point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+
+/** Whether the node is the root or inside it */
+const inside = (root: ViewNode, node: ViewNode): boolean =>
+  root === node || root.children.some((child) => inside(child, node))
+
+/** The frame of the status bar in mobilecli's raw dump of an iOS device, XCUITest's snapshot: its
+ *  StatusBar elements, elementType 25, in points. null with none, the status bar hidden */
+async function statusBarOn(driver: MobilewrightDriver): Promise<Bounds | null> {
+  const { call } = driver as unknown as {
+    call?: (method: string, params: object) => Promise<unknown>
+  }
+  if (call === undefined) return null
+  const { rawData } = ((await call.call(driver, 'device.dump.ui', { format: 'raw' })) ?? {}) as {
+    rawData?: unknown
+  }
+  type Raw = {
+    elementType?: number
+    frame?: { X: number; Y: number; Width: number; Height: number }
+    children?: Raw[]
+  }
+  const root = (typeof rawData === 'string' ? JSON.parse(rawData) : rawData) as Raw | undefined
+  const frames: Bounds[] = []
+  const visit = (node: Raw) => {
+    const { elementType, frame } = node
+    if (elementType === 25 && frame !== undefined && frame.Width > 0 && frame.Height > 0) {
+      frames.push({ x: frame.X, y: frame.Y, width: frame.Width, height: frame.Height })
+    }
+    for (const child of node.children ?? []) visit(child)
+  }
+  if (root !== undefined && root !== null) visit(root)
+  if (frames.length === 0) return null
+  const x = Math.round(Math.min(...frames.map((frame) => frame.x)))
+  const y = Math.round(Math.min(...frames.map((frame) => frame.y)))
+  const right = Math.round(Math.max(...frames.map((frame) => frame.x + frame.width)))
+  const bottom = Math.round(Math.max(...frames.map((frame) => frame.y + frame.height)))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
 /** A tap or a long press of an action on its element fails as covered, before it acts, where
- *  something else is on its point: the keyboard, which the tree does not show and is over
- *  everything, read only while a text field has focus, as the keyboard shows for one; and for a
+ *  something else is on its point: the keyboard, which is over everything, on Android read only
+ *  while a text field has focus, as the keyboard shows for one, and not in the tree, on iOS its
+ *  nodes in the tree (ios-engine-tree); on iOS the status bar, which takes a tap on its frame
+ *  itself, and a navigation bar, a tab bar or a toolbar, which iOS draws over the page; and for a
  *  fill or a clear, a clickable node drawn over the field in the tree, which would take the tap
  *  while the text went into the field focused before, as a bar over a form's last field did
  *  (review of Pond's pages). Not for a tap or a long press: an elevation lifts a node over the
@@ -788,7 +883,7 @@ const COVERED_HINT =
 function tapUncovered(
   driver: MobilewrightDriver,
   hook: Hook,
-  keyboardOf: () => Promise<Bounds | null>,
+  { ios, keyboardOf, statusBarOf }: Covers,
 ): void {
   const check = async (x: number, y: number) => {
     const tree = hook.lastTree
@@ -799,22 +894,39 @@ function tapUncovered(
       new TurtleError(
         'ASSERTION_FAILED',
         `${tapping.code}: covered: the point it taps, (${x},${y}), is ${said}`,
-        { hint: COVERED_HINT, data: { kind: 'mismatch', action: tapping.code, reason: said } },
+        {
+          hint: ios ? COVERED_HINT_IOS : COVERED_HINT,
+          data: { kind: 'mismatch', action: tapping.code, reason: said },
+        },
       )
-    const over = tapping.types ? drawnOver(tree, node, { x, y }) : undefined
-    if (over !== undefined) {
-      const { bounds } = over
+    const frame = ({ x, y, width, height }: Bounds) => `(${x},${y},${width},${height})`
+    // A key of the keyboard, or the status bar's own, is what it is over
+    const system = ios ? [...iosSystem(tree)].some((root) => inside(root, node)) : false
+    const keyboard = system ? null : await keyboardOf(tree).catch(() => null)
+    if (keyboard !== null && within(keyboard, { x, y })) {
       throw fail(
-        `on ${nodeSaid(over)} (${bounds.x},${bounds.y},${bounds.width},${bounds.height}), drawn over it, which would take the tap`,
+        ios
+          ? `under the keyboard ${frame(keyboard)}`
+          : `under the keyboard ${frame(keyboard)}, which the screen's tree does not show`,
       )
     }
-    if (focusedField(tree)) {
-      const keyboard = await keyboardOf().catch(() => null)
-      if (keyboard !== null && y >= keyboard.y && y < keyboard.y + keyboard.height) {
-        throw fail(
-          `under the keyboard (${keyboard.x},${keyboard.y},${keyboard.width},${keyboard.height}), which the screen's tree does not show`,
-        )
+    if (!system && statusBarOf !== undefined && y < STATUS_BAR_REACH) {
+      const status = await statusBarOf()
+      if (status !== null && within(status, { x, y })) {
+        throw fail(`under the status bar ${frame(status)}`)
       }
+    }
+    const bar = ios ? iosBarOver(tree, node, { x, y }) : undefined
+    if (bar !== undefined) {
+      throw fail(
+        `under ${bareTypeName(bar.type)} ${nodeSaid(bar)} ${frame(bar.bounds)}, a bar iOS draws over the page`,
+      )
+    }
+    const over = tapping.types ? drawnOver(tree, node, { x, y }) : undefined
+    if (over !== undefined) {
+      throw fail(
+        `on ${nodeSaid(over)} ${frame(over.bounds)}, drawn over it, which would take the tap`,
+      )
     }
   }
   const tap = driver.tap.bind(driver)
@@ -1293,6 +1405,74 @@ export function deviceNotReady(error: unknown, hint: string): TurtleError | unde
  *  android_rpc.go): with the device online, the App frozen on its main thread, which an action or
  *  a dump waits on, or a device too slow for it */
 export const AGENT_TIMED_OUT = /\bagent timed out on port \d+ after \S+/
+
+/** How mobilecli says the agent on an iOS device, the XCUITest runner, took the call and gave no
+ *  answer in time: what its agent_timed_out is on Android */
+const AGENT_DEADLINE = /\bRPC call \S+ failed: Post "[^"]*\/rpc": context deadline exceeded$/
+
+/** How Mobilewright's RPC client gives up on the mobilecli server, its 30 s out */
+const CLIENT_GAVE_UP = /^RPC call "[^"]*" timed out after \d+ms$/
+
+/** How long the agent has to answer a call that waits on nothing, once the client gave up, in ms:
+ *  it answers in 0.06 s with the App frozen and no other call of its own under way */
+const AGENT_FREE_MS = 3000
+
+/** Whether the agent on an iOS device is busy, as one waiting on the App is: it answers one call
+ *  at a time, and asked for the screen's orientation, which waits on nothing, it does not answer
+ *  in time. Asked by mobilecli's CLI, which goes to the agent past the server */
+export type AgentBusy = (id: string) => Promise<boolean>
+
+export const agentBusy: AgentBusy = (id) =>
+  new Promise((done) => {
+    execFile(
+      resolveMobilecliBinary(),
+      ['device', 'orientation', 'get', '--device', id],
+      // mobilecli lets a SIGTERM wait for its own 10 s
+      { timeout: AGENT_FREE_MS, killSignal: 'SIGKILL' },
+      (error) => done(error !== null && (error as { killed?: boolean }).killed === true),
+    )
+  })
+
+/** What to do about an App that held a call up */
+const HELD_UP_HINT =
+  "The App's main thread was busy past the call's time, frozen or doing long work there, which " +
+  "XCUITest waits on for every read and every touch: the App's, not the case's. CI retries a run " +
+  'that fails so'
+
+/**
+ * On iOS, a call of the driver that the device's agent took and did not answer in time is
+ * APP_NOT_RESPONDING with what mobilecli said (ios-engine-tree), as Android's agent timing out is:
+ * XCUITest waits for the App's main thread to read its tree or to touch it, and a frozen App holds
+ * the agent up, which answers nothing else meanwhile (an App frozen on purpose on an iPhone 16
+ * simulator). mobilecli says so of a tap or a swipe after 10 s; a read of the tree Mobilewright's
+ * client gives up on first, after 30 s, which may be the mobilecli server's doing as well: the
+ * agent busy past AGENT_FREE_MS tells, and an agent free leaves the error as it was, which is
+ * DEVICE_NOT_READY. Every call of Mobilewright's driver goes through its call(), the RPC: the one
+ * place to tell
+ */
+function heldUpByTheApp(driver: MobilewrightDriver, id: string, busy: AgentBusy): void {
+  const rpc = driver as unknown as {
+    call?: (method: string, params?: object) => Promise<unknown>
+  }
+  const call = rpc.call?.bind(driver)
+  if (call === undefined) return
+  rpc.call = async (method, params) => {
+    try {
+      return await call(method, params)
+    } catch (error) {
+      if (!(error instanceof Error) || error instanceof TurtleError) throw error
+      const held =
+        AGENT_DEADLINE.test(error.message) ||
+        (CLIENT_GAVE_UP.test(error.message) && (await busy(id).catch(() => false)))
+      if (!held) throw error
+      throw new TurtleError(
+        'APP_NOT_RESPONDING',
+        `the device's agent did not answer ${method} in time, waiting on the App: the App is not responding, or the device is too slow for it`,
+        { hint: HELD_UP_HINT, data: { method, error: error.message } },
+      )
+    }
+  }
+}
 
 /** mobilecli's agent timing out, as APP_NOT_RESPONDING with what it said; `hint` is what to do
  *  about the App. Anything else is not one: undefined. Whether the device is online is the
