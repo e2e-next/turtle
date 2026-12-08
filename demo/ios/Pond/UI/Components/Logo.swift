@@ -7,12 +7,18 @@ struct PondLogo: View {
     var contentDescription: String? = nil
 
     var body: some View {
-        Image("ic_pond_logo")
+        let logo = Image(decorative: "ic_pond_logo")
             .renderingMode(.original)
             .resizable()
             .frame(width: size, height: size)
-            .accessibilityLabel(contentDescription ?? "")
-            .accessibilityHidden(contentDescription == nil)
+        if let contentDescription {
+            logo
+                .accessibilityElement()
+                .accessibilityLabel(contentDescription)
+                .accessibilityAddTraits(.isImage)
+        } else {
+            logo
+        }
     }
 }
 
@@ -61,7 +67,7 @@ struct Sparkle: View {
     var rotation: Double = -15
 
     var body: some View {
-        Image("ic_sparkle")
+        Image(decorative: "ic_sparkle")
             .renderingMode(.template)
             .resizable()
             .foregroundStyle(color)

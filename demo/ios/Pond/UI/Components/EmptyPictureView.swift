@@ -33,7 +33,7 @@ final class EmptyPictureView: UIView {
 
     /// The icon on the card's screen, an asset name such as "ic_chat".
     func setIcon(_ name: String) {
-        host.rootView = Illustration(icon: Image(name))
+        host.rootView = Illustration(icon: Image(decorative: name))
     }
 
     override var intrinsicContentSize: CGSize { CGSize(width: 190, height: 159) }

@@ -44,6 +44,18 @@ final class TabsState {
     var meAvatar: String?
 }
 
+/// Each tab's view model, made by MainScreen once per signed-in session and kept while another tab
+/// is shown, as Android's tabs keep theirs (MainScreen.kt's rememberSaveableStateHolder, with
+/// ViewModels that outlive the switch). A view model reads nothing until its page first shows.
+@MainActor
+final class TabModels {
+    let feed: FeedViewModel
+
+    init(api: PondApi) {
+        feed = FeedViewModel(api: api)
+    }
+}
+
 /// The five tabs as the tab bar shows them.
 func tabBarItems(avatar: String?, cartCount: Int) -> [TabBarItem] {
     Tab.allCases.map { tab in
@@ -51,8 +63,8 @@ func tabBarItems(avatar: String?, cartCount: Int) -> [TabBarItem] {
         return TabBarItem(
             label: spec.label,
             testTag: spec.testTag,
-            icon: spec.icon.map { Image($0) },
-            selectedIcon: spec.selectedIcon.map { Image($0) },
+            icon: spec.icon.map { Image(decorative: $0) },
+            selectedIcon: spec.selectedIcon.map { Image(decorative: $0) },
             badge: tab == .cart ? cartCount : 0,
             avatar: tab == .me,
             avatarPath: avatar
@@ -60,25 +72,27 @@ func tabBarItems(avatar: String?, cartCount: Int) -> [TabBarItem] {
     }
 }
 
-/// Each tab's page: one case per tab, the page in its own folder under UI/. [select] switches to
-/// another tab. None of the five is on iOS yet: each shows that it is on its way, under no top bar.
+/// Each tab's page: one case per tab, the page in its own folder under UI/, its view model from
+/// [models]. [select] switches to another tab. A tab not yet on iOS shows that it is on its way,
+/// under no top bar.
 struct TabContent: View {
     let tab: Tab
+    let models: TabModels
     let select: (Tab) -> Void
 
     var body: some View {
         let title = tr("common", "common_coming_soon")
         switch tab {
         case .discover:
-            EmptyState(icon: Image("ic_discovery"), title: title, testTag: "discover_coming_soon")
+            EmptyState(icon: Image(decorative: "ic_discovery"), title: title, testTag: "discover_coming_soon")
         case .feed:
-            EmptyState(icon: Image("ic_home"), title: title, testTag: "feed_coming_soon")
+            FeedScreen(vm: models.feed, onOpenMessages: { select(.messages) })
         case .messages:
-            EmptyState(icon: Image("ic_chat"), title: title, testTag: "messages_coming_soon")
+            EmptyState(icon: Image(decorative: "ic_chat"), title: title, testTag: "messages_coming_soon")
         case .cart:
-            EmptyState(icon: Image("ic_buy"), title: title, testTag: "cart_coming_soon")
+            EmptyState(icon: Image(decorative: "ic_buy"), title: title, testTag: "cart_coming_soon")
         case .me:
-            EmptyState(icon: Image("ic_user"), title: title, testTag: "me_coming_soon")
+            EmptyState(icon: Image(decorative: "ic_user"), title: title, testTag: "me_coming_soon")
         }
     }
 }

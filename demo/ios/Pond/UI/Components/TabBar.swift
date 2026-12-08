@@ -83,7 +83,7 @@ private struct TabIcon: View {
     let selected: Bool
 
     var body: some View {
-        Group {
+        ZStack {
             if item.avatar {
                 // The ring goes outside the 24 circle, so a selected avatar does not move.
                 PondAvatar(imagePath: item.avatarPath, size: 24, ring: selected ? PondColors.ring : nil)

@@ -134,7 +134,7 @@ struct PondSearchField: View {
             submitLabel: .search,
             onEnter: onEnter,
             leading: AnyView(
-                Image("ic_search")
+                Image(decorative: "ic_search")
                     .renderingMode(.template)
                     .resizable()
                     .foregroundStyle(PondColors.icon)

@@ -26,7 +26,7 @@ struct OnboardingScreen: View {
                     onClick: finish,
                     testTag: "onboarding_start",
                     leading: AnyView(
-                        Image("ic_call")
+                        Image(decorative: "ic_call")
                             .renderingMode(.template)
                             .resizable()
                             .foregroundStyle(PondColors.primary)

@@ -74,7 +74,7 @@ struct PageErrorState: View {
 
     var body: some View {
         PageEmptyState(
-            icon: Image("ic_wifi_off"),
+            icon: Image(decorative: "ic_wifi_off"),
             title: tr("common", "common_error_title"),
             testTag: testTag,
             message: message ?? tr("common", "common_error_network"),

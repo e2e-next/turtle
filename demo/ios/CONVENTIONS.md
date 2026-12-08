@@ -44,6 +44,8 @@ What every page of the iOS App keeps to, so that it is the Android App's twin: t
 - Always a string literal at the place it is set or passed, never built from parts. Shared components take their ids as parameters with Android's names (`testTag:`, `errorTestTag:`, `titleTestTag:`, …), and the call site passes a literal: `PrimaryButton(…, testTag: "login_submit")`. `scripts/check-ids.ts` reads `accessibilityIdentifier("…")` and `testTag: "…"` / `…TestTag: "…"` from the Swift, and every id from the Kotlin and the layouts, and lists the differences by page.
 - The accessibility tree: a control (a button, a field) is one element, its id on it. A group whose children have ids of their own (a tab with `tab_icon` and `tab_badge`, a row with `cart_item_title`) is a container: `.accessibilityElement(children: .contain)` then its id, so the chain `tab_cart` > `tab_badge` holds; give it `.isButton` and the action when it is tapped as a whole. An icon-only button has Android's contentDescription as its `accessibilityLabel`. Decoration is `.accessibilityHidden(true)`.
 - What Android leaves without an id on purpose (TRAITS) has none on iOS either.
+- A toggle (Android's `toggleable`, a checkbox's or a switch's role) is `.isToggle`, with `.isSelected` when on, and never sets `accessibilityValue`: the tree then reads it as a Switch whose value is `1` or `0`, which is turtle's `checked`; a value of its own (a count) takes that place. A count shown in it stays a text inside it, as Android's merged text is.
+- An icon from the asset catalog is always `Image(decorative: "ic_…")`. A plain `Image("ic_…")` is in the tree labelled with the asset's name, and neither `.accessibilityHidden(true)` nor a container's `children: .ignore` takes it out. Where Android's icon has a contentDescription, that is the label of the element that holds it (the button), or of the image itself; where it has an id (`tab_icon`), the id goes on the image, with no child under it.
 
 ## Windows of their own
 
@@ -51,12 +53,14 @@ Android's Dialogs, Popups and bottom sheets are windows of their own, so while o
 - a dialog (`PondDialog`) is a `fullScreenCover` with a clear background, its scrim drawn by itself, shown without the slide;
 - a bottom sheet (`PondBottomSheet`) is a `.sheet` with a clear background and Pond's floating card inside, its detent its content's height;
 - a bubble or a menu over the page is an overlay marked `.isModal`.
+One sheet is up at a time: where Android closes one sheet and opens another at once (a menu's choice), iOS closes the first and opens the next from `pondBottomSheet(isPresented:onDismiss:)`'s `onDismiss`.
 What each shows in the tree on the iPhone is written in `../TRAITS.md`'s "On iOS".
 
 ## Navigation and back
 
 - `App/RootView.swift` shows the splash (at least 800 ms), then onboarding, sign in or the tabs, as Android's `PondNavHost`; a page above the tabs is a `Route` pushed on the tabs' `NavigationStack`.
 - The system navigation bar is hidden; each page draws the kit's top bar. The edge swipe back stays on. There is no system back key: Android's back is the top bar's back button and the edge swipe.
+- Each bottom tab keeps its state while another tab is shown, as Android's do (`rememberSaveableStateHolder` in `ui/main/MainScreen.kt`, with ViewModels that outlive the switch). A tab's page goes when another tab is selected, so its view model is not the page's: it is a property of `TabModels` (`UI/Main/Tabs.swift`), which MainScreen makes once per signed-in session and passes down through `TabContent`. The view model reads nothing until its page first shows (a `start()` from the page's `onAppear`), as Android's is made then. A list keeps its scroll place across a switch of bottom tabs in the view model, the id of its top row through `scrollPosition(id:)` on a `scrollTargetLayout()`. Lists switched within a page (Feed's Following and Latest) keep their exact offsets: each is its own scroll view, all of them always there, the ones not selected 0 high, which takes them out of the tree while each UIScrollView keeps its offset (opacity and `accessibilityHidden` leave a scroll view in the tree). To bring a row to the top, use `ScrollViewReader`'s `scrollTo(_:anchor: .top)`: a `scrollPosition` set to it stops short among lazy rows not yet measured. What only lasts while the page is up (which sheet is open) stays in the page's `@State`.
 
 ## Network
 

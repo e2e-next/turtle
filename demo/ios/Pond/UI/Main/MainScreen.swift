@@ -1,15 +1,23 @@
 import SwiftUI
 
-/// After sign-in: the page of the selected tab over the tab bar. The Me tab shows the user's avatar,
-/// as the kit's does; the cart tab's badge is the cart's count.
+/// After sign-in: the page of the selected tab over the tab bar. Each tab keeps its state while
+/// another is shown: its view model is in [models], made once here. The Me tab shows the user's
+/// avatar, as the kit's does; the cart tab's badge is the cart's count.
 struct MainScreen: View {
     @Environment(AppContainer.self) private var container
     @Environment(TabsState.self) private var tabs
+    @State private var models: TabModels?
 
     var body: some View {
         VStack(spacing: 0) {
-            TabContent(tab: tabs.selected, select: { tabs.selected = $0 })
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if let models {
+                    TabContent(tab: tabs.selected, models: models, select: { tabs.selected = $0 })
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             PondTabBar(
                 items: tabBarItems(avatar: tabs.meAvatar, cartCount: container.cartCount),
                 selectedIndex: tabs.selected.rawValue,
@@ -17,6 +25,9 @@ struct MainScreen: View {
             )
         }
         .background(PondColors.background.ignoresSafeArea())
+        .onAppear {
+            if models == nil { models = TabModels(api: container.api) }
+        }
         .task {
             do {
                 container.cartCount = try await container.api.cart().count

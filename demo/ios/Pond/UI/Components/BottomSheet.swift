@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The kit's bottom sheet (Comments, Share, Profile More): a white card floating 8 from the sides and
 /// just above the home indicator, every corner at 32, its 56 by 5 Greyscale/100 handle 16 from the
@@ -58,22 +59,46 @@ struct PondBottomSheet<Content: View>: View {
     }
 }
 
+/// How high a sheet's content can be, between [contentTop] and [contentBottom]: however much it
+/// holds, the card stops 24 under the status bar, as the kit's Comments - Full does. A sheet whose
+/// content can be longer (a list) keeps the scrolling part within it.
+@MainActor
+func pondSheetMaxContentHeight(contentTop: CGFloat, contentBottom: CGFloat) -> CGFloat {
+    let window = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows)
+        .first { $0.isKeyWindow }
+    let height = window?.bounds.height ?? 0
+    let insets = window?.safeAreaInsets ?? .zero
+    // The handle's 16 and 5, and the 8 under the card.
+    return height - insets.top - 24 - 21 - 8 - insets.bottom - contentTop - contentBottom
+}
+
 extension View {
     /// Shows [sheet] (a PondBottomSheet) as a window of its own while [isPresented] holds: the
-    /// system's sheet, its background clear, as high as the card.
-    func pondBottomSheet<S: View>(isPresented: Binding<Bool>, @ViewBuilder sheet: @escaping () -> S) -> some View {
-        modifier(PondSheetPresenter(isPresented: isPresented, sheet: sheet))
+    /// system's sheet, its background clear, as high as the card. [onDismiss] runs once it has gone,
+    /// so that another sheet can come up in its place.
+    func pondBottomSheet<S: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder sheet: @escaping () -> S
+    ) -> some View {
+        modifier(PondSheetPresenter(isPresented: isPresented, onDismiss: onDismiss, sheet: sheet))
     }
 }
 
 private struct PondSheetPresenter<Sheet: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let onDismiss: (() -> Void)?
     let sheet: () -> Sheet
 
     @State private var height: CGFloat?
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: { height = nil }) {
+        content.sheet(isPresented: $isPresented, onDismiss: {
+            height = nil
+            onDismiss?()
+        }) {
             sheet()
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }

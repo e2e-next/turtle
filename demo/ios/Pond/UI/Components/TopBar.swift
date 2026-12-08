@@ -16,7 +16,7 @@ struct PondTopBar: View {
         ZStack {
             if let onBack {
                 PondIconButton(
-                    icon: Image("ic_arrow_left"),
+                    icon: Image(decorative: "ic_arrow_left"),
                     contentDescription: tr("common", "common_back"),
                     onClick: onBack,
                     testTag: requireTag(backTestTag, "a back button needs its testTag")
