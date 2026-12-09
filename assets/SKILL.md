@@ -374,8 +374,8 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - **Never to cover the md and the screen disagreeing**: assert what the md says and go on, as below.
 - **The first run is slow**: an `agent.act` the cache does not have runs live, tens of seconds, and
   each `expect.ai` asks the judge on every run, 10 to 40 s. Once its step passes, a live
-  `agent.act` settles in `act-cache/<id>.json`, which the next run replays in under a second:
-  commit it with the ts. It keeps what the executor typed, as a ts keeps what it fills in, though
+  `agent.act` settles in `act-cache/<id>.json`, each project's apart, which the next run replays in
+  under a second: commit it with the ts. It keeps what the executor typed, as a ts keeps what it fills in, though
   the evidence does not: never give `agent.act` a goal with a password or a token in it. Both need `judge` and `executor` in `turtle.config.ts`, which
   `turtle init --claude` or `--codex` writes.
 
@@ -390,6 +390,24 @@ assertion that does not hold, and the steps after it are written but never run: 
 Report each disagreement: the step, the md's words, what the screen shows, and what the author has
 to decide: whether the md is wrong, or the App. An action of an md you drafted that it lists as a
 guess under `## 待确认` is another matter: see Writing a case md.
+
+**A case on Android and iOS has one ts**, `tests/<id>.test.ts`, which every project runs, given
+that the App has the same testIDs on both. When a case already has a ts and you are to translate it
+for a project of the other platform:
+
+1. **Run the ts as it is on that project first**: `npx turtle run --case <id> --project <p>
+   --stop-at-failure`. When it passes, you are done: write no ts, and the lock stays.
+2. **When it fails, find why at the step that failed** (`npx turtle observe`, `trace.md`):
+   - the md describes what one platform does, "press BACK" for "go back" say: the md's to fix,
+     report it, as the md and the screen disagreeing;
+   - an element has the testID on one platform and not on the other: the App's to fix, report it
+     under `needs a testID`;
+   - the platform does it another way, a control or a system dialog of its own: translate the md
+     for that project in a session on it (`session open --case <id> --project <p>`) into
+     `tests/<id>.<p>.test.ts`, beside the shared ts. That project runs it in place of the shared
+     one, no other project loads it, and `sync --accept <id>` locks each ts of the case. A dialog
+     that turns up anywhere on one platform belongs in the registry instead, with its `platform`
+     (Interrupts).
 
 **Report at the end**, whether or not the run passed, in this form. Fill in every line, with `none`
 where there is nothing to report; when there are several, give each a line of its own under it.
@@ -968,8 +986,8 @@ npx turtle device restore [--project p] [--device id]
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
 | `USAGE` | 2 | The command line is wrong, `run --workers n` with fewer devices of the project online, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. Two devices at once through one tunnel, by `run --workers` or another device's session, names both and the tunnel. A `settings:` `timeZone` the device did not take names the zone the device has: the md's to fix, with a zone as the device's Settings > Date & time names it. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
-| `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id | The id is the md's file name, in the md and in the ts alike |
-| `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
+| `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id; or `--project` names a project with no ts of the case, or one the md's `devices:` leaves out | The id is the md's file name, in the md and in the ts alike |
+| `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts, or two ts of a case that one project would run; a project's own ts that is not `<id>.<project>.test.ts` beside the shared one, or of a project the md's `devices:` leaves out (`ts-project`); a project the case runs on with no ts of it; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
 | `LINT_FAILED` | 5 | The md breaks a rule: a front matter that does not parse or a field of the wrong kind, `id` or `title` missing, `id` not the file's name, a section missing, steps numbered out of order, a `devices` entry no project has, a `network:` file that is not there, a `{name}` a step uses that none records, or records later or twice, a `settings:` turtle does not know (it knows `animations: off` and `on`, `timeFormat: 12h` and `24h`, and `timeZone`, an IANA zone), an `intent:` that is no `ID#n` or list of them, or names an intent or a behavior `intents/` does not have. An intent: one `session open --intent` cannot read, its id not its file's name, a `status` other than `draft`, a `network:` file that is not there, unknown `settings:`. A coverage table, `intents/<requirement>/coverage.md`: no `requirement` or `sources`, a row with no source, an intents cell that is no `ID#n` list (with `；待确认 Qn` after it where its behaviors wait on a question), `不覆盖：<reason>` or `待确认 Qn`, an intent, behavior or question it names that is not there, a decision its source cites (`；已决定 D1`) that is not under `## 已决定`, or a citation it cannot read; a row under `## 没有用例的行为` whose behavior is not there or that gives no reason | The author's: stop and report what `lint` printed |
 | `AI_ASSERTION_FAILED` | 1 | An `expect.ai()` whose verdict is `fails` or `inconclusive`: the message has the judge's reason; `step-<n>/ai-<k>/` has `verdict.json`, `scene.json`, `screenshot.png` and the judge's output | Read the verdict against the screenshot. The screen is not what the md says: the md stands, as for any assertion. The question was not the md's: make it the md's |
 | `ACT_FAILED` | 1 | An `agent.act()` that could not be done: `data.reason` is `blocked` (the executor said so, in `data.summary`), `budget` (its actions spent), `loop` (the same action on the same element a third time) or `timeout`; the step's checks after it did not run. `step-<n>/act-<k>/` has the prompt, the session's transcript, screenshots before and after, and the executor's output | Read why. The screen is not where the step starts: that is the steps before. The goal is not the md's action: make it so. Never widen the goal or the budget to get past what the md does not say |
@@ -1537,7 +1555,11 @@ export const interrupts: Interrupt[] = [
   buttons' testIDs start with `aerr_`: never suggest one, never add one. That dialog is the App's
   failure, `APP_NOT_RESPONDING` or `APP_CRASHED`, and an entry would close every freeze and crash
   to come.
-- **Android's permission prompt**: the `interrupts.ts` that `init` writes has an entry for it,
-  commented out, which taps the prompt's deny button. When the App asks for a permission as it
-  starts, and the case is neither about that permission nor needs it granted, suggest enabling
-  it; a case about it turns it off with `interrupts.except('permission-prompt')`.
+- **A dialog of one platform's**, the system's own, has `platform: 'android'` or `platform: 'ios'`
+  in its entry: a case or a session on the other platform does not check it. An entry without
+  one is checked on both.
+- **The permission prompt**: the `interrupts.ts` that `init` writes has an entry for Android's
+  prompt and one for iOS's alert, commented out, which tap the deny button. When the App asks for
+  a permission as it starts, and the case is neither about that permission nor needs it granted,
+  suggest enabling the platform's; a case about it turns it off with
+  `interrupts.except('permission-prompt')` or `interrupts.except('permission-alert')`.

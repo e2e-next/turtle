@@ -14,6 +14,7 @@ import { networkFile, parseCase } from './load.ts'
 export type Rule =
   | 'front-matter'
   | 'id-matches-file'
+  | 'id-project'
   | 'sections'
   | 'step-numbers'
   | 'devices'
@@ -124,6 +125,8 @@ interface Messages {
   missing(field: Field): string
   kind(field: Field): string
   id(id: string, name: string): string
+  /** An id whose ts would read as a project's own of another case */
+  idProject(id: string, project: string): string
   section(section: 'preconditions' | 'steps'): string
   noSteps: string
   number(expected: number, found: number): string
@@ -153,6 +156,8 @@ const ZH: Messages = {
       ? `front matter 的 ${field} 要写成列表，比如 [a, b]`
       : `front matter 的 ${field} 要写成一段文字`,
   id: (id, name) => `id 是 ${id}，文件名是 ${name}.md：两者要一致`,
+  idProject: (id, project) =>
+    `id ${id} 以 .${project} 结尾：它的 ts ${id}.test.ts 会被当成 project ${project} 另写的一份，换一个 id`,
   section: (section) => `缺少 "## ${section === 'steps' ? '步骤' : '前置'}" 一节`,
   noSteps: '"## 步骤" 下没有步骤：每步写成 "1. 动作" 这样的一行',
   number: (expected, found) => `第 ${expected} 步的编号写成了 ${found}：步骤从 1 起连续编号`,
@@ -199,6 +204,8 @@ const EN: Messages = {
   kind: (field) =>
     `${field} in the front matter takes ${KINDS[field] === 'list' ? 'a list, as [a, b]' : 'text'}`,
   id: (id, name) => `the id is ${id} and the file is ${name}.md: they must be the same`,
+  idProject: (id, project) =>
+    `the id ${id} ends in .${project}: its ts, ${id}.test.ts, would read as project ${project}'s own ts of another case; choose another id`,
   section: (section) => `no "## ${section === 'steps' ? 'Steps' : 'Preconditions'}" section`,
   noSteps: 'no step under "## Steps": write each as a line like "1. <action>"',
   number: (expected, found) =>
@@ -263,6 +270,8 @@ export function lintCase(
     }
   }
   if (md.id !== null && md.id !== name) error('id-matches-file', md.lines.id!, say.id(md.id, name))
+  const clash = projects.find((project) => md.id?.endsWith(`.${project}`))
+  if (clash !== undefined) error('id-project', md.lines.id!, say.idProject(md.id!, clash))
 
   if (md.preconditions === null) error('sections', 1, say.section('preconditions'))
   if (md.lines.steps === undefined) error('sections', 1, say.section('steps'))

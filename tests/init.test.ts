@@ -455,7 +455,7 @@ test('beside a package.json that says "type": "commonjs", as npm 11\'s npm init 
   }
 })
 
-test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment, and so is the registry's entry for Android's permission prompt, by the id of its button that turns it down", () => {
+test("the config's placeholders say what to change: the project's device and App, the language its cases are written in, launchActivity if need be, the interrupt registry; net is an example in a comment, and so are the registry's entries for Android's permission prompt, by the id of its button that turns it down, and iOS's alert, each its platform's", () => {
   const config = template('turtle.config.ts')
 
   assert.match(config, /^import \{ defineConfig \} from 'turtle-use'$/m)
@@ -475,10 +475,15 @@ test("the config's placeholders say what to change: the project's device and App
   const registry = template('interrupts.ts')
   assert.match(registry, /^import type \{ Interrupt \} from 'turtle-use'$/m)
   assert.match(registry, /^export const interrupts: Interrupt\[\] = \[\n(?:\s+\/\/.*\n)*\]\n$/m)
-  // When to turn it on, then the entry
+  // When to turn them on, then each platform's entry, which the other platform leaves be
+  assert.match(registry, /^ {2}\/\/ .*platform keeps it off the other. Enable/m)
   assert.match(
     registry,
-    /^ {2}\/\/ .*permission prompt.*enable.*\n {2}\/\/ \{\n {2}\/\/ {3}name: 'permission-prompt',\n {2}\/\/ {3}when: \(s\) => s\.getByTestId\('permission_deny_button'\),\n/m,
+    /^ {2}\/\/ .*permission prompt.*\n {2}\/\/ \{\n {2}\/\/ {3}name: 'permission-prompt',\n {2}\/\/ {3}platform: 'android',\n {2}\/\/ {3}when: \(s\) => s\.getByTestId\('permission_deny_button'\),\n/m,
+  )
+  assert.match(
+    registry,
+    /^ {2}\/\/ .*permission alert.*\n {2}\/\/ \{\n {2}\/\/ {3}name: 'permission-alert',\n {2}\/\/ {3}platform: 'ios',\n {2}\/\/ {3}when: \(s\) => s\.getByRole\('alert'\),\n {2}\/\/ {3}handle: \(_, s\) => s\.getByText\('Don\u2019t Allow'\)\.tap\(\),\n/m,
   )
 })
 

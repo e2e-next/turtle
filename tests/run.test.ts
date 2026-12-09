@@ -16,6 +16,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
+import { parseCase } from '../src/case/load.ts'
 import { type CaseSync, sync } from '../src/case/sync.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../src/errors.ts'
@@ -47,13 +48,14 @@ function project(
   files: Record<string, string> = {},
   runs = 'runs',
   more: Record<string, unknown> = {},
+  projects: { name: string; use: Record<string, unknown> }[] = [],
 ): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, runs), net: false, ...more }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
-    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [] })}\n`,
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects })}\n`,
   )
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, name)), { recursive: true })
@@ -652,21 +654,45 @@ async function thrown(run: Promise<unknown>): Promise<TurtleError> {
   assert.fail('the run passed')
 }
 
+/** Two projects whose devices no check reads: neither is Android's */
+const TWO = [
+  { name: 'android-emu', use: {} },
+  { name: 'ios-sim', use: {} },
+]
+
+/** The lock of a md of DEMO-001, as sync --accept writes it */
+function lockLine(md: string): string {
+  const { ctxHash, steps } = parseCase(md)
+  return [
+    `// turtle-lock: DEMO-001 ctx=${ctxHash}`,
+    ...steps.map(({ hash }, i) => `s${i + 1}=${hash}`),
+  ].join(' ')
+}
+
+/** A ts of DEMO-001's one step, under `lock` */
+const stepTs = (lock: string) =>
+  [
+    lock,
+    "import { test } from 'turtle-use'",
+    "test.case('DEMO-001', async ({ app, step }) => {",
+    '  await step(1, async () => {',
+    '    await app.launch()',
+    '  })',
+    '})',
+    '',
+  ].join('\n')
+
 test("before Playwright starts, turtle run hands the reporter each case's sync state in the run's directory; a case whose ts is behind its md runs all the same", async () => {
-  const cwd = project({
-    'cases/DEMO-001.md': '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n',
-    // Locked to an md that has changed since
-    'tests/DEMO-001.test.ts': [
-      '// turtle-lock: DEMO-001 ctx=000000 s1=000000',
-      "import { test } from 'turtle-use'",
-      "test.case('DEMO-001', async ({ app, step }) => {",
-      '  await step(1, async () => {',
-      '    await app.launch()',
-      '  })',
-      '})',
-      '',
-    ].join('\n'),
-  })
+  const cwd = project(
+    {
+      'cases/DEMO-001.md': '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n',
+      // Locked to an md that has changed since
+      'tests/DEMO-001.test.ts': stepTs('// turtle-lock: DEMO-001 ctx=000000 s1=000000'),
+    },
+    'runs',
+    {},
+    TWO,
+  )
   let states: unknown
   const launch: Launch = (_args, env) => {
     states = JSON.parse(readFileSync(join(env.TURTLE_RUN_DIR!, 'sync.json'), 'utf8'))
@@ -675,7 +701,61 @@ test("before Playwright starts, turtle run hands the reporter each case's sync s
 
   await run({ all: true }, { launch, json: false, cwd })
 
-  assert.deepEqual(states, { 'DEMO-001': 'stale' })
+  assert.deepEqual(states, { 'DEMO-001': { 'android-emu': 'stale', 'ios-sim': 'stale' } })
+
+  // A project's own ts, locked to the md as it is, is synced where the shared one is behind
+  const md = '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n'
+  writeFileSync(join(cwd, 'tests/DEMO-001.ios-sim.test.ts'), stepTs(lockLine(md)))
+  await run({ all: true }, { launch, json: false, cwd })
+  assert.deepEqual(states, { 'DEMO-001': { 'android-emu': 'stale', 'ios-sim': 'synced' } })
+})
+
+test('--case with --project of a project that has no ts of the case, or that its md leaves out, is CASE_NOT_FOUND before anything starts, which says why', async () => {
+  const md = '---\nid: DEMO-001\n---\n## 步骤\n1. 冷启动 App\n'
+  const cwd = project(
+    { 'cases/DEMO-001.md': md, 'tests/DEMO-001.ios-sim.test.ts': stepTs(lockLine(md)) },
+    'runs',
+    {},
+    TWO,
+  )
+  const launched: unknown[] = []
+  const launch: Launch = (...args) => {
+    launched.push(args)
+    return 0
+  }
+
+  const none = await thrown(
+    run({ case: 'DEMO-001', project: 'android-emu' }, { launch, json: false, cwd }),
+  )
+  assert.equal(none.code, 'CASE_NOT_FOUND')
+  assert.match(none.message, /^android-emu has no ts of DEMO-001/)
+  assert.match(none.hint!, /DEMO-001\.android-emu\.test\.ts/)
+  assert.deepEqual(launched, [])
+
+  writeFileSync(
+    join(cwd, 'cases/DEMO-001.md'),
+    md.replace('---\n## ', 'devices: [ios-sim]\n---\n## '),
+  )
+  const off = await thrown(
+    run({ case: 'DEMO-001', project: 'android-emu' }, { launch, json: false, cwd }),
+  )
+  assert.equal(off.code, 'CASE_NOT_FOUND')
+  assert.match(off.message, /^DEMO-001 does not run on android-emu: its md's devices names ios-sim/)
+  assert.deepEqual(launched, [])
+
+  // Its own project runs it
+  await run({ case: 'DEMO-001', project: 'ios-sim' }, { launch, json: false, cwd })
+  assert.equal(launched.length, 1)
+
+  // A shared ts that does not parse is the reason, not that there is none
+  writeFileSync(join(cwd, 'cases/DEMO-001.md'), md)
+  writeFileSync(join(cwd, 'tests/DEMO-001.test.ts'), "test.case('DEMO-001', async () => {\n")
+  const unparsed = await thrown(
+    run({ case: 'DEMO-001', project: 'android-emu' }, { launch, json: false, cwd }),
+  )
+  assert.equal(unparsed.code, 'SYNC_DRIFT')
+  assert.match(unparsed.message, /^tests\/DEMO-001\.test\.ts:\d+: the ts does not parse/)
+  assert.equal(launched.length, 1)
 })
 
 test('without turtle.config.ts there is nothing to run: CONFIG_INVALID, before anything starts', async () => {

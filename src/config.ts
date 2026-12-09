@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import type { PlaywrightTestConfig } from '@playwright/test'
 import { parseCase } from './case/load.ts'
+import { ignoredByProject } from './case/project-ts.ts'
 import { mobilecliDriver, defineConfig as mobilewrightConfig } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
 import { LOCALE } from './locale.ts'
@@ -407,8 +408,14 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     cases,
     config.projects.map(({ name }) => name),
   )
+  const testDir = resolve(config.tests ?? 'tests')
+  // A project's own ts of a case stands for the shared one beside it, and no other project loads it
+  const ignored = ignoredByProject(
+    testDir,
+    config.projects.map(({ name }) => name),
+  )
   const playwright = {
-    testDir: resolve(config.tests ?? 'tests'),
+    testDir,
     // Playwright empties its outputDir at the start of every run: a directory of its own
     outputDir: resolve(runs, 'test-results'),
     workers: 1,
@@ -422,6 +429,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({
       name,
       ...(off.has(name) && { grepInvert: caseGrep(off.get(name)!) }),
+      ...(ignored.has(name) && { testIgnore: ignored.get(name)! }),
       // Each project's, not the config's: Mobilewright's fixture makes the config's timeout that of
       // every call to the device, where a dump that hangs should fail in the driver's 30 s
       timeout: timeouts.case ?? CASE_TIMEOUT,

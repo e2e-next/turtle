@@ -6,10 +6,14 @@ import type { Interrupt } from './engine/index.ts'
 import { TurtleError } from './errors.ts'
 import { willImport } from './load-config.ts'
 
-/** The registry the file exports, and none without a file. One that does not load is
- *  CONFIG_INVALID, with why: a session loads it as Node does, which strips its types and
- *  compiles nothing, where a run has Playwright's compiler */
-export async function loadInterrupts(file: string | undefined): Promise<readonly Interrupt[]> {
+/** The registry the file exports, and none without a file: on a device of `platform`, the entries
+ *  of that platform and those of none. One that does not load is CONFIG_INVALID, with why: a
+ *  session loads it as Node does, which strips its types and compiles nothing, where a run has
+ *  Playwright's compiler */
+export async function loadInterrupts(
+  file: string | undefined,
+  platform?: 'android' | 'ios',
+): Promise<readonly Interrupt[]> {
   if (file === undefined) return []
   let loaded: { interrupts?: unknown }
   willImport(file)
@@ -30,5 +34,15 @@ export async function loadInterrupts(file: string | undefined): Promise<readonly
       hint: 'export const interrupts: Interrupt[] = [ … ]',
     })
   }
-  return interrupts
+  for (const entry of interrupts as Interrupt[]) {
+    if (entry.platform === undefined || ['android', 'ios'].includes(entry.platform)) continue
+    throw new TurtleError(
+      'CONFIG_INVALID',
+      `interrupt ${entry.name} in ${file} has platform ${String(entry.platform)}`,
+      { hint: "An interrupt's platform is 'android' or 'ios', or none for both" },
+    )
+  }
+  return (interrupts as Interrupt[]).filter(
+    (entry) => platform === undefined || (entry.platform ?? platform) === platform,
+  )
 }

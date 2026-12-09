@@ -78,8 +78,11 @@ const step = (n: number, title: string, more: Partial<StepRecord> = {}): StepRec
 const TUNNEL: NetConfig = { adminUrl: 'http://127.0.0.1:8001', session: 'recorded' }
 
 /** A project with the md of every case, and a directory for a run: what turtle run makes before
- *  Playwright starts, sync.json with the states it hands in */
-function project(sync: Record<string, string> = {}): { root: string; runDir: string } {
+ *  Playwright starts, sync.json with the states it hands in, android-emu's */
+function project(states: Record<string, string> = {}): { root: string; runDir: string } {
+  const sync = Object.fromEntries(
+    Object.entries(states).map(([id, state]) => [id, { 'android-emu': state }]),
+  )
   const root = mkdtempSync(join(tmpdir(), 'turtle-report-'))
   mkdirSync(join(root, 'cases'))
   for (const [id, md] of Object.entries(MDS)) writeFileSync(join(root, 'cases', `${id}.md`), md)

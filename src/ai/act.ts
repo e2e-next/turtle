@@ -46,11 +46,12 @@ export interface ActCache {
   entries: Record<string, CacheRecord>
 }
 
-/** One agent.act's key: its step, the how manyth of the step it is, its goal, and the façade's
- *  format: a goal that changes is another act */
-export function cacheKey(step: number, k: number, goal: string): string {
+/** One agent.act's key: its step, the how manyth of the step it is, its goal, the façade's format
+ *  and the project: a goal that changes is another act, and the same goal on iOS other actions
+ *  than on Android. Without a project, a key from before projects (ios-case-two-platforms) */
+export function cacheKey(step: number, k: number, goal: string, project?: string): string {
   const hash = createHash('sha256').update(goal).digest('hex').slice(0, 12)
-  return `s${step}.${k}.${hash}.v${ACT_FORMAT}`
+  return `s${step}.${k}.${hash}.v${ACT_FORMAT}${project === undefined ? '' : `@${project}`}`
 }
 
 const cacheFile = (root: string, id: string) => join(root, 'act-cache', `${id}.json`)
@@ -207,7 +208,7 @@ export async function agentAct(
   const step = stepNow('agent.act()')
   step.counts.act += 1
   const k = step.counts.act
-  const key = cacheKey(step.n, k, goal)
+  const key = cacheKey(step.n, k, goal, step.project)
   const task = join(`step-${step.n}`, `act-${k}`)
   const taskDir = join(step.dir, task)
   const code = `agent.act(${literal(goal)})`
@@ -215,7 +216,10 @@ export async function agentAct(
   const call = { kind: 'act' as const, case: step.id, project: step.project, step: step.n, k }
   const ms = () => Math.round(performance.now() - at)
 
-  const cached = readCache(step.root, step.id).entries[key]
+  const { entries } = readCache(step.root, step.id)
+  // Every key from before projects was settled on Android, whose actions an Android project replays
+  const cached =
+    entries[key] ?? (step.platform === 'android' ? entries[cacheKey(step.n, k, goal)] : undefined)
   let cache: 'live' | 'stale' = 'live'
   if (cached !== undefined) {
     try {

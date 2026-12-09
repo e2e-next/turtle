@@ -278,7 +278,7 @@ export function pathInfo(
   { id, project, ts }: { id: string; project: string; ts: string | undefined },
 ): PathInfo {
   const syncFile = join(runDir, 'sync.json')
-  const states: Record<string, SyncState> = existsSync(syncFile)
+  const states: Record<string, Record<string, SyncState>> = existsSync(syncFile)
     ? JSON.parse(readFileSync(syncFile, 'utf8'))
     : {}
   const info = process.env.TURTLE_RUN_INFO
@@ -286,7 +286,7 @@ export function pathInfo(
   return {
     md: relative(root, join(process.env.TURTLE_CASES_DIR ?? join(root, 'cases'), `${id}.md`)),
     ts: ts === undefined ? null : relative(root, ts),
-    sync: states[id] ?? null,
+    sync: states[id]?.[project] ?? null,
     app: apps?.[project] ?? null,
     turtle: turtle ?? null,
   }
@@ -362,7 +362,8 @@ const playwright = mobilewright.extend<Fixtures>({
     async ({ device, evidence }, use, testInfo) => {
       const { hook } = wrap({ device })
       const { interrupts } = testInfo.config.metadata.turtle
-      hook.install(await outsideSteps(evidence, () => loadInterrupts(interrupts)))
+      const { platform } = testInfo.project.use as { platform?: 'android' | 'ios' }
+      hook.install(await outsideSteps(evidence, () => loadInterrupts(interrupts, platform)))
       await use({ except: (...names) => hook.except(...names) })
     },
     { auto: true },
@@ -448,8 +449,9 @@ const playwright = mobilewright.extend<Fixtures>({
     const project = testInfo.project.name
     const info = process.env.TURTLE_RUN_INFO
     const { apps, turtle: ran }: Partial<RunInfo> = info === undefined ? {} : JSON.parse(info)
-    const { deviceType } = testInfo.project.use as {
+    const { deviceType, platform = 'android' } = testInfo.project.use as {
       deviceType?: 'emulator' | 'simulator' | 'real'
+      platform?: 'android' | 'ios'
     }
     // An executor's session is on the run's device, App and registry
     const target = async () => {
@@ -470,6 +472,7 @@ const playwright = mobilewright.extend<Fixtures>({
     const ai = (n: number): AiStep => ({
       id,
       project,
+      platform,
       md,
       n,
       root,

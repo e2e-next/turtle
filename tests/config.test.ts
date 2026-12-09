@@ -5,12 +5,18 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProjectConfig, type TurtleConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { loadConfig } from '../src/load-config.ts'
+
+/** Playwright's own matcher of testIgnore, which takes a string for a glob */
+const { createFileMatcher } = createRequire(import.meta.url)('playwright/lib/util') as {
+  createFileMatcher: (patterns: string | RegExp | (string | RegExp)[]) => (file: string) => boolean
+}
 
 const PROJECT: ProjectConfig = {
   name: 'android-emu',
@@ -356,6 +362,47 @@ test("a case runs only on the projects its md's devices names, every project whe
   // No cases directory, or none that names devices: nothing left out
   const plain = defineConfig({ cases: join(cases, 'none'), projects: [PROJECT] })
   assert.equal((plain.projects?.[0] as { grepInvert?: RegExp }).grepInvert, undefined)
+})
+
+test("a project runs its own ts of a case, tests/<id>.<project>.test.ts, in place of the shared one beside it, and no other project's", () => {
+  // A directory a glob would not match itself in
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-own-ts-')), 'proj [wip]')
+  const ts = (file: string) => {
+    mkdirSync(join(dir, file, '..'), { recursive: true })
+    writeFileSync(join(dir, file), '')
+    return join(dir, file)
+  }
+  const shared = ts('DEMO-001.test.ts')
+  const own = ts('DEMO-001.ios-sim.test.ts')
+  const nested = ts('cart/DEMO-002.test.ts')
+  const nestedOwn = ts('cart/DEMO-002.android-emu.test.ts')
+  // A name that is not a project's is a shared ts's, dots and all
+  const dotted = ts('DEMO-003.smoke.test.ts')
+  // Two names that fit: the longer is the project
+  const longer = ts('DEMO-004.b.ios-sim.test.ts')
+
+  const { projects } = defineConfig({
+    tests: dir,
+    projects: [
+      PROJECT,
+      { ...PROJECT, name: 'ios-sim', platform: 'ios', device: { type: 'simulator', name: /16/ } },
+      { ...PROJECT, name: 'b.ios-sim' },
+    ],
+  })
+  // As Playwright matches them
+  const ignored = (name: string) => {
+    const matches = createFileMatcher(projects!.find((each) => each.name === name)!.testIgnore!)
+    return [shared, own, nested, nestedOwn, dotted, longer].filter((file) => matches(file))
+  }
+  assert.deepEqual(ignored('android-emu'), [own, nested, longer])
+  assert.deepEqual(ignored('ios-sim'), [shared, nestedOwn, longer])
+  assert.deepEqual(ignored('b.ios-sim'), [own, nestedOwn])
+  // A file of another name's case is not left out: the match is exact, case and all
+  const upper = ts('demo-001.test.ts')
+  assert.equal(createFileMatcher(projects![1]!.testIgnore!)(upper), false)
+  // No ts of a project's own: nothing left out
+  const plain = defineConfig({ tests: join(dir, 'none'), projects: [PROJECT] })
+  assert.equal(plain.projects?.[0]?.testIgnore, undefined)
 })
 
 test('retries.flaky is how often a flaky case runs again, 1 by default, which test.case reads as Playwright collects; a number not whole or below 0 is CONFIG_INVALID (stage 2)', () => {

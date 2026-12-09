@@ -51,6 +51,7 @@ async function stepOf(n: number, script: string | null) {
   const step: AiStep = {
     id: 'DEMO-001',
     project: 'android-emu',
+    platform: 'android',
     md: MD,
     n,
     root,

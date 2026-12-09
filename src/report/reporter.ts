@@ -212,7 +212,8 @@ export default class TurtleReporter implements Reporter {
   #config!: FullConfig
   #suite!: Suite
   /** Each case's, by id, as turtle run found them before the run */
-  #sync: Record<string, SyncState> = {}
+  /** Each case's, by project: the ts each runs has a lock of its own */
+  #sync: Record<string, Record<string, SyncState>> = {}
   /** quarantine.json, as the run started */
   #quarantine: Record<string, Quarantined> = {}
   /** By the test's id */
@@ -446,7 +447,7 @@ export default class TurtleReporter implements Reporter {
         : readJson<CaseRecord>(join(this.#runDir, dir, 'case.json'))
     const status = result?.status ?? 'skipped'
     const steps = record?.steps ?? []
-    const sync = this.#sync[id] ?? null
+    const sync = this.#sync[id]?.[project] ?? null
     return {
       id,
       title,

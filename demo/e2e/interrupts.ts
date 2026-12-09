@@ -30,6 +30,7 @@ export const interrupts: Interrupt[] = [
   // refusal (a second sign-in on one install), Android's button is "Don't allow" with another id
   {
     name: 'notifications-permission',
+    platform: 'android',
     when: (s) => s.getByText('Allow Pond to send you notifications?'),
     handle: (_, s) =>
       s.getByTestId('permission_deny_button')

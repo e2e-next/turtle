@@ -78,12 +78,16 @@ const scenario = (key: string) =>
   `${JSON.stringify({ mocks: [{ key, mode: 'json', json_response: {} }] })}\n`
 
 /** A project directory: turtle.config.ts, the scenario the md names, and `files` by their paths */
-function project(files: Record<string, string>, net: NetConfig = false): string {
+function project(
+  files: Record<string, string>,
+  net: NetConfig = false,
+  projects = ['android-emu'],
+): string {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-sync-'))
   const config = {
     testDir: join(dir, 'tests'),
     metadata: { turtle: { cases: join(dir, 'cases'), net } },
-    projects: [{ name: 'android-emu' }],
+    projects: projects.map((name) => ({ name })),
   }
   writeFileSync(join(dir, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(join(dir, 'turtle.config.ts'), `export default ${JSON.stringify(config)}\n`)
@@ -160,7 +164,16 @@ test('a ts that follows its md and carries its lock is synced, and turtle sync -
   assert.deepEqual(JSON.parse(out), {
     ok: true,
     data: {
-      cases: [{ id: ID, md: MD_FILE, ts: TS_FILE, state: 'synced', problems: [] }],
+      cases: [
+        {
+          id: ID,
+          md: MD_FILE,
+          ts: TS_FILE,
+          state: 'synced',
+          projects: { 'android-emu': { ts: TS_FILE, state: 'synced' } },
+          problems: [],
+        },
+      ],
       errors: 0,
       warnings: 0,
     },
@@ -234,6 +247,202 @@ test('a case in two ts is an error at each test.case, and so is a second test.ca
       `${TS_FILE}:${lineOf(two, 'DEMO-002')} error one-case-per-ts`,
     ],
   )
+})
+
+/** A project for Android and one for iOS, which may each have a ts of their own */
+const TWO = ['android-emu', 'ios-sim']
+const OWN = `tests/${ID}.ios-sim.test.ts`
+
+test("a project's own ts, <id>.<project>.test.ts beside the shared one, is checked and locked as a ts of its own, and each project runs its own or the shared one", async () => {
+  const both = await check(project({ [MD_FILE]: MD, [TS_FILE]: LOCKED, [OWN]: LOCKED }, false, TWO))
+  assert.equal(both.code, 0)
+  assert.deepEqual(both.found, [])
+  assert.equal(both.cases[0]?.ts, TS_FILE)
+  assert.deepEqual(both.cases[0]?.projects, {
+    'android-emu': { ts: TS_FILE, state: 'synced' },
+    'ios-sim': { ts: OWN, state: 'synced' },
+  })
+
+  // A project's own alone, and the md runs the case there alone
+  const alone = await check(
+    project(
+      { [MD_FILE]: edit(MD, 'tags: [demo]', 'tags: [demo]\ndevices: [ios-sim]'), [OWN]: LOCKED },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(alone.found, [])
+  assert.deepEqual(alone.cases[0]?.projects, { 'ios-sim': { ts: OWN, state: 'synced' } })
+
+  // An unlocked own ts is its project's to say, and the other project's ts stays synced
+  const unlocked = await check(project({ [MD_FILE]: MD, [TS_FILE]: LOCKED, [OWN]: TS }, false, TWO))
+  assert.deepEqual(unlocked.found, [`${OWN}:1 error unlocked`])
+  assert.deepEqual(unlocked.cases[0]?.projects, {
+    'android-emu': { ts: TS_FILE, state: 'synced' },
+    'ios-sim': { ts: OWN, state: 'unlocked' },
+  })
+})
+
+test('a md that changed is behind both locks, each said at its line with the ts whose lock it is', async () => {
+  const md = edit(MD, '详情页显示 "Alpha"', '详情页显示 "Beta"')
+  const { found, problems, cases } = await check(
+    project({ [MD_FILE]: md, [TS_FILE]: LOCKED, [OWN]: LOCKED }, false, TWO),
+  )
+  const line = lineOf(md, '"Beta"') - 1
+  assert.deepEqual(found, [
+    `${MD_FILE}:${line} error lock-drift`,
+    `${MD_FILE}:${line} error lock-drift`,
+  ])
+  assert.deepEqual(
+    problems.map(({ message }) => message.replace(/^.*?(?= \(the lock)/, '')),
+    [` (the lock of ${OWN})`, ` (the lock of ${TS_FILE})`],
+  )
+  assert.deepEqual(cases[0]?.projects, {
+    'android-emu': { ts: TS_FILE, state: 'stale' },
+    'ios-sim': { ts: OWN, state: 'stale' },
+  })
+})
+
+test('a project the case runs on with neither the shared ts nor its own is md-without-ts, which names the project and the files it may have', async () => {
+  const { found, problems, cases } = await check(
+    project({ [MD_FILE]: MD, [OWN]: LOCKED }, false, TWO),
+  )
+  assert.deepEqual(found, [`${MD_FILE}:2 error md-without-ts`])
+  assert.match(problems[0]!.message, /android-emu has no ts of DEMO-001/)
+  assert.match(
+    problems[0]!.message,
+    /tests\/DEMO-001\.test\.ts.*tests\/DEMO-001\.android-emu\.test\.ts/,
+  )
+  assert.equal(problems[0]!.project, 'android-emu')
+  assert.deepEqual(cases[0]?.projects, {
+    'android-emu': { ts: null, state: 'invalid' },
+    'ios-sim': { ts: OWN, state: 'synced' },
+  })
+})
+
+test("a project's own ts is ts-project where its project is no project, does not run the case, or it is not beside the shared one", async () => {
+  // A name that reads as the case's and a project that is not one
+  const typo = await check(
+    project(
+      { [MD_FILE]: MD, [TS_FILE]: LOCKED, [`tests/${ID}.ios-simm.test.ts`]: LOCKED },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(typo.found, [`tests/${ID}.ios-simm.test.ts:6 error ts-project`])
+  assert.match(typo.problems[0]!.message, /ios-simm is not a project.*android-emu, ios-sim/)
+
+  const off = await check(
+    project(
+      {
+        [MD_FILE]: edit(MD, 'tags: [demo]', 'tags: [demo]\ndevices: [android-emu]'),
+        [TS_FILE]: LOCKED,
+        [OWN]: LOCKED,
+      },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(off.found, [`${OWN}:6 error ts-project`])
+  assert.match(
+    off.problems[0]!.message,
+    /ios-sim does not run DEMO-001: its md's devices names android-emu/,
+  )
+
+  const apart = `tests/ios/${ID}.ios-sim.test.ts`
+  const away = await check(
+    project({ [MD_FILE]: MD, [TS_FILE]: LOCKED, [apart]: LOCKED }, false, TWO),
+  )
+  assert.deepEqual(away.found, [`${apart}:6 error ts-project`])
+  assert.match(away.problems[0]!.message, new RegExp(`name this one ${OWN.replaceAll('.', '\\.')}`))
+})
+
+test("a file named as a project's own ts is its case's alone: one of another case, beside a shared ts of another case, or of no case at all is ts-project, as the config leaves the shared one out of that project whatever it declares", async () => {
+  const other = (id: string, devices = '') =>
+    as(id, devices === '' ? MD : edit(MD, 'tags: [demo]', `tags: [demo]\ndevices: [${devices}]`))
+  // DEMO-002's own ts for ios-sim, named as DEMO-001's
+  const named = await check(
+    project(
+      {
+        [MD_FILE]: MD,
+        [TS_FILE]: LOCKED,
+        'cases/DEMO-002.md': other('DEMO-002', 'ios-sim'),
+        [OWN]: as('DEMO-002', LOCKED),
+      },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(named.found, [`${OWN}:6 error ts-project`])
+  assert.match(
+    named.problems[0]!.message,
+    /ios-sim's own ts of DEMO-002 is DEMO-002\.ios-sim\.test\.ts/,
+  )
+
+  // DEMO-001's own ts beside a shared one of DEMO-002's
+  const beside = await check(
+    project(
+      {
+        [MD_FILE]: MD,
+        'cases/DEMO-002.md': other('DEMO-002'),
+        [TS_FILE]: as('DEMO-002', LOCKED),
+        [OWN]: LOCKED,
+      },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(
+    beside.found.filter((problem) => problem.endsWith('ts-project')),
+    [`${OWN}:6 error ts-project`],
+  )
+  assert.match(
+    beside.problems.find(({ rule }) => rule === 'ts-project')!.message,
+    /declares DEMO-002/,
+  )
+
+  // A file of ios-sim's own name that declares no case
+  const none = await check(
+    project(
+      { [MD_FILE]: MD, [TS_FILE]: LOCKED, [OWN]: "import { test } from 'turtle-use'\n" },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(none.found, [`${OWN}:1 error ts-project`])
+  assert.equal(none.code, 5)
+})
+
+test('a project with no ts of the case is never synced: draft for a draft md, invalid otherwise', async () => {
+  const draft = edit(MD, 'tags: [demo]', 'tags: [demo]\nstatus: draft')
+  const { cases } = await check(project({ [MD_FILE]: draft, [OWN]: LOCKED }, false, TWO))
+  assert.deepEqual(cases[0]?.projects, {
+    'android-emu': { ts: null, state: 'draft' },
+    'ios-sim': { ts: OWN, state: 'synced' },
+  })
+})
+
+test("two of a project's own ts of one case are one-ts-per-case, as two shared ones are", async () => {
+  const { found } = await check(
+    project(
+      { [MD_FILE]: MD, [OWN]: LOCKED, [`tests/again.ios-sim.test.ts`]: LOCKED, [TS_FILE]: LOCKED },
+      false,
+      TWO,
+    ),
+  )
+  assert.deepEqual(
+    found.filter((problem) => problem.endsWith('one-ts-per-case')),
+    [`${OWN}:6 error one-ts-per-case`, 'tests/again.ios-sim.test.ts:6 error one-ts-per-case'],
+  )
+})
+
+test('--accept locks the shared ts and each own one of the case', async () => {
+  const dir = project({ [MD_FILE]: MD, [TS_FILE]: TS, [OWN]: TS }, false, TWO)
+  const { code } = await turtle(dir, 'sync', '--accept', ID)
+  assert.equal(code, 0)
+  assert.equal(read(dir), LOCKED)
+  assert.equal(read(dir, OWN), LOCKED)
+  assert.equal((await check(dir)).code, 0)
 })
 
 /** Step 3 of TS, its lines whole */
@@ -762,7 +971,16 @@ test('--accept writes the lock as the first line, in place of the lock there or 
   const { code, out } = await turtle(dir, 'sync', '--accept', '--json')
   assert.equal(code, 0)
   assert.deepEqual(JSON.parse(out).data, {
-    cases: [{ id: ID, md: MD_FILE, ts: TS_FILE, state: 'synced', problems: [] }],
+    cases: [
+      {
+        id: ID,
+        md: MD_FILE,
+        ts: TS_FILE,
+        state: 'synced',
+        projects: { 'android-emu': { ts: TS_FILE, state: 'synced' } },
+        problems: [],
+      },
+    ],
     errors: 0,
     warnings: 0,
     locked: [ID],
@@ -874,15 +1092,21 @@ test('syncStates gives each case its state, which tells turtle run whose ts is b
   })
 
   const ts = (id: string) => `tests/${id}.test.ts`
+  // The one project runs the one ts
+  const state = (value: string, file: string | null) => ({
+    state: value,
+    ts: file,
+    projects: { 'android-emu': { ts: file, state: value } },
+  })
   assert.deepEqual(
     await syncStates(dir),
     new Map([
-      ['BARE', { state: 'invalid', ts: null }],
-      ['DRAFT', { state: 'draft', ts: null }],
-      ['INVALID', { state: 'invalid', ts: ts('INVALID') }],
-      ['STALE', { state: 'stale', ts: ts('STALE') }],
-      ['SYNCED', { state: 'synced', ts: ts('SYNCED') }],
-      ['UNLOCKED', { state: 'unlocked', ts: ts('UNLOCKED') }],
+      ['BARE', state('invalid', null)],
+      ['DRAFT', state('draft', null)],
+      ['INVALID', state('invalid', ts('INVALID'))],
+      ['STALE', state('stale', ts('STALE'))],
+      ['SYNCED', state('synced', ts('SYNCED'))],
+      ['UNLOCKED', state('unlocked', ts('UNLOCKED'))],
     ]),
   )
 })

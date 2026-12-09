@@ -9,10 +9,19 @@ export const interrupts: Interrupt[] = [
   //   when: (s) => s.getByTestId('rate_us_dialog'),
   //   handle: (_, s) => s.getByText('Not now').tap(),
   // },
-  // Android's permission prompt: enable it when the App asks for a permission as it starts
+  // A system dialog is one platform's: platform keeps it off the other. Enable these when the App
+  // asks for a permission as it starts. Android's permission prompt:
   // {
   //   name: 'permission-prompt',
+  //   platform: 'android',
   //   when: (s) => s.getByTestId('permission_deny_button'),
   //   handle: (deny) => deny.tap(),
+  // },
+  // iOS's permission alert (its apostrophe is U+2019):
+  // {
+  //   name: 'permission-alert',
+  //   platform: 'ios',
+  //   when: (s) => s.getByRole('alert'),
+  //   handle: (_, s) => s.getByText('Don’t Allow').tap(),
   // },
 ]

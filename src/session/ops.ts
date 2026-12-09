@@ -285,7 +285,10 @@ async function call(
   const started = performance.now()
   let connection: Connection | undefined
   const device = async () => {
-    const interrupts = await loadInterrupts(session.interrupts ?? undefined)
+    const interrupts = await loadInterrupts(
+      session.interrupts ?? undefined,
+      session.device.platform,
+    )
     // An executor's session is on the server of its run, which gives its executor the port
     const run = process.env.TURTLE_MOBILECLI_PORT
     const port =
@@ -2612,9 +2615,9 @@ export function interrupts({ sessionId, ...args }: InterruptsParams, deps: Deps)
     args,
     async (session) => {
       const { action, name } = args
-      const entries = (await loadInterrupts(session.interrupts ?? undefined)).map(
-        (entry) => entry.name,
-      )
+      const entries = (
+        await loadInterrupts(session.interrupts ?? undefined, session.device.platform)
+      ).map((entry) => entry.name)
       // As session.json is now: another call may have changed it meanwhile
       const now = findSession(deps.cwd, session.id, { closed: true })
       const off = new Set(now.except ?? [])

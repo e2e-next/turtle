@@ -208,6 +208,9 @@ export interface App {
 export interface Interrupt {
   /** What action.log and observe report */
   name: string
+  /** The one platform it turns up on, a system dialog of iOS's say: none for a dialog of the App's
+   *  own, which both platforms show */
+  platform?: 'android' | 'ios'
   /** Its sign. A visible match anywhere sets it off, so keep it narrow */
   when: (screen: Screen) => Locator
   /** Usually locator.tap(). Reads of the tree in here are not checked for interrupts again */

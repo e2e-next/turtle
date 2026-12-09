@@ -461,7 +461,11 @@ test("pathInfo: path.md's head from what turtle run left for the run, the sync s
   const root = mkdtempSync(join(tmpdir(), 'turtle-path-'))
   const runDir = join(root, 'runs', 'r1')
   mkdirSync(runDir, { recursive: true })
-  writeFileSync(join(runDir, 'sync.json'), JSON.stringify({ 'DEMO-001': 'stale' }))
+  // Each project's: the one that runs a ts of its own has the state of that ts
+  writeFileSync(
+    join(runDir, 'sync.json'),
+    JSON.stringify({ 'DEMO-001': { 'android-emu': 'stale', ios: 'synced' } }),
+  )
   const info = {
     turtle: { version: '0.1.0', sha: 'abc', dirty: false },
     apps: { 'android-emu': { versionName: '2.12.0', versionCode: 1140 } },
@@ -487,6 +491,8 @@ test("pathInfo: path.md's head from what turtle run left for the run, the sync s
     app: info.apps['android-emu'],
     turtle: info.turtle,
   })
+  const own = join(root, 'tests', 'DEMO-001.ios.test.ts')
+  assert.equal(pathInfo(runDir, root, { id: 'DEMO-001', project: 'ios', ts: own }).sync, 'synced')
   delete process.env.TURTLE_RUN_INFO
   assert.deepEqual(pathInfo(runDir, root, { id: 'DEMO-002', project: 'ios', ts: undefined }), {
     md: join('cases', 'DEMO-002.md'),

@@ -353,21 +353,51 @@ export async function run(
   const { syncStates, unparsedTs } = await import('./case/sync.ts')
   const found = await syncStates(cwd)
   // Playwright finds no test for an md not translated yet, and fails with 1, as a failed case would
-  if (options.case !== undefined && (found.get(options.case)?.ts ?? null) === null) {
-    // A ts that does not parse declares no case either: a ts to fix, as sync --check says, not one
-    // to write
-    const unparsed = await unparsedTs(cwd, options.case)
-    if (unparsed !== undefined) {
-      const { file, line, message } = unparsed
-      throw new TurtleError('SYNC_DRIFT', `${file}:${line}: ${message}`, {
-        hint: 'Fix the ts at that line first: turtle sync --check lists each ts that does not parse',
-        data: { case: options.case, file, line },
-      })
-    }
+  const entry = options.case === undefined ? undefined : found.get(options.case)
+  // A ts that does not parse declares no case either: a ts to fix, as sync --check says, not one
+  // to write
+  const unparsedFirst = async (id: string) => {
+    const unparsed = await unparsedTs(cwd, id)
+    if (unparsed === undefined) return
+    const { file, line, message } = unparsed
+    throw new TurtleError('SYNC_DRIFT', `${file}:${line}: ${message}`, {
+      hint: 'Fix the ts at that line first: turtle sync --check lists each ts that does not parse',
+      data: { case: id, file, line },
+    })
+  }
+  if (options.case !== undefined && (entry?.ts ?? null) === null) {
+    await unparsedFirst(options.case)
     throw new TurtleError('CASE_NOT_FOUND', `no ts declares test.case('${options.case}')`, {
       hint: 'Translate its md into a ts first: turtle sync --check lists each case and its ts',
       data: { case: options.case },
     })
+  }
+  // One project of the config's: the ts it runs is its own, or the shared one, and none where the
+  // md's devices leaves it out. Playwright would find no test, and fail with 1
+  const { project } = options
+  if (entry !== undefined && config.projects.some(({ name }) => name === project)) {
+    const data = { case: options.case, project }
+    const runsOn = entry.projects[project!]
+    if (runsOn === undefined) {
+      throw new TurtleError(
+        'CASE_NOT_FOUND',
+        `${options.case} does not run on ${project}: its md's devices names ` +
+          Object.keys(entry.projects).join(', '),
+        {
+          hint: `Run it with --project ${Object.keys(entry.projects)[0]}, or add ${project} to the md's devices`,
+          data,
+        },
+      )
+    }
+    if (runsOn.ts === null) {
+      await unparsedFirst(options.case!)
+      throw new TurtleError('CASE_NOT_FOUND', `${project} has no ts of ${options.case}`, {
+        hint:
+          `Translate it for ${project}: ${options.case}.test.ts, which every project runs, or ` +
+          `${options.case}.${project}.test.ts, ${project}'s own. turtle sync --check says which`,
+        data,
+      })
+    }
   }
 
   // Before anything starts: a quarantine.json the reporter cannot read would fail the run, and
@@ -446,7 +476,13 @@ export async function run(
   // stops as the run ends: one another run or a session started, and stops, is not this run's to
   // use (concurrent-turtles). Before the run's directory, so that one with no port leaves none
   const port = await freePort()
-  const states = Object.fromEntries([...found].map(([id, { state }]) => [id, state]))
+  // Each project's: the ts it runs, its own or the shared one, has a lock of its own
+  const states = Object.fromEntries(
+    [...found].map(([id, { projects }]) => [
+      id,
+      Object.fromEntries(Object.entries(projects).map(([name, { state }]) => [name, state])),
+    ]),
+  )
   const runDir = runDirectory(config.metadata.turtle.runs)
   writeFileSync(join(runDir, 'sync.json'), `${JSON.stringify(states, null, 2)}\n`)
   // The run's first event, with this process, which is there for as long as the run is

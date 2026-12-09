@@ -19,6 +19,33 @@ test('the interrupt registry is what the file the config names exports, and empt
   assert.deepEqual(await loadInterrupts(undefined), [])
 })
 
+test("an interrupt with a platform is that platform's alone: a case or a session on the other does not install it; one without is both's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupts-'))
+  const entry = (name: string, platform?: string) =>
+    `{ name: '${name}', ${platform === undefined ? '' : `platform: '${platform}', `}when: () => null, handle: async () => {} }`
+  const file = join(dir, 'interrupts.mjs')
+  writeFileSync(
+    file,
+    `export const interrupts = [${[entry('promo'), entry('permission-prompt', 'android'), entry('open-in-app', 'ios')].join(', ')}]\n`,
+  )
+  const names = async (platform?: 'android' | 'ios') =>
+    (await loadInterrupts(file, platform)).map(({ name }) => name)
+
+  assert.deepEqual(await names('android'), ['promo', 'permission-prompt'])
+  assert.deepEqual(await names('ios'), ['promo', 'open-in-app'])
+  // Loaded to check it, with no device: every entry
+  assert.deepEqual(await names(), ['promo', 'permission-prompt', 'open-in-app'])
+
+  const wrong = join(dir, 'wrong.mjs')
+  writeFileSync(wrong, `export const interrupts = [${entry('promo', 'iOS')}]\n`)
+  await assert.rejects(loadInterrupts(wrong), (error) => {
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'CONFIG_INVALID')
+    assert.match(error.message, /promo.*platform iOS/)
+    return true
+  })
+})
+
 test('a registry file that exports no interrupts array is CONFIG_INVALID', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupts-'))
   writeFileSync(join(dir, 'interrupts.mjs'), 'export const registry = []\n')

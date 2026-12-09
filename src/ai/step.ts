@@ -19,6 +19,8 @@ import { aiFailure, judge } from './judge.ts'
 export interface AiStep {
   id: string
   project: string
+  /** The project's, whose cached acts are its own */
+  platform: 'android' | 'ios'
   md: ParsedCase
   n: number
   /** The directory of turtle.config.ts, which a command runs in */

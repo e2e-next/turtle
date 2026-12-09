@@ -143,6 +143,16 @@ test('the id is the name of the file', () => {
   assert.deepEqual(messages(problems), ['id 是 DEMO-001，文件名是 DEMO-002.md：两者要一致'])
 })
 
+test("an id that ends in a project's name is id-project: its ts would read as that project's own of another case", () => {
+  const md = ZH.replaceAll('DEMO-001', 'DEMO-001.ios-sim')
+  const problems = lint(md, 'DEMO-001.ios-sim')
+
+  assert.deepEqual(found(problems), ['2 error id-project'])
+  assert.match(messages(problems)[0]!, /以 \.ios-sim 结尾/)
+  // A dot in an id is fine where no project's name follows it
+  assert.deepEqual(found(lint(ZH.replaceAll('DEMO-001', 'DEMO-001.v2'), 'DEMO-001.v2')), [])
+})
+
 test('the preconditions and the steps are required sections, and the network expectations are not', () => {
   const noPreconditions = lint(edit('## 前置', '## 备注'))
   assert.deepEqual(found(noPreconditions), ['1 error sections'])

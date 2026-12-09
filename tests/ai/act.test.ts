@@ -75,7 +75,14 @@ const executing = ({
 `
 
 /** Step 2 of DEMO-002 on a fake device, with this executor, or none */
-async function stepOf(script: string | null, timeoutMs = 10_000) {
+async function stepOf(
+  script: string | null,
+  timeoutMs = 10_000,
+  { project, platform }: Pick<AiStep, 'project' | 'platform'> = {
+    project: 'android-emu',
+    platform: 'android',
+  },
+) {
   const root = mkdtempSync(join(tmpdir(), 'turtle-act-'))
   writeFileSync(join(root, 'executor.mjs'), script ?? '')
   const { driver, device } = await fakeDevice(...Array(30).fill(SETTINGS))
@@ -84,7 +91,8 @@ async function stepOf(script: string | null, timeoutMs = 10_000) {
   const extended: number[] = []
   const step: AiStep = {
     id: 'DEMO-002',
-    project: 'android-emu',
+    project,
+    platform,
     md: MD,
     n: 2,
     root,
@@ -138,12 +146,44 @@ const failsWith = (code: string, reason?: string) => (error: unknown) => {
   return true
 }
 
-test('the cache key is the step, the how manyth act of the step, the goal and the format: another goal is another act', () => {
-  const key = cacheKey(4, 1, GOAL)
-  assert.match(key, /^s4\.1\.[0-9a-f]{12}\.v1$/)
-  assert.equal(cacheKey(4, 1, GOAL), key)
-  assert.notEqual(cacheKey(4, 2, GOAL), key)
-  assert.notEqual(cacheKey(4, 1, `${GOAL}.`), key)
+test('the cache key is the step, the how manyth act of the step, the goal, the format and the project: another goal is another act, and another project acts on its own', () => {
+  const key = cacheKey(4, 1, GOAL, 'android-emu')
+  assert.match(key, /^s4\.1\.[0-9a-f]{12}\.v1@android-emu$/)
+  assert.equal(cacheKey(4, 1, GOAL, 'android-emu'), key)
+  assert.notEqual(cacheKey(4, 2, GOAL, 'android-emu'), key)
+  assert.notEqual(cacheKey(4, 1, `${GOAL}.`, 'android-emu'), key)
+  assert.notEqual(cacheKey(4, 1, GOAL, 'ios-sim'), key)
+  // A key from before projects, which every cache was settled on Android under
+  assert.match(cacheKey(4, 1, GOAL), /^s4\.1\.[0-9a-f]{12}\.v1$/)
+})
+
+test("a key from before projects is replayed on an Android project, and not on an iOS one, whose act is its own: a hit settles nothing, a live act settles the project's key", async () => {
+  const record = {
+    goal: GOAL,
+    actions: [TAP as never],
+    settledAt: '2026-11-11T00:00:00.000Z',
+    app: '2.12.0',
+    turtle: 'abc123',
+  }
+  const android = await stepOf(null)
+  writeRecord(android.root, 'DEMO-002', cacheKey(2, 1, GOAL), record)
+  await inStep(android.step, () => agentAct(GOAL))
+  assert.deepEqual(android.notes(), [{ goal: GOAL, cache: 'hit', actions: [TAP.code] }])
+  assert.deepEqual(Object.keys(readCache(android.root, 'DEMO-002').entries), [cacheKey(2, 1, GOAL)])
+
+  const ios = { project: 'ios-sim', platform: 'ios' } as const
+  const none = await stepOf(null, 10_000, ios)
+  writeRecord(none.root, 'DEMO-002', cacheKey(2, 1, GOAL), record)
+  writeRecord(none.root, 'DEMO-002', cacheKey(2, 1, GOAL, 'android-emu'), record)
+  await inStep(none.step, () => assert.rejects(agentAct(GOAL), failsWith('NO_EXECUTOR')))
+
+  const live = await stepOf(executing({ answer: { status: 'done', summary: 'ok' } }), 10_000, ios)
+  writeRecord(live.root, 'DEMO-002', cacheKey(2, 1, GOAL), record)
+  await inStep(live.step, () => agentAct(GOAL))
+  assert.deepEqual(Object.keys(readCache(live.root, 'DEMO-002').entries).sort(), [
+    cacheKey(2, 1, GOAL),
+    cacheKey(2, 1, GOAL, 'ios-sim'),
+  ])
 })
 
 test('a live act opens a session of its own, gives the executor the goal, the step and its budget, extends the case by the budget, and leaves its task directory: prompt, screenshots, transcript, output, result', async () => {
@@ -205,7 +245,7 @@ test('what a live act did is settled in act-cache/<id>.json once its step passes
   const passing = await stepOf(done)
   await inStep(passing.step, () => agentAct(GOAL))
   const { entries } = readCache(passing.root, 'DEMO-002')
-  const record = entries[cacheKey(2, 1, GOAL)]
+  const record = entries[cacheKey(2, 1, GOAL, 'android-emu')]
   assert.deepEqual(
     { ...record, settledAt: undefined },
     {
@@ -264,7 +304,10 @@ test('a cached act whose element is gone is stale, and goes live; with no execut
   writeRecord(live.root, 'DEMO-002', cacheKey(2, 1, GOAL), gone)
   await inStep(live.step, () => agentAct(GOAL))
   assert.equal(live.notes()[0]?.cache, 'stale')
-  assert.deepEqual(readCache(live.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL)]?.actions, [TAP])
+  assert.deepEqual(
+    readCache(live.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL, 'android-emu')]?.actions,
+    [TAP],
+  )
 })
 
 test('an executor that says it is blocked, or that the guards stopped, or past its time, is ACT_FAILED with the reason, exit 1, logged with what it did; nothing is settled', async () => {
@@ -392,7 +435,10 @@ test("what the executor typed is redacted wherever turtle writes it down, the ac
   const done = await stepOf(executing({ acts: [FILL], answer: { status: 'done', summary: 'ok' } }))
   await inStep(done.step, () => agentAct(GOAL))
   assert.doesNotMatch(JSON.stringify(done.notes()), /hunter2/)
-  assert.deepEqual(readCache(done.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL)]?.actions, [FILL])
+  assert.deepEqual(
+    readCache(done.root, 'DEMO-002').entries[cacheKey(2, 1, GOAL, 'android-emu')]?.actions,
+    [FILL],
+  )
 })
 
 test('a cache file that does not parse, a merge left in it say, is CONFIG_INVALID, which names it', async () => {
