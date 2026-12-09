@@ -2,6 +2,7 @@
 // and in mobilecli's listing, in a project directory of the test's own, against a real tunnel
 // started in this process; and the checks turtle run makes of a device before it starts.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import {
@@ -28,12 +29,13 @@ import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
-import { tunnelHealth } from '../src/net.ts'
+import { deviceTunnel, tunnelHealth } from '../src/net.ts'
 import { type RunInfo, run } from '../src/run.ts'
 import type { Running } from '../src/session/mobilecli.ts'
 import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
+import { APP, fakeExec, simulator, sql, UDID } from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
 
@@ -1732,4 +1734,93 @@ test("the turtle Skill the agents find here: ok, each named, where all are this 
   assert.equal(old.status, 'degraded')
   assert.match(old.detail, /project claude: pointer 0\.0\.1: turtle is \d/)
   assert.equal(old.fix, 'turtle init --claude')
+})
+
+test("on an iOS simulator, doctor says its own tunnel, with device prepare to make it; its proxy, the -TurtleProxy each launch of turtle's hands the App, ok where the App kept it from one or its build names it, else degraded with docs/app-test-build.md; and whether its trust store has tunnel's CA, degraded with device prepare --project where it has not (ios-net-simulator)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    net: { adminUrl, session: 'clean' },
+    projects: { 'ios-sim': {} },
+  }
+  const use = `{ platform: 'ios', deviceType: 'simulator', deviceName: /iPhone/, bundleId: '${APP}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-sim', use: ${use} }] }\n`,
+  )
+  const iphone: DeviceInfo = {
+    id: UDID,
+    name: 'iPhone 16',
+    platform: 'ios',
+    type: 'simulator',
+    state: 'online',
+  }
+  const sim = simulator()
+  writeFileSync(join(sim.app, 'Example'), 'no such name in here')
+  const { exec } = fakeExec(sim)
+  const given = deps(cwd, { driver: driverOf([iphone]), exec })
+  const its = (examined: Examined, name: string) =>
+    examined.checks.find((check) => check.name === name && check.detail.startsWith(`${UDID}`))
+  const prepare = `npx turtle device prepare --project ios-sim --device ${UDID}`
+
+  const first = await examine(given)
+  assert.equal(its(first, 'tunnel')?.status, 'degraded')
+  assert.match(its(first, 'tunnel')?.fix ?? '', new RegExp(`^${prepare} makes it`))
+  assert.equal(its(first, 'proxy'), undefined)
+
+  await deviceTunnel({ adminUrl }, { id: UDID, platform: 'ios', type: 'simulator' })
+  const own = (await (await fetch(`${adminUrl}/__admin__/instances`)).json()) as {
+    instances: { name: string; admin_url: string }[]
+  }
+  const instance = own.instances.find(({ name }) => name === UDID)!.admin_url
+  const { proxy, ca_fingerprint } = await tunnelHealth(instance)
+  const hands = `${UDID}: each launch turtle makes hands the App -TurtleProxy 127.0.0.1:${proxy.port}, its tunnel's`
+
+  const second = await examine(given)
+  assert.deepEqual(its(second, 'tunnel'), {
+    name: 'tunnel',
+    status: 'ok',
+    detail: `${UDID}: ${instance}, its instance of the project's tunnel`,
+  })
+  const unread = its(second, 'proxy')!
+  assert.equal(unread.status, 'degraded')
+  assert.ok(unread.detail.startsWith(`${hands}, and turtle cannot tell the App reads it`))
+  assert.match(unread.fix ?? '', /docs\/app-test-build\.md/)
+  const untrusted = its(second, 'ca')!
+  assert.equal(untrusted.status, 'degraded')
+  assert.equal(untrusted.fix, `${prepare} installs it`)
+
+  // A trust store that cannot be read is a degraded line, the rest of doctor as it was
+  const good = readFileSync(sim.trust)
+  writeFileSync(sim.trust, 'not a database')
+  const unreadable = its(await examine(given), 'ca')!
+  assert.equal(unreadable.status, 'degraded')
+  assert.match(unreadable.detail, /its trust store cannot be read/)
+  writeFileSync(sim.trust, good)
+
+  // Its build names it; then it kept it from a launch
+  writeFileSync(join(sim.app, 'Example.debug.dylib'), '\0TurtleProxy\0')
+  assert.deepEqual(its(await examine(given), 'proxy'), {
+    name: 'proxy',
+    status: 'ok',
+    detail: `${hands}, which its build names`,
+  })
+  const plist = join(sim.data, 'Library', 'Preferences', `${APP}.plist`)
+  writeFileSync(plist, JSON.stringify({ TurtleProxy: '127.0.0.1:53000' }))
+  execFileSync('plutil', ['-convert', 'binary1', plist])
+  const hex = ca_fingerprint.replaceAll(':', '')
+  await sql(sim.trust, `INSERT INTO tsettings VALUES (X'${hex}', X'00', NULL, X'00', X'02');`)
+  const third = await examine(given)
+  assert.equal(
+    its(third, 'proxy')?.detail,
+    `${hands}; it kept 127.0.0.1:53000 from one: it reads it`,
+  )
+  assert.deepEqual(its(third, 'ca'), {
+    name: 'ca',
+    status: 'ok',
+    detail: `${UDID}: tunnel's CA, ${ca_fingerprint.slice(0, 11)}…, is among its trusted roots`,
+  })
 })

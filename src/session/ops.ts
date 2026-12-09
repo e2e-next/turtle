@@ -85,9 +85,12 @@ import {
   NetRequest,
   NetRequests,
   openNet,
+  PROXY_ARGUMENT,
+  ownsInstance,
   restoreRules,
   type Touched,
   deviceTunnel,
+  tunnelHealth,
 } from '../net.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
@@ -688,9 +691,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   )
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
-  if (device.platform === 'android') {
-    await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
-  }
+  if (ownsInstance(device)) await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
   // The device's tunnel, its instance of the project's, made the project's again: the session
   // starts from the project's rules, but where a session of this directory is open on the device,
   // whose rules stay as it left them (per-device-tunnel). One that does not answer fails a
@@ -715,6 +716,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           root: deps.cwd,
           device: device.id,
           platform: device.platform,
+          type: device.type,
         })
   // Where the session's network matchers start reading tunnel's log: before the App starts, so
   // that what it sends as it starts counts. With no scenario, read without touching tunnel's state;
@@ -748,11 +750,23 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const simulator = device.platform === 'ios' && device.type === 'simulator'
   const { locale: cases } = turtle.projects[project.name] ?? {}
   const launchEnvironment = simulator && settings !== null ? iosLaunchEnvironment(settings) : {}
+  // And its requests through the simulator's own tunnel, where it answered (ios-net-simulator)
+  const proxy =
+    simulator && typeof tunnel === 'string'
+      ? await tunnelHealth(tunnel).then(
+          ({ proxy }) => [PROXY_ARGUMENT, `127.0.0.1:${proxy.port}`],
+          () => [],
+        )
+      : []
+  const launchArguments = [
+    ...(simulator && cases !== undefined ? localeArguments(cases) : []),
+    ...proxy,
+  ]
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,
     snapshots: turtle.snapshots,
-    ...(simulator && cases !== undefined && { launchArguments: localeArguments(cases) }),
+    ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
   const notSet = simulator && settings !== null ? notSetOnIos(settings) : []

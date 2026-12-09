@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path'
 import { networkFile } from './case/load.ts'
 import type { NetConfig } from './config.ts'
 import { type Adb, reverseOf } from './engine/android.ts'
+import { PROXY_KEY } from './engine/ios-net.ts'
 import { TurtleError } from './errors.ts'
 import { type Redaction, redaction } from './redact.ts'
 import { listSessions, type Session } from './session/state.ts'
@@ -363,23 +364,32 @@ export async function instancesOf(
   return found
 }
 
+/** A device with an instance of the project's tunnel: an Android device, and an iOS simulator,
+ *  whose App turtle hands its instance's proxy at each launch (ios-net-simulator). Not a real iOS
+ *  device, whose Wi-Fi proxy a person sets, at the project's tunnel */
+export function ownsInstance({ platform, type }: { platform?: string; type?: string }): boolean {
+  return platform === 'android' || (platform === 'ios' && type === 'simulator')
+}
+
 /**
  * The admin port of the tunnel a device's requests go through (per-device-tunnel): its own in
- * net.devices; adminUrl's for a device that is not Android's, as an iOS simulator goes through the
- * Mac's proxy; else the instance adminUrl's tunnel opens for it, named for its id, which tunnel
+ * net.devices; adminUrl's for a device that has none (ownsInstance); else the instance adminUrl's
+ * tunnel opens for it, named for its id, which tunnel
  * makes the first time, a copy of its settings and rules, and finds after. `sync` makes one there
  * is that copy again. A tunnel that opens none, a tunnel-use before instances, answers 404:
  * adminUrl's then, for every device, as before
  */
 export async function deviceTunnel(
   net: Exclude<NetConfig, false>,
-  device: { id: string; platform?: string },
+  /** By its id alone, a device turtle run takes: an Android device or an iOS simulator */
+  device: string | { id: string; platform?: string; type?: string },
   { sync = false }: { sync?: boolean } = {},
 ): Promise<string> {
-  const own = net.devices?.[device.id]
+  const id = typeof device === 'string' ? device : device.id
+  const own = net.devices?.[id]
   if (own !== undefined) return own
-  if (device.platform !== 'android') return net.adminUrl
-  const body = { name: instanceName(device.id), ...(sync && { sync }) }
+  if (typeof device !== 'string' && !ownsInstance(device)) return net.adminUrl
+  const body = { name: instanceName(id), ...(sync && { sync }) }
   const instance = await call<{ admin_url: string } | null>(
     net.adminUrl,
     'POST',
@@ -476,8 +486,8 @@ export async function syncInstances(adminUrl: string, held: readonly string[]): 
  *  each of them is refused as well where a session of this directory is open on another device
  *  through its tunnel. Each device's tunnel is deviceTunnel's, its instance where the project's tunnel
  *  opens them, which it makes then, and asked for only where there is another device to compare.
- *  Android's devices alone are given, and Android's sessions read: an iOS simulator goes through
- *  the Mac's proxy, whatever net.devices says */
+ *  The devices turtle run takes are given, Android's and iOS simulators', and the sessions read
+ *  but a real iOS device's, which goes through the project's tunnel (ownsInstance) */
 export async function assertOwnTunnels(
   net: NetConfig,
   devices: readonly string[],
@@ -495,12 +505,10 @@ export async function assertOwnTunnels(
   // it says so, a session with no scenario opening with no network
   const tunnelOfDevice = async (device: string): Promise<string | undefined> => {
     if (tunnels.has(device)) return tunnels.get(device)
-    const adminUrl = await deviceTunnel(net, { id: device, platform: 'android' }).catch(
-      (error: unknown) => {
-        if (error instanceof TurtleError && error.code === 'TUNNEL_UNREACHABLE') return undefined
-        throw error
-      },
-    )
+    const adminUrl = await deviceTunnel(net, device).catch((error: unknown) => {
+      if (error instanceof TurtleError && error.code === 'TUNNEL_UNREACHABLE') return undefined
+      throw error
+    })
     tunnels.set(device, adminUrl)
     return adminUrl
   }
@@ -525,7 +533,7 @@ export async function assertOwnTunnels(
     }
   }
   const open = listSessions(cwd).filter(
-    (session) => session.closedAt === null && session.device.platform === 'android',
+    (session) => session.closedAt === null && ownsInstance(session.device),
   )
   for (const device of devices) {
     const elsewhere = open.filter(({ device: on }) => on.id !== device)
@@ -546,6 +554,20 @@ export async function assertOwnTunnels(
     )
   }
 }
+
+/** The launch argument that has the App on an iOS simulator send its requests through the
+ *  simulator's own tunnel, its instance (deviceTunnel), whose proxy the simulator reaches on this
+ *  Mac: -TurtleProxy 127.0.0.1:<port>, which iOS puts in the App's UserDefaults, where the App's
+ *  test build reads it (docs/app-test-build.md). None without a tunnel (ios-net-simulator) */
+export async function proxyArguments(net: NetConfig, udid: string): Promise<string[]> {
+  if (net === false) return []
+  const adminUrl = await deviceTunnel(net, { id: udid, platform: 'ios', type: 'simulator' })
+  const { proxy } = await tunnelHealth(adminUrl)
+  return [PROXY_ARGUMENT, `127.0.0.1:${proxy.port}`]
+}
+
+/** The launch argument's name, -TurtleProxy, which the App reads as TurtleProxy */
+export const PROXY_ARGUMENT = `-${PROXY_KEY}`
 
 /** The run's settings, once before its cases: tunnel answers from the recordings, of the session
  *  turtle.config.ts names. Its health first, which says whether it is a tunnel that answers */
@@ -1046,7 +1068,13 @@ export class CaseNet implements Net {
 export async function openNet(
   config: NetConfig,
   network: string | null,
-  { id, root, device, platform }: { id: string; root: string; device: string; platform?: string },
+  {
+    id,
+    root,
+    device,
+    platform,
+    type,
+  }: { id: string; root: string; device: string; platform?: string; type?: string },
 ): Promise<CaseNet | undefined> {
   if (config === false) {
     if (network === null) return undefined
@@ -1058,7 +1086,7 @@ export async function openNet(
       },
     )
   }
-  const adminUrl = await deviceTunnel(config, { id: device, platform })
+  const adminUrl = await deviceTunnel(config, { id: device, platform, type })
   const net = new CaseNet(adminUrl, root, await lastSeq(adminUrl), { redact: config.redact })
   // apply() clears it after the rules it sets
   if (network !== null) await net.apply(network)

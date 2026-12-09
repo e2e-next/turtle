@@ -824,9 +824,11 @@ npx turtle snapshot list | save <name> [--project p] [--serial s | --device udid
     config tests it on both. A name that is saved already is USAGE: --force saves over it
 npx turtle device prepare [--project p] [--device id]
     the person's, once a device: its proxy at its tunnel, unless it reaches it already, and tunnel's
-    CA in its Downloads to install from Settings, unless turtle knows the device to trust it
+    CA in its Downloads to install from Settings, unless turtle knows the device to trust it. On an
+    iOS simulator it sets no proxy and installs tunnel's CA as a trusted root itself
 npx turtle device restore [--project p] [--device id]
-    puts back the proxy and the adb reverse prepare changed, where they are still as it set them
+    puts back the proxy and the adb reverse prepare changed, where they are still as it set them;
+    on an iOS simulator, takes out the CA prepare installed and the proxy the App kept
 ```
 
 - **`npx turtle`** works everywhere turtle is installed. In a project that has it in
@@ -938,10 +940,15 @@ npx turtle device restore [--project p] [--device id]
   prints, an emulator's AVD name or a phone's serial, with its own ports and config directory and
   the recordings of the first, `tunnel serve --data-dir`; it signs with the machine's CA, so a
   device installs none for it. A `tunnel-use` before 3.3.0 opens no instances: the devices go
-  through `net.adminUrl`'s, and `doctor`'s tunnel line says to upgrade. An iOS simulator goes
-  through the Mac's proxy, `net.adminUrl`'s. `run --workers n` takes the first n devices of the
-  project, which have to have the same App; a session takes the first. `doctor` checks each device
-  against its own tunnel. A tunnel has one set of rules, one state and one request log, so two
+  through `net.adminUrl`'s, and `doctor`'s tunnel line says to upgrade. An iOS simulator has an
+  instance as well, named for its udid; no proxy is set on it: each launch turtle makes hands the
+  App `-TurtleProxy 127.0.0.1:<port>`, its instance's proxy, which the App's test build reads
+  (turtle's `docs/app-test-build.md`, section 5), and `npx turtle device prepare --project <its
+  project>` installs tunnel's CA in the simulator's trust store, which `device restore` takes out.
+  `doctor`'s `proxy` line for a simulator is degraded where turtle cannot tell the App reads it. A
+  real iPhone's proxy and CA a person sets in its Settings, and it goes through `net.adminUrl`'s.
+  `run --workers n` takes the first n devices of the project, which have to have the same App; a
+  session takes the first. `doctor` checks each device against its own tunnel. A tunnel has one set of rules, one state and one request log, so two
   devices at once through one tunnel would each get the other's: turtle refuses that before
   anything starts, `CONFIG_INVALID` naming both devices and the tunnel, for a `run --workers` above
   1 whose devices share a tunnel, and for a session open or a run on a device whose tunnel a

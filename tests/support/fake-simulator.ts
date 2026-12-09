@@ -4,7 +4,8 @@
 // with what they said on an iPhone 16 simulator, iOS 18.3; tar, sqlite3 and plutil are the Mac's
 // own, which every Mac that runs a simulator has.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { createHash, X509Certificate } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Exec, ExecFailed, exec as realExec } from '../../src/engine/ios-app.ts'
@@ -51,8 +52,14 @@ export const KEYCHAIN = ['genp', 'inet', 'cert', 'keys']
   )
   .join('\n')
 
+/** The trust store's table as iOS 18.3's has it: a certificate's SHA-256, its subject, its trust
+ *  settings, the certificate, and a uuid (ios-net-simulator) */
+export const TRUST_STORE =
+  "CREATE TABLE tsettings(sha256 BLOB NOT NULL DEFAULT '',subj BLOB NOT NULL DEFAULT '',tset BLOB,data BLOB,uuid BLOB NOT NULL DEFAULT '',UNIQUE(sha256,uuid));"
+
 /** A simulator on this Mac with the App installed: its data container with a file and the App's
- *  preferences in it, its bundle, and its keychain, empty */
+ *  preferences in it, its bundle, its keychain, empty, and its trust store, with a CA of a
+ *  person's own in it */
 export function simulator() {
   const root = mkdtempSync(join(tmpdir(), 'turtle-simulator-'))
   const data = join(root, 'data', 'Containers', 'Data', 'Application', 'D1')
@@ -70,7 +77,18 @@ export function simulator() {
   // The keychain a booted simulator has, with its tables and no item yet
   const db = join(keychains, 'keychain-2-debug.db')
   execFileSync('sqlite3', [db], { input: KEYCHAIN })
-  return { root, data, app, db }
+  const trustd = join(root, 'data', 'private', 'var', 'protected', 'trustd', 'private')
+  mkdirSync(trustd, { recursive: true })
+  const trust = join(trustd, 'TrustStore.sqlite3')
+  execFileSync('sqlite3', [trust], {
+    input: `${TRUST_STORE}\nINSERT INTO tsettings VALUES (X'${'AB'.repeat(32)}', X'00', NULL, X'00', X'01');`,
+  })
+  return { root, data, app, db, trust }
+}
+
+/** The SHA-256s of the trust store's certificates, in hex, as it keeps them */
+export async function trusted(trust: string): Promise<string[]> {
+  return (await sql(trust, 'SELECT hex(sha256) FROM tsettings;')).trim().split('\n').filter(Boolean)
 }
 
 export async function sql(db: string, statements: string): Promise<string> {
@@ -113,6 +131,26 @@ export function fakeExec(
     if (answer instanceof ExecFailed) throw answer
     if (answer !== undefined) return answer
     if (line.startsWith('xcrun otool ')) return otoolSection(ENTITLEMENTS)
+    // The simulators simctl lists, each with its data on this Mac (ios-net-simulator)
+    if (line === 'xcrun simctl list devices --json') {
+      const dataPath = join(sim.root, 'data')
+      const devices = [UDID, OTHER].map((udid) => ({ udid, state: 'Booted', dataPath }))
+      return JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-18-3': devices } })
+    }
+    // simctl keychain puts a root in the trust store, by its certificate's SHA-256
+    const root = /^xcrun simctl keychain \S+ add-root-cert (.+)$/.exec(line)
+    if (root !== null) {
+      const der = new X509Certificate(readFileSync(root[1]!)).raw
+      const hash = createHash('sha256').update(der).digest('hex').toUpperCase()
+      await sql(
+        sim.trust,
+        `INSERT INTO tsettings VALUES (X'${hash}', X'00', NULL, X'${der.toString('hex')}', X'02');`,
+      )
+      return ''
+    }
+    // defaults, through cfprefsd, on a plist by its path
+    const forget = /^xcrun simctl spawn \S+ defaults delete (\S+) (\S+)$/.exec(line)
+    if (forget !== null) return realExec('plutil', ['-remove', forget[2]!, forget[1]!])
     // launchctl kill, simctl launch and privacy grant write nothing that is read
     if (/^xcrun simctl (spawn|launch|privacy) /.test(line)) return ''
     throw new Error(`no answer for ${line}`)

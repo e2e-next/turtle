@@ -457,6 +457,26 @@ test("on an iOS simulator the App launches in the project's language, by launch 
   })
 })
 
+test("on an iOS simulator the App launches with -TurtleProxy as well, after its language, which sends its requests through the simulator's own tunnel; with no language, the proxy alone (ios-net-simulator)", () => {
+  const turtle: TurtleMetadata = {
+    cases: '/e2e/cases',
+    runs: '/e2e/runs',
+    snapshots: '/e2e/.turtle/snapshots',
+    net: { adminUrl: 'http://127.0.0.1:8000' },
+    projects: { 'ios-sim': { locale: 'fr-FR' }, 'ios-plain': {} },
+  }
+  const proxy = ['-TurtleProxy', '127.0.0.1:53000']
+
+  assert.deepEqual(
+    launchTarget(turtle, 'ios-sim', 'com.example.app', null, proxy).launchArguments,
+    ['-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR', ...proxy],
+  )
+  assert.deepEqual(
+    launchTarget(turtle, 'ios-plain', 'com.example.app', null, proxy).launchArguments,
+    proxy,
+  )
+})
+
 test("pathInfo: path.md's head from what turtle run left for the run, the sync state of each case and TURTLE_RUN_INFO, with the md and the ts from the directory of turtle.config.ts", (t) => {
   const root = mkdtempSync(join(tmpdir(), 'turtle-path-'))
   const runDir = join(root, 'runs', 'r1')

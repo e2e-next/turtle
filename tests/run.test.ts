@@ -1059,3 +1059,36 @@ test("an iOS simulator's App is run.json's as well, as its bundle says it, read 
   await go('1', older)
   assert.equal(infos.length, 2)
 })
+
+test("turtle run hands the run's setup the iOS simulators it takes, as Android's devices, whose instances of the project's tunnel it readies; not a real iOS device (ios-net-simulator)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
+  const use = { platform: 'ios', deviceType: 'simulator', bundleId: APP }
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [{ name: 'ios-sim', use }] })}\n`,
+  )
+  const driver = new FakeDriver()
+  const iPhone = { name: 'iPhone 16', platform: 'ios', state: 'online' } as const
+  driver.devices = [
+    { ...iPhone, id: '00008101-000A', type: 'real' },
+    { ...iPhone, id: UDID, type: 'simulator' },
+  ]
+  const handed: string[] = []
+  const launch: Launch = (_args, env) => {
+    handed.push(env.TURTLE_DEVICES!)
+    return 0
+  }
+  const { exec } = fakeExec(simulator())
+
+  await run(
+    { all: true },
+    { launch, json: false, cwd, driver: () => driver as unknown as Driver, exec },
+  )
+
+  assert.deepEqual(
+    handed.map((devices) => JSON.parse(devices)),
+    [[UDID]],
+  )
+})

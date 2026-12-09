@@ -415,7 +415,10 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   assert.match(text, /still the project's tunnel's port/)
   assert.match(text, /`net\.devices` gives a device a tunnel you start/)
   assert.match(text, /A `tunnel-use` before 3\.3\.0 opens no instances/)
-  assert.match(text, /An iOS simulator goes through the Mac's proxy/)
+  // ios-net-simulator: a simulator has an instance, its proxy handed to the App at each launch
+  assert.match(text, /An iOS simulator has an\s+instance as well, named for its udid/)
+  assert.match(text, /hands the\s+App `-TurtleProxy 127\.0\.0\.1:<port>`/)
+  assert.match(text, /installs tunnel's CA in the simulator's trust store/)
   const row =
     GUIDE.split('\n').find((line) => line.startsWith("| `DEVICE_NOT_READY`: the device's proxy")) ??
     ''

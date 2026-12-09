@@ -4,7 +4,9 @@
 // Rollback, the first thing cut): Android 11 and later may want a screen lock set first, a change
 // to the system, and the one emulator turtle is tried on takes no change to its CA. Android only.
 // A device turtle knows to trust the CA gets none, and no steps (ca-management): a CA is installed
-// once, and a person is not asked for it again.
+// once, and a person is not asked for it again. On an iOS simulator (ios-net-simulator) turtle
+// installs the CA itself, with simctl, and sets no proxy: each launch it makes hands the App its
+// tunnel's, -TurtleProxy. A real iPhone's proxy and CA are a person's to set (docs/ca.md).
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,10 +24,13 @@ import {
   untrusted,
 } from './ca-trust.ts'
 import { type Adb, reverseOf, route, serialOf } from './engine/android.ts'
+import { exec, type Exec } from './engine/ios-app.ts'
+import { addCa, forgetProxy, keptProxy, removeCa, trustsCa } from './engine/ios-net.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
+import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { deviceTunnel, type Health, tunnelHealth } from './net.ts'
+import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -65,7 +70,12 @@ export function proxyFor(serial: string, { proxy }: Health): string {
 export async function device(
   args: readonly string[],
   { project: name, device: named }: { project?: string; device?: string },
-  { cwd, adb, driver }: { cwd: string; adb: Adb; driver?: () => Driver },
+  {
+    cwd,
+    adb,
+    driver,
+    exec: run = exec,
+  }: { cwd: string; adb: Adb; driver?: () => Driver; exec?: Exec },
 ): Promise<Output> {
   if (args.length !== 1 || !['prepare', 'restore'].includes(args[0]!)) {
     throw new TurtleError(
@@ -76,20 +86,19 @@ export async function device(
   }
   const config = await loadConfig(cwd)
   const project = projectOf(config, name)
-  if (project.use.platform !== 'android') {
-    throw new TurtleError(
-      'USAGE',
-      `project ${project.name} is ${project.use.platform}: device ${args[0]} is Android only in ` +
-        'this version',
-    )
-  }
-  if (args[0] === 'restore') return restore(project, named, { adb, driver })
   const { net } = config.metadata.turtle
-  if (!net) {
-    throw new TurtleError('CONFIG_INVALID', 'turtle.config.ts has no net: no tunnel to point at', {
+  const noNet = () =>
+    new TurtleError('CONFIG_INVALID', 'turtle.config.ts has no net: no tunnel to point at', {
       hint: "net: { adminUrl: 'http://127.0.0.1:8000' } names tunnel's admin port",
     })
+  if (project.use.platform === 'ios') {
+    const id = await simulatorOf(project, named, driver, args[0]!)
+    if (args[0] === 'restore') return restoreSimulator(project, id, run)
+    if (!net) throw noNet()
+    return prepareSimulator(project, id, net, run)
   }
+  if (args[0] === 'restore') return restore(project, named, { adb, driver })
+  if (!net) throw noNet()
   const hint = 'mobilecli devices lists the devices it sees'
   const listed = await listDevices('android', driver?.()).catch((error) => {
     const said = `mobilecli cannot list the devices: ${(error as Error).message}`
@@ -272,11 +281,14 @@ export async function device(
 }
 
 /** What device prepare changed on a device, by its id, with what it was: the global proxy, and
- *  the port adb reverse forwarded (device-proxy-keep-restore) */
+ *  the port adb reverse forwarded (device-proxy-keep-restore); on an iOS simulator, the fingerprint
+ *  of the CA it installed, which it did not trust before (ios-net-simulator) */
 interface Changed {
   proxy?: { was: string; set: string }
   /** By the device's port adb reverse forwards */
   reverse?: Record<string, { was: number | null; set: number }>
+  /** Each CA it installed: tunnel's, as it was then */
+  cas?: string[]
 }
 
 /** The file of what device prepare changed: beside the one of what turtle saw devices decrypt */
@@ -313,6 +325,7 @@ function keep(
   change: {
     proxy?: { was: string; set: string }
     reverse?: { port: number; was: number | null; set: number }
+    ca?: string
   },
 ): void {
   const all = kept()
@@ -325,6 +338,9 @@ function keep(
     const { port, was, set } = change.reverse
     const first = before.reverse?.[port]
     before.reverse = { ...before.reverse, [port]: { was: first ? first.was : was, set } }
+  }
+  if (change.ca !== undefined && !before.cas?.includes(change.ca)) {
+    before.cas = [...(before.cas ?? []), change.ca]
   }
   all[id] = before
   write(all)
@@ -359,7 +375,8 @@ async function restore(
   // What is put back is forgotten as it goes: a failure after leaves the rest to do again
   const forget = (piece: () => void) => {
     piece()
-    if (change.proxy === undefined && Object.keys(change.reverse ?? {}).length === 0) delete all[id]
+    const rest = change.proxy !== undefined || Object.keys(change.reverse ?? {}).length > 0
+    if (!rest && change.cas === undefined) delete all[id]
     write(all)
   }
   if (change.proxy !== undefined) {
@@ -401,5 +418,116 @@ async function restore(
     forget(() => delete change.reverse![at])
   }
   if (reverses.length > 0) data.reverse = reverses
+  return { data, text: `${lines.join('\n')}\n` }
+}
+
+/** The iOS simulator of the project that device prepare or restore works on: a real iPhone's
+ *  proxy and CA are a person's to set */
+async function simulatorOf(
+  project: ReturnType<typeof projectOf>,
+  named: string | undefined,
+  driver: (() => Driver) | undefined,
+  command: string,
+): Promise<string> {
+  const hint = 'mobilecli devices lists the devices it sees'
+  const listed = await listDevices('ios', driver?.()).catch((error) => {
+    const said = `mobilecli cannot list the devices: ${(error as Error).message}`
+    throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
+  })
+  const { id, type } = deviceOf(listed, project, named)
+  if (type !== 'simulator') {
+    throw new TurtleError(
+      'USAGE',
+      `${id} of project ${project.name} is a real iOS device: device ${command} works on an iOS ` +
+        'simulator, and on Android',
+      { hint: "docs/ca.md says how to set a real iPhone's proxy and install tunnel's CA on it" },
+    )
+  }
+  return id
+}
+
+/** device prepare on an iOS simulator: its own tunnel, an instance of the project's, made where
+ *  there is none, whose proxy turtle hands the App at each launch; tunnel's CA installed as a
+ *  trusted root where it is not one, which device restore takes out again */
+async function prepareSimulator(
+  project: ReturnType<typeof projectOf>,
+  id: string,
+  net: Exclude<NetConfig, false>,
+  run: Exec,
+): Promise<Output> {
+  const adminUrl = await deviceTunnel(net, { id, platform: 'ios', type: 'simulator' })
+  const health = await tunnelHealth(adminUrl)
+  const proxy = `127.0.0.1:${health.proxy.port}`
+  const fingerprint = health.ca_fingerprint
+  const head = [
+    `${project.name}: ${id}`,
+    `proxy: none set on the simulator; each launch turtle makes hands the App ` +
+      `${PROXY_ARGUMENT} ${proxy}, its tunnel's, ${adminUrl}`,
+  ]
+  const data = { project: project.name, device: id, adminUrl, proxy: { argument: proxy } }
+  if (await trustsCa(run, id, fingerprint)) {
+    return {
+      data: { ...data, ca: { trusted: true, installed: false, fingerprint } },
+      text:
+        [
+          ...head,
+          `ca: tunnel's CA, ${short(fingerprint)}, is among its trusted roots: nothing to install`,
+        ].join('\n') + '\n',
+    }
+  }
+  const pem = Buffer.from(await (await fetch(`${adminUrl}/ca.pem`)).arrayBuffer())
+  // Kept before it changes, for device restore to take out
+  keep(id, { ca: fingerprint })
+  await addCa(run, id, pem)
+  if (!(await trustsCa(run, id, fingerprint))) {
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `simctl keychain added tunnel's CA, ${short(fingerprint)}, and ${id} does not trust it`,
+      {
+        hint: `${compare(fingerprint)}; xcrun simctl keychain ${id} reset starts its keychain over`,
+      },
+    )
+  }
+  return {
+    data: { ...data, ca: { trusted: true, installed: true, fingerprint } },
+    text:
+      [
+        ...head,
+        `ca: tunnel's CA, ${short(fingerprint)}, installed as a trusted root`,
+        `Take it out: npx turtle device restore --project ${project.name} --device ${id}`,
+      ].join('\n') + '\n',
+  }
+}
+
+/** device restore on an iOS simulator: the CA device prepare installed taken out, and the proxy
+ *  the App kept from turtle's launches forgotten, so that a launch of a person's goes past tunnel */
+async function restoreSimulator(
+  project: ReturnType<typeof projectOf>,
+  id: string,
+  run: Exec,
+): Promise<Output> {
+  const { bundleId } = project.use
+  const lines = [`${project.name}: ${id}`]
+  const data: Record<string, unknown> = { project: project.name, device: id }
+  // Each CA taken out is forgotten as it goes: a failure after leaves the rest to do again
+  const all = kept()
+  const cas = all[id]?.cas ?? []
+  for (const ca of cas) {
+    await removeCa(run, id, ca)
+    all[id]!.cas = all[id]!.cas!.filter((each) => each !== ca)
+    if (all[id]!.cas!.length === 0) delete all[id]!.cas
+    if (Object.keys(all[id]!).length === 0) delete all[id]
+    write(all)
+    lines.push(`ca: tunnel's CA, ${short(ca)}, which device prepare installed: taken out`)
+  }
+  data.ca = { removed: cas }
+  // An App not installed kept none
+  const proxy = bundleId === undefined ? null : await keptProxy(run, id, bundleId).catch(() => null)
+  if (proxy !== null) {
+    await forgetProxy(run, id, bundleId!)
+    lines.push(`proxy: the App kept ${proxy} from turtle's launches: forgotten`)
+  }
+  data.proxy = { forgotten: proxy }
+  if (proxy === null && cas.length === 0) lines.push('Nothing to put back')
   return { data, text: `${lines.join('\n')}\n` }
 }

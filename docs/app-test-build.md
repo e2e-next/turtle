@@ -1,8 +1,8 @@
-# A test build turtle can drive (Android)
+# A test build turtle can drive
 
 What an App's test build needs so that turtle's cases run against it on an emulator, on a
-developer's machine or in CI. Each item says why it matters, what to do, and how to check it. None
-of it belongs in a release build.
+developer's machine or in CI: sections 1 to 4 on Android, section 5 on an iOS simulator. Each item
+says why it matters, what to do, and how to check it. None of it belongs in a release build.
 
 ## 1. Its HTTPS goes through tunnel: no certificate pinning, and user CAs trusted
 
@@ -86,3 +86,44 @@ does not send the App there.
 - **Check:** in a session, do what makes an event, then `turtle requests --key <the upload's key>`:
   the upload is listed within seconds, a `POST`, and `turtle requests <its seq>` shows the events
   in its body.
+
+## 5. On an iOS simulator, its requests go through the proxy turtle hands it
+
+A simulator shares the Mac's network, and turtle sets no proxy on it, which would be the whole
+Mac's. Each launch turtle makes, `xcrun simctl launch`, hands the App the proxy of the simulator's
+own tunnel as a launch argument, `-TurtleProxy 127.0.0.1:<port>`, which iOS puts in the App's
+`UserDefaults`. The test build reads it and sends its requests through it.
+
+- **Read it, and keep it.** A launch turtle does not make, a link that starts the App or the system
+  starting it, has no launch argument: the App keeps the last one in its own defaults and goes by
+  that.
+
+  ```swift
+  // The test build alone: the URLSession the App sends its requests with
+  #if DEBUG
+  let defaults = UserDefaults.standard
+  if let proxy = defaults.string(forKey: "TurtleProxy"),
+     let colon = proxy.lastIndex(of: ":"),
+     let port = NWEndpoint.Port(String(proxy[proxy.index(after: colon)...])) {
+      defaults.set(proxy, forKey: "TurtleProxy")
+      let host = NWEndpoint.Host(String(proxy[..<colon]))
+      configuration.proxyConfigurations = [
+          ProxyConfiguration(httpCONNECTProxy: .hostPort(host: host, port: port))
+      ]
+  }
+  #endif
+  ```
+
+  `proxyConfigurations` is iOS 17's; before it, `connectionProxyDictionary` with `HTTPEnable`,
+  `HTTPProxy`, `HTTPPort` and the same three of `HTTPS`. Every `URLSession` of the App needs it,
+  those of its SDKs too, for tunnel to see their requests.
+- **Kept till restore.** The proxy kept outlives turtle: a launch of a person's goes through it,
+  and fails once that tunnel is stopped. `npx turtle device restore --project <the iOS project>`
+  takes it out of the App's defaults.
+- **The CA.** `turtle device prepare` installs tunnel's CA in the simulator's trust store, which
+  the App trusts as it trusts the system's: nothing to do in the build but no pinning, as in
+  section 1. [ca.md](ca.md) has the rest.
+- **Check:** `turtle doctor` has a `proxy` line for each simulator: ok where the App kept the
+  proxy from a launch, or its build names `TurtleProxy`. A Release build may compile so short a
+  name into its code, where turtle cannot find it: the line is degraded then until a launch of
+  turtle's, and a request tunnel decrypted settles it.

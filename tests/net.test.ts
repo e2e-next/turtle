@@ -25,9 +25,13 @@ import {
   prepareTunnel,
   restoreRules,
   tunnelFor,
+  assertOwnTunnels,
   deviceTunnel,
+  proxyArguments,
+  tunnelHealth,
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
+import { createSession } from '../src/session/state.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
@@ -465,6 +469,66 @@ test("a case's net on an Android device is on the instance adminUrl's tunnel ope
   // Asked for again, the same: a case after it on the device is on it too
   assert.equal((await open('emulator-5554', null))?.adminUrl, one.adminUrl)
   await one.restore()
+})
+
+test("an iOS simulator's tunnel is an instance of the project's, named for its udid, as an Android device's; a case's net there is on it, and proxyArguments hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, which the simulator reaches on this Mac. A device turtle run takes, by its id alone, has one too; a real iOS device has none, and no tunnel no argument (ios-net-simulator)", async () => {
+  const udid = '1A2B3C4D-0000-4000-8000-0000000000A1'
+  const simulator = { id: udid, platform: 'ios', type: 'simulator' } as const
+  const own = await deviceTunnel({ adminUrl }, simulator)
+  assert.notEqual(own, adminUrl)
+  assert.ok((await instances()).includes(udid))
+  assert.equal(await deviceTunnel({ adminUrl }, udid), own)
+  const root = project()
+  const net = await openNet({ adminUrl }, null, {
+    id: 'DEMO-001',
+    root,
+    device: udid,
+    platform: 'ios',
+    type: 'simulator',
+  })
+  assert.equal(net?.adminUrl, own)
+
+  const { proxy } = await tunnelHealth(own)
+  assert.deepEqual(await proxyArguments({ adminUrl }, udid), [
+    '-TurtleProxy',
+    `127.0.0.1:${proxy.port}`,
+  ])
+  assert.deepEqual(await proxyArguments(false, udid), [])
+
+  const iphone = { id: '00008030-001A2B3C4D5E6F70', platform: 'ios', type: 'real' } as const
+  assert.equal(await deviceTunnel({ adminUrl }, iphone), adminUrl)
+  assert.ok(!(await instances()).includes(iphone.id))
+})
+
+test("a session open on an iOS simulator holds its tunnel as an Android device's does: a run or a session on another device through the same tunnel is refused, and says whose it is; a real iOS device's session, through the project's tunnel, is not compared (ios-net-simulator)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-net-'))
+  const shared = 'http://127.0.0.1:8002'
+  const udid = '1A2B3C4D-0000-4000-8000-0000000000A2'
+  const net = { adminUrl, devices: { [udid]: shared, Pixel_8_API_35: shared } }
+  const session = (id: string, type: 'simulator' | 'real') =>
+    createSession(cwd, {
+      project: 'ios-sim',
+      device: { id, platform: 'ios', type, serial: null },
+      app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+      interrupts: null,
+      network: { adminUrl: shared, scenario: null, touched: {} },
+      startedAt: new Date().toISOString(),
+    })
+
+  session('00008030-001A2B3C4D5E6F70', 'real')
+  await assertOwnTunnels(net, ['Pixel_8_API_35'], { cwd })
+
+  const open = session(udid, 'simulator')
+  await assert.rejects(assertOwnTunnels(net, ['Pixel_8_API_35'], { cwd }), (error) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'CONFIG_INVALID')
+    assert.equal(
+      error.message,
+      `session ${open.id} is open on ${udid}, through the tunnel ${shared} that Pixel_8_API_35 ` +
+        "goes through too: each would get the other's rules, state and requests",
+    )
+    return true
+  })
 })
 
 test("deviceTunnel: net.devices first, adminUrl for a device not Android's or a tunnel with no instances, else the instance named for the device, which sync makes the same as adminUrl's again", async () => {

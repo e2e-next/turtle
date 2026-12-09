@@ -2368,7 +2368,7 @@ test('on an iOS simulator, a call that fails with the simulator shut down is DEV
 /** A session's project on an iOS simulator, with the project's locale and the case DEMO-SET with
  *  `settings`; the simulator's global defaults, its log and what is in front, which the test
  *  changes (ios-logs-locale-settings) */
-function iosSimulatorSession(settings: string[]) {
+function iosSimulatorSession(settings: string[], net: { adminUrl: string } | false = false) {
   const udid = '1A2B3C4D-0000-4000-8000-000000000002'
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
@@ -2376,7 +2376,7 @@ function iosSimulatorSession(settings: string[]) {
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
     interrupts: REGISTRY,
-    net: false,
+    net,
     projects: { 'ios-sim': { locale: 'fr-FR' } },
   }
   const use = `{ platform: 'ios', deviceType: 'simulator', deviceId: '${udid}', bundleId: '${PKG}', autoAppLaunch: false }`
@@ -2522,6 +2522,50 @@ test("on an iOS simulator, session open launches the App in the project's langua
   const closed = await json(cwd, ios, 'session', 'close')
   assert.equal(closed.code, 0)
   assert.deepEqual(state.global, { AppleLanguages: '(\n    "en-US"\n)' })
+})
+
+test("on an iOS simulator, a session is on the simulator's own instance of the project's tunnel, named for its udid: its scenario goes there, and each launch hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, after its language; the project's tunnel is left as it was, and close puts the instance's rules back (ios-net-simulator)", async () => {
+  const { cwd, ios, state, udid } = iosSimulatorSession([], { adminUrl: tunnel.adminUrl })
+  write(cwd, LIST_SCENARIO)
+  const keys = async (url: string) =>
+    ((await (await fetch(`${url}/__admin__/mocks`)).json()) as { mocks: { key: string }[] }).mocks
+      .map(({ key }) => key)
+      .sort()
+
+  const opened = await json(
+    cwd,
+    ios,
+    'session',
+    'open',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+  )
+
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  const own = opened.data.tunnel as string
+  const listed = (await (await fetch(`${tunnel.adminUrl}/__admin__/instances`)).json()) as {
+    instances: { name: string; admin_url: string }[]
+  }
+  assert.equal(listed.instances.find(({ name }) => name === udid)?.admin_url, own)
+  const { proxy } = await tunnelHealth(own)
+  const line =
+    `xcrun simctl launch ${udid} ${PKG} -AppleLanguages (fr-FR) -AppleLocale fr_FR ` +
+    `-TurtleProxy 127.0.0.1:${proxy.port}`
+  assert.deepEqual(
+    state.launches.map(({ line }) => line),
+    [line],
+  )
+  assert.deepEqual(await keys(own), [LIST_TWO])
+  assert.deepEqual(await keys(tunnel.adminUrl), [])
+
+  // A launch in the session hands it the same
+  await json(cwd, ios, 'act', 'launch')
+  assert.deepEqual(
+    state.launches.map(({ line }) => line),
+    [line, line],
+  )
+  assert.equal((await json(cwd, ios, 'session', 'close')).code, 0)
+  assert.deepEqual(await keys(own), [])
 })
 
 test("on an iOS simulator, a session reads the App's log: logs and --grep, redacted, as on Android (ios-logs-locale-settings)", async () => {

@@ -3,6 +3,7 @@
 // whose proxy port and CA the device is pointed at. What turtle has seen the device decrypt is in a
 // directory of each test's own, for XDG_CONFIG_HOME.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import {
   copyFileSync,
@@ -20,6 +21,7 @@ import { after, beforeEach, test } from 'node:test'
 import type { DeviceInfo } from '@mobilewright/protocol'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { trustFile } from '../src/ca-trust.ts'
+import type { Exec } from '../src/engine/ios-app.ts'
 import { main } from '../src/cli.ts'
 import { proxiesFile, proxyFor } from '../src/device.ts'
 import type { Adb } from '../src/engine/android.ts'
@@ -27,6 +29,7 @@ import type { Driver } from '../src/engine/mobilewright.ts'
 import { type Health, tunnelHealth } from '../src/net.ts'
 import { avdName, devices } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
+import { APP, fakeExec, simulator, sql, trusted, UDID } from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { caDirectory, ownTunnelCa } from './support/tunnel-ca.ts'
 
@@ -394,14 +397,114 @@ test("the proxy: an emulator's reaches this machine at 10.0.2.2, a phone's at it
   )
 })
 
-test('an iOS project is USAGE: device prepare is Android only in this version, and touches nothing', async () => {
-  const phone = emulator(TUNNELS)
+/** main() in process on an iOS device mobilecli lists, the simulator's commands run by `exec` */
+async function onIos(device: DeviceInfo, cwd: string, exec: Exec, ...argv: string[]) {
+  let out = ''
+  let err = ''
+  const collect = (keep: (text: string) => void): Writable =>
+    new Writable({
+      write(chunk, _encoding, callback) {
+        keep(String(chunk))
+        callback()
+      },
+    })
+  const io = { stdout: collect((text) => (out += text)), stderr: collect((text) => (err += text)) }
+  const listing = () => {
+    const fake = new FakeDriver()
+    fake.devices = [device]
+    return fake as unknown as Driver
+  }
+  const adb: Adb = async () => {
+    throw new Error('adb on an iOS device')
+  }
+  const code = await main(argv, io, { cwd, adb, driver: listing, exec })
+  return { code, out, err }
+}
 
-  const { code, err } = await turtle(project({ platform: 'ios' }), phone.adb, 'device', 'prepare')
+const IPHONE: DeviceInfo = {
+  id: UDID,
+  name: 'iPhone 16',
+  platform: 'ios',
+  type: 'simulator',
+  state: 'online',
+}
 
-  assert.equal(code, 2)
-  assert.match(err, /^USAGE: .*Android/m)
-  assert.deepEqual(phone.calls, [])
+test("on an iOS simulator, device prepare sets no proxy and says the -TurtleProxy each launch of turtle's hands the App, its own tunnel's, an instance named for its udid; it installs tunnel's CA as a trusted root with simctl keychain, once. device restore takes out the CA it installed and the proxy the App kept, and leaves a person's own CA; a second has nothing to put back (ios-net-simulator)", async () => {
+  const sim = simulator()
+  const { exec, lines } = fakeExec(sim)
+  const cwd = project({ platform: 'ios' })
+  const before = await trusted(sim.trust)
+
+  const prepared = await onIos(IPHONE, cwd, exec, 'device', 'prepare')
+
+  assert.deepEqual([prepared.code, prepared.err], [0, ''])
+  const listed = (await (await fetch(`${tunnel.adminUrl}/__admin__/instances`)).json()) as {
+    instances: { name: string; admin_url: string }[]
+  }
+  const own = listed.instances.find(({ name }) => name === UDID)!.admin_url
+  const { proxy } = await tunnelHealth(own)
+  assert.equal(
+    prepared.out,
+    [
+      `phone: ${UDID}`,
+      `proxy: none set on the simulator; each launch turtle makes hands the App -TurtleProxy ` +
+        `127.0.0.1:${proxy.port}, its tunnel's, ${own}`,
+      `ca: tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, installed as a trusted root`,
+      `Take it out: npx turtle device restore --project phone --device ${UDID}`,
+      '',
+    ].join('\n'),
+  )
+  const hex = FINGERPRINT.replaceAll(':', '')
+  assert.deepEqual((await trusted(sim.trust)).sort(), [...before, hex].sort())
+
+  const again = await onIos(IPHONE, cwd, exec, 'device', 'prepare')
+  assert.match(again.out, /^ca: tunnel's CA, \S+, is among its trusted roots: nothing to install$/m)
+  assert.equal(lines.filter((line) => line.includes(' add-root-cert ')).length, 1)
+
+  // The App kept its proxy from a launch of turtle's
+  const plist = join(sim.data, 'Library', 'Preferences', `${APP}.plist`)
+  writeFileSync(plist, JSON.stringify({ TurtleProxy: `127.0.0.1:${proxy.port}` }))
+  execFileSync('plutil', ['-convert', 'binary1', plist])
+  // A CA tunnel signed with before, which device prepare installed then: restore takes it out too
+  const older = 'CD'.repeat(32)
+  await sql(sim.trust, `INSERT INTO tsettings VALUES (X'${older}', X'00', NULL, X'00', X'02');`)
+  const changes = JSON.parse(readFileSync(proxiesFile(), 'utf8'))
+  changes[UDID].cas.unshift(older.match(/../g)!.join(':'))
+  writeFileSync(proxiesFile(), JSON.stringify(changes))
+  const restored = await onIos(IPHONE, cwd, exec, 'device', 'restore')
+  assert.deepEqual([restored.code, restored.err], [0, ''])
+  assert.equal(
+    restored.out,
+    [
+      `phone: ${UDID}`,
+      "ca: tunnel's CA, CD:CD:CD:CD…, which device prepare installed: taken out",
+      `ca: tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, which device prepare installed: taken out`,
+      `proxy: the App kept 127.0.0.1:${proxy.port} from turtle's launches: forgotten`,
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(await trusted(sim.trust), before)
+  assert.doesNotMatch(execFileSync('plutil', ['-p', plist], { encoding: 'utf8' }), /TurtleProxy/)
+
+  const twice = await onIos(IPHONE, cwd, exec, 'device', 'restore')
+  assert.equal(twice.out, `phone: ${UDID}\nNothing to put back\n`)
+})
+
+test("device prepare on a real iOS device is USAGE, which says a real iPhone's proxy and CA are set by hand, docs/ca.md, and touches nothing (ios-net-simulator)", async () => {
+  const sim = simulator()
+  const { exec, lines } = fakeExec(sim)
+  const real = { ...IPHONE, id: '00008030-001A2B3C4D5E6F70', type: 'real' } as DeviceInfo
+
+  for (const command of ['prepare', 'restore']) {
+    const cwd = project({ platform: 'ios' })
+    const config = join(cwd, 'turtle.config.ts')
+    writeFileSync(config, readFileSync(config, 'utf8').replace("'simulator'", "'real'"))
+    const { code, err } = await onIos(real, cwd, exec, 'device', command)
+    assert.equal(code, 2)
+    assert.match(err, /^USAGE: \S+ of project phone is a real iOS device: /m)
+    assert.match(err, /docs\/ca\.md/)
+  }
+  assert.deepEqual(lines, [])
 })
 
 test("every tunnel of the machine signs with its one CA, whatever its config directory, a deleted one too; one started where a project kept a CA of its own, on a machine with none yet, takes that one over (ca-management, tunnel's one-ca-per-machine)", async () => {

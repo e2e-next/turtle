@@ -43,6 +43,8 @@ import {
   listDevices,
   mobilecliBinary,
 } from './engine/mobilewright.ts'
+import { exec as realExec, type Exec } from './engine/ios-app.ts'
+import { keptProxy, namesProxy, PROXY_KEY, trustsCa } from './engine/ios-net.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import {
@@ -52,6 +54,7 @@ import {
   INSTANCES_SINCE,
   type Instance,
   instancesOf,
+  PROXY_ARGUMENT,
   type Row,
   tunnelHealth,
   tunnelSessions,
@@ -98,6 +101,9 @@ export interface DoctorDeps {
   servers?: () => Promise<Running[] | null>
   /** Where the user's skills are, the home directory unless a test gives another (iter-1) */
   home?: string
+  /** What runs simctl and the commands on an iOS simulator's files: the real one unless a test
+   *  fakes it (ios-net-simulator) */
+  exec?: Exec
 }
 
 /** The code doctor fails with, by the first check blocked: the environment's, which CI retries,
@@ -389,6 +395,62 @@ async function ca(
   )
 }
 
+/** An iOS simulator's proxy (ios-net-simulator): none is set on it, each launch turtle makes hands
+ *  the App -TurtleProxy, its tunnel's; whether the App reads it, as far as turtle can tell: the
+ *  proxy it kept from such a launch, as docs/app-test-build.md has it, or its build that names it */
+async function simulatorProxy(
+  run: Exec,
+  udid: string,
+  bundleId: string | undefined,
+  { proxy }: Health,
+): Promise<Found> {
+  const hands = `${udid}: each launch turtle makes hands the App ${PROXY_ARGUMENT} 127.0.0.1:${proxy.port}, its tunnel's`
+  if (bundleId === undefined) return ok(hands)
+  let names: boolean
+  try {
+    const kept = await keptProxy(run, udid, bundleId)
+    if (kept !== null) return ok(`${hands}; it kept ${kept} from one: it reads it`)
+    names = await namesProxy(run, udid, bundleId)
+  } catch (error) {
+    // An App not installed, or a command on the simulator that failed
+    if (!(error instanceof TurtleError)) throw error
+    return degraded(`${udid}: ${error.message}`, error.hint ?? 'install the App on the simulator')
+  }
+  if (names) return ok(`${hands}, which its build names`)
+  return degraded(
+    `${hands}, and turtle cannot tell the App reads it: it kept none from a launch, and its ` +
+      `build does not name ${PROXY_KEY}. An App that does not sends its requests past tunnel`,
+    "docs/app-test-build.md says what the App's test build does with it",
+  )
+}
+
+/** Whether an iOS simulator trusts tunnel's CA, as its trust store says (ios-net-simulator) */
+async function simulatorCa(
+  run: Exec,
+  udid: string,
+  project: string,
+  { ca_fingerprint }: Health,
+): Promise<Found> {
+  let trusts: boolean
+  try {
+    trusts = await trustsCa(run, udid, ca_fingerprint)
+  } catch (error) {
+    // Its trust store that cannot be read
+    if (!(error instanceof TurtleError)) throw error
+    return degraded(
+      `${udid}: ${error.message}`,
+      error.hint ?? 'xcrun simctl list devices lists the simulators',
+    )
+  }
+  if (trusts) {
+    return ok(`${udid}: tunnel's CA, ${short(ca_fingerprint)}, is among its trusted roots`)
+  }
+  return degraded(
+    `${udid}: tunnel's CA, ${short(ca_fingerprint)}, is not among its trusted roots`,
+    `npx turtle device prepare --project ${project} --device ${udid} installs it`,
+  )
+}
+
 /** The turtle Skill the agents find here, the project's and the user's, each of the version of this
  *  turtle (iter-1): none, and the agent knows nothing of turtle; another version's, and it says
  *  commands this one has not, or not the ones it has */
@@ -567,6 +629,8 @@ export async function doctor(
   const serials = new Map<string, string>()
   // Every Android device mobilecli lists, whose tunnel a device's may be (review I3)
   const online = new Set<string>()
+  // The iOS simulators of the projects, by their udids, each to its App (ios-net-simulator)
+  const simulators = new Map<string, Project>()
   for (const project of config?.projects ?? []) {
     const found: string[] = []
     checks.push(
@@ -582,6 +646,7 @@ export async function doctor(
         const said: string[] = []
         for (const device of devicesOf(listed, project)) {
           if (device.platform !== 'android') {
+            if (device.type === 'simulator') simulators.set(device.id, project)
             said.push(device.id)
             continue
           }
@@ -635,7 +700,7 @@ export async function doctor(
     // The tunnel of each device found, and each device against its own: one whose device is off
     // is not checked (stage 2). The project's tunnel's instances read, none made (per-device-tunnel)
     const healths = new Map<string, Health>()
-    const ids = [...serials.values()]
+    const ids = [...serials.values(), ...simulators.keys()]
     let instances: Map<string, Instance> | null | undefined
     for (const adminUrl of tunnelsOf(net, ids)) {
       let health: Health | undefined
@@ -659,7 +724,9 @@ export async function doctor(
         checks.push(await check('recordings', () => recordings(adminUrl, net.session, tunnel)))
       }
     }
-    for (const [serial, id] of serials) {
+    // An Android device by its serial, a simulator by its udid
+    const named = [...serials, ...[...simulators.keys()].map((udid) => [udid, udid] as const)]
+    for (const [serial, id] of named) {
       // The device's own tunnel; the project's, where it does not answer, says so itself
       const given = net.devices?.[id]
       if (given === undefined && instances === undefined) continue
@@ -675,11 +742,14 @@ export async function doctor(
             return ok(`${serial}: ${net.adminUrl}, the project's, which its devices share`)
           }
           const instance = instances!.get(id)
-          const prepare = `npx turtle device prepare --device ${id}`
+          const on = simulators.get(id)
+          const prepare = `npx turtle device prepare${on ? ` --project ${on.name}` : ''} --device ${id}`
           if (instance === undefined) {
             return degraded(
               `${serial} has no tunnel of its own yet`,
-              `${prepare} makes it, and points the device's proxy at it`,
+              on
+                ? `${prepare} makes it`
+                : `${prepare} makes it, and points the device's proxy at it`,
             )
           }
           if (instance.adminUrl === null) {
@@ -694,6 +764,16 @@ export async function doctor(
       const { adminUrl } = its
       const tunnel = adminUrl === undefined ? undefined : healths.get(adminUrl)
       if (adminUrl === undefined || tunnel === undefined) continue
+      if (simulators.has(id)) {
+        const run = deps.exec ?? realExec
+        checks.push(
+          await check('proxy', () =>
+            simulatorProxy(run, id, simulators.get(id)!.use.bundleId, tunnel),
+          ),
+        )
+        checks.push(await check('ca', () => simulatorCa(run, id, simulators.get(id)!.name, tunnel)))
+        continue
+      }
       // A refusal in its log is this device's where no other device online goes through it
       const alone = aloneOn(net, adminUrl, id, [...online])
       // How it reaches its tunnel, which the refusal's clients go by: none read, as an emulator's

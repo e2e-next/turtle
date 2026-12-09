@@ -17,6 +17,7 @@ import {
   type AppTarget,
   appLog,
   type Device,
+  deviceType as typeOf,
   test as mobilewright,
   type Screen,
   serialOf,
@@ -40,7 +41,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from './settings.ts'
-import { type CaseNet, type Net, openNet } from './net.ts'
+import { type CaseNet, type Net, openNet, proxyArguments } from './net.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 
@@ -246,6 +247,8 @@ export function launchTarget(
   bundleId: string | undefined,
   /** The case's settings: on an iOS simulator, timeZone is the App's TZ */
   settings: Settings | null = null,
+  /** On an iOS simulator, -TurtleProxy to its own tunnel (proxyArguments) */
+  proxy: readonly string[] = [],
 ): AppTarget {
   if (bundleId === undefined) {
     throw new TurtleError('CONFIG_INVALID', `project ${project} has no bundleId`, {
@@ -255,13 +258,24 @@ export function launchTarget(
   const { launchActivity, locale } = turtle.projects[project] ?? {}
   // On an iOS simulator, the App alone in the cases' language and zone, which Android checks
   const launchEnvironment = settings === null ? {} : iosLaunchEnvironment(settings)
+  const launchArguments = [...(locale === undefined ? [] : localeArguments(locale)), ...proxy]
   return {
     bundleId,
     launchActivity,
     snapshots: turtle.snapshots,
-    ...(locale !== undefined && { launchArguments: localeArguments(locale) }),
+    ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
+}
+
+/** On an iOS simulator, the launch argument that sends the App's requests through the simulator's
+ *  own tunnel; none elsewhere, or without a tunnel (ios-net-simulator) */
+async function simulatorProxy(
+  device: Parameters<typeof typeOf>[0],
+  net: TurtleMetadata['net'],
+): Promise<string[]> {
+  const { id, platform } = wrap({ device }).device.info()
+  return platform === 'ios' && typeOf(device) === 'simulator' ? proxyArguments(net, id) : []
 }
 
 /** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no
@@ -355,6 +369,7 @@ const playwright = mobilewright.extend<Fixtures>({
       testInfo.project.name,
       bundleId,
       right ? (settings as Settings) : null,
+      await simulatorProxy(device, turtle.net),
     )
     await use(wrapApp(device, target))
   },
@@ -377,8 +392,9 @@ const playwright = mobilewright.extend<Fixtures>({
       const { net: config } = testInfo.config.metadata.turtle
       // On the tunnel of the device the pool gave this case: each has its own (per-device-tunnel)
       const { id: on, platform } = wrap({ device }).device.info()
+      const type = typeOf(device)
       const net = await outsideSteps(evidence, () =>
-        openNet(config, network, { id, root, device: on, platform }),
+        openNet(config, network, { id, root, device: on, platform, type }),
       )
       await use(net)
       // What the case showed of the device and tunnel's CA, for doctor and device prepare
@@ -464,7 +480,13 @@ const playwright = mobilewright.extend<Fixtures>({
           type: deviceType ?? 'emulator',
           serial: platform === 'android' ? await serialOf(adb, deviceId) : null,
         },
-        app: launchTarget(turtle, project, bundleId),
+        app: launchTarget(
+          turtle,
+          project,
+          bundleId,
+          null,
+          await simulatorProxy(device, turtle.net),
+        ),
         interrupts: turtle.interrupts ?? null,
       }
     }

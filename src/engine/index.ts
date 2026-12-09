@@ -8,6 +8,7 @@ export { adb, appLog, serialOf } from './android.ts'
 export type { Hook } from './hook.ts'
 export {
   type AppTarget,
+  deviceType,
   escapeInvisible,
   literal,
   mobilecliDriver,

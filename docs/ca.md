@@ -140,6 +140,31 @@ A team that wants one install for a phone that moves between machines can copy `
 `ca-key.pem` into each machine's `~/.config/tunnel/`. That is a decision about the private key,
 below, and turtle does nothing for it.
 
+## On an iOS simulator
+
+A simulator trusts tunnel's CA from its own trust store, and turtle installs it there itself:
+`npx turtle device prepare --project <the iOS project>` runs `xcrun simctl keychain <udid>
+add-root-cert` with the CA of the simulator's tunnel, an instance of the project's, the simulator
+booted. It reads the trust store first, by the certificate's SHA-256, which is tunnel's
+`ca_fingerprint`, and installs nothing where the CA is there already. The App sees it at its next
+HTTPS request, with no relaunch.
+
+- `turtle doctor` has a `ca` line for each simulator: the CA among its trusted roots, or not, with
+  `device prepare` to install it.
+- No proxy is set on a simulator, which shares the Mac's network: each launch turtle makes hands
+  the App `-TurtleProxy 127.0.0.1:<port>`, its tunnel's proxy, which the App's test build reads
+  ([app-test-build.md](app-test-build.md), section 5). `doctor`'s `proxy` line says whether the App
+  does, as far as turtle can tell.
+- `npx turtle device restore --project <the iOS project>` takes out the CA `device prepare`
+  installed, and leaves one that was there before it; it also takes the proxy the App kept from
+  turtle's launches out of the App's defaults.
+- Erasing the simulator, `xcrun simctl erase`, empties its trust store: `device prepare` again.
+
+A real iPhone is a person's to set up: its Wi-Fi proxy at this Mac's address and tunnel's port, the
+CA downloaded from `http://<the Mac's address>:<tunnel's port>/ca.pem` in Safari, installed as a
+profile, and trusted in Settings > General > About > Certificate Trust Settings. It goes through the
+project's tunnel, not an instance.
+
 ## The private key
 
 Whoever has `ca-key.pem` can read the HTTPS of every device that trusts this CA, on any network

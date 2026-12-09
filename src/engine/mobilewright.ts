@@ -996,7 +996,7 @@ export interface AppTarget {
 
 /** The device's type as the driver connected to it, which a run's device pool picks: a simulator,
  *  an emulator or a real device */
-function deviceType(device: MwDevice): string | undefined {
+export function deviceType(device: MwDevice): string | undefined {
   return (device.driver as unknown as { session?: { deviceType?: string } }).session?.deviceType
 }
 

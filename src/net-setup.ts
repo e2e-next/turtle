@@ -43,15 +43,15 @@ export default async function setup(config: {
       }
       return
     }
-    // adminUrl's, where a device of the run goes through it: none of Android's, whose devices turtle
-    // run hands over, or a project not Android's
+    // adminUrl's, where a device of the run goes through it: none of those turtle run hands over,
+    // Android's and iOS simulators', each with an instance, or a project's on a real iOS device
     const others = (config.projects ?? []).some(({ use }) => use?.platform !== 'android')
     if (run.length === 0 || others) await prepareTunnel({ adminUrl: net.adminUrl, session })
     // Each device's from the project's tunnel as it is now, but where a session of this directory
     // is open on the device: its rules stay as the session left them
     for (const id of run) {
       const sync = !held.includes(id)
-      const adminUrl = await deviceTunnel(net, { id, platform: 'android' }, { sync })
+      const adminUrl = await deviceTunnel(net, id, { sync })
       await prepareTunnel({ adminUrl, session })
     }
   } catch (error) {

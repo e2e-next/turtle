@@ -3,7 +3,7 @@ import Network
 
 /// The one URLSession of the App, for the API and for the images. It uses the default configuration,
 /// so it goes through the system's proxy and tunnel sees every request; on a simulator the user
-/// default `PondProxy` ("host:port") sends it through that proxy instead.
+/// default `TurtleProxy` ("host:port") sends it through that proxy instead.
 enum Http {
     static let baseURL = URL(string: "https://api.pond.test")!
     static let apiHost = "api.pond.test"
@@ -19,9 +19,15 @@ enum Http {
         return URLSession(configuration: config)
     }()
 
-    /// The user default `PondProxy`, "127.0.0.1:8990", as a proxy for every request; nil when unset.
+    /// The user default `TurtleProxy`, "127.0.0.1:8990", as a proxy for every request; nil when unset.
+    /// turtle hands it to each launch on a simulator as a launch argument, `-TurtleProxy 127.0.0.1:<port>`,
+    /// which is kept in Pond's own defaults, so that a launch without it, from a link or by the system,
+    /// goes through the same proxy.
     private static func proxyEndpoint() -> NWEndpoint? {
-        guard let value = UserDefaults.standard.string(forKey: "PondProxy"),
+        let defaults = UserDefaults.standard
+        let value = defaults.string(forKey: "TurtleProxy")
+        if let value { defaults.set(value, forKey: "TurtleProxy") }
+        guard let value,
               let colon = value.lastIndex(of: ":"),
               let port = NWEndpoint.Port(String(value[value.index(after: colon)...]))
         else { return nil }

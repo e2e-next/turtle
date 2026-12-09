@@ -414,13 +414,9 @@ export async function run(
     Number(workers ?? 1),
     device,
   )
-  const ids = Object.values(devices)
+  const androidIds = Object.values(devices)
     .flat()
     .map(({ id }) => id)
-  // Before anything starts as well: devices at once on one tunnel would each get the other's rules,
-  // state and requests (per-device-tunnel)
-  const { assertOwnTunnels } = await import('./net.ts')
-  await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
   const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
   /** The project's App on each device, by its id there: one of them, or none where none was read */
   const keepApp = (name: string, apps: Map<string, RunInfo['apps'][string]>) => {
@@ -471,6 +467,12 @@ export async function run(
     }
     keepApp(name, apps)
   }
+  // The run's devices, Android's and the simulators', each through a tunnel of its own
+  const ids = [...androidIds, ...Object.values(simulators).flat()]
+  // Before anything starts as well: devices at once on one tunnel would each get the other's rules,
+  // state and requests (per-device-tunnel)
+  const { assertOwnTunnels } = await import('./net.ts')
+  await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
 
   // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and
   // stops as the run ends: one another run or a session started, and stops, is not this run's to
