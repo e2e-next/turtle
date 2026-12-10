@@ -687,11 +687,10 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     settings: read?.settings != null,
   }
   // The device before the network: the session's tunnel is the one its device has (stage 2)
-  const device = deviceOf(
-    await listDevices(project.use.platform, deps.driver?.()),
-    project,
-    params.device,
-  )
+  const listed = await listDevices(project.use.platform, deps.driver?.())
+  const device = deviceOf(listed, project, params.device)
+  // Its name and system, for the report: a simulator's udid says nothing to a person (ios-ai-triage)
+  const { name, osVersion } = listed.find(({ id }) => id === device.id) ?? {}
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
   if (ownsInstance(device)) await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
@@ -851,7 +850,12 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   }
   const session = createSession(deps.cwd, {
     project: project.name,
-    device: { ...device, serial },
+    device: {
+      ...device,
+      serial,
+      ...(name && { name }),
+      ...(osVersion !== undefined && { osVersion }),
+    },
     app,
     interrupts: turtle.interrupts ?? null,
     network,

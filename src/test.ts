@@ -18,6 +18,7 @@ import {
   appLog,
   type Device,
   deviceType as typeOf,
+  onAgentCheckFailure,
   test as mobilewright,
   type Screen,
   serialOf,
@@ -341,7 +342,10 @@ const playwright = mobilewright.extend<Fixtures>({
       const dir = join(runDir, id, project, ...retry)
       const evidence = new CaseEvidence({ dir, id, project, md, all })
       recording = evidence
+      // Mobilewright's device fixture connects after this one is set up
+      onAgentCheckFailure((error) => evidence.failed(error))
       await use(evidence)
+      onAgentCheckFailure(undefined)
       recording = undefined
       const shot = testInfo.attachments.find(({ name }) => name === 'screenshot-on-failure')
       evidence.end({

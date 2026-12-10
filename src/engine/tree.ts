@@ -8,6 +8,9 @@ import { bareTypeName, type LocatorStrategy, queryAll, ROLE_TYPE_MAP } from '@mo
 import { escapeInvisible, literal } from './mobilewright.ts'
 import type { Locator, Role, Screen, ViewNode } from './types.ts'
 
+/** XCUITest's type bare, as Mobilewright compares types: triage reads iOS's Alert by it */
+export { bareTypeName }
+
 /** One level of a locator, a call on the screen or on the level before it, as JSON: refs.json
  *  keeps it, and rebuild() makes it the locator again */
 export type LocatorLevel = (

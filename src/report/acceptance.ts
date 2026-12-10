@@ -114,6 +114,27 @@ function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
   })
 }
 
+/** A device as a person knows it, its name and its system, then mobilecli's id, which for a
+ *  simulator is a udid that says nothing: iPhone 16，iOS 18.3（1B47…） (ios-ai-triage) */
+export function deviceSaid({
+  id,
+  name,
+  model,
+  platform,
+  osVersion,
+}: {
+  id: string
+  name?: string
+  model?: string
+  platform?: string
+  osVersion?: string
+}): string {
+  const system =
+    osVersion === undefined ? undefined : `${platform === 'ios' ? 'iOS' : 'Android'} ${osVersion}`
+  const known = [name || model, system].filter((part) => part)
+  return known.length === 0 ? id : `${known.join('，')}（${id}）`
+}
+
 /** A call's time, HH:MM:SS by this machine's clock, in its time zone (iter-2) */
 function timeOf(ts: string): string {
   const at = new Date(ts)
@@ -470,7 +491,7 @@ export function acceptanceReport(
   out.push(
     `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
     '',
-    `- 会话：${session.id}，${session.project}，设备 ${session.device.id}`,
+    `- 会话：${session.id}，${session.project}，设备 ${deviceSaid(session.device)}`,
     `- App：${session.app.bundleId ?? ''} ${
       session.appVersion
         ? `${session.appVersion.versionName}（${session.appVersion.versionCode}），安装于 ${session.appVersion.installedAt}`

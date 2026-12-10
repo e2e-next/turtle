@@ -125,6 +125,13 @@ async function replay(step: AiStep, actions: CachedAction[]): Promise<void> {
   }
 }
 
+/** The device's buttons the executor may press, by platform: iOS has no BACK, and act back presses
+ *  it, where a person goes back by the page's back button or a sheet's close button (ios-ai-triage) */
+const BUTTONS: Record<AiStep['platform'], string> = {
+  android: '`press BACK|HOME|ENTER`, `back`',
+  ios: "`press HOME|ENTER` (iOS has no BACK: go back by the page's back button or a sheet's close button, by its ref)",
+}
+
 /** The prompt, with the goal, the step, the session and where to write */
 function prompt(
   step: AiStep,
@@ -142,6 +149,7 @@ function prompt(
     taskDir: values.taskDir,
     out: values.out,
     actions: String(values.actions),
+    buttons: BUTTONS[step.platform],
   }
   return readFileSync(PROMPT, 'utf8').replace(/\{\{(\w+)\}\}/g, (_, name: string) => filled[name]!)
 }

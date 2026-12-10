@@ -954,9 +954,13 @@ export async function assertDevicesReady(
 ): Promise<{
   android: Record<string, { id: string; serial: string }[]>
   simulators: Record<string, string[]>
+  /** The name of each device online for the run's projects, by its id, as mobilecli lists it:
+   *  iPhone 16. Each, as the device pool may take any of them */
+  names: Record<string, string>
 }> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
   const simulators: Record<string, string[]> = {}
+  const names: Record<string, string> = {}
   // A project of no platform drives no device: a plain Playwright one's
   const taken = config.projects.filter(
     ({ name, use }) => projects.includes(name) && ['android', 'ios'].includes(use.platform),
@@ -986,6 +990,7 @@ export async function assertDevicesReady(
   const online = async (each: Project) => {
     const { platform, deviceType } = each.use
     const listed = await list(platform === 'ios' ? 'ios' : 'android')
+    for (const { id, name } of listed) if (name) names[id] = name
     // A simulator that is not booted, or not on this Mac: simctl says which. One it cannot list
     // leaves mobilecli's word
     if (platform === 'ios' && deviceType === 'simulator' && devicesOf(listed, each).length === 0) {
@@ -1079,5 +1084,5 @@ export async function assertDevicesReady(
         checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
     }
   }
-  return { android: serials, simulators }
+  return { android: serials, simulators, names }
 }

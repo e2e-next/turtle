@@ -16,7 +16,7 @@ Run these commands, as written, in {{project}}, and no others:
   A ref lasts until the next observe. An element marked `[needs a testID, by its place]` has a ref
   all the same, by its type and its place: use it when it is the element the goal names.
 - `npx turtle act -s {{session}} tap eN`, `fill eN "text"`, `swipe [eN] up|down|left|right`,
-  `press BACK|HOME|ENTER`, `back`: one action, on a ref of the last observe.
+  {{buttons}}: one action, on a ref of the last observe.
 - `npx turtle screenshot -s {{session}} -o {{taskDir}}/shot-N.png`: the screen as an image, which
   you may read when the outline does not tell you enough.
 

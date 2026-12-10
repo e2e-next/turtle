@@ -106,6 +106,31 @@ test('each behavior has its verdict, its reason and its evidence, the calls sinc
   assert.match(report, /## 提醒\n\n- 预期行为 3 没有结论\n$/)
 })
 
+test("the session's device by its name and system, then mobilecli's id, where mobilecli listed them: a simulator's udid alone says nothing to a person (ios-ai-triage)", () => {
+  const udid = '1A2B3C4D-0000-4000-8000-000000000001'
+  const simulator: Session = {
+    ...SESSION,
+    project: 'ios-sim',
+    device: {
+      id: udid,
+      platform: 'ios',
+      type: 'simulator',
+      serial: null,
+      name: 'iPhone 16',
+      osVersion: '18.3',
+    },
+  }
+  const lines = [line('open'), line('close')]
+  assert.match(
+    acceptanceReport(simulator, lines, CWD)!,
+    new RegExp(`- 会话：abc123，ios-sim，设备 iPhone 16，iOS 18\\.3（${udid}）\\n`),
+  )
+  assert.match(
+    acceptanceReport(SESSION, lines, CWD)!,
+    /- 会话：abc123，android-emu，设备 Pixel_8_API_35\n/,
+  )
+})
+
 test('turtle points out holds with no check that passed, and holds after a check failed and a deeplink or launch jumped to an entry; a fails verdict, or holds with a passing check and no detour, it leaves alone', () => {
   const lines = [
     line('open'),

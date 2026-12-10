@@ -230,6 +230,19 @@ test('a live act opens a session of its own, gives the executor the goal, the st
   )
 })
 
+test("the executor's actions are its platform's: on iOS no press BACK and no back, which iOS has not, and how to go back there instead (ios-ai-triage)", async () => {
+  const promptOf = async (at: Awaited<ReturnType<typeof stepOf>>) => {
+    await inStep(at.step, () => agentAct(GOAL))
+    return readFileSync(join(at.step.dir, 'step-2', 'act-1', 'prompt.md'), 'utf8')
+  }
+  const done = executing({ answer: { status: 'done', summary: 'ok' } })
+  const android = await promptOf(await stepOf(done))
+  assert.match(android, /`press BACK\|HOME\|ENTER`, `back`: one action/)
+  const ios = await promptOf(await stepOf(done, 10_000, { project: 'ios-sim', platform: 'ios' }))
+  assert.doesNotMatch(ios, /BACK\||`back`/)
+  assert.match(ios, /`press HOME\|ENTER` \(iOS has no BACK: go back by the page's back button/)
+})
+
 test('what a live act did is settled in act-cache/<id>.json once its step passes, with the App and turtle that did it; a step that fails settles nothing', async () => {
   const done = executing({ answer: { status: 'done', summary: 'ok' } })
   const failing = await stepOf(done)

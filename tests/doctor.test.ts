@@ -2032,9 +2032,11 @@ const IPHONE_2: DeviceInfo = { ...IPHONE, id: OTHER_SIM }
 test("turtle run checks an iOS project's simulator before it starts anything (ios-doctor-run-checks): one not booted is DEVICE_NOT_READY that says so, as simctl lists it, and an App not installed on it; mobilecli's agent not on it stops nothing, as the run puts it there; --device takes a simulator by its udid, and one that is not the project's is DEVICE_NOT_READY, which says the id is a simulator's udid", async () => {
   const cwd = twoPlatforms({ 'APP-001': '---\ntitle: A case\ndevices: [ios-sim]\n---\n' })
   const launched: (string | undefined)[] = []
-  // What each run hands its workers as --device's
+  const infos: RunInfo[] = []
+  // What each run hands its workers as --device's, and as what ran it
   const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
     launched.push(env.TURTLE_DEVICE)
+    infos.push(JSON.parse(env.TURTLE_RUN_INFO!) as RunInfo)
     return 0
   }
   const sim = simulator()
@@ -2091,6 +2093,9 @@ test("turtle run checks an iOS project's simulator before it starts anything (io
   await go({}, [IPHONE, second], { device: OTHER_SIM })
   assert.equal(launched.length, 2)
   assert.equal(launched[1], OTHER_SIM)
+  // Each simulator online by its name, for run.json and trace.md: the one --device names, and the
+  // one the pool might take without it (ios-ai-triage)
+  assert.deepEqual(infos[1]!.devices, { [UDID]: 'iPhone 16', [OTHER_SIM]: 'iPhone 16' })
   const wrong = await refused(go({}, [IPHONE, second], { device: 'Pixel_8_API_35' }))
   assert.equal(
     wrong.message,

@@ -151,6 +151,31 @@ test('the head pastes into a PR: when the run started and how long it took, wher
   )
 })
 
+test("the head names each project's device by its name and system, then mobilecli's id: a simulator's udid says nothing to a person; one with no name by its model (ios-ai-triage)", () => {
+  const root = mkdtempSync(join(tmpdir(), 'turtle-trace-'))
+  const udid = '1A2B3C4D-0000-4000-8000-000000000001'
+  const trace = traceMd(
+    record(join(root, 'runs', 'r'), [passed('DEMO-001', '合成用例一')], {
+      devices: {
+        'android-emu': {
+          platform: 'android',
+          osVersion: '15',
+          model: 'Pixel 8',
+          id: 'Pixel_8_API_35',
+        },
+        'ios-sim': { platform: 'ios', osVersion: '18.3', id: udid, name: 'iPhone 16' },
+      },
+    }),
+    root,
+  )
+  assert.match(
+    trace,
+    new RegExp(
+      `\\n- 设备：android-emu Pixel 8，Android 15（Pixel_8_API_35）；ios-sim iPhone 16，iOS 18\\.3（${udid}）\\n`,
+    ),
+  )
+})
+
 test('a run that passed is the head alone', () => {
   const { root, runDir } = project()
 

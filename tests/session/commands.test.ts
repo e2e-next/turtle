@@ -238,6 +238,8 @@ test("session open: the project's device, a mobilecli server, the App launched w
     platform: 'android',
     type: 'emulator',
     serial: 'emulator-5554',
+    // Its name, as mobilecli lists it, for the report (ios-ai-triage)
+    name: 'Pixel 8 API 35',
   }
   assert.deepEqual(data, {
     sessionId: id,

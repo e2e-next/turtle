@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { CaseResult } from '../contracts.ts'
 import { escapeInvisible } from '../engine/mobilewright.ts'
+import { deviceSaid } from './acceptance.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import type { Category } from './triage.ts'
 
@@ -72,7 +73,10 @@ export function screenDiff(before: string, after: string): { removed: string[]; 
   }
 }
 
-function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root: string): string[] {
+function head(
+  { startedAt, durationMs, runDir, totals, cases, devices }: RunRecord,
+  root: string,
+): string[] {
   const results = (['passed', 'failed', 'skipped', 'passed-by-ai'] as const).filter(
     (result) => result === 'passed' || result === 'failed' || totals[result] > 0,
   )
@@ -101,6 +105,14 @@ function head({ startedAt, durationMs, runDir, totals, cases }: RunRecord, root:
     `- 时间：${startedAt} 开始，用时 ${seconds(durationMs)}`,
     `- 目录：\`${relative(root, runDir)}\``,
     `- 结果：${totals.cases} 条用例，${results.map((result) => `${RESULTS[result]} ${totals[result]}`).join('，')}`,
+    ...(Object.keys(devices ?? {}).length === 0
+      ? []
+      : [
+          `- 设备：${Object.entries(devices)
+            .filter(([, device]) => device.id !== undefined)
+            .map(([project, device]) => `${project} ${deviceSaid(device as { id: string })}`)
+            .join('；')}`,
+        ]),
     '',
     '| 用例 | 标题 | project | 结果 | 耗时 | 标记 | 执行路径 |',
     '| --- | --- | --- | --- | --- | --- | --- |',

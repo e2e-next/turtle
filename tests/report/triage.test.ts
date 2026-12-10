@@ -473,6 +473,71 @@ const LIST_TWO =
   "  +8.216s   45.003s  failed  expect(screen.getByTestId('tab_delta')).toBeVisible()  ASSERTION_FAILED"
 const READS = 'step 2: 53.221s, 90 reads in 41.002s'
 
+/** A screen of Pond for iOS as captured (tests/fixtures/trees/SOURCES.md), as toText() writes it */
+const iosScreen = (name: string): string =>
+  `${toText(JSON.parse(readFileSync(new URL(`../fixtures/trees/ios/${name}.json`, import.meta.url), 'utf8')))}\n`
+
+test("on iOS a dialog is an Alert, alone in the tree but for the status bar, its texts its StaticTexts' labels: one that came up in the step is the test's, and its entry taps its one button, as iOS has no BACK; Android's rules, of windows, do not see it (ios-ai-triage)", () => {
+  const dir = stepDir({})
+  writeFileSync(join(dir, 'tree.before.txt'), iosScreen('onboarding'))
+  writeFileSync(join(dir, 'tree.after.txt'), iosScreen('guidelines-dialog'))
+  const failure = notFound("getByTestId('onboarding_sign_in')", {
+    expect: 'the title is "Sign in with phone"',
+  })
+  assert.deepEqual(triage(failure, dir, 'ios'), {
+    category: 'test',
+    reason:
+      '这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：' +
+      '标题 "Pond\'s guidelines"，正文 "Be kind in the comments, credit the maker when you share ' +
+      'their work, and sell only what you made or own."，按钮 "Got it"',
+    patch: [
+      '{',
+      "  name: 'onboarding-guidelines-dialog',",
+      "  when: (s) => s.getByTestId('onboarding_guidelines_dialog'),",
+      "  handle: (_, s) => s.getByTestId('onboarding_guidelines_ok').tap(),",
+      '},',
+    ].join('\n'),
+  })
+  assert.notEqual(triage(failure, dir).category, 'test')
+})
+
+test('on iOS an Alert of more than one button gets an entry that taps the one that says no, and none where none does: which of them it takes is not for triage to say (ios-ai-triage)', () => {
+  const alert = (second: string) => [
+    'alert id=photo_dialog (20,300,353,220)',
+    '  statictext label="Remove this photo?" id=photo_dialog_title (48,330,200,22)',
+    '  button label="Remove" id=photo_dialog_remove clickable (48,400,297,48)',
+    `  button label="${second}" id=photo_dialog_second clickable (48,460,297,48)`,
+  ]
+  const failure = notFound("getByTestId('profile_name')")
+  const cancel = triage(failure, stepDir({ after: alert('Cancel') }), 'ios')
+  assert.equal(cancel.category, 'test')
+  assert.match(
+    cancel.patch!,
+    /handle: \(_, s\) => s\.getByTestId\('photo_dialog_second'\)\.tap\(\)/,
+  )
+  const keep = triage(failure, stepDir({ after: alert('Keep it') }), 'ios')
+  assert.equal(keep.category, 'test')
+  assert.equal(keep.patch, null)
+  assert.match(keep.reason, /标题 "Remove this photo\?"，按钮 "Remove"、"Keep it"/)
+  // Its one button with no id, its label the page's too: found by its place among them
+  const anonymous = triage(
+    failure,
+    stepDir({
+      after: [
+        'button label="OK" clickable (20,100,100,48)',
+        'alert (20,300,353,220)',
+        '  statictext label="Saved" (48,330,200,22)',
+        '  button label="OK" clickable (48,400,297,48)',
+      ],
+    }),
+    'ios',
+  )
+  assert.match(
+    anonymous.patch!,
+    /handle: \(_, s\) => s\.getByRole\('button', \{ name: 'OK' \}\)\.nth\(1\)\.tap\(\)/,
+  )
+})
+
 test("a permission prompt in front is a dialog, not the App gone, though its package is in front: the dialog rules decide, one that came up in the step being a dialog the registry does not know, as is one on the first screen a step read after it launched the App first; with no dialog on the screen, another App in front is the App's", () => {
   const prompted = {
     ...notFound("getByTestId('tab_delta')"),

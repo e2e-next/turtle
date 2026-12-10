@@ -15,8 +15,9 @@ export interface Session {
   id: string
   /** The project of turtle.config.ts the session is on */
   project: string
-  /** As mobilecli knows the device, and the serial adb knows it by, which is null off Android */
-  device: DeviceSpec & { serial: string | null }
+  /** As mobilecli knows the device, and the serial adb knows it by, which is null off Android; its
+   *  name and system as mobilecli lists them, where it does (ios-ai-triage) */
+  device: DeviceSpec & { serial: string | null; name?: string; osVersion?: string }
   /** The App and the interrupt registry, from the config as the session opened: a call reads them
    *  here, since loading the config loads Playwright, which alone takes much of a call's budget */
   app: AppTarget

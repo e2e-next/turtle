@@ -316,7 +316,12 @@ export default class TurtleReporter implements Reporter {
         ? [[type.slice('device.'.length), description]]
         : [],
     )
-    if (device.length > 0) this.#devices[entry.project] ??= Object.fromEntries(device)
+    if (device.length > 0) {
+      const found = Object.fromEntries(device)
+      // Its name, as turtle run found it: Mobilewright annotates none (ios-ai-triage)
+      const name = this.#info?.devices?.[found.id ?? '']
+      this.#devices[entry.project] ??= { ...found, ...(name !== undefined && { name }) }
+    }
     // A flaky case that failed and has a retry left runs again, which the console says
     const again = entry.failure !== null && result.retry < test.retries
     this.#out.write(text(caseLines(entry, again)))
@@ -512,6 +517,7 @@ export default class TurtleReporter implements Reporter {
     }
     const runDir = this.#runDir
     const stepDir = runDir === undefined ? undefined : stepDirOf(runDir, dir, found.step)
-    return { ...found, triage: triage(found, stepDir) }
+    const platform = result.annotations.find(({ type }) => type === 'device.platform')?.description
+    return { ...found, triage: triage(found, stepDir, platform === 'ios' ? 'ios' : 'android') }
   }
 }

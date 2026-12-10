@@ -17,7 +17,7 @@ import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
 import type { Exchange } from '../contracts.ts'
 import { AGENT_TIMED_OUT, escapeInvisible, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
-import { hasRole, isTextField, roleName, suggest } from '../engine/tree.ts'
+import { bareTypeName, hasRole, isTextField, roleName, suggest } from '../engine/tree.ts'
 import type { Role, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
@@ -270,12 +270,19 @@ interface Dialog {
 
 const BRAZE = 'com_braze_inappmessage_'
 
+/** The platform a failure was on: its dialogs are found each its own way */
+export type Platform = 'android' | 'ios'
+
+/** What a node says: its text, or a StaticText's label, where iOS puts what a text says */
+const words = (node: ViewNode): string | undefined =>
+  node.text || (bareTypeName(node.type) === 'statictext' ? node.label : undefined) || undefined
+
 /** The text of a button: its own, or its label, or the texts inside it */
 const buttonText = (node: ViewNode): string =>
   node.text ||
   node.label ||
   preorder(node.children)
-    .flatMap((child) => child.text ?? [])
+    .flatMap((child) => words(child) ?? [])
     .join(' ')
 
 function dialogOf(node: ViewNode, window: boolean, scrim?: ViewNode): Dialog {
@@ -288,7 +295,7 @@ function dialogOf(node: ViewNode, window: boolean, scrim?: ViewNode): Dialog {
       buttons.push({ node: current, text })
       return
     }
-    if (current.text) texts.push(current)
+    if (words(current)) texts.push(current)
     current.children.forEach(visit)
   }
   visit(node)
@@ -330,7 +337,14 @@ const barsAlone = ({ roots }: Screen): boolean =>
 const BARS_ALONE =
   '树里没有 App 的节点（tree.after.txt 只有系统栏）：App 可能还在加载，也可能屏幕上不是 App，看 screenshot.png'
 
-function dialogsIn({ roots }: Screen): Dialog[] {
+function dialogsIn({ roots }: Screen, platform: Platform = 'android'): Dialog[] {
+  // iOS's tree has no windows, the page's elements its roots: a dialog is an Alert, the system's
+  // or one an App marks as one, alone in the tree but for the status bar (ios-ai-triage)
+  if (platform === 'ios') {
+    return preorder(roots)
+      .filter((node) => bareTypeName(node.type) === 'alert')
+      .map((node) => dialogOf(node, false))
+  }
   const width = Math.max(...roots.map(({ bounds }) => bounds.x + bounds.width))
   const dialogs: Dialog[] = []
   for (const root of roots) {
@@ -352,7 +366,7 @@ function dialogsIn({ roots }: Screen): Dialog[] {
 
 /** What tells a dialog from another */
 const signature = ({ node, texts, buttons }: Dialog) =>
-  JSON.stringify([node.identifier, texts.map(({ text }) => text), buttons.map(({ text }) => text)])
+  JSON.stringify([node.identifier, texts.map(words), buttons.map(({ text }) => text)])
 
 /** The system's dialog for an App that is not responding or keeps stopping, AOSP's
  *  AppNotRespondingDialog and AppErrorDialog: by the aerr_ ids of their buttons, which no language
@@ -393,29 +407,39 @@ const DECLINE =
 
 /** An entry for the registry that gets rid of the dialog: found by the outermost id in it that is
  *  the screen's alone, not its window's, else by its first text; turned down by its button that
- *  says so, else by BACK */
-function entryFor(dialog: Dialog, { roots }: Screen): string | null {
+ *  says so, else by BACK. iOS has no BACK: there a dialog of one button goes by it, and one of
+ *  more, none of which says no, gets no entry, as which of them it takes is not triage's to say */
+function entryFor(
+  dialog: Dialog,
+  { roots }: Screen,
+  platform: Platform = 'android',
+): string | null {
   const nodes = preorder(roots)
   const once = (id: string) => nodes.filter((node) => node.identifier === id).length === 1
   const inside = preorder([dialog.node]).filter((node) => !(dialog.window && node === dialog.node))
   const sign = inside.find((node) => node.identifier && once(node.identifier)) ?? dialog.texts[0]
   const when = sign && suggest(roots, sign)
   if (sign === undefined || when === undefined) return null
-  const decline = dialog.buttons.find(({ text }) => DECLINE.test(text.trim()))
+  const decline =
+    dialog.buttons.find(({ text }) => DECLINE.test(text.trim())) ??
+    (platform === 'ios' && dialog.buttons.length === 1 ? dialog.buttons[0] : undefined)
+  if (decline === undefined && platform === 'ios') return null
   const button =
     decline &&
     (suggest(roots, decline.node) ??
       preorder(decline.node.children)
-        .filter((node) => node.text)
+        .filter((node) => words(node))
         .map((node) => suggest(roots, node))
         .find((suggestion) => suggestion !== undefined))
   const name =
     sign.identifier?.replaceAll('_', '-').toLowerCase() ??
-    (sign.text ?? '')
+    (words(sign) ?? '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 40)
+  // iOS has no BACK to fall back on, where no locator finds the button
+  if (platform === 'ios' && !button) return null
   return [
     '{',
     `  name: '${name || 'dialog'}',`,
@@ -429,7 +453,7 @@ function entryFor(dialog: Dialog, { roots }: Screen): string | null {
 function dialogText({ texts, buttons }: Dialog): string {
   const quote = (text: string) =>
     escapeInvisible(JSON.stringify(text.length > 120 ? `${text.slice(0, 120)}…` : text))
-  const [title, ...body] = texts.map(({ text }) => text!)
+  const [title, ...body] = texts.map((node) => words(node)!)
   const parts = [
     ...(title === undefined ? [] : [`标题 ${quote(title)}`]),
     ...(body.length === 0 ? [] : [`正文 ${quote(body.join(' '))}`]),
@@ -578,7 +602,7 @@ function targetIn(target: Target, dialog: Dialog): boolean {
   if (mostLike(target, [dialog.node]) !== undefined) return true
   if (target.by !== 'text') return false
   const wanted = new Set(terms(target.value))
-  return [...dialog.texts.map(({ text }) => text!), ...dialog.buttons.map(({ text }) => text)]
+  return [...dialog.texts.map((node) => words(node)!), ...dialog.buttons.map(({ text }) => text)]
     .flatMap(terms)
     .some((term) => wanted.has(term))
 }
@@ -591,7 +615,12 @@ const verdict = (
 ): Triage => ({ category, reason, patch, ...(code !== undefined && { code }) })
 
 /** The rules of A§5.7, in order: the first that holds decides */
-export function triage(failure: Failure, stepDir: string | undefined): Triage {
+export function triage(
+  failure: Failure,
+  stepDir: string | undefined,
+  /** The device's, which its dialogs are found by: Android's where it is not known */
+  platform: Platform = 'android',
+): Triage {
   const { code, message, tier0, data } = failure
   const evidence = readEvidence(stepDir)
   const { exchanges, after } = evidence
@@ -669,7 +698,7 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   }
 
   // The App
-  const dialogs = after === undefined ? [] : dialogsIn(after)
+  const dialogs = after === undefined ? [] : dialogsIn(after, platform)
   // The system's dialog for an App not responding, which may be a device too slow for it, or for
   // one that crashed. An entry for it in the registry would close each one to come, and hide them
   for (const dialog of dialogs) {
@@ -731,7 +760,7 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
   if (after !== undefined && kind === 'not-found') {
     // A step that launched the App first has no screen it started on: the launch replaced it
     const started = evidence.launched ? undefined : evidence.before
-    const before = new Set(started ? dialogsIn(started).map(signature) : [])
+    const before = new Set(started ? dialogsIn(started, platform).map(signature) : [])
     const dialog = dialogs.find((one) => !before.has(signature(one)))
     if (
       dialog !== undefined &&
@@ -749,7 +778,7 @@ export function triage(failure: Failure, stepDir: string | undefined): Triage {
       return verdict(
         'test',
         `这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：${dialogText(dialog)}`,
-        entryFor(dialog, after),
+        entryFor(dialog, after, platform),
       )
     }
   }
@@ -903,8 +932,11 @@ export async function triageRun(
     })
   }
   const run = JSON.parse(readFileSync(file, 'utf8')) as RunRecord
-  for (const { dir, failure } of run.cases) {
-    if (failure !== null) failure.triage = triage(failure, stepDirOf(runDir, dir, failure.step))
+  for (const { dir, project, failure } of run.cases) {
+    if (failure !== null) {
+      const platform = run.devices[project]?.platform === 'ios' ? 'ios' : 'android'
+      failure.triage = triage(failure, stepDirOf(runDir, dir, failure.step), platform)
+    }
   }
   // Playwright's status, as far as the exit code it gave tells
   run.exitCode = exitCodeOf(run.cases, run.errors, run.exitCode === 0 ? 'passed' : 'failed')

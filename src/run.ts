@@ -48,6 +48,9 @@ export interface RunInfo {
   turtle: { version: string; sha: string | null; dirty: boolean | null }
   /** versionCode is a number on Android, CFBundleVersion as written on iOS (ios-app-snapshot) */
   apps: Record<string, { versionName: string; versionCode: number | string }>
+  /** The name of each device the run takes, by its id, as mobilecli lists it: a simulator's udid
+   *  says nothing to a person, iPhone 16 does (ios-ai-triage) */
+  devices?: Record<string, string>
 }
 
 /** How turtle run picked the cases, which the reporter gets as TURTLE_SELECTION: by --affected,
@@ -442,13 +445,11 @@ export async function run(
   })
   const taken = names.filter((name) => on.has(name) && (options.project ?? name) === name)
   const { assertDevicesReady } = await import('./doctor.ts')
-  const { android: devices, simulators } = await assertDevicesReady(
-    config,
-    taken,
-    { adb, driver, exec },
-    Number(workers ?? 1),
-    device,
-  )
+  const {
+    android: devices,
+    simulators,
+    names: deviceNames,
+  } = await assertDevicesReady(config, taken, { adb, driver, exec }, Number(workers ?? 1), device)
   // Mobilewright's pool has a slot a worker, bound to the device it took first and to that
   // device's platform: an iOS case would wait on a slot an Android device holds till the pool's
   // timeout. Each platform the run takes has --workers of its own, its cases beside the other's
@@ -464,7 +465,11 @@ export async function run(
   const androidIds = Object.values(devices)
     .flat()
     .map(({ id }) => id)
-  const info: RunInfo = { turtle: { version, ...turtleGit() }, apps: {} }
+  const info: RunInfo = {
+    turtle: { version, ...turtleGit() },
+    apps: {},
+    devices: deviceNames,
+  }
   /** The project's App on each device, by its id there: one of them, or none where none was read */
   const keepApp = (name: string, apps: Map<string, RunInfo['apps'][string]>) => {
     // run.json has one App a project: its devices have to have the same (stage 2)

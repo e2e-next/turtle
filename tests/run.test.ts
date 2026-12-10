@@ -349,7 +349,7 @@ test('--evidence: all by default, every step of every case; failures, the failed
   )
 })
 
-test("what ran the run goes to the workers and the reporter: turtle's version, its commit and whether it has changes not committed, from the git it is in; and the App of each project, none here", async () => {
+test("what ran the run goes to the workers and the reporter: turtle's version, its commit and whether it has changes not committed, from the git it is in; and the App of each project and the name of each device, none here", async () => {
   const info = JSON.parse((await launchOf({ all: true })).env.TURTLE_RUN_INFO!) as RunInfo
   const repo = join(import.meta.dirname, '..')
   const git = (...args: string[]) =>
@@ -362,6 +362,7 @@ test("what ran the run goes to the workers and the reporter: turtle's version, i
       dirty: git('status', '--porcelain') !== '',
     },
     apps: {},
+    devices: {},
   })
 })
 

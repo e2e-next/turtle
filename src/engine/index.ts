@@ -12,6 +12,7 @@ export {
   escapeInvisible,
   literal,
   mobilecliDriver,
+  onAgentCheckFailure,
   unwrap,
   wrap,
   wrapApp,

@@ -1234,6 +1234,16 @@ export function mobilecliBinary(): string {
 /** The iOS devices whose agent this process has checked: it does not come and go */
 const agentChecked = new Set<string>()
 
+/** Who hears of what turtle's check of mobilecli's agent throws as Mobilewright's device fixture
+ *  connects, outside every step: in a run, the case's evidence, as Playwright hands the error on as
+ *  text without its code, a simulator shut down say (ios-ai-triage) */
+let agentCheckFailed: ((error: unknown) => void) | undefined
+
+/** Has `listener` hear of what the check of mobilecli's agent throws; undefined for none */
+export function onAgentCheckFailure(listener: ((error: unknown) => void) | undefined): void {
+  agentCheckFailed = listener
+}
+
 /** Mobilewright's driver for the mobilecli server on the port of localhost; with none, on its
  *  default, 12000. One that finds no server there starts one, and stops it once done with it. On
  *  iOS, turtle's check of mobilecli's agent stands in for Mobilewright's (ios-driver-errors), once
@@ -1256,7 +1266,12 @@ export function mobilecliDriver(
   own.ensureAgentInstalled = (device) => {
     if (device.platform !== 'ios') return theirs(device)
     if (checked || agentChecked.has(device.id)) return
-    ensureAgent(device, { binary: resolveMobilecliBinary(), run, say })
+    try {
+      ensureAgent(device, { binary: resolveMobilecliBinary(), run, say })
+    } catch (error) {
+      agentCheckFailed?.(error)
+      throw error
+    }
     agentChecked.add(device.id)
   }
   return driver
@@ -1338,6 +1353,8 @@ const OTHERWISE: [RegExp, string][] = [
   [NOT_IN_FOREGROUND, 'the App did not come to the foreground'],
   [/^no device matches criteria /, 'no device that the project names is online'],
   [/^device allocation timed out after \d+ms/, 'no device was allocated in time'],
+  // mobilecli, for a call to an iOS simulator shut down since the case took it (ios-ai-triage)
+  [/^failed to start agent on device \S+: simulator is offline\b/, 'the simulator is not booted'],
   [
     /^failed to dump UI from device \S+: failed to get view tree dump: no XML content found in uiautomator dump$/,
     "the device's dump of the screen came back empty",

@@ -24,6 +24,7 @@ import {
   listDevices,
   literal,
   mobilecliDriver,
+  onAgentCheckFailure,
   unwrap,
   wrap,
   wrapApp,
@@ -1725,6 +1726,33 @@ test("on iOS, mobilecliDriver()'s check of mobilecli's agent is turtle's, once a
   }
 })
 
+test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage)", () => {
+  const id = `${process.pid}-agent-down`
+  const run = (file: string) =>
+    file === 'xcrun'
+      ? {
+          status: 0,
+          stdout: JSON.stringify({ devices: { 'iOS 18.3': [{ udid: id, state: 'Shutdown' }] } }),
+        }
+      : { status: 1, stdout: '{"status":"error","error":"Agent is not installed on the device"}' }
+  const heard: unknown[] = []
+  const check = (driver: Driver) =>
+    (driver as unknown as { ensureAgentInstalled(device: object): void }).ensureAgentInstalled
+  onAgentCheckFailure((error) => heard.push(error))
+  try {
+    assert.throws(
+      () => check(mobilecliDriver(50_123, { run }))({ id, platform: 'ios', type: 'simulator' }),
+      (error: unknown) => error instanceof TurtleError && error.code === 'DEVICE_NOT_READY',
+    )
+  } finally {
+    onAgentCheckFailure(undefined)
+  }
+  assert.equal(heard.length, 1)
+  assert.ok(heard[0] instanceof TurtleError)
+  assert.equal(heard[0].code, 'DEVICE_NOT_READY')
+  assert.match(heard[0].message, new RegExp(`^simulator ${id} is not booted: Shutdown$`))
+})
+
 test("mobilecli saying the App is not on the device, as it stops or starts it, is DEVICE_NOT_READY that names the App and the device, and says to install it, not mobilecli's RpcError (ios-driver-errors)", () => {
   const udid = '1A2B3C4D-0000-4000-8000-000000000001'
   const said = `failed to terminate app on device ${udid}: com.example.app not installed`
@@ -1813,7 +1841,7 @@ test("a mobilecli server Mobilewright cannot start, and an App that does not com
   }
 })
 
-test("Mobilewright's test fixture finding no device the project names online, or none in time, is DEVICE_NOT_READY", () => {
+test("Mobilewright's test fixture finding no device the project names online, or none in time, and a simulator shut down under a case, is DEVICE_NOT_READY", () => {
   const hint = 'Start the device'
   for (const said of [
     // driver.js of @mobilewright/driver-mobilecli
@@ -1824,6 +1852,8 @@ test("Mobilewright's test fixture finding no device the project names online, or
     // fixtures.js of @mobilewright/test, and device-pool.js of mobilewright
     'device allocation timed out after 30000ms (use.allocationTimeout)',
     'device allocation timed out after 30000ms',
+    // mobilecli, for a call to a simulator shut down since the case took it (ios-ai-triage)
+    "failed to start agent on device 1A2B3C4D-0000-4000-8000-000000000001: simulator is offline, use 'mobilecli device boot --device 1A2B3C4D-0000-4000-8000-000000000001' to start the simulator",
   ]) {
     const error = deviceNotReady(new Error(said), hint)
 

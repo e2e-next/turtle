@@ -377,19 +377,31 @@ test('with --affected, the console first says which tags run and which paths no 
   assert.match(matched.out, /^--affected runs the cases tagged p0\nDEMO-001 /)
 })
 
-test('run.json says what ran the run, as turtle run hands it on: turtle by its commit, and the App of each project', async () => {
+test("run.json says what ran the run, as turtle run hands it on: turtle by its commit, the App of each project, and its device's name, which Mobilewright's annotations do not have (ios-ai-triage)", async () => {
   const { root, runDir } = project()
   caseJson(runDir, { id: 'DEMO-003', result: 'passed', steps: [step(1, '冷启动 App')] })
   const info: RunInfo = {
     turtle: { version: '0.1.0', sha: 'b0a1c2d', dirty: true },
     apps: { 'android-emu': { versionName: '2.12.0', versionCode: 1140 } },
+    devices: { Pixel_8_API_35: 'Pixel 8 API 35' },
   }
 
-  const { run } = await report(root, runDir, [[declared('DEMO-003'), outcome('passed')]], {
-    info,
-  })
+  const { run } = await report(
+    root,
+    runDir,
+    [[declared('DEMO-003'), outcome('passed', { annotations: DEVICE })]],
+    { info },
+  )
 
   assert.deepEqual([run?.turtle, run?.apps], [info.turtle, info.apps])
+  assert.deepEqual(run?.devices, {
+    'android-emu': {
+      type: 'emulator',
+      platform: 'android',
+      id: 'Pixel_8_API_35',
+      name: 'Pixel 8 API 35',
+    },
+  })
 })
 
 test('a case that passed with an expect.ai holding is passed-by-ai in run.json, as its case.json says, and the run passes', async () => {
