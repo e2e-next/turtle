@@ -134,7 +134,13 @@ export function fakeExec(
     // The simulators simctl lists, each with its data on this Mac (ios-net-simulator)
     if (line === 'xcrun simctl list devices --json') {
       const dataPath = join(sim.root, 'data')
-      const devices = [UDID, OTHER].map((udid) => ({ udid, state: 'Booted', dataPath }))
+      const devices = [UDID, OTHER].map((udid) => ({
+        udid,
+        name: 'iPhone 16',
+        state: 'Booted',
+        isAvailable: true,
+        dataPath,
+      }))
       return JSON.stringify({ devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-18-3': devices } })
     }
     // simctl keychain puts a root in the trust store, by its certificate's SHA-256
@@ -151,6 +157,8 @@ export function fakeExec(
     // defaults, through cfprefsd, on a plist by its path
     const forget = /^xcrun simctl spawn \S+ defaults delete (\S+) (\S+)$/.exec(line)
     if (forget !== null) return realExec('plutil', ['-remove', forget[2]!, forget[1]!])
+    // mobilecli's agent, on every simulator (ios-doctor-run-checks)
+    if (/ agent status --device \S+$/.test(line)) return '{ "status": "ok", "data": {} }\n'
     // launchctl kill, simctl launch and privacy grant write nothing that is read
     if (/^xcrun simctl (spawn|launch|privacy) /.test(line)) return ''
     throw new Error(`no answer for ${line}`)

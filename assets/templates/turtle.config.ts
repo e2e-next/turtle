@@ -9,9 +9,10 @@ export default defineConfig({
   // tunnel, the mock server the App's traffic goes through, once you use one: its admin port, and
   // the session of recordings a run replays. Without net, the App talks to its real backend
   // net: { adminUrl: 'http://127.0.0.1:8000', session: 'default' },
-  // Each Android device has a tunnel of its own, an instance of adminUrl's that tunnel opens for
-  // it: npx turtle device prepare --device <id> points it there. One you start yourself goes in
-  // the same net, by the device's id as turtle doctor prints it, an emulator's AVD name
+  // Each Android device and iOS simulator has a tunnel of its own, an instance of adminUrl's that
+  // tunnel opens for it: npx turtle device prepare --device <id> readies the device for it. One you
+  // start yourself goes in the same net, by the device's id as turtle doctor prints it, an
+  // emulator's AVD name or a simulator's udid
   //   devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' },
   // Names whose values turtle takes out of requests and logs, on top of its own: a sign-in's code
   //   redact: ['code'],
@@ -86,5 +87,17 @@ export default defineConfig({
       // Optional: the activity to launch the App with, when it has more than one launcher activity
       // launchActivity: '.MainActivity',
     },
+    // An iOS simulator, beside the project above or in its place: one whose name matches the
+    // pattern, as xcrun simctl list devices lists it, or one by its udid, as
+    // { type: 'simulator', id: '<udid>' }
+    // {
+    //   name: 'ios-sim',
+    //   platform: 'ios',
+    //   device: { type: 'simulator', name: /^iPhone 16$/ },
+    //   // Your App's bundle id
+    //   bundleId: 'com.example.app',
+    //   // The UI language the cases are written in, which each launch hands the App
+    //   locale: 'en',
+    // },
   ],
 })

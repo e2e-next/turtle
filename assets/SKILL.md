@@ -90,9 +90,9 @@ npx turtle doctor
   writes `commonjs`.
 - `--save-exact` pins the version: the project runs that turtle until it installs another,
   `npm i -D --save-exact turtle-use@<version>`.
-- `--device-id <id>` in place of `--device-name` for one device by its id, a phone's;
-  `--locale <tag>` for cases written in another language than English; `--codex` for Codex, with
-  `--claude` or in its place.
+- `--device-id <id>` in place of `--device-name` for one device by its id, a phone's, or an iOS
+  simulator's udid, which makes the project `ios-sim`, iOS's; `--locale <tag>` for cases written
+  in another language than English; `--codex` for Codex, with `--claude` or in its place.
 - Nothing of turtle goes outside this directory: the repository's own `package.json` and
   `.gitignore` stay as they are. Every command after these runs here.
 
@@ -100,7 +100,7 @@ Each value comes from somewhere you can read, never from what seems likely:
 
 | Value | Read it from | More than one |
 | --- | --- | --- |
-| the device | `npx mobilecli devices`, in the project: an emulator's `name`, a phone's `id` | ask the person which |
+| the device | `npx mobilecli devices`, in the project: an emulator's `name`, a phone's or a simulator's `id` | ask the person which |
 | the App's id | the App's build files, `applicationId`, checked against the packages on the device | ask the person: flavors, a debug suffix |
 | the language | the language the cases are written in | ask the person |
 

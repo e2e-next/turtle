@@ -170,7 +170,7 @@ export async function device(
             `${forwarded}, now to tunnel's, port ${own}`
           : `proxy: ${at.proxy}, tunnel's already${onNetwork}: left as it is`,
     ...(changed || at.via === 'reverse-lost'
-      ? [`Put it back: npx turtle device restore --device ${id}`]
+      ? [`Put it back: npx turtle device restore --project ${project.name} --device ${id}`]
       : []),
   ]
   const proxied = {

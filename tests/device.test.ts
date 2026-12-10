@@ -892,7 +892,10 @@ test("what prepare changes it keeps, what it was the person's: device restore pu
   // The proxy: null and :0 both put back as :0, none for the whole device
   for (const was of ['null', ':0']) {
     const prepared = await turtle(project(), emulator(was).adb, 'device', 'prepare')
-    assert.match(prepared.out, /^Put it back: npx turtle device restore --device Pixel_8_API_35$/m)
+    assert.match(
+      prepared.out,
+      /^Put it back: npx turtle device restore --project phone --device Pixel_8_API_35$/m,
+    )
     assert.deepEqual(record().Pixel_8_API_35.proxy, { was, set: TUNNELS })
 
     const back = await restored(TUNNELS)

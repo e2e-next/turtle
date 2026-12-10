@@ -27,15 +27,25 @@ import { trustFile } from '../src/ca-trust.ts'
 import { main } from '../src/cli.ts'
 import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
+import { ExecFailed } from '../src/engine/ios-app.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../src/net.ts'
+import { loadConfig } from '../src/load-config.ts'
 import { type RunInfo, run } from '../src/run.ts'
+import { deviceOf } from '../src/session/ops.ts'
 import type { Running } from '../src/session/mobilecli.ts'
 import { createSession } from '../src/session/state.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
-import { APP, fakeExec, simulator, sql, UDID } from './support/fake-simulator.ts'
+import {
+  APP,
+  fakeExec,
+  OTHER as OTHER_SIM,
+  simulator,
+  sql,
+  UDID,
+} from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
 
@@ -198,8 +208,16 @@ function project(net: unknown = { adminUrl, session: 'clean' }, locale?: string)
     join(cwd, 'turtle.config.ts'),
     `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'android-emu', use: ${use} }] }\n`,
   )
+  // A case, of no devices, and its ts: every project runs it, and turtle run checks their devices
+  mkdirSync(join(cwd, 'cases'))
+  writeFileSync(join(cwd, 'cases', 'APP-001.md'), CASE)
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(join(cwd, 'tests', 'APP-001.test.ts'), CASE_TS)
   return cwd
 }
+
+const CASE = '---\ntitle: A case\n---\n\n## Steps\n\n1. Open the App\n'
+const CASE_TS = "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n"
 
 /** mobilecli as far as doctor runs it: --version */
 const MOBILECLI = join(mkdtempSync(join(tmpdir(), 'turtle-doctor-bin-')), 'mobilecli')
@@ -1293,7 +1311,7 @@ test("turtle run checks the project's device before it starts anything: another 
     },
   )
   assert.deepEqual(launched, [])
-  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'tests', 'turtle.config.ts'])
 
   await run({ all: true }, { launch, json: false, cwd, adb: adbOf(), driver: driverOf() })
   assert.equal(launched.length, 1)
@@ -1373,7 +1391,7 @@ test("turtle run --workers above 1 refuses two of its devices that go through on
   })
   await assert.rejects(run({ all: true, workers: '2' }, { ...two, cwd: same }), refused(own, false))
   assert.deepEqual(launched, [])
-  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'tests', 'turtle.config.ts'])
 
   await run({ all: true, workers: '1' }, { ...two, cwd })
   const apart = project({ adminUrl: shared, devices: { Pixel_8_API_35_2: own } })
@@ -1562,7 +1580,7 @@ test('turtle run with no device of the project online is DEVICE_NOT_READY before
     )
   }
   assert.deepEqual(launched, [])
-  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'tests', 'turtle.config.ts'])
 })
 
 test('turtle run whose mobilecli cannot list the devices is DEVICE_NOT_READY before it starts anything, with what mobilecli said in data.error, as doctor has it: not that no device is online', async () => {
@@ -1637,7 +1655,7 @@ test("turtle run checks the device's language before it starts anything: another
     },
   )
   assert.deepEqual(launched, [])
-  assert.deepEqual(readdirSync(cwd).sort(), ['package.json', 'turtle.config.ts'])
+  assert.deepEqual(readdirSync(cwd).sort(), ['cases', 'package.json', 'tests', 'turtle.config.ts'])
 
   const unread = adbOf({ [`-s ${SERIAL} shell getprop persist.sys.locale`]: new Error('closed') })
   await run({ all: true }, { launch, json: false, cwd, adb: unread, driver: driverOf() })
@@ -1823,4 +1841,355 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
     status: 'ok',
     detail: `${UDID}: tunnel's CA, ${ca_fingerprint.slice(0, 11)}…, is among its trusted roots`,
   })
+})
+
+test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an Android project; Xcode's simctl, blocked where it does not answer; a simulator not booted or not on this Mac, as simctl lists them, with the command that boots it; on one booted, mobilecli's agent, degraded with the command that puts it there; the App and its version, blocked where it is not installed; and the simulator's own language against the cases', degraded where it is another", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    net: false,
+    projects: { 'ios-sim': { locale: 'en-US' } },
+  }
+  const use = `{ platform: 'ios', deviceType: 'simulator', deviceName: /^iPhone 16$/, bundleId: '${APP}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-sim', use: ${use} }] }\n`,
+  )
+  const iphone: DeviceInfo = {
+    id: UDID,
+    name: 'iPhone 16',
+    platform: 'ios',
+    type: 'simulator',
+    state: 'online',
+  }
+  const sim = simulator()
+  const LIST = 'xcrun simctl list devices --json'
+  const AGENT = `${MOBILECLI} agent status --device ${UDID}`
+  const LANGUAGE = `xcrun simctl spawn ${UDID} defaults read -g AppleLanguages`
+  const APP_CONTAINER = `xcrun simctl get_app_container ${UDID} ${APP} app`
+  const english = { [LANGUAGE]: '(\n    "en-GB"\n)\n' }
+  const listing = (...devices: { name: string; state: string }[]) =>
+    JSON.stringify({
+      devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-18-3': devices.map((device, i) => ({
+          udid: i === 0 ? UDID : `1A2B3C4D-0000-4000-8000-00000000001${i}`,
+          isAvailable: true,
+          ...device,
+        })),
+      },
+    })
+  const examined = (answers: Record<string, string | ExecFailed>, listed = [iphone]) =>
+    examine(deps(cwd, { driver: driverOf(listed), exec: fakeExec(sim, answers).exec }))
+  const of = (found: Examined, name: string) => {
+    const { status, detail, fix } = row(found, name)
+    return { status, detail, fix }
+  }
+
+  const ready = await examined(english)
+  assert.equal(
+    ready.checks.find(({ name }) => name === 'adb'),
+    undefined,
+  )
+  assert.deepEqual(
+    statuses(ready).filter(([name]) =>
+      ['xcode', 'device', 'agent', 'app', 'locale'].includes(name!),
+    ),
+    [
+      ['xcode', 'ok'],
+      ['device', 'ok'],
+      ['agent', 'ok'],
+      ['app', 'ok'],
+      ['locale', 'ok'],
+    ],
+  )
+  assert.equal(of(ready, 'xcode').detail, 'xcrun simctl lists 2 simulators, 2 booted')
+  assert.equal(of(ready, 'app').detail, `ios-sim: ${APP} 2.11.0 (1130) on ${UDID}`)
+  assert.equal(
+    of(ready, 'locale').detail,
+    `ios-sim: its cases are written for en-US, which each launch hands the App, and ${UDID}'s own, which its system's alerts are in, is en-GB`,
+  )
+
+  // Its own language another: the system's alerts are in it
+  const german = await examined({ [LANGUAGE]: '(\n    "de-DE",\n    en\n)\n' })
+  assert.equal(of(german, 'locale').status, 'degraded')
+  assert.match(of(german, 'locale').detail, /its system's alerts, a permission's say, are in de-DE/)
+  assert.equal(
+    of(german, 'locale').fix,
+    `set ${UDID}'s language to en-US in its Settings > General > Language & Region`,
+  )
+
+  // No agent: a run and a session put it there, which takes a while
+  const agentless = await examined({
+    ...english,
+    [AGENT]: new ExecFailed(AGENT, 1, 'Agent is not installed on the device'),
+  })
+  assert.deepEqual(of(agentless, 'agent'), {
+    status: 'degraded',
+    detail:
+      `${UDID}: mobilecli's agent does not answer: Agent is not installed on the device. ` +
+      'turtle run and session open put it there first, which takes a minute or two',
+    fix: `npx mobilecli agent install --device ${UDID} puts it there now; once there, it stays`,
+  })
+
+  // mobilecli that does not run: a degraded agent line, and its own line blocked
+  const broken = await examine(
+    deps(cwd, {
+      driver: driverOf([iphone]),
+      exec: fakeExec(sim, english).exec,
+      mobilecli: () => {
+        throw new Error('mobilecli is not installed')
+      },
+    }),
+  )
+  assert.equal(of(broken, 'agent').status, 'degraded')
+  assert.match(of(broken, 'agent').detail, /does not answer: mobilecli is not installed/)
+  assert.equal(of(broken, 'mobilecli').status, 'blocked')
+
+  // No App
+  const appless = await examined({
+    ...english,
+    [APP_CONTAINER]: new ExecFailed(APP_CONTAINER, 2, 'No such file or directory'),
+  })
+  assert.equal(of(appless, 'app').status, 'blocked')
+  assert.equal(of(appless, 'app').detail, `the App ${APP} is not installed on device ${UDID}`)
+  assert.match(
+    of(appless, 'app').fix ?? '',
+    new RegExp(`^Install the App's build on it: xcrun simctl install ${UDID} `),
+  )
+  assert.equal(appless.error?.code, 'DEVICE_NOT_READY')
+
+  // Shut down, as mobilecli lists it not: simctl says which, and the device's own checks wait
+  const off = await examined({ [LIST]: listing({ name: 'iPhone 16', state: 'Shutdown' }) }, [])
+  assert.deepEqual(of(off, 'device'), {
+    status: 'blocked',
+    detail: `no simulator of project ios-sim is booted: iPhone 16 (${UDID}) is Shutdown`,
+    fix: `Boot it: xcrun simctl boot ${UDID}, or open it in Xcode's Simulator`,
+  })
+  assert.equal(
+    off.checks.find(({ name }) => name === 'agent' || name === 'app'),
+    undefined,
+  )
+  // None on this Mac is the one it names
+  const elsewhere = await examined({ [LIST]: listing({ name: 'iPhone 17', state: 'Booted' }) }, [])
+  assert.equal(
+    of(elsewhere, 'device').detail,
+    'no simulator on this Mac is the one project ios-sim names',
+  )
+  assert.match(of(elsewhere, 'device').fix ?? '', /^xcrun simctl list devices lists the simulators/)
+
+  // No Xcode: blocked, and the device says what mobilecli does
+  const noXcode = await examined(
+    { [LIST]: new ExecFailed(LIST, 72, 'unable to find utility "simctl"') },
+    [],
+  )
+  assert.equal(of(noXcode, 'xcode').status, 'blocked')
+  assert.match(of(noXcode, 'xcode').fix ?? '', /^install Xcode/)
+  assert.equal(of(noXcode, 'device').detail, 'no device of project ios-sim is online')
+})
+
+/** A project with an Android emulator and an iOS simulator, and the cases given, by their md */
+function twoPlatforms(cases: Record<string, string>): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    net: false,
+    projects: { 'android-emu': {}, 'ios-sim': {} },
+  }
+  const android = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: 'com.example.app', autoAppLaunch: false }`
+  const ios = `{ platform: 'ios', deviceType: 'simulator', deviceName: /^iPhone 16$/, bundleId: '${APP}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'android-emu', use: ${android} }, { name: 'ios-sim', use: ${ios} }] }\n`,
+  )
+  mkdirSync(join(cwd, 'cases'))
+  mkdirSync(join(cwd, 'tests'))
+  for (const [id, md] of Object.entries(cases)) {
+    writeFileSync(join(cwd, 'cases', `${id}.md`), md)
+    writeFileSync(
+      join(cwd, 'tests', `${id}.test.ts`),
+      `import { test } from 'turtle-use'\ntest.case('${id}', async () => {})\n`,
+    )
+  }
+  return cwd
+}
+
+const IPHONE: DeviceInfo = {
+  id: UDID,
+  name: 'iPhone 16',
+  platform: 'ios',
+  type: 'simulator',
+  state: 'online',
+}
+
+const IPHONE_2: DeviceInfo = { ...IPHONE, id: OTHER_SIM }
+
+test("turtle run checks an iOS project's simulator before it starts anything (ios-doctor-run-checks): one not booted is DEVICE_NOT_READY that says so, as simctl lists it, and an App not installed on it; mobilecli's agent not on it stops nothing, as the run puts it there; --device takes a simulator by its udid, and one that is not the project's is DEVICE_NOT_READY, which says the id is a simulator's udid", async () => {
+  const cwd = twoPlatforms({ 'APP-001': '---\ntitle: A case\ndevices: [ios-sim]\n---\n' })
+  const launched: (string | undefined)[] = []
+  // What each run hands its workers as --device's
+  const launch = (_args: readonly string[], env: Readonly<Record<string, string>>) => {
+    launched.push(env.TURTLE_DEVICE)
+    return 0
+  }
+  const sim = simulator()
+  const LIST = 'xcrun simctl list devices --json'
+  const APP_CONTAINER = `xcrun simctl get_app_container ${UDID} ${APP} app`
+  const go = (
+    answers: Record<string, string | ExecFailed>,
+    listed: DeviceInfo[],
+    options: { device?: string } = {},
+  ) =>
+    run(
+      { all: true, ...options },
+      { launch, json: false, cwd, driver: driverOf(listed), exec: fakeExec(sim, answers).exec },
+    )
+  const refused = async (promise: Promise<unknown>) => {
+    const error = await promise.then(
+      () => assert.fail('the run started'),
+      (error: unknown) => error,
+    )
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    return error
+  }
+
+  const shutdown = JSON.stringify({
+    devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-18-3': [
+        { udid: UDID, name: 'iPhone 16', state: 'Shutdown', isAvailable: true },
+      ],
+    },
+  })
+  const off = await refused(go({ [LIST]: shutdown }, []))
+  assert.equal(
+    off.message,
+    `no simulator of project ios-sim is booted: iPhone 16 (${UDID}) is Shutdown`,
+  )
+  assert.equal(off.hint, `Boot it: xcrun simctl boot ${UDID}, or open it in Xcode's Simulator`)
+
+  const appless = await refused(
+    go({ [APP_CONTAINER]: new ExecFailed(APP_CONTAINER, 2, 'No such file or directory') }, [
+      IPHONE,
+    ]),
+  )
+  assert.equal(appless.message, `the App ${APP} is not installed on device ${UDID}`)
+  assert.deepEqual(launched, [])
+
+  // mobilecli's agent the run's own call puts there: the run does not ask
+  const AGENT = `${MOBILECLI} agent status --device ${UDID}`
+  await go({ [AGENT]: new ExecFailed(AGENT, 1, 'Agent is not installed on the device') }, [IPHONE])
+  assert.equal(launched.length, 1)
+
+  // --device: the simulator by its udid, which the run hands its workers
+  const second = { ...IPHONE, id: OTHER_SIM }
+  await go({}, [IPHONE, second], { device: OTHER_SIM })
+  assert.equal(launched.length, 2)
+  assert.equal(launched[1], OTHER_SIM)
+  const wrong = await refused(go({}, [IPHONE, second], { device: 'Pixel_8_API_35' }))
+  assert.equal(
+    wrong.message,
+    `Pixel_8_API_35 is not an online device of project ios-sim: ${UDID}, ${OTHER_SIM} are`,
+  )
+  // As session open and device prepare say it: the id --device takes is a simulator's udid
+  const config = await loadConfig(cwd)
+  assert.throws(
+    () =>
+      deviceOf(
+        [IPHONE],
+        config.projects.find(({ name }) => name === 'ios-sim')!,
+        'emulator-5554',
+      ),
+    (error: TurtleError) => /: a simulator's udid$/.test(error.hint ?? ''),
+  )
+})
+
+test("turtle run checks the devices of the projects its cases run on alone, each project of a case's that has a ts of it, which --case, --tags and --project narrow: a project none of them runs on takes no device, and one offline stops nothing, as for a draft with no ts or another project's own ts (ios-doctor-run-checks)", async () => {
+  const cwd = twoPlatforms({
+    'APP-IOS-001': '---\ntitle: On iOS\ntags: [login]\ndevices: [ios-sim]\n---\n',
+    'APP-ANDROID-001': '---\ntitle: On Android\ntags: [feed]\ndevices: [android-emu]\n---\n',
+  })
+  let launched = 0
+  const launch = () => {
+    launched++
+    return 0
+  }
+  const sim = simulator()
+  // The simulator alone is online
+  const go = (options: Parameters<typeof run>[0]) =>
+    run(options, {
+      launch,
+      json: false,
+      cwd,
+      adb: adbOf(),
+      driver: driverOf([IPHONE]),
+      exec: fakeExec(sim).exec,
+    })
+  const androidOff = async (options: Parameters<typeof run>[0]) => {
+    await assert.rejects(go(options), (error) => {
+      assert.ok(error instanceof TurtleError, String(error))
+      assert.equal(error.message, 'no device of project android-emu is online')
+      return true
+    })
+  }
+
+  await go({ tags: 'login' })
+  await go({ case: 'APP-IOS-001' })
+  await go({ all: true, project: 'ios-sim' })
+  assert.equal(launched, 3)
+  await androidOff({ tags: 'feed' })
+  await androidOff({ tags: 'login,feed' })
+  await androidOff({ all: true })
+  assert.equal(launched, 3)
+
+  // A draft with no ts yet, or a case whose only ts is another project's own, takes no device of
+  // the project: Playwright runs nothing on it
+  writeFileSync(
+    join(cwd, 'cases', 'APP-DRAFT-001.md'),
+    '---\ntitle: A draft\ntags: [feed]\nstatus: draft\n---\n',
+  )
+  writeFileSync(join(cwd, 'cases', 'APP-OWN-001.md'), '---\ntitle: Its own\ntags: [login]\n---\n')
+  writeFileSync(
+    join(cwd, 'tests', 'APP-OWN-001.ios-sim.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-OWN-001', async () => {})\n",
+  )
+  await go({ tags: 'login' })
+  await go({ case: 'APP-OWN-001' })
+  assert.equal(launched, 5)
+  // A md of no devices runs on every project that has its ts
+  writeFileSync(join(cwd, 'cases', 'APP-IOS-001.md'), '---\ntitle: Anywhere\ntags: [login]\n---\n')
+  await androidOff({ tags: 'login' })
+})
+
+test("a run whose cases run on an Android and an iOS project hands Playwright --workers for each platform, as Mobilewright's pool binds a worker's slot to its first device's platform, which an iOS case would wait on till the pool's timeout; one platform alone, --workers as given (ios-doctor-run-checks)", async () => {
+  const cwd = twoPlatforms({ 'APP-001': '---\ntitle: On both\n---\n' })
+  const launched: (readonly string[])[] = []
+  const launch = (args: readonly string[]) => {
+    launched.push(args)
+    return 0
+  }
+  const go = (options: Parameters<typeof run>[0], listed = [PIXEL, IPHONE, IPHONE_2]) =>
+    run(options, {
+      launch,
+      json: false,
+      cwd,
+      adb: adbOfTwo(),
+      driver: driverOf(listed),
+      exec: fakeExec(simulator()).exec,
+    })
+  const workers = (args: readonly string[]) => {
+    const at = args.indexOf('--workers')
+    return at === -1 ? undefined : args[at + 1]
+  }
+
+  await go({ all: true })
+  await go({ all: true, workers: '2' }, [PIXEL, PIXEL_2, IPHONE, IPHONE_2])
+  await go({ all: true, project: 'ios-sim' })
+  await go({ all: true, project: 'android-emu', workers: '2' }, [PIXEL, PIXEL_2])
+  assert.deepEqual(launched.map(workers), ['2', '4', undefined, '2'])
 })

@@ -570,7 +570,10 @@ export function deviceOf(listed: ListedDevice[], project: Project, id?: string):
       {
         hint:
           "--device takes mobilecli's id of a device the project's device describes, as turtle " +
-          "doctor's device line prints it: an emulator's AVD name, a phone's serial",
+          "doctor's device line prints it: " +
+          (project.use.platform === 'ios'
+            ? "a simulator's udid"
+            : "an emulator's AVD name, a phone's serial"),
         data: { device: id, devices: listed },
       },
     )

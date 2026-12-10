@@ -125,7 +125,7 @@ test("under turtle run, which gives the port of the run's mobilecli server in TU
   assert.equal('driver' in defineConfig({ projects: [PROJECT] }), false)
 })
 
-test("under turtle run --device, which gives the device's id in TURTLE_DEVICE with the run's port, each Android project's deviceId is that id, which Mobilewright's pool takes with the name; without the port, as in a person's shell, or for an iOS project, which the run does not check, the project's own (device-selection)", (t) => {
+test("under turtle run --device, which gives the device's id in TURTLE_DEVICE with the run's port, each project's deviceId is that id, an iOS simulator's as an Android device's, which Mobilewright's pool takes with the name; without the port, as in a person's shell, the project's own (device-selection, ios-doctor-run-checks)", (t) => {
   const was = [process.env.TURTLE_DEVICE, process.env.TURTLE_MOBILECLI_PORT]
   t.after(() => {
     for (const [name, value] of [
@@ -148,13 +148,19 @@ test("under turtle run --device, which gives the device's id in TURTLE_DEVICE wi
     )
   process.env.TURTLE_DEVICE = 'Pixel_8_API_35_2'
   process.env.TURTLE_MOBILECLI_PORT = '50777'
-  const [android, ios] = uses()
+  const [android] = uses()
   assert.deepEqual(
-    [android!.deviceId, android!.deviceName, ios!.deviceId],
-    ['Pixel_8_API_35_2', PROJECT.device.name, undefined],
+    [android!.deviceId, android!.deviceName],
+    ['Pixel_8_API_35_2', PROJECT.device.name],
   )
+  process.env.TURTLE_DEVICE = '1A2B3C4D-0000-4000-8000-000000000001'
+  const [, ios] = uses()
+  assert.deepEqual([ios!.deviceId, ios!.deviceName], [process.env.TURTLE_DEVICE, /iPhone/])
   delete process.env.TURTLE_MOBILECLI_PORT
-  assert.equal(uses()[0]!.deviceId, undefined)
+  assert.deepEqual(
+    uses().map(({ deviceId }) => deviceId),
+    [undefined, undefined],
+  )
 })
 
 test("turtle's reporter in place of Playwright's list: the module beside config.ts, as source or as built", () => {

@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, matchesGlob, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseCase } from './case/load.ts'
 import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import { type Exec, exec as realExec, appVersion as iosAppVersion } from './engine/ios-app.ts'
 import type { Driver } from './engine/mobilewright.ts'
@@ -129,6 +130,33 @@ function affectedPaths(file: string, cwd: string, stdin: () => string): string[]
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
+}
+
+/** The projects the cases the run selects run on, as Playwright collects them: each project of a
+ *  case's that has a ts of it to run, its own or the shared one, as sync finds them, the md's
+ *  devices with it. --case's id, the cases whose md has one of `tags`, or every case; one whose md
+ *  turtle cannot read the tags of, any (ios-doctor-run-checks) */
+function casesProjects(
+  cases: string,
+  found: ReadonlyMap<string, { projects: Record<string, { ts: string | null }> }>,
+  selected: { case?: string; tags?: readonly string[] },
+): Set<string> {
+  const on = new Set<string>()
+  for (const [id, { projects }] of found) {
+    if (selected.case !== undefined && id !== selected.case) continue
+    const { tags } = selected
+    if (tags !== undefined) {
+      let mdTags: string[] | null | undefined
+      try {
+        mdTags = parseCase(readFileSync(join(cases, `${id}.md`), 'utf8')).tags
+      } catch {
+        // No md, or one that does not parse: tags turtle cannot read
+      }
+      if (mdTags !== undefined && !(mdTags ?? []).some((tag) => tags.includes(tag))) continue
+    }
+    for (const [name, { ts }] of Object.entries(projects)) if (ts !== null) on.add(name)
+  }
+  return on
 }
 
 /** The tags that the paths come to by the affected map: p0, which --affected always runs, then the
@@ -339,8 +367,6 @@ export async function run(
   if (tags !== undefined) args.push('--grep', tagGrep(tags))
   if (options.project !== undefined) args.push('--project', options.project)
   if (options['stop-at-failure']) args.push('-x', '--retries=0')
-  // Mobilewright's pool takes a device for each worker Playwright runs
-  if (workers !== undefined) args.push('--workers', workers)
 
   const config = await loadConfig(cwd)
   let selection: Selection | null = null
@@ -406,14 +432,35 @@ export async function run(
   readQuarantine(cwd)
   // Before anything starts: a device that is not online, that another tool holds, or in another
   // language than the cases, fails the run later, with an error that says none of it
-  const { assertDevicesReady, runSimulators } = await import('./doctor.ts')
-  const devices = await assertDevicesReady(
+  // Those of the projects its cases run on alone: a project none of them runs on takes no device
+  const names = config.projects.map(({ name }) => name)
+  const on = casesProjects(config.metadata.turtle.cases, found, {
+    ...(options.case !== undefined && { case: options.case }),
+    ...((tags ?? selection?.affected.tags) !== undefined && {
+      tags: tags ?? selection!.affected.tags,
+    }),
+  })
+  const taken = names.filter((name) => on.has(name) && (options.project ?? name) === name)
+  const { assertDevicesReady } = await import('./doctor.ts')
+  const { android: devices, simulators } = await assertDevicesReady(
     config,
-    options.project,
-    { adb, driver },
+    taken,
+    { adb, driver, exec },
     Number(workers ?? 1),
     device,
   )
+  // Mobilewright's pool has a slot a worker, bound to the device it took first and to that
+  // device's platform: an iOS case would wait on a slot an Android device holds till the pool's
+  // timeout. Each platform the run takes has --workers of its own, its cases beside the other's
+  // (ios-doctor-run-checks)
+  const platforms = new Set(
+    config.projects
+      .filter(({ name }) => taken.includes(name))
+      .map(({ use }) => use.platform)
+      .filter((platform) => platform === 'android' || platform === 'ios'),
+  )
+  const atOnce = Number(workers ?? 1) * Math.max(platforms.size, 1)
+  if (workers !== undefined || atOnce > 1) args.push('--workers', String(atOnce))
   const androidIds = Object.values(devices)
     .flat()
     .map(({ id }) => id)
@@ -448,13 +495,6 @@ export async function run(
     keepApp(name, apps)
   }
   // An iOS simulator's App, as its Info.plist says (ios-app-snapshot)
-  const simulators = await runSimulators(
-    config,
-    options.project,
-    driver,
-    Number(workers ?? 1),
-    device,
-  )
   for (const [name, udids] of Object.entries(simulators)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
     const apps = new Map<string, RunInfo['apps'][string]>()
@@ -472,7 +512,7 @@ export async function run(
   // Before anything starts as well: devices at once on one tunnel would each get the other's rules,
   // state and requests (per-device-tunnel)
   const { assertOwnTunnels } = await import('./net.ts')
-  await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: Number(workers ?? 1) })
+  await assertOwnTunnels(config.metadata.turtle.net, ids, { cwd, workers: atOnce })
 
   // A mobilecli server of the run's own, which Mobilewright's device pool starts on this port and
   // stops as the run ends: one another run or a session started, and stops, is not this run's to

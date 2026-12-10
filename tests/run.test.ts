@@ -1013,6 +1013,14 @@ test("an iOS simulator's App is run.json's as well, as its bundle says it, read 
     join(cwd, 'turtle.config.ts'),
     `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [{ name: 'ios-sim', use }] })}\n`,
   )
+  // A case the project runs, and its ts: the run checks its devices
+  mkdirSync(join(cwd, 'cases'))
+  writeFileSync(join(cwd, 'cases', 'APP-001.md'), '---\ntitle: A case\n---\n')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n",
+  )
   const driver = new FakeDriver()
   const iPhone = { name: 'iPhone 16', platform: 'ios', state: 'online' } as const
   driver.devices = [
@@ -1068,6 +1076,14 @@ test("turtle run hands the run's setup the iOS simulators it takes, as Android's
   writeFileSync(
     join(cwd, 'turtle.config.ts'),
     `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [{ name: 'ios-sim', use }] })}\n`,
+  )
+  // A case the project runs, and its ts: the run checks its devices
+  mkdirSync(join(cwd, 'cases'))
+  writeFileSync(join(cwd, 'cases', 'APP-001.md'), '---\ntitle: A case\n---\n')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n",
   )
   const driver = new FakeDriver()
   const iPhone = { name: 'iPhone 16', platform: 'ios', state: 'online' } as const

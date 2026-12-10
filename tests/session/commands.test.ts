@@ -877,6 +877,13 @@ test("a session open on one device refuses a session and a run on another device
   // net.devices that gives both devices the project's tunnel: one tunnel for the two
   const both = { Pixel_8_API_35: tunnel.adminUrl, Pixel_8_API_35_2: tunnel.adminUrl }
   const cwd = project({ adminUrl: tunnel.adminUrl, devices: both })
+  // A case and its ts: the run checks its devices
+  const one = {
+    'cases/APP-001.md': md('APP-001'),
+    'tests/APP-001.test.ts':
+      "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n",
+  }
+  write(cwd, one)
   const on = phoneOfTwo()
   const launched: unknown[] = []
   const launch: Launch = () => {
@@ -931,6 +938,7 @@ test("a session open on one device refuses a session and a run on another device
 
   const own = await startTunnel({ proxyHost: '127.0.0.1' })
   const apart = project({ adminUrl: tunnel.adminUrl, devices: { Pixel_8_API_35_2: own.adminUrl } })
+  write(apart, one)
   const each = await json(apart, on, 'session', 'open', '--device', 'Pixel_8_API_35')
   const besides = await json(apart, on, 'session', 'open', '--device', 'Pixel_8_API_35_2')
   assert.deepEqual([each.code, besides.code], [0, 0])
@@ -942,6 +950,7 @@ test("a session open on one device refuses a session and a run on another device
 
   // The project's tunnel opens an instance for the run's device
   const instances = project({ adminUrl: tunnel.adminUrl })
+  write(instances, one)
   const open = await json(instances, on, 'session', 'open', '--device', 'Pixel_8_API_35')
   assert.equal(open.code, 0)
   assert.equal(

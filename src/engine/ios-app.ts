@@ -104,10 +104,25 @@ export async function containerOf(
   try {
     return (await simctl(run, 'get_app_container', udid, bundleId, kind)).trim()
   } catch (error) {
-    if (error instanceof ExecFailed && /No such file or directory/.test(error.said)) {
+    if (error instanceof ExecFailed && NOT_INSTALLED.test(error.said)) {
       throw notInstalled(udid, bundleId)
     }
     throw simctlFailed(error, `simctl cannot find ${bundleId} on simulator ${udid}`)
+  }
+}
+
+/** What simctl says of an App that is not installed */
+const NOT_INSTALLED = /No such file or directory/
+
+/** Whether the App is installed on the simulator: false where simctl says it is not, and a call
+ *  that fails otherwise as it is (ios-doctor-run-checks) */
+export async function installed(run: Exec, udid: string, bundleId: string): Promise<boolean> {
+  try {
+    await simctl(run, 'get_app_container', udid, bundleId, 'app')
+    return true
+  } catch (error) {
+    if (error instanceof ExecFailed && NOT_INSTALLED.test(error.said)) return false
+    throw error
   }
 }
 

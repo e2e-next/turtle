@@ -142,8 +142,21 @@ function checkValues(options: InitOptions): string[] {
   return flags
 }
 
+/** An iOS simulator's udid, as simctl gives it: a UUID, which no Android serial is */
+const SIMULATOR_ID = /^[\dA-F]{8}-[\dA-F]{4}-[\dA-F]{4}-[\dA-F]{4}-[\dA-F]{12}$/i
+
+/** The template's Android project, and its iOS one, commented out */
+const ANDROID_PROJECT = /^ {4}\{\n {6}\/\/ The name a case's devices[\s\S]*?^ {4}\},\n/m
+const IOS_PROJECT = /^ {4}\/\/ An iOS simulator, [\s\S]*?^ {4}\/\/ \},\n/m
+
+/** The project a case's devices names, as init writes it for --device-id */
+function projectOf(id: string): string {
+  return SIMULATOR_ID.test(id) ? 'ios-sim' : 'android-real'
+}
+
 /** The config's template with the values given in place of its placeholders: a device name as a
- *  pattern that matches it alone, an id with the project renamed android-real */
+ *  pattern that matches it alone, an id with the project renamed android-real, or the iOS project
+ *  in its place for a simulator's udid (ios-doctor-run-checks) */
 function withValues(config: string, options: InitOptions): string {
   const { 'bundle-id': bundleId, 'device-name': name, 'device-id': id, locale } = options
   // A function, since a string in place of a match reads $& and the like in it
@@ -154,7 +167,20 @@ function withValues(config: string, options: InitOptions): string {
     const pattern = name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
     out = put(out, device, `device: { type: 'emulator', name: /^${pattern}$/ },`)
   }
-  if (id !== undefined) {
+  if (id !== undefined && SIMULATOR_ID.test(id)) {
+    // An iOS simulator's udid: the iOS project, written out, in place of the Android one
+    out = out
+      .replace(ANDROID_PROJECT, '')
+      .replace(IOS_PROJECT, (block) =>
+        block.slice(block.indexOf('    // {\n')).replace(/^( {4})\/\/ /gm, '$1'),
+      )
+    out = put(
+      out,
+      "device: { type: 'simulator', name: /^iPhone 16$/ },",
+      // simctl's and mobilecli's, which a project's id matches as it is
+      `device: { type: 'simulator', id: '${id.toUpperCase()}' },`,
+    )
+  } else if (id !== undefined) {
     out = put(out, device, `device: { type: 'real', id: '${id.replace(/[\\']/g, '\\$&')}' },`)
     out = put(out, "name: 'android-emu',", "name: 'android-real',")
   }
@@ -246,7 +272,10 @@ export function init(
       return withValues(agent === undefined ? template : withAi(template, agent), options)
     }
     if (path === 'cases/EXAMPLE-001.md' && configWritten && options['device-id'] !== undefined) {
-      return template.replace('devices: [android-emu]', 'devices: [android-real]')
+      return template.replace(
+        'devices: [android-emu]',
+        `devices: [${projectOf(options['device-id'])}]`,
+      )
     }
     return template
   }

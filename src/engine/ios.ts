@@ -4,6 +4,7 @@
 // without the agent: mobilecli says the agent is not installed on both.
 import { spawnSync } from 'node:child_process'
 import { TurtleError } from '../errors.ts'
+import { type Exec, ExecFailed } from './ios-app.ts'
 
 /** Runs a command to its end, synchronously as Mobilewright's own agent check does, which its
  *  connect() calls without waiting: what it wrote, and its exit code. Tests fake it */
@@ -18,7 +19,10 @@ export const runSync: RunSync = (file, args) => {
 /** What mobilecli's `agent status` says: ok, or what is wrong, in its words. It writes JSON, and
  *  exits 1 on anything but ok */
 function agentStatus(run: RunSync, binary: string, id: string): { ok: boolean; said: string } {
-  const { stdout } = run(binary, ['agent', 'status', '--device', id])
+  return statusOf(run(binary, ['agent', 'status', '--device', id]).stdout)
+}
+
+function statusOf(stdout: string): { ok: boolean; said: string } {
   try {
     const json = JSON.parse(stdout) as {
       status?: string
@@ -29,6 +33,80 @@ function agentStatus(run: RunSync, binary: string, id: string): { ok: boolean; s
   } catch {
     return { ok: false, said: stdout.trim() }
   }
+}
+
+/** Whether mobilecli's agent answers on the device, as `agent status` says, without waiting on the
+ *  call as ensureAgent does (ios-doctor-run-checks). A status other than ok exits 1 and says why
+ *  on stderr */
+export async function agentOn(
+  run: Exec,
+  binary: string,
+  id: string,
+): Promise<{ ok: boolean; said: string }> {
+  try {
+    return statusOf(await run(binary, ['agent', 'status', '--device', id]))
+  } catch (error) {
+    if (!(error instanceof ExecFailed)) throw error
+    return { ok: false, said: error.said }
+  }
+}
+
+/** A simulator as simctl lists it */
+export interface SimctlDevice {
+  udid: string
+  name: string
+  /** Booted, Shutdown, Booting, Shutting Down */
+  state: string
+  /** false for one whose runtime is not on this Mac */
+  isAvailable?: boolean
+}
+
+/** Every simulator on this Mac, as simctl lists them, booted or not: mobilecli lists the booted
+ *  ones alone (ios-doctor-run-checks) */
+export async function simctlDevices(run: Exec): Promise<SimctlDevice[]> {
+  const { devices } = JSON.parse(await run('xcrun', ['simctl', 'list', 'devices', '--json'])) as {
+    devices: Record<string, SimctlDevice[]>
+  }
+  return Object.values(devices).flat()
+}
+
+/** The project's simulator not booted, or not on this Mac, as DEVICE_NOT_READY that says which of
+ *  this Mac's simulators the project's device describes and the state of each; undefined where one
+ *  of them is booted, as mobilecli would list it (ios-doctor-run-checks) */
+export function noSimulator(
+  project: { name: string; use: { deviceId?: string; deviceName?: RegExp } },
+  all: SimctlDevice[],
+): TurtleError | undefined {
+  const { deviceId, deviceName } = project.use
+  const described = all.filter(
+    ({ udid, name, isAvailable }) =>
+      isAvailable !== false &&
+      (deviceId === undefined || udid === deviceId) &&
+      (deviceName === undefined || deviceName.test(name)),
+  )
+  if (described.length === 0) {
+    return new TurtleError(
+      'DEVICE_NOT_READY',
+      `no simulator on this Mac is the one project ${project.name} names`,
+      {
+        hint:
+          'xcrun simctl list devices lists the simulators: name one in turtle.config.ts, by its ' +
+          'udid as device.id or by its name as device.name',
+        data: { project: project.name },
+      },
+    )
+  }
+  if (described.some(({ state }) => state === 'Booted')) return undefined
+  const [first] = described
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    `no simulator of project ${project.name} is booted: ` +
+      described.map(({ udid, name, state }) => `${name} (${udid}) is ${state}`).join(', '),
+    {
+      hint: `Boot it: xcrun simctl boot ${first!.udid}, or open it in Xcode's Simulator`,
+      data: { project: project.name, simulators: described },
+    },
+  )
 }
 
 /** The simulator's state as simctl lists it, Booted or Shutdown say; undefined for a udid it does

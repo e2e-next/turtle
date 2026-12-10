@@ -362,6 +362,32 @@ test("--device-id: the project is android-real with { type: 'real', id }, and th
   assert.deepEqual(lintExample(cwd, config), [])
 })
 
+test("--device-id of an iOS simulator, a udid: the project is ios-sim, platform ios with { type: 'simulator', id }, its id in capitals as simctl gives it, the template's iOS project in place of its Android one, and the example case's devices follow it, which lints against it (ios-doctor-run-checks)", async () => {
+  const cwd = loadable()
+  const udid = '1A2B3C4D-0000-4000-8000-00000000000A'
+
+  // As simctl writes it, in capitals, as mobilecli lists it, given in either
+  const { code } = await turtle(
+    cwd,
+    'init',
+    '--device-id',
+    udid.toLowerCase(),
+    '--bundle-id',
+    'a.b-c',
+  )
+
+  assert.equal(code, 0)
+  const config = await loadConfig(cwd)
+  assert.deepEqual(
+    config.projects.map(({ name, use }) => [name, use.platform, use.deviceType, use.deviceId]),
+    [['ios-sim', 'ios', 'simulator', udid]],
+  )
+  assert.equal(config.projects[0]?.use.bundleId, 'a.b-c')
+  assert.doesNotMatch(read(cwd, 'turtle.config.ts'), /android|launchActivity|\/\/ \{/)
+  assert.match(read(cwd, 'cases/EXAMPLE-001.md'), /^devices: \[ios-sim\]$/m)
+  assert.deepEqual(lintExample(cwd, config), [])
+})
+
 test('only --locale: that line alone changes, and the next step is still to change the project', async () => {
   const cwd = empty()
 

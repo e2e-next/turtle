@@ -40,10 +40,19 @@ import {
   type DeviceSpec,
   deviceNotReady,
   type Driver,
+  type ListedDevice,
   listDevices,
   mobilecliBinary,
 } from './engine/mobilewright.ts'
-import { exec as realExec, type Exec } from './engine/ios-app.ts'
+import {
+  appVersion,
+  exec as realExec,
+  type Exec,
+  installed as installedOn,
+  notInstalled,
+  simulatorLanguage,
+} from './engine/ios-app.ts'
+import { agentOn, noSimulator, type SimctlDevice, simctlDevices } from './engine/ios.ts'
 import { keptProxy, namesProxy, PROXY_KEY, trustsCa } from './engine/ios-net.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
@@ -451,6 +460,78 @@ async function simulatorCa(
   )
 }
 
+/** What runs the simulators: Xcode's simctl, through xcrun, which lists them (ios-doctor-run-checks) */
+async function xcode(run: Exec, found: (all: SimctlDevice[]) => void): Promise<Found> {
+  let all: SimctlDevice[]
+  try {
+    all = await simctlDevices(run)
+  } catch (error) {
+    return blocked(
+      `xcrun simctl does not list the simulators: ${(error as Error).message}`,
+      "install Xcode, open it once for its simulators' tools, then make it xcrun's: sudo " +
+        'xcode-select -s /Applications/Xcode.app',
+    )
+  }
+  found(all)
+  const booted = all.filter(({ state }) => state === 'Booted').length
+  return ok(`xcrun simctl lists ${all.length} simulators, ${booted} booted`)
+}
+
+/** mobilecli's agent on the simulator, which every call to it goes through. A run and a session
+ *  put it there where it is not, which takes a minute or two (ios-driver-errors) */
+async function agent(run: Exec, binary: () => string, udid: string): Promise<Found> {
+  let answers: boolean
+  let said: string
+  try {
+    ;({ ok: answers, said } = await agentOn(run, binary(), udid))
+  } catch (error) {
+    // mobilecli that does not run: its own line says why
+    said = (error as Error).message
+    answers = false
+  }
+  if (answers) return ok(`${udid}: mobilecli's agent answers`)
+  return degraded(
+    `${udid}: mobilecli's agent does not answer: ${said}. turtle run and session open put it ` +
+      'there first, which takes a minute or two',
+    `npx mobilecli agent install --device ${udid} puts it there now; once there, it stays`,
+  )
+}
+
+/** The project's App on the simulator, and its version as its Info.plist says it */
+async function simulatorApp(run: Exec, udid: string, { name, use }: Project): Promise<Found> {
+  const { versionName, versionCode } = await appVersion(run, udid, use.bundleId)
+  return ok(`${name}: ${use.bundleId} ${versionName} (${versionCode}) on ${udid}`)
+}
+
+/** The simulator's own language against the one the cases are written in. Each launch hands the
+ *  App the project's (ios-logs-locale-settings): the simulator's is that of its system's alerts,
+ *  which an interrupt may find by their text */
+async function simulatorLocale(
+  run: Exec,
+  udid: string,
+  name: string,
+  locale: string,
+): Promise<Found> {
+  const own = await simulatorLanguage(run, udid)
+  const hands = `${name}: its cases are written for ${locale}, which each launch hands the App`
+  const set = `set ${udid}'s language to ${locale} in its Settings > General > Language & Region`
+  if (own === '') {
+    return degraded(
+      `${hands}; turtle could not read ${udid}'s own, which its system's alerts are in`,
+      `make sure it is ${locale}, else ${set}`,
+    )
+  }
+  const primary = (tag: string) => tag.split(/[-_]/)[0]!.toLowerCase()
+  if (primary(own) === primary(locale)) {
+    return ok(`${hands}, and ${udid}'s own, which its system's alerts are in, is ${own}`)
+  }
+  return degraded(
+    `${hands}, and ${udid}'s own is ${own}: its system's alerts, a permission's say, are in ` +
+      `${own}, and an interrupt that finds one by its ${locale} text does not`,
+    set,
+  )
+}
+
 /** The turtle Skill the agents find here, the project's and the user's, each of the version of this
  *  turtle (iter-1): none, and the agent knows nothing of turtle; another version's, and it says
  *  commands this one has not, or not the ones it has */
@@ -612,18 +693,32 @@ export async function doctor(
   )
   checks.push({ name: 'node', ...node(deps.node ?? process.version) })
   checks.push({ name: 'skill', ...skill(cwd, deps.home ?? homedir()) })
-  checks.push(
-    await check('adb', async () => {
-      let online: string[]
-      try {
-        online = await onlineSerials(adb)
-      } catch (error) {
-        if (!(error instanceof TurtleError)) throw error
-        return blocked(error.message, "put adb on the PATH: it comes with Android's platform-tools")
-      }
-      return ok(online.length === 0 ? 'no device online' : `online: ${online.join(', ')}`)
-    }),
-  )
+  // adb for the Android projects, and the config that cannot be read; Xcode's simctl for the iOS
+  // ones (ios-doctor-run-checks)
+  const platforms = new Set(config?.projects.map(({ use }) => use.platform))
+  if (config === undefined || [...platforms].some((platform) => platform !== 'ios')) {
+    checks.push(
+      await check('adb', async () => {
+        let online: string[]
+        try {
+          online = await onlineSerials(adb)
+        } catch (error) {
+          if (!(error instanceof TurtleError)) throw error
+          return blocked(
+            error.message,
+            "put adb on the PATH: it comes with Android's platform-tools",
+          )
+        }
+        return ok(online.length === 0 ? 'no device online' : `online: ${online.join(', ')}`)
+      }),
+    )
+  }
+  const run = deps.exec ?? realExec
+  // Every simulator on this Mac, booted or not, as simctl lists them
+  let simctl: SimctlDevice[] | undefined
+  if (platforms.has('ios')) {
+    checks.push(await check('xcode', () => xcode(run, (all) => (simctl = all))))
+  }
   // The devices of the projects, by their serials, each to its id, which names its tunnel: what
   // the checks of a device look at. Every device a project's cases may run on (stage 2)
   const serials = new Map<string, string>()
@@ -633,6 +728,8 @@ export async function doctor(
   const simulators = new Map<string, Project>()
   for (const project of config?.projects ?? []) {
     const found: string[] = []
+    // The project's simulators online
+    const booted: string[] = []
     checks.push(
       await check('device', async () => {
         const hint = 'mobilecli devices lists the devices it sees'
@@ -641,12 +738,23 @@ export async function doctor(
           throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
         })
         for (const each of listed) if (each.platform === 'android') online.add(each.id)
+        // A simulator that is not booted, or not on this Mac, says which, as simctl lists them
+        const { platform, deviceType } = project.use
+        if (platform === 'ios' && deviceType === 'simulator' && simctl !== undefined) {
+          if (devicesOf(listed, project).length === 0) {
+            const down = noSimulator(project, simctl)
+            if (down !== undefined) throw down
+          }
+        }
         // None online says so
         deviceOf(listed, project)
         const said: string[] = []
         for (const device of devicesOf(listed, project)) {
           if (device.platform !== 'android') {
-            if (device.type === 'simulator') simulators.set(device.id, project)
+            if (device.type === 'simulator') {
+              simulators.set(device.id, project)
+              booted.push(device.id)
+            }
             said.push(device.id)
             continue
           }
@@ -671,6 +779,15 @@ export async function doctor(
       }
       checks.push(await check('animations', () => animations(adb, online, cwd)))
       checks.push(await check('screen', () => screen(adb, online)))
+    }
+    // A simulator has no screen to lock, animations turtle sets, or UiAutomation to share
+    const binary = deps.mobilecli ?? mobilecliBinary
+    for (const udid of booted) {
+      checks.push(await check('agent', () => agent(run, binary, udid)))
+      checks.push(await check('app', () => simulatorApp(run, udid, project)))
+      if (locale !== undefined) {
+        checks.push(await check('locale', () => simulatorLocale(run, udid, project.name, locale)))
+      }
     }
   }
   checks.push(
@@ -765,7 +882,6 @@ export async function doctor(
       const tunnel = adminUrl === undefined ? undefined : healths.get(adminUrl)
       if (adminUrl === undefined || tunnel === undefined) continue
       if (simulators.has(id)) {
-        const run = deps.exec ?? realExec
         checks.push(
           await check('proxy', () =>
             simulatorProxy(run, id, simulators.get(id)!.use.bundleId, tunnel),
@@ -813,41 +929,70 @@ export async function doctor(
  *  it has an instance of its own (per-device-tunnel), is DEVICE_NOT_READY, which says so. The run
  *  would fail on each later, with an error that names none of them: for no device, once
  *  Mobilewright's wait for one is over; for the other tool, after the App's cold start; for the
- *  language, at the first
- *  text a case asserts. The screen each case's launch names, and the run stops before the first
- *  case all the same. These are
- *  the checks: what else is wrong with a device, the run says as it does. They are the checks of
- *  the devices the run takes, `workers` of each project's, the first ones listed, as Mobilewright's
- *  pool gives them, or the one `device` names, --device's, which has to be one of each project's
- *  (device-selection): a device beside them that is not ready stops nothing (stage 2). Fewer online
- *  than `workers` is USAGE. Resolves with each Android project's devices the run takes that adb
- *  could read, by mobilecli's id and adb's serial */
+ *  language, at the first text a case asserts. The screen each case's launch names, and the run
+ *  stops before the first case all the same. On an iOS simulator (ios-doctor-run-checks): one that
+ *  is not booted says so, by simctl's list, and an App not installed on it; mobilecli's agent the
+ *  run puts there itself, and the App gets the cases' language at each launch. These are the
+ *  checks: what else is wrong with a device, the run says as it does. They are the checks of the
+ *  devices the run takes, of the projects its cases run on, `projects`: `workers` of each one's,
+ *  the first ones listed, as Mobilewright's pool gives them, or the one `device` names, --device's,
+ *  which has to be one of each project's (device-selection): a device beside them that is not
+ *  ready stops nothing (stage 2). Fewer online than `workers` is USAGE. Resolves with each Android
+ *  project's devices the run takes that adb could read, by mobilecli's id and adb's serial, and
+ *  each iOS project's simulators it takes
+ */
 export async function assertDevicesReady(
   config: LoadedConfig,
-  project: string | undefined,
-  { adb = realAdb, driver }: { adb?: Adb; driver?: () => Driver },
+  projects: readonly string[],
+  {
+    adb = realAdb,
+    driver,
+    exec: run = realExec,
+  }: { adb?: Adb; driver?: () => Driver; exec?: Exec },
   workers = 1,
   device?: string,
-): Promise<Record<string, { id: string; serial: string }[]>> {
+): Promise<{
+  android: Record<string, { id: string; serial: string }[]>
+  simulators: Record<string, string[]>
+}> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
-  const projects = config.projects.filter(
-    ({ name, use }) => use.platform === 'android' && (project === undefined || name === project),
+  const simulators: Record<string, string[]> = {}
+  // A project of no platform drives no device: a plain Playwright one's
+  const taken = config.projects.filter(
+    ({ name, use }) => projects.includes(name) && ['android', 'ios'].includes(use.platform),
   )
-  if (projects.length === 0) return serials
   // As doctor's device check has it: a listing that failed says nothing of the devices, and what
   // mobilecli said, in data.error, tells a sandbox that keeps it out from no mobilecli at all
   const hint = 'mobilecli devices lists the devices it sees. turtle doctor checks the rest'
-  const listed = await listDevices('android', driver?.()).catch((error) => {
-    const said = (error as Error).message
-    throw (
-      deviceNotReady(error, hint) ??
-      new TurtleError('DEVICE_NOT_READY', `mobilecli cannot list the devices: ${said}`, {
-        hint,
-        data: { error: said },
+  const listings = new Map<string, Promise<ListedDevice[]>>()
+  const list = (platform: 'android' | 'ios') => {
+    if (!listings.has(platform)) {
+      const listing = listDevices(platform, driver?.()).catch((error) => {
+        const said = (error as Error).message
+        throw (
+          deviceNotReady(error, hint) ??
+          new TurtleError('DEVICE_NOT_READY', `mobilecli cannot list the devices: ${said}`, {
+            hint,
+            data: { error: said },
+          })
+        )
       })
-    )
-  })
-  const online = (each: LoadedConfig['projects'][number]) => {
+      // Read where it is awaited
+      listing.catch(() => {})
+      listings.set(platform, listing)
+    }
+    return listings.get(platform)!
+  }
+  const online = async (each: Project) => {
+    const { platform, deviceType } = each.use
+    const listed = await list(platform === 'ios' ? 'ios' : 'android')
+    // A simulator that is not booted, or not on this Mac: simctl says which. One it cannot list
+    // leaves mobilecli's word
+    if (platform === 'ios' && deviceType === 'simulator' && devicesOf(listed, each).length === 0) {
+      const all = await simctlDevices(run).catch(() => undefined)
+      const down = all === undefined ? undefined : noSimulator(each, all)
+      if (down !== undefined) throw down
+    }
     let named: DeviceSpec
     try {
       // None online is what this says, and one --device names that is not of them
@@ -857,7 +1002,7 @@ export async function assertDevicesReady(
       throw new TurtleError('DEVICE_NOT_READY', message, {
         hint:
           device === undefined
-            ? 'Start the device the project names, as its emulator, or run turtle doctor'
+            ? `Start the device the project names${platform === 'ios' ? '' : ', as its emulator'}, or run turtle doctor`
             : "turtle doctor lists each project's devices online, by the id --device takes; " +
               'name the project with --project where the run has several',
         data,
@@ -869,9 +1014,8 @@ export async function assertDevicesReady(
     const serial = await serialOf(adb, id)
     return { serial, others: (await occupancy(adb, serial)).others }
   }
-  for (const each of projects) {
-    serials[each.name] = []
-    const devices = online(each)
+  for (const each of taken) {
+    const devices = await online(each)
     // Each worker takes a device of its own: more workers than devices only wait for one
     if (devices.length < workers) {
       const ids = devices.map(({ id }) => id)
@@ -885,6 +1029,19 @@ export async function assertDevicesReady(
         },
       )
     }
+    if (each.use.platform === 'ios') {
+      simulators[each.name] = []
+      for (const { id, type } of devices.slice(0, workers)) {
+        if (type !== 'simulator') continue
+        simulators[each.name]!.push(id)
+        // simctl that fails here leaves the run to say so as it launches the App
+        if ((await installedOn(run, id, each.use.bundleId).catch(() => true)) === false) {
+          throw notInstalled(id, each.use.bundleId)
+        }
+      }
+      continue
+    }
+    serials[each.name] = []
     for (const { id } of devices.slice(0, workers)) {
       // adb that fails here fails the run as well, which says so itself
       const found = await held(id).catch(() => undefined)
@@ -922,31 +1079,5 @@ export async function assertDevicesReady(
         checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
     }
   }
-  return serials
-}
-
-/** The iOS simulators online that each iOS project of the run describes, as many as its workers
- *  take, or the one --device names, for the version of the App the run reports (ios-app-snapshot).
- *  The checks before a run on iOS are ios-doctor-run-checks': a listing that fails lists none */
-export async function runSimulators(
-  config: LoadedConfig,
-  project: string | undefined,
-  driver: (() => Driver) | undefined,
-  workers = 1,
-  device?: string,
-): Promise<Record<string, string[]>> {
-  const projects = config.projects.filter(
-    ({ name, use }) => use.platform === 'ios' && (project === undefined || name === project),
-  )
-  if (projects.length === 0) return {}
-  const listed = await listDevices('ios', driver?.()).catch(() => [])
-  return Object.fromEntries(
-    projects.map((each) => [
-      each.name,
-      devicesOf(listed, each)
-        .filter(({ id, type }) => type === 'simulator' && (device === undefined || id === device))
-        .slice(0, workers)
-        .map(({ id }) => id),
-    ]),
-  )
+  return { android: serials, simulators }
 }
