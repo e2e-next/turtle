@@ -3,9 +3,11 @@ import SwiftUI
 import UIKit
 
 /// A page above the tabs (an item, a chat, checkout): a case here and one line in
-/// RootView's navigationDestination. None yet on iOS; they come with their pages, and so does
-/// Navigator's push (`path.append(route)`), which an enum with no cases cannot call.
-enum Route: Hashable {}
+/// RootView's navigationDestination, as Android's routes in ui/PondNavHost.kt.
+enum Route: Hashable {
+    /// Another person's page, Android's UserRoute: ProfileScreen above the tabs.
+    case user(id: String)
+}
 
 /// The tabs' navigation stack, in the environment under the tabs, so that a page can open a page
 /// above the tabs and TabBarAbove can go back to them.
@@ -13,6 +15,8 @@ enum Route: Hashable {}
 @MainActor
 final class Navigator {
     var path: [Route] = []
+
+    func push(_ route: Route) { path.append(route) }
 
     func pop() {
         if !path.isEmpty { path.removeLast() }

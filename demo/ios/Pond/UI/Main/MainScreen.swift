@@ -26,7 +26,7 @@ struct MainScreen: View {
         }
         .background(PondColors.background.ignoresSafeArea())
         .onAppear {
-            if models == nil { models = TabModels(api: container.api) }
+            if models == nil { models = TabModels(api: container.api, store: container.store) }
         }
         .task {
             do {

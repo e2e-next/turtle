@@ -67,9 +67,14 @@ struct RootView: View {
             }
         case .main:
             NavigationStack(path: $navigator.path) {
-                // Each Route's page goes in a navigationDestination(for: Route.self) here, with its first case.
                 MainScreen()
                     .pondPage()
+                    .navigationDestination(for: Route.self) { route in
+                        switch route {
+                        case let .user(id):
+                            UserProfileScreen(userId: id).pondPage()
+                        }
+                    }
             }
             .environment(navigator)
             .environment(tabs)

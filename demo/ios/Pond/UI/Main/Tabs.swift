@@ -49,10 +49,14 @@ final class TabsState {
 /// ViewModels that outlive the switch). A view model reads nothing until its page first shows.
 @MainActor
 final class TabModels {
+    let discover: DiscoverViewModel
     let feed: FeedViewModel
+    let me: ProfileViewModel
 
-    init(api: PondApi) {
+    init(api: PondApi, store: SessionStore) {
+        discover = DiscoverViewModel(api: api)
         feed = FeedViewModel(api: api)
+        me = ProfileViewModel(api: api, store: store, local: LocalProfile(), userId: nil)
     }
 }
 
@@ -84,7 +88,7 @@ struct TabContent: View {
         let title = tr("common", "common_coming_soon")
         switch tab {
         case .discover:
-            EmptyState(icon: Image(decorative: "ic_discovery"), title: title, testTag: "discover_coming_soon")
+            DiscoverScreen(vm: models.discover)
         case .feed:
             FeedScreen(vm: models.feed, onOpenMessages: { select(.messages) })
         case .messages:
@@ -92,7 +96,7 @@ struct TabContent: View {
         case .cart:
             EmptyState(icon: Image(decorative: "ic_buy"), title: title, testTag: "cart_coming_soon")
         case .me:
-            EmptyState(icon: Image(decorative: "ic_user"), title: title, testTag: "me_coming_soon")
+            MeScreen(vm: models.me)
         }
     }
 }

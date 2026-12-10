@@ -76,15 +76,21 @@ struct PondDialog: View {
 
 extension View {
     /// Shows [dialog] (a PondDialog) as a window of its own while [isPresented] holds: a full-screen
-    /// cover with a clear background, put up and taken down without the slide.
-    func pondDialog<D: View>(isPresented: Binding<Bool>, @ViewBuilder dialog: @escaping () -> D) -> some View {
-        modifier(PondCoverPresenter(isPresented: isPresented, cover: dialog))
+    /// cover with a clear background, put up and taken down without the slide. [onDismiss] runs once
+    /// the cover has gone.
+    func pondDialog<D: View>(
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder dialog: @escaping () -> D
+    ) -> some View {
+        modifier(PondCoverPresenter(isPresented: isPresented, onDismiss: onDismiss, cover: dialog))
     }
 }
 
 /// A full-screen cover that follows [isPresented] without animation, its background clear.
 private struct PondCoverPresenter<Cover: View>: ViewModifier {
     @Binding var isPresented: Bool
+    let onDismiss: (() -> Void)?
     let cover: () -> Cover
 
     @State private var shown = false
@@ -99,7 +105,7 @@ private struct PondCoverPresenter<Cover: View>: ViewModifier {
                     shown = now
                     if !now { isPresented = false }
                 }
-            )) {
+            ), onDismiss: onDismiss) {
                 cover().presentationBackground(.clear)
             }
     }

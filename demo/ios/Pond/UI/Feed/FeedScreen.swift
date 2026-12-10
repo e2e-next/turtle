@@ -180,6 +180,7 @@ private struct PostActions {
 /// at its top it reads its first page again; it asks for the next page as its last posts show.
 private struct FeedListView: View {
     let vm: FeedViewModel
+    @Environment(Navigator.self) private var navigator
     let tab: FeedTab
     @Binding var position: String?
     @Binding var scrolled: Bool
@@ -239,10 +240,10 @@ private struct FeedListView: View {
                                 onComments: { actions.onComments(post) },
                                 onShare: { actions.onShare(post) },
                                 onMore: { actions.onMore(post) },
-                                // TODO(Item, Profile): the item's and the person's pages come with ui/item/ and
-                                // ui/profile/ in a later stage, each a Route pushed on the tabs' NavigationStack.
+                                // TODO(Item): the item's page comes with ui/item/ in a later stage, a Route pushed
+                                // on the tabs' NavigationStack.
                                 onItem: { _ in },
-                                onAuthor: {}
+                                onAuthor: { navigator.push(.user(id: post.author.id)) }
                             )
                             .padding(.horizontal, 24)
                             .padding(.top, 16)

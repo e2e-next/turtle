@@ -64,7 +64,7 @@ actor ImageLoader {
 /// The photo cropped to fill exactly the frame it is given. SwiftUI's scaledToFill would draw a view
 /// larger than the frame, clipped, and the accessibility frame of a container around it would take
 /// the larger size: a UIImageView keeps both to the frame.
-private struct FillImage: UIViewRepresentable {
+struct FillImage: UIViewRepresentable {
     let image: UIImage
 
     func makeUIView(context: Context) -> UIImageView {
