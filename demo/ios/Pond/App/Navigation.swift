@@ -7,6 +7,8 @@ import UIKit
 enum Route: Hashable {
     /// Another person's page, Android's UserRoute: ProfileScreen above the tabs.
     case user(id: String)
+    /// A chat, Android's ChatRoute: ChatScreen above the tabs, opened from a row of Messages.
+    case chat(ChatRoute)
 }
 
 /// The tabs' navigation stack, in the environment under the tabs, so that a page can open a page

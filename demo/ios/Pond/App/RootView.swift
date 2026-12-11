@@ -73,6 +73,8 @@ struct RootView: View {
                         switch route {
                         case let .user(id):
                             UserProfileScreen(userId: id).pondPage()
+                        case let .chat(chat):
+                            ChatScreen(route: chat).pondPage()
                         }
                     }
             }

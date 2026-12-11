@@ -24,6 +24,8 @@ struct MainScreen: View {
                 onSelect: { tabs.selected = Tab(rawValue: $0) ?? .discover }
             )
         }
+        // The keyboard covers the tab bar, as Android's does, rather than pushing it up.
+        .ignoresSafeArea(.keyboard)
         .background(PondColors.background.ignoresSafeArea())
         .onAppear {
             if models == nil { models = TabModels(api: container.api, store: container.store) }

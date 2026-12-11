@@ -51,11 +51,13 @@ final class TabsState {
 final class TabModels {
     let discover: DiscoverViewModel
     let feed: FeedViewModel
+    let messages: MessagesViewModel
     let me: ProfileViewModel
 
     init(api: PondApi, store: SessionStore) {
         discover = DiscoverViewModel(api: api)
         feed = FeedViewModel(api: api)
+        messages = MessagesViewModel(api: api)
         me = ProfileViewModel(api: api, store: store, local: LocalProfile(), userId: nil)
     }
 }
@@ -92,7 +94,7 @@ struct TabContent: View {
         case .feed:
             FeedScreen(vm: models.feed, onOpenMessages: { select(.messages) })
         case .messages:
-            EmptyState(icon: Image(decorative: "ic_chat"), title: title, testTag: "messages_coming_soon")
+            MessagesScreen(vm: models.messages)
         case .cart:
             EmptyState(icon: Image(decorative: "ic_buy"), title: title, testTag: "cart_coming_soon")
         case .me:
