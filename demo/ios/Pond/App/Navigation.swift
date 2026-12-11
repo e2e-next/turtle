@@ -9,6 +9,12 @@ enum Route: Hashable {
     case user(id: String)
     /// A chat, Android's ChatRoute: ChatScreen above the tabs, opened from a row of Messages.
     case chat(ChatRoute)
+    /// An item, Android's ItemRoute: ItemScreen, opened from Feed, a person's stall and the market.
+    case item(id: String)
+    /// The market, Android's MarketRoute: MarketScreen, opened from the empty cart and the promo.
+    case market
+    /// Checkout, Android's CheckoutRoute: CheckoutScreen with the cart's total and count.
+    case checkout(total: Int64, count: Int)
 }
 
 /// The tabs' navigation stack, in the environment under the tabs, so that a page can open a page
