@@ -41,8 +41,43 @@ export interface Triage {
 }
 
 /** What triage reads of a failure: case.json's as run.json has it, with what the md expects of
- *  its step. Its reasons name run.json, which has a failure Playwright alone saw as well */
+ *  its step, or of its request (networkExpect). Its reasons name run.json, which has a failure
+ *  Playwright alone saw as well */
 export type Failure = CaseFailure & { expect: string | null }
+
+/** What the md expects of the request a failed `net.` locator reads: the one item of its network
+ *  expectations that names the key's method and path, `POST /auth/code` for
+ *  net.request('POST:api.pond.test/auth/code'), a `*` of the key standing for any one part of the
+ *  path. null where no item does or several do, and for a request named by its seq: the step's
+ *  expect is about the screen, and quoting it would have the author think the matcher compared it
+ *  (triage-net-expect-text) */
+export function networkExpect(expectations: string | null, locator: string): string | null {
+  const key = /(?:key: |net\.requests?\()'([^']*)'/.exec(locator)?.[1]
+  const colon = key?.indexOf(':') ?? -1
+  if (expectations === null || key === undefined || colon < 0) return null
+  const method = key.slice(0, colon)
+  const target = key.slice(colon + 1)
+  const path = target.slice(Math.max(target.indexOf('/'), 0))
+  if (!path.startsWith('/')) return null
+  const pathWritten = new RegExp(
+    `(?<![\\w/.-])(?:[\\w.-]+)?${path
+      .split('*')
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[^/\\s]+')}(?![\\w/.-])`,
+  )
+  const methodWritten = method === '*' ? /(?:)/ : new RegExp(`\\b${method}\\b`, 'i')
+  const items: string[] = []
+  for (const line of expectations.split('\n')) {
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)
+    if (item) items.push(item[1]!.trim())
+    else if (line.trim() !== '') {
+      if (items.length === 0) items.push(line.trim())
+      else items[items.length - 1] += ` ${line.trim()}`
+    }
+  }
+  const named = items.filter((item) => pathWritten.test(item) && methodWritten.test(item))
+  return named.length === 1 ? named[0]! : null
+}
 
 /** The codes that say the device or the tunnel is out of reach, whatever the case does */
 const ENVIRONMENT: ReadonlySet<ErrorCode> = new Set([

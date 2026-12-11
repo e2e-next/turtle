@@ -48,6 +48,17 @@ title: 合成用例二
    期望：详情页标题是 "Alpha"
 3. 点左上角的返回按钮
 `,
+  'DEMO-004': `---
+id: DEMO-004
+title: 合成用例四
+---
+## 步骤
+1. 冷启动 App
+2. 在手机号框里填 "5550101"，点 "Send code"
+   期望：页面上显示 "Code sent"
+## 网络期望
+- POST /auth/code 发出，body 里 phone 是 "5550101"
+`,
   'DEMO-003': `---
 id: DEMO-003
 title: 合成用例三
@@ -352,6 +363,50 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
   // Beside them, what the run hands on, from run.json (stage 2)
   assert.equal(readFileSync(join(runDir, 'pr-comment.md'), 'utf8'), prComment(run!))
   assert.equal(readFileSync(join(runDir, 'junit.xml'), 'utf8'), junitXml(run!))
+})
+
+test("a request that fails its matcher is set against the md's network expectations, not the step's expect of the screen: its item where one names the request, the matcher's value alone where none does (triage-net-expect-text)", async () => {
+  const { root, runDir } = project()
+  const failed = (locator: string) =>
+    caseJson(runDir, {
+      id: 'DEMO-004',
+      result: 'failed',
+      steps: [
+        step(1, '冷启动 App'),
+        step(2, '在手机号框里填 "5550101"，点 "Send code"', { ok: false }),
+      ],
+      failure: {
+        step: 2,
+        code: 'ASSERTION_FAILED',
+        message: `expect(${locator}).toHaveJson({ phone: '5550101' }): got {"phone":"5550102"} after 5000 ms`,
+        tier0: {
+          kind: 'mismatch',
+          matcher: 'toHaveJson',
+          expected: "{ phone: '5550101' }",
+          actual: '{"phone":"5550102"}',
+          locator,
+          elapsed: 5_003,
+        },
+      },
+    })
+
+  failed("net.request('POST:api.example.test/auth/code')")
+  const named = await report(root, runDir, [
+    [declared('DEMO-004'), outcome('failed', { annotations: DEVICE })],
+  ])
+  const failure = named.run!.cases[0]!.failure!
+  assert.equal(failure.expect, 'POST /auth/code 发出，body 里 phone 是 "5550101"')
+  assert.match(failure.triage.reason, /md 期望 POST \/auth\/code 发出/)
+  assert.doesNotMatch(failure.triage.reason, /Code sent/)
+  assert.match(named.trace!, /- md 期望：POST \/auth\/code 发出/)
+
+  failed("net.request('POST:api.example.test/auth/verify')")
+  const unnamed = (
+    await report(root, runDir, [[declared('DEMO-004'), outcome('failed', { annotations: DEVICE })]])
+  ).run!.cases[0]!.failure!
+  assert.equal(unnamed.expect, null)
+  assert.match(unnamed.triage.reason, /toHaveJson 期望 "\{ phone: '5550101' \}"/)
+  assert.doesNotMatch(unnamed.triage.reason, /md 期望|Code sent/)
 })
 
 test('with --affected, the console first says which tags run and which paths no glob matched, and run.json keeps both', async () => {

@@ -16,7 +16,13 @@ import type { ErrorCode } from '../../src/errors.ts'
 import type { CaseFailure } from '../../src/evidence.ts'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
 import { junitXml, prComment } from '../../src/report/outputs.ts'
-import { type Category, exitCodeOf, type Triage, triage } from '../../src/report/triage.ts'
+import {
+  type Category,
+  exitCodeOf,
+  networkExpect,
+  type Triage,
+  triage,
+} from '../../src/report/triage.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]) =>
@@ -304,6 +310,41 @@ test('a failure code of the environment is the environment, by run.json', () => 
   const plain = triage({ step: 1, code: null, message: 'boom', expect: null }, undefined)
   assert.equal(plain.category, 'undecided')
   assert.equal(plain.code, undefined)
+})
+
+test('a request\'s "md 期望" is the one item of the network expectations naming its method and path, a * of the key any one part; none where no item or several do, or the request is named by its seq (triage-net-expect-text)', () => {
+  const expectations = [
+    '- POST /orders is sent with address.city equal to "Portland" in the body',
+    '- PUT /cart/items/{id} is sent with quantity equal to 2',
+    '  in the body',
+    '- GET /v2/feed is answered with 200',
+    '- GET /v2/feed/more is not sent',
+  ].join('\n')
+  const of = (locator: string) => networkExpect(expectations, locator)
+
+  assert.equal(
+    of("net.request('POST:api.example.test/orders')"),
+    'POST /orders is sent with address.city equal to "Portland" in the body',
+  )
+  assert.equal(
+    of("net.requests({ body: { quantity: 2 }, key: 'PUT:/cart/items/*' })"),
+    'PUT /cart/items/{id} is sent with quantity equal to 2 in the body',
+  )
+  // /v2/feed is not /v2/feed/more, nor /orders /v2/orders
+  assert.equal(of("net.request('GET:/v2/feed')"), 'GET /v2/feed is answered with 200')
+  assert.equal(of("net.request('GET:/orders')"), null)
+  assert.equal(networkExpect('- GET /v2/orders is sent', "net.request('GET:/orders')"), null)
+  assert.equal(of("net.request('DELETE:/v2/profile')"), null)
+  assert.equal(of("net.request('GET:/v2/*')"), 'GET /v2/feed is answered with 200')
+  assert.equal(
+    networkExpect(
+      '- GET /v2/feed is sent\n- GET /v2/feed is answered with 200',
+      "net.request('GET:/v2/feed')",
+    ),
+    null,
+  )
+  assert.equal(of('net.request(12)'), null)
+  assert.equal(networkExpect(null, "net.request('POST:/orders')"), null)
 })
 
 test("a network matcher whose request nothing answered, no rule and no recording, is the environment; the App's other unmatched requests in the step decide nothing", () => {

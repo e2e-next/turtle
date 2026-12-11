@@ -34,7 +34,7 @@ import { CASE } from '../test.ts'
 import { appendEvent, type RunEvent } from './events.ts'
 import { writeOutputs } from './outputs.ts'
 import { seconds, traceMd } from './trace.ts'
-import { exitCodeOf, stepDirOf, type Triage, triage } from './triage.ts'
+import { exitCodeOf, networkExpect, stepDirOf, type Triage, triage } from './triage.ts'
 
 /** A case in run.json */
 export interface CaseEntry {
@@ -66,7 +66,8 @@ export interface CaseEntry {
    *  (stage 2) */
   quarantined: Quarantined | null
   /** Its first failure, with the md's sentence of the step and what the md expects of it, and
-   *  what triage makes of it */
+   *  what triage makes of it. A request's failure has what its network expectations say of the
+   *  request, if one item does (triage-net-expect-text) */
   failure: (CaseFailure & { action: string | null; expect: string | null; triage: Triage }) | null
   /** Its evidence, from the run's directory: the last try's, retry-k/ beside the first's */
   dir: string
@@ -508,12 +509,17 @@ export default class TurtleReporter implements Reporter {
     const { cases } = this.#config.metadata.turtle as TurtleMetadata
     const md = id === undefined || failure.step === null ? undefined : readCase(cases, id)
     const step = md?.steps[(failure.step ?? 0) - 1]
+    // A request's failure is checked against the network expectations, not the step's screen
+    const locator = failure.tier0?.locator ?? failure.data?.locator
     const found = {
       ...failure,
       code: codeOf(failure.code, failure.message),
       message: plain(failure.message),
       action: step?.action ?? null,
-      expect: step?.expect ?? null,
+      expect:
+        typeof locator === 'string' && locator.startsWith('net.')
+          ? networkExpect(md?.networkExpectations ?? null, locator)
+          : (step?.expect ?? null),
     }
     const runDir = this.#runDir
     const stepDir = runDir === undefined ? undefined : stepDirOf(runDir, dir, found.step)
