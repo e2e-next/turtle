@@ -1,0 +1,5 @@
+#!/bin/sh
+# npm test puts this xcrun before the real one on PATH: the tests reach no simulator, whatever is
+# booted (engine-tests-real-adb). A test that runs simctl passes its own Exec, as fake-simulator.ts makes
+echo "xcrun: the tests reach no simulator; pass the code under test an Exec of fake-simulator.ts" >&2
+exit 1

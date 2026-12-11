@@ -1,0 +1,5 @@
+#!/bin/sh
+# npm test puts this adb before the real one on PATH: the tests reach no device, whatever is
+# plugged in (engine-tests-real-adb). A test that reads adb passes its own, as fake-adb.ts makes
+echo "adb: the tests reach no device; pass the code under test an adb of fake-adb.ts" >&2
+exit 1

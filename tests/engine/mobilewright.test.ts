@@ -26,7 +26,7 @@ import {
   mobilecliDriver,
   onAgentCheckFailure,
   unwrap,
-  wrap,
+  wrap as realWrap,
   wrapApp,
 } from '../../src/engine/mobilewright.ts'
 import type { Locator, ViewNode } from '../../src/engine/types.ts'
@@ -43,6 +43,12 @@ import {
 } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, fakeDeviceOn, node, screenOf } from '../support/fake-driver.ts'
 import { APP, fakeExec, simulator, UDID } from '../support/fake-simulator.ts'
+
+/** wrap() with an adb that has no device online, as on a machine with none, and an iOS agent that
+ *  is never busy: the tests reach no real device, whatever is plugged in (engine-tests-real-adb).
+ *  A test that reads adb, or asks the agent, passes its own */
+const wrap = (options: Parameters<typeof realWrap>[0]) =>
+  realWrap({ adb: fakeAdb().adb, busy: async () => false, ...options })
 
 const LIKE = node({
   identifier: 'com.example:id/button_a',
@@ -1206,6 +1212,20 @@ test("app.launch() stops the App first, then starts it with its launch activity;
     ['launchApp', PKG, { activity: '.Login', noWaitAfter: true }],
     ['adb', FRONT],
   ])
+})
+
+test("the façade wrapApp() makes reads the device with the App's adb: before a tap on a field in focus, the keyboard by the adb it was given, not by adb on the PATH (engine-tests-real-adb)", async () => {
+  const { driver, device } = await appOn('android')
+
+  await wrap({ device }).screen.getByTestId('name').tap()
+
+  assert.deepEqual(
+    driver.calls.filter(([call]) => call === 'adb'),
+    [
+      ['adb', 'devices'],
+      ['adb', `-s emulator-5554 shell ${KEYBOARD_READ}`],
+    ],
+  )
 })
 
 test('app.launch({ resume: true }) does not stop the App: it brings it back to the front where it was left, and waits for it there; with a snapshot it is USAGE, and does nothing (iter-3)', async () => {

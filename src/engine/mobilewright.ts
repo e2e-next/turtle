@@ -1169,7 +1169,7 @@ export function wrapApp(
   { exec = iosApp.exec, run = runSync }: Simulator = {},
 ): App {
   const { bundleId, launchActivity, snapshots } = target
-  const { hook } = wrap({ device })
+  const { hook } = wrap({ device, adb })
   const logged = <T>(method: string, args: unknown[], work: () => Promise<T>) =>
     hook.logged(`app.${callCode(method, args)}`, work)
   const terminate = () => terminateAppIfRunning(device, bundleId)
