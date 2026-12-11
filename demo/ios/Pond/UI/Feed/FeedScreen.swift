@@ -13,6 +13,7 @@ struct FeedScreen: View {
     let onOpenMessages: () -> Void
 
     @Environment(AppContainer.self) private var container
+    @Environment(Navigator.self) private var navigator
     /// Whether each list is scrolled from its top, for the top bar's white.
     @State private var scrolled: [FeedTab: Bool] = [:]
     // Each sheet's post stays set while the sheet goes away, so that it keeps its content meanwhile.
@@ -112,8 +113,7 @@ struct FeedScreen: View {
                     onDismiss: { menuShown = false },
                     onComments: { closeMenu(then: { openComments(post) }) },
                     onShare: { closeMenu(then: { openShare(post) }) },
-                    // TODO(Item): the item's page comes with ui/item/ in a later stage.
-                    onItem: post.item.map { _ in { closeMenu(then: {}) } }
+                    onItem: post.item.map { item in { closeMenu(then: { navigator.push(.item(id: item.id)) }) } }
                 )
             }
         }
@@ -240,9 +240,7 @@ private struct FeedListView: View {
                                 onComments: { actions.onComments(post) },
                                 onShare: { actions.onShare(post) },
                                 onMore: { actions.onMore(post) },
-                                // TODO(Item): the item's page comes with ui/item/ in a later stage, a Route pushed
-                                // on the tabs' NavigationStack.
-                                onItem: { _ in },
+                                onItem: { navigator.push(.item(id: $0.id)) },
                                 onAuthor: { navigator.push(.user(id: post.author.id)) }
                             )
                             .padding(.horizontal, 24)

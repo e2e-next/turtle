@@ -52,12 +52,15 @@ final class TabModels {
     let discover: DiscoverViewModel
     let feed: FeedViewModel
     let messages: MessagesViewModel
+    let cart: CartViewModel
     let me: ProfileViewModel
 
-    init(api: PondApi, store: SessionStore) {
+    /// [onCart] takes each cart answer's count, for the cart tab's badge.
+    init(api: PondApi, store: SessionStore, onCart: @escaping (Int) -> Void) {
         discover = DiscoverViewModel(api: api)
         feed = FeedViewModel(api: api)
         messages = MessagesViewModel(api: api)
+        cart = CartViewModel(api: api, onCart: onCart)
         me = ProfileViewModel(api: api, store: store, local: LocalProfile(), userId: nil)
     }
 }
@@ -79,15 +82,13 @@ func tabBarItems(avatar: String?, cartCount: Int) -> [TabBarItem] {
 }
 
 /// Each tab's page: one case per tab, the page in its own folder under UI/, its view model from
-/// [models]. [select] switches to another tab. A tab not yet on iOS shows that it is on its way,
-/// under no top bar.
+/// [models]. [select] switches to another tab.
 struct TabContent: View {
     let tab: Tab
     let models: TabModels
     let select: (Tab) -> Void
 
     var body: some View {
-        let title = tr("common", "common_coming_soon")
         switch tab {
         case .discover:
             DiscoverScreen(vm: models.discover)
@@ -96,7 +97,7 @@ struct TabContent: View {
         case .messages:
             MessagesScreen(vm: models.messages)
         case .cart:
-            EmptyState(icon: Image(decorative: "ic_buy"), title: title, testTag: "cart_coming_soon")
+            CartScreen(vm: models.cart)
         case .me:
             MeScreen(vm: models.me)
         }

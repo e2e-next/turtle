@@ -19,6 +19,7 @@ struct ProfileScreen: View {
     var aboveTabs = false
 
     @Environment(AppContainer.self) private var container
+    @Environment(Navigator.self) private var navigator
     @State private var menu = false
     @State private var popup = false
     @State private var editing = false
@@ -186,8 +187,7 @@ struct ProfileScreen: View {
                             .padding(EdgeInsets(top: 24, leading: 24, bottom: 4, trailing: 24))
                             .id("stall_title")
                         ForEach(state.stall, id: \.id) { item in
-                            // TODO(Item): the item's page comes with ui/item/ in a later stage.
-                            StallRow(item: item, onClick: {})
+                            StallRow(item: item, onClick: { navigator.push(.item(id: item.id)) })
                                 .padding(.horizontal, 24)
                                 .padding(.top, 12)
                         }

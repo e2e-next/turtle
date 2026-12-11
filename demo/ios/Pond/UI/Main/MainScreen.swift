@@ -28,7 +28,10 @@ struct MainScreen: View {
         .ignoresSafeArea(.keyboard)
         .background(PondColors.background.ignoresSafeArea())
         .onAppear {
-            if models == nil { models = TabModels(api: container.api, store: container.store) }
+            if models == nil {
+                let container = container
+                models = TabModels(api: container.api, store: container.store, onCart: { container.cartCount = $0 })
+            }
         }
         .task {
             do {

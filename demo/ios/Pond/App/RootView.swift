@@ -75,13 +75,12 @@ struct RootView: View {
                             UserProfileScreen(userId: id).pondPage()
                         case let .chat(chat):
                             ChatScreen(route: chat).pondPage()
-                        // Placeholders till stage 5's pages are in: each replaces its own line.
-                        case .item:
-                            Color.clear.pondPage()
+                        case let .item(id):
+                            ItemScreen(itemId: id).pondPage()
                         case .market:
-                            Color.clear.pondPage()
-                        case .checkout:
-                            Color.clear.pondPage()
+                            MarketScreen().pondPage()
+                        case let .checkout(total, count):
+                            CheckoutScreen(total: total, count: count).pondPage()
                         }
                     }
             }
