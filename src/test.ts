@@ -431,11 +431,13 @@ const playwright = mobilewright.extend<Fixtures>({
       if (platform === 'ios') {
         // Playwright shows what a test writes to stderr with the test
         for (const said of notSetOnIos(settings as Settings)) console.warn(`turtle: ${said}`)
+        // A real iPhone's are no simulator's defaults: nothing of it is kept
+        const kept = typeOf(device) === 'simulator' ? keeping : undefined
         const previous = await outsideSteps(evidence, () =>
-          applyIosSettings(exec, id, settings as Settings, keeping),
+          applyIosSettings(exec, id, settings as Settings, kept),
         )
         await use()
-        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous, keeping))
+        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous, kept))
         return
       }
       const serial = await outsideSteps(evidence, () => serialOf(adb, id))

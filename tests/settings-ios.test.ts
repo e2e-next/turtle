@@ -176,7 +176,7 @@ test('what a turtle stopped before it put them back left on a simulator, the nex
   })
   assert.deepEqual(keptSettings(UDID)?.by, ME)
 
-  // The person forced 12 hours off again since: that one is theirs
+  // The person turned forced 24 hours off since: that one is theirs
   sim.global.AppleICUForce24HourTime = '0'
   const done = await putBackIosSettings(sim.exec, UDID, keptSettings(UDID)!)
 
@@ -185,4 +185,26 @@ test('what a turtle stopped before it put them back left on a simulator, the nex
     { at: 'ios/AppleICUForce24HourTime', was: '0', now: '0', changed: false },
   ])
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+})
+
+test('a simulator that cannot be read, one shutting down, is no default it has none of: putBackIosSettings throws, and what is kept stays for device restore; what is kept names only what stays on the simulator (doctor-settings-leftover, review)', async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeFormat: '24h', timeZone: 'Asia/Tokyo', animations: 'off' },
+    { id: UDID, by: GONE },
+  )
+  assert.deepEqual(keptSettings(UDID)?.settings, { timeFormat: '24h' })
+
+  const down: Exec = async (file, args) => {
+    const line = [file, ...args].join(' ')
+    throw new ExecFailed(line, 149, 'Unable to lookup in current state: Shutdown')
+  }
+  await assert.rejects(putBackIosSettings(down, UDID, keptSettings(UDID)!), /current state/)
+  await assert.rejects(
+    applyIosSettings(down, UDID, { timeFormat: '12h' }, { id: UDID, by: ME }),
+    /current state/,
+  )
+  assert.deepEqual(keptSettings(UDID)?.by, GONE)
 })

@@ -399,11 +399,15 @@ const defaults = (run: Exec, udid: string, ...args: string[]) =>
   run('xcrun', ['simctl', 'spawn', udid, 'defaults', ...args])
 
 /** A global default of the simulator, as defaults reads a bool, 1 or 0: null where it has none,
- *  which defaults says by failing */
+ *  which defaults says by failing so. Any other failure, a simulator shutting down, is thrown: read
+ *  as none, device restore would take what turtle left for the person's and forget it (review) */
 async function readGlobal(run: Exec, udid: string, key: string): Promise<string | null> {
   return defaults(run, udid, 'read', '-g', key).then(
     (value) => value.trim(),
-    () => null,
+    (error: unknown) => {
+      if (/does not exist/.test(String((error as Error).message))) return null
+      throw error
+    },
   )
 }
 
@@ -432,13 +436,17 @@ export async function applyIosSettings(
   keeping?: { id: string; by: Holder },
 ): Promise<Previous> {
   const { held } = await leftBefore(keeping, (left) => putBackIosSettings(run, udid, left))
+  // Only what stays on the simulator: timeZone is the App's, and iOS has no animations
+  const lasting = Object.fromEntries(
+    Object.entries(settings).filter(([name]) => 'defaults' in SETTINGS[name]!.ios),
+  )
   const kept: Kept | undefined =
     keeping && held === undefined
-      ? { by: keeping.by, at: new Date().toISOString(), settings, places: {} }
+      ? { by: keeping.by, at: new Date().toISOString(), settings: lasting, places: {} }
       : undefined
   const previous: Previous = {}
   try {
-    for (const [name, value] of Object.entries(settings)) {
+    for (const [name, value] of Object.entries(lasting)) {
       const { ios } = SETTINGS[name]!
       if (!('defaults' in ios)) continue
       for (const [key, on] of ios.defaults(value)) {

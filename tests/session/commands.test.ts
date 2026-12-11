@@ -2487,7 +2487,12 @@ function iosSimulatorSession(settings: string[], net: { adminUrl: string } | fal
         if (global !== null) {
           const [, verb, key, value] = global
           if (verb === 'read') {
-            if (state.global[key!] === undefined) throw new Error(`no ${key}`)
+            // As defaults says it of a key the simulator has none of
+            if (state.global[key!] === undefined) {
+              throw new Error(
+                `The domain/default pair of (kCFPreferencesAnyApplication, ${key}) does not exist`,
+              )
+            }
             return `${state.global[key!]}\n`
           }
           if (verb === 'write') state.global[key!] = value === 'YES' ? '1' : '0'
