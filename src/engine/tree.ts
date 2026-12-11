@@ -179,6 +179,14 @@ export function lineOf(tree: ViewNode[], target: ViewNode): NodeLine | undefined
 export const isTextField = (node: ViewNode): boolean =>
   (ROLE_TYPE_MAP.textfield as readonly string[]).includes(bareTypeName(node.type))
 
+/** A node's own text, as getText() and the text matchers read it: its text, else its label, else
+ *  its value. A text field's is what was typed into it, its value on iOS, where its label is the
+ *  name that labels it (Name, not what was typed) */
+export const ownText = (node: ViewNode): string =>
+  isTextField(node)
+    ? (node.text ?? node.value ?? '')
+    : (node.text ?? node.label ?? node.value ?? '')
+
 /** Whether a node has the role, as Mobilewright's getByRole() matches it: a clickable Compose
  *  view is a button, say */
 export const hasRole = (node: ViewNode, role: Role): boolean =>

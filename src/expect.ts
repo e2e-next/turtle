@@ -18,7 +18,7 @@ import {
   seeing,
   unitOf,
 } from './engine/mobilewright.ts'
-import { isTextField } from './engine/tree.ts'
+import { isTextField, ownText } from './engine/tree.ts'
 import type { Locator, ViewNode } from './engine/types.ts'
 import { fromCaller, TurtleError } from './errors.ts'
 import {
@@ -441,17 +441,14 @@ async function judged(
   runner.failSoftly(failure)
 }
 
-/** The text, else the label, else the value, as getText() reads it */
-const ownText = (node: ViewNode): string => node.text ?? node.label ?? node.value ?? ''
-
 /** The texts of the nodes under a node, in preorder */
 const textsUnder = (node: ViewNode): string[] =>
   node.children.flatMap((child) => [ownText(child), ...textsUnder(child)])
 
 /** What the text matchers read: an element's own text, or with none, the texts in it, joined by a
  *  space, as Playwright reads a container's. Else .not.toContainText() on a row would pass whatever
- *  the row shows. A text field's text is what was typed into it, empty or not: what it holds is
- *  its label, which Compose keeps in a child */
+ *  the row shows. A text field's text is what was typed into it, empty or not, never its label,
+ *  which Compose keeps in a child and iOS in the field's own label */
 function textOf(node: ViewNode): string {
   const own = ownText(node)
   if (own !== '' || isTextField(node)) return own

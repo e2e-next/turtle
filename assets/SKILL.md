@@ -513,8 +513,7 @@ neither of which holds the other are both counted.
   `hidden` is turtle's too: a node wholly off the screen, or outside the list it is in (Lists).
 - **A text field has no child.** What labels it is its own label, `label=` in the outline, where
   Android's Compose keeps it in a child: find it by its testID. What was typed in it is its
-  `value=`: read it with `toHaveValue`, as `toHaveText` reads a labelled field's label
-  (`Name`, not what was typed in it).
+  `value=`, which `toHaveText` and `toHaveValue` both read, as on Android.
 - **A tap is covered** under the status bar, a navigation bar, a tab bar or a toolbar, as it is
   under the keyboard: `covered: …` names it, and the tap is not sent.
 
@@ -597,8 +596,8 @@ it is false:
 - **A weak assertion is no assertion.** Ask of each one whether it would also pass on the wrong
   screen: "the title is X" is `toHaveText('X')` on the title, not `toBeVisible()` on whatever says
   X. When the md gives nothing that tells this screen from another, report it.
-- **Text:** `toHaveText` compares the whole text, else the label, else the value, with runs of
-  whitespace as one space. When the md quotes a text that is part of a longer one, use
+- **Text:** `toHaveText` compares the whole text, else the label, else the value (a text field's
+  is what was typed in it, never its label), with runs of whitespace as one space. When the md quotes a text that is part of a longer one, use
   `toContainText` with the md's words. Never copy a string off the screen in place of the md's.
 - **Language:** a case holds in one UI language, the `locale` of its project in
   `turtle.config.ts`. The md quotes the App's text in that language, and the ts asserts it as the

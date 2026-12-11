@@ -234,6 +234,14 @@ test('each query answers for the one element from one read', async () => {
   assert.equal(await screen.getByTestId('button_a').getAttribute('hint'), null)
 })
 
+test("an iOS text field's text is what was typed into it, its value, not its label", async () => {
+  const { device } = await fakeDevice(
+    screenOf(node({ identifier: 'name', type: 'TextField', label: 'Name', value: 'Ada' })),
+  )
+
+  assert.equal(await wrap({ device }).screen.getByTestId('name').getText(), 'Ada')
+})
+
 test('with nothing matching, the queries answer false or null, without waiting', async () => {
   const { driver, device } = await fakeDevice(SETTINGS)
   const missing = wrap({ device }).screen.getByTestId('nope')

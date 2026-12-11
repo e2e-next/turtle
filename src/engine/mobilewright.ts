@@ -31,6 +31,7 @@ import {
   iosSystem,
   isTextField,
   offScreen,
+  ownText,
   STATUS_BAR_REACH,
   scrolledIn,
 } from './tree.ts'
@@ -416,7 +417,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
 
   async getText(): Promise<string | null> {
     const node = await this.#one()
-    return node ? (node.text ?? node.label ?? node.value ?? '') : null
+    return node ? ownText(node) : null
   }
 
   async getValue(): Promise<string | null> {

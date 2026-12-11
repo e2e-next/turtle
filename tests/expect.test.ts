@@ -401,6 +401,35 @@ test('a text field reads only what was typed into it, never the label it holds',
   )
 })
 
+test('an iOS text field reads what was typed into it, its value, never its own label', async () => {
+  // XCUITest has no text: a labelled field's label is what labels it, its value what was typed
+  const { expect, screen } = await setup(
+    screenOf(
+      node({ identifier: 'name', type: 'TextField', label: 'Name', value: 'Ada' }),
+      node({ identifier: 'city', type: 'TextField', label: 'City' }),
+      node({
+        identifier: 'row',
+        children: [node({ type: 'TextField', label: 'Code', value: '1234' })],
+      }),
+    ),
+  )
+
+  await expect(screen.getByTestId('name')).toHaveText('Ada')
+  await expect(screen.getByTestId('name')).not.toContainText('Name')
+  await expect(screen.getByTestId('city')).toHaveText('')
+  await expect(screen.getByTestId('row')).toHaveText('1234')
+  await assert.rejects(
+    expect(screen.getByTestId('name')).toHaveText('Name'),
+    failsWith('ASSERTION_FAILED', {
+      kind: 'mismatch',
+      matcher: 'toHaveText',
+      expected: 'Name',
+      actual: 'Ada',
+      locator: "getByTestId('name')",
+    }),
+  )
+})
+
 test('a pattern is tested against the text with its whitespace runs as one space', async () => {
   const { expect, screen } = await setup(
     screenOf(node({ identifier: 'com.example:id/title', text: ' Tab \n Two' })),
