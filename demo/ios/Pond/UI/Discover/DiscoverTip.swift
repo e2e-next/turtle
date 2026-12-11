@@ -7,15 +7,20 @@ private let tipSeenKey = "tip_seen"
 /// The tip the first time the deck shows, until a tap puts it away for good (UserDefaults). Its
 /// pointer is aimed at the middle of the view it is applied to.
 struct FirstTimeTip: ViewModifier {
+    @Environment(Navigator.self) private var navigator
     @State private var seen = UserDefaults.standard.bool(forKey: tipSeenKey)
     @State private var closed = false
     @State private var anchor: CGRect = .zero
 
     func body(content: Content) -> some View {
-        let shown = !seen && !closed && anchor != .zero
+        // Only while Discover is the page shown: Android's Popup goes with the deck when a page
+        // opens above the tabs (the promo's market), and comes back with it.
+        let shown = !seen && !closed && anchor != .zero && navigator.path.isEmpty
         content
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { anchor = $0 }
-            .pondDialog(isPresented: Binding(get: { shown }, set: { if !$0 { dismiss() } })) {
+            // Only a tap puts it away for good (DiscoverTip's onDismiss); the cover closing because
+            // a page opened above the tabs leaves it to come back with the deck.
+            .pondDialog(isPresented: Binding(get: { shown }, set: { _ in })) {
                 DiscoverTip(anchor: anchor, onDismiss: dismiss)
             }
     }
