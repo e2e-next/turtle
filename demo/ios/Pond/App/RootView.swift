@@ -82,8 +82,7 @@ struct RootView: View {
                         case let .checkout(total, count):
                             CheckoutScreen(total: total, count: count).pondPage()
                         case .settings:
-                            // TODO(Settings): SettingsScreen, from ui/settings/, takes this place.
-                            Text(verbatim: "Settings").pondPage()
+                            SettingsScreen().pondPage()
                         }
                     }
             }

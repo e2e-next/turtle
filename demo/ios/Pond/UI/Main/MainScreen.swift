@@ -47,8 +47,6 @@ struct MainScreen: View {
                 // The tab keeps the kit's empty grey circle.
             }
         }
-        // TODO(GlobalPrompts): GET /prompts with the rate-us sheet and the promo, and the notification
-        // permission before them, come with ui/prompts/GlobalPrompts.kt in a later stage, with the
-        // sign-in mark it reads (Android's SignIn.happened() in PondNavHost's onSignedIn).
+        .background { GlobalPrompts() }
     }
 }
