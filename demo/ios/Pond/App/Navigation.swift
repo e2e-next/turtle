@@ -15,6 +15,8 @@ enum Route: Hashable {
     case market
     /// Checkout, Android's CheckoutRoute: CheckoutScreen with the cart's total and count.
     case checkout(total: Int64, count: Int)
+    /// Settings, Android's SettingsRoute: SettingsScreen, opened from Me's menu.
+    case settings
 }
 
 /// The tabs' navigation stack, in the environment under the tabs, so that a page can open a page

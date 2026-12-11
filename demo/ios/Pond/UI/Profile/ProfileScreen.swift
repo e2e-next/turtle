@@ -112,8 +112,7 @@ struct ProfileScreen: View {
                     PondMenuRow(
                         icon: Image(decorative: "ic_setting"),
                         text: tr("me", "me_settings"),
-                        // TODO(Settings): the settings page comes with ui/settings/ in a later stage.
-                        onClick: { closeMenu(then: {}) },
+                        onClick: { closeMenu(then: { navigator.push(.settings) }) },
                         testTag: "me_settings"
                     )
                     PondMenuRow(

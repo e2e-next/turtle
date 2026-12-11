@@ -56,13 +56,13 @@ struct RootView: View {
                 OnboardingScreen(onDone: { signInPath.append(.login) })
                     .pondPage()
                     .navigationDestination(for: SignInRoute.self) { _ in
-                        LoginScreen(onBack: { signInPath.removeAll() }, onSignedIn: { show(.main) })
+                        LoginScreen(onBack: { signInPath.removeAll() }, onSignedIn: { signedIn() })
                             .pondPage()
                     }
             }
         case .login:
             NavigationStack {
-                LoginScreen(onBack: nil, onSignedIn: { show(.main) })
+                LoginScreen(onBack: nil, onSignedIn: { signedIn() })
                     .pondPage()
             }
         case .main:
@@ -81,12 +81,21 @@ struct RootView: View {
                             MarketScreen().pondPage()
                         case let .checkout(total, count):
                             CheckoutScreen(total: total, count: count).pondPage()
+                        case .settings:
+                            // TODO(Settings): SettingsScreen, from ui/settings/, takes this place.
+                            Text(verbatim: "Settings").pondPage()
                         }
                     }
             }
             .environment(navigator)
             .environment(tabs)
         }
+    }
+
+    /// A sign-in brings the tabs, which then ask for the notification permission (GlobalPrompts).
+    private func signedIn() {
+        SignIn.happened()
+        show(.main)
     }
 
     /// Everything goes and [next] is the only page: after sign in, or after the session went.
