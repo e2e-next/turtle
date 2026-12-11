@@ -1,30 +1,113 @@
 # Pond for iOS
 
-The iOS twin of `../android`: the same pages, texts, ids and requests, in SwiftUI (Messages and Chat in UIKit), as [`CONVENTIONS.md`](CONVENTIONS.md) says. Its accessibility identifiers are the Android ids, `page_element` in snake_case, as `../TRAITS.md` and `../android` have them. It is being built page by page; the tabs not done yet show "On its way".
+The iOS twin of `../android`: every page, text, id and request of Android's Pond, in SwiftUI, with Messages and Chat in UIKit. Its accessibility identifiers are the Android ids, `page_element` in snake_case, so one turtle case can run on both. It talks to the same server, `../server`, through the same tunnel.
 
-## Build
+## What to read
 
-Xcode 26.2, nothing else. Copy `Local.xcconfig.example` to `Local.xcconfig` (git ignores it) and set your team and a bundle id prefix of your own: explicit App IDs are unique worldwide, so `io.github.e2e-next` belongs to whoever registered it first.
+- Building it and running it on a simulator or an iPhone: this file.
+- Changing a page: [`CONVENTIONS.md`](CONVENTIONS.md), then [`../TRAITS.md`](../TRAITS.md), whose "On iOS" says where iOS does a trait another way.
+- Running Pond's cases on a simulator: [`../e2e/README.md`](../e2e/README.md#pond-for-ios).
+- What each screen follows: [`../design/README.md`](../design/README.md), with the screenshots in `../design/screens/ios/`.
+
+## What it needs
+
+A Mac with Xcode 26.2 and nothing else: no packages, no third-party code. Pond runs on iOS 17 and up, iPhone only. The server and the tunnel are up, as [`../README.md`](../README.md) steps 1 to 3 say: Pond calls `https://api.pond.test`, which only the tunnel answers. The scripts need Node 22.18 or newer.
+
+## 1. Sign it
+
+A simulator build needs no signing: skip to step 2. Its bundle id is `io.github.e2e-next.pond`, the one Pond's turtle project expects.
+
+For an iPhone, copy `Local.xcconfig.example` to `Local.xcconfig` (git ignores it) and fill in:
+
+- `DEVELOPMENT_TEAM`: your Apple team's id. A free personal team works. The team id never goes in the repository.
+- `BUNDLE_PREFIX`: a reverse domain of your own. Pond is then `<prefix>.pond`. A bundle id belongs to one team worldwide, and `io.github.e2e-next` is taken.
+
+`Pond.xcconfig` includes `Local.xcconfig` last, so it overrides the defaults for every build, a simulator's too; the simulator's command below sets `BUNDLE_PREFIX` back on the command line, which wins over both.
+
+## 2. Build it
+
+From `demo/ios`, for an iPhone:
 
 ```sh
-scripts/verify.sh build device   # or: build sim
-scripts/verify.sh install <udid> # the iPhone's or a simulator's, from mobilecli devices
+xcodebuild -project Pond.xcodeproj -scheme Pond -configuration Debug -sdk iphoneos \
+  -destination generic/platform=iOS -derivedDataPath build -allowProvisioningUpdates build
 ```
 
-## Network
+For a simulator:
 
-The App calls `https://api.pond.test`, which only Pond's tunnel answers (`../e2e/scripts/tunnel.sh live`, proxy port 8990), so the tunnel's CA has to be trusted.
+```sh
+xcodebuild -project Pond.xcodeproj -scheme Pond -configuration Debug -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+  BUNDLE_PREFIX=io.github.e2e-next build
+```
 
-- **iPhone**, once: Wi-Fi → Configure Proxy → Automatic, URL `http://<the Mac's IP>:8998/pond.pac` (a PAC sending only `*.pond.test` to the tunnel), or Manual, the Mac's IP and 8990. Install the tunnel's CA (`http://<the Mac's IP>:8990/ca.pem` in Safari) and turn on full trust for it in Settings → General → About → Certificate Trust Settings.
-- **Simulator**, which uses the Mac's network: Pond sends every request through the proxy in its user default `TurtleProxy`, and the simulator trusts the CA from its keychain. turtle does both: `npx turtle device prepare --project ios-sim` (in `../e2e`) installs the CA, and each launch turtle makes passes `-TurtleProxy 127.0.0.1:<port>`, the port of the simulator's own instance of the tunnel, which Pond keeps for a launch without it. By hand:
+`scripts/verify.sh build device` and `scripts/verify.sh build sim` run the same, but keep `Local.xcconfig`'s prefix on the simulator as well. The App is `build/Build/Products/Debug-iphoneos/Pond.app` or `Debug-iphonesimulator/Pond.app`. A free team's provisioning profile lasts 7 days: build and install again when it runs out.
 
-  ```sh
-  xcrun simctl keychain <udid> add-root-cert ~/.config/tunnel/ca.pem
-  xcrun simctl launch <udid> io.github.e2e-next.pond -TurtleProxy 127.0.0.1:8990
-  ```
+## 3. Install it
 
-  `defaults write io.github.e2e-next.pond` through `simctl spawn` does not reach Pond's own defaults, which are in its data container.
+```sh
+xcrun devicectl device install app --device <udid> build/Build/Products/Debug-iphoneos/Pond.app
+xcrun simctl install <udid> build/Build/Products/Debug-iphonesimulator/Pond.app
+```
 
-## Driving it
+`scripts/verify.sh install <udid>` does whichever fits. `xcrun devicectl list devices` and `xcrun simctl list devices booted` give the udids. On an iPhone, the first install needs Developer Mode on, and your developer trusted in Settings → General → VPN & Device Management.
 
-turtle's driver, mobilecli, works on a simulator once `mobilecli agent install --device <udid>` has put its agent there. On an iPhone signed by a free personal team, `scripts/build-agent.sh` builds and installs that agent under your own prefix; the iPhone needs Settings → Developer → Enable UI Automation, and to stay unlocked. `scripts/verify.sh` (`ids`, `tap`, `shot`, `requests`) is what the port is checked with.
+## 4. Its network
+
+Pond sends every request, the API's and the images', through one `URLSession`, which takes the system's proxy. The tunnel's proxy listens on port 8990 of the Mac; its CA is `~/.config/tunnel/ca.pem` ([`../../docs/ca.md`](../../docs/ca.md)).
+
+### On an iPhone, once
+
+The iPhone and the Mac on the same Wi-Fi:
+
+1. Wi-Fi → the network → Configure Proxy. Either Manual, the Mac's address and 8990, which sends everything through the tunnel and leaves the iPhone offline while the tunnel is down; or Automatic, the URL of a PAC file served from the Mac that sends only `*.pond.test` to the tunnel:
+
+   ```js
+   function FindProxyForURL(url, host) {
+     return dnsDomainIs(host, ".pond.test") ? "PROXY <the Mac's address>:8990" : "DIRECT"
+   }
+   ```
+
+2. In Safari, open `http://<the Mac's address>:8990/ca.pem` and install the profile it downloads (Settings → General → VPN & Device Management).
+3. Settings → General → About → Certificate Trust Settings: turn on full trust for the tunnel's CA.
+
+On cellular, with no PAC to read, Pond reaches nothing. To give the iPhone back its usual network, turn the proxy off.
+
+### On a simulator
+
+A simulator shares the Mac's network, so no proxy is set on it. Pond reads the user default `TurtleProxy` (`host:port`) and sends every request through it; a launch argument sets it, and Pond keeps it for later launches without one. The simulator trusts the CA from its own keychain.
+
+```sh
+xcrun simctl keychain <udid> add-root-cert ~/.config/tunnel/ca.pem
+xcrun simctl launch <udid> io.github.e2e-next.pond -TurtleProxy 127.0.0.1:8990
+```
+
+turtle does both for Pond's cases: `npx turtle device prepare --project ios-sim` in `../e2e` installs the CA, and each launch it makes passes the port of the simulator's own instance of the tunnel. `defaults write` through `simctl spawn` does not reach Pond's own defaults, which are in its data container.
+
+## 5. Drive it
+
+turtle's driver, mobilecli, works on a simulator once `npx mobilecli agent install --device <udid>` has put its agent there. Boot one simulator at a time: each one's agent listens on the same port of the Mac.
+
+On an iPhone signed by a free team, mobilecli's own agent cannot be installed, as its bundle id is another team's. Build it from source under your prefix instead:
+
+```sh
+UDID=<the iPhone's udid> scripts/build-agent.sh <a work directory>
+```
+
+It installs one App, Turtle Runner, the XCUITest runner mobilecli starts, signed with the team and prefix in `Local.xcconfig`. On the iPhone, turn on Settings → Developer → Enable UI Automation, and keep it unlocked while it is driven. Run the script again when its profile runs out. After the iPhone reconnects, mobilecli can time out waiting for the runner: start it once by hand, `xcrun devicectl device process launch --device <udid> <prefix>.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner`.
+
+## Sign in
+
+Any seed account of [`../server/README.md`](../server/README.md): u01 is phone `5550101`, code `246810`. `curl -X POST http://127.0.0.1:8787/debug/reset` puts the seed back.
+
+## The scripts
+
+- `verify.sh`: build, install and launch Pond, list the ids on screen, tap one, type, take a screenshot beside Android's of the same name, and list the last requests the tunnel saw, each answer short. What the port is checked with.
+- `build-agent.sh`: mobilecli's agent for an iPhone on a free team (step 5).
+- `check-ids.ts`: compares the ids of Android's sources with iOS's, page by page; prints the differences and fails on any.
+- `strings.ts`: writes `Pond/Resources/en.lproj/*.strings` and `*.stringsdict` from Android's `strings_*.xml`.
+- `icons.ts`: writes an imageset in `Assets.xcassets` for each of Android's `ic_*.xml` icons.
+- `app-icon.ts`: writes the App icon from Android's adaptive icon, drawn by `svg-to-png.swift`.
+- `common.ts`, `vector.ts`: what the generating scripts share, and Android's vectors as SVG.
+
+Run them with `node`, from `demo/ios`. The three that generate files take `--check`, which fails when what is committed is out of date; their output is never edited by hand.

@@ -23,7 +23,7 @@ What Pond changes in the kit; everything else (greyscale, accents, text greys, t
 
 ## Pages
 
-Which kit frame each Pond screen follows, and its screenshots in `screens/` (`<page>-<state>.png`, taken on a Pixel 8 emulator, 1080×2400).
+Which kit frame each Pond screen follows, and its screenshots in `screens/` (`<page>-<state>.png`, taken on a Pixel 8 emulator, 1080×2400). Pond for iOS's are in `screens/ios/`, with the same names, taken on an iPhone 12 Pro Max (iOS 27, 1284×2778); they keep iOS's status bar and home indicator, as the kit draws them. `discover-liked` has none: the double tap that likes a card cannot be driven on iOS (`../TRAITS.md`, On iOS).
 
 | Pond screen | Kit frame | Screenshots | Pond's own |
 |---|---|---|---|

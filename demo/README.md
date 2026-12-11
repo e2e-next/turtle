@@ -4,7 +4,7 @@ Pond (池塘) is turtle's own demo App: an interest community with a small shop.
 
 - `server/`: the backend on this machine, `npm start`
 - `android/`: the Android App, `./gradlew assembleDebug`
-- `ios/`: the iOS App, the Android App's twin, being built page by page: [`ios/README.md`](ios/README.md)
+- `ios/`: the iOS App, the Android App's twin with the same pages, ids, texts and requests: [`ios/README.md`](ios/README.md)
 - `e2e/`: Pond's own turtle project
 - `design/`: what the screens follow, their screenshots, and where every image, font and icon comes from
 - `TRAITS.md`: the structures kept on purpose for turtle to show; read it before changing a page
@@ -29,4 +29,6 @@ On a Mac with Xcode 26.2 and an iPhone 16 simulator, after steps 1 to 3. One sim
 2. Build and install: `xcodebuild -project demo/ios/Pond.xcodeproj -scheme Pond -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath demo/ios/build build`, then `xcrun simctl install <udid> demo/ios/build/Build/Products/Debug-iphonesimulator/Pond.app`.
 3. `npx turtle device prepare --project ios-sim` in `demo/e2e`: it installs the tunnel's CA in the simulator's trust store and says the argument a launch of Pond takes to go through the simulator's own instance of the tunnel.
 4. Start Pond with it, `xcrun simctl launch <udid> io.github.e2e-next.pond -TurtleProxy 127.0.0.1:<port>`, and save its data at onboarding, then signed in as u01: `npx turtle snapshot save fresh --project ios-sim --device <udid>`, and `… save u01 …`.
-5. Run the cases that name `ios-sim`: `npx turtle run --all --project ios-sim`. Pond for iOS does not have every page yet, so not every case names it.
+5. Run the cases that name `ios-sim`: `npx turtle run --all --project ios-sim`.
+
+On a real iPhone, Pond for iOS is signed by your own team and reaches the tunnel through the iPhone's Wi-Fi proxy, with the tunnel's CA trusted: [`ios/README.md`](ios/README.md) has the steps. Pond's turtle project runs on a simulator only.
