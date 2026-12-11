@@ -1,0 +1,131 @@
+[
+  {
+    "type": "Alert",
+    "label": "“Pond” Would Like to Access the Camera",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 61, "y": 357, "width": 270, "height": 162 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "“Pond” Would Like to Access the Camera",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 77, "y": 377, "width": 237, "height": 42 },
+        "children": [],
+        "raw": {
+          "ref": "@e2",
+          "type": "StaticText",
+          "label": "“Pond” Would Like to Access the Camera",
+          "name": "“Pond” Would Like to Access the Camera",
+          "rect": { "x": 77, "y": 377, "width": 237, "height": 42 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Pond uses the camera to take your profile photo.",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 77, "y": 423, "width": 237, "height": 31 },
+        "children": [],
+        "raw": {
+          "ref": "@e3",
+          "type": "StaticText",
+          "label": "Pond uses the camera to take your profile photo.",
+          "name": "Pond uses the camera to take your profile photo.",
+          "rect": { "x": 77, "y": 423, "width": 237, "height": 31 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Don’t Allow",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 61, "y": 475, "width": 135, "height": 44 },
+        "children": [],
+        "raw": {
+          "ref": "@e4",
+          "type": "Button",
+          "label": "Don’t Allow",
+          "name": "Don’t Allow",
+          "rect": { "x": 61, "y": 475, "width": 135, "height": 44 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Allow",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 197, "y": 475, "width": 134, "height": 44 },
+        "children": [],
+        "raw": {
+          "ref": "@e5",
+          "type": "Button",
+          "label": "Allow",
+          "name": "Allow",
+          "rect": { "x": 197, "y": 475, "width": 134, "height": 44 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Alert",
+      "label": "“Pond” Would Like to Access the Camera",
+      "name": "“Pond” Would Like to Access the Camera",
+      "rect": { "x": 61, "y": 357, "width": 270, "height": 162 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "11:15 AM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 51, "y": 19, "width": 39, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e6",
+      "type": "StaticText",
+      "label": "11:15 AM",
+      "name": "11:15 AM",
+      "rect": { "x": 51, "y": 19, "width": 39, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e7",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

@@ -487,6 +487,11 @@ list down.
   swipes up, towards what is below: for one above, `scrollIntoView({ direction: 'down' })`. A list that does not sit under the centre
   of the screen does not move that way: swipe the list itself, `list.swipe('up')`, which starts
   from the list's centre, and say so in your report.
+- On iOS, the tree has the rows near the screen with their places, past its edge too, and a row
+  outside the frame of the list it is in, under a bar the App draws beside the list, is hidden,
+  as it is off the screen. For one in a list, `scrollIntoView()` swipes that list from within it,
+  as far as the element lies outside, until its middle, where a tap lands, lies inside the list's
+  frame.
 - `first()`, `last()` and `nth(i)` count the matches in the tree as it is now, in tree order. A long
   list holds only the rows near the screen, so `last()` is the last row laid out, not the end of
   the list: when the md says "the last item", say in your report how far that is checked.

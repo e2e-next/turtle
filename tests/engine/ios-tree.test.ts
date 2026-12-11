@@ -8,8 +8,16 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { expect as playwrightExpect } from '../../src/engine/index.ts'
 import { deviceNotReady, unwrap, wrap } from '../../src/engine/mobilewright.ts'
-import { clickable, outline, popupAlone, rebuild, shortId, toText } from '../../src/engine/tree.ts'
-import type { ViewNode } from '../../src/engine/types.ts'
+import {
+  clickable,
+  iosKeyboard,
+  outline,
+  popupAlone,
+  rebuild,
+  shortId,
+  toText,
+} from '../../src/engine/tree.ts'
+import type { Interrupt, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { createExpect, type Tier0Failure } from '../../src/expect.ts'
 import { type FakeDriver, fakeDeviceOn, node } from '../support/fake-driver.ts'
@@ -26,6 +34,17 @@ const LOGIN = fixture('login-phone')
 const DIALOG = fixture('guidelines-dialog')
 /** The tab bar: five Buttons, each with an Image inside */
 const TABS = fixture('tabs')
+/** Feed: its list as the screen leaves it, the second post below the screen and the memories past
+ *  its right edge, the first post's buttons under the tab bar */
+const FEED = fixture('feed')
+/** The Comments sheet over Feed, alone in the tree */
+const COMMENTS = fixture('comments')
+/** The same, its field focused, the letter keyboard up */
+const COMMENTS_KEYBOARD = fixture('comments-keyboard')
+/** Me's more menu, a sheet: rows that are Buttons, each with a StaticText of its label inside */
+const ME_MENU = fixture('me-menu')
+/** iOS's own camera permission alert, over Edit profile, alone in the tree */
+const CAMERA = fixture('camera-permission')
 
 /** An iPhone 16's screen, in points, as mobilecli's device info gives it */
 const IPHONE = { width: 393, height: 852, scale: 3 }
@@ -137,10 +156,19 @@ test("on iOS, the outline leaves out the status bar's roots and the keyboard's, 
   assert.match(onboarding.split('\n').at(-1)!, /id=onboarding_sign_in/)
 })
 
-test("on iOS, popupAlone finds a dialog alone in the tree but for the status bar's roots; a page of roots is none", () => {
+test("on iOS, popupAlone finds a dialog, a sheet or the system's alert alone in the tree but for the status bar's roots and the keyboard's; a page of roots is none", () => {
   assert.deepEqual(popupAlone(DIALOG, IPHONE), { x: 20, y: 316, width: 353, height: 237 })
   assert.equal(popupAlone(ONBOARDING, IPHONE), null)
   assert.equal(popupAlone(LOGIN, IPHONE), null)
+  assert.equal(popupAlone(FEED, IPHONE), null)
+  // A sheet, the keyboard up or not, and iOS's own alert: each alone in the tree, the page under it
+  // not in it at all
+  assert.deepEqual(popupAlone(COMMENTS, IPHONE), { x: 4, y: 473, width: 385, height: 337 })
+  assert.deepEqual(popupAlone(COMMENTS_KEYBOARD, IPHONE), { x: 4, y: 171, width: 385, height: 337 })
+  assert.deepEqual(popupAlone(ME_MENU, IPHONE), { x: 4, y: 581, width: 385, height: 229 })
+  assert.deepEqual(popupAlone(CAMERA, IPHONE), { x: 61, y: 357, width: 270, height: 162 })
+  assert.doesNotMatch(toText(COMMENTS), /feed_/)
+  assert.doesNotMatch(toText(CAMERA), /edit_profile/)
 })
 
 test('getByText and getByLabel find the innermost of a node and the one inside it with the same text, as Playwright finds the smallest element with the text: the tap lands within both; getByRole still finds the button; two apart are still ambiguous', async () => {
@@ -169,6 +197,16 @@ test('getByText and getByLabel find the innermost of a node and the one inside i
     ['tap', 197, 520],
   ])
 
+  // A row of Me's menu, a Button, and the StaticText of its label inside it
+  const menu = await iphone(ME_MENU)
+  const settings = byId(ME_MENU, 'me_settings')
+  assert.deepEqual(await menu.screen.getByText('Settings', { exact: true }).nodes(), [
+    settings.children[0],
+  ])
+  assert.deepEqual(await menu.screen.getByRole('button', { name: 'Settings' }).nodes(), [settings])
+  await menu.screen.getByText('Settings', { exact: true }).tap()
+  assert.deepEqual(taps(menu.driver.calls), [['tap', 197, 718]])
+
   const tabs = await iphone(TABS)
   const sparkles = await failure(tabs.screen.getByText('ic_sparkle', { exact: true }).tap())
   assert.equal(sparkles.code, 'AMBIGUOUS_LOCATOR')
@@ -189,6 +227,17 @@ test("the outline's ref for a text inside a node of the same text is the text al
   )
   assert.equal(ref(/id=onboarding_start/).code, "getByTestId('onboarding_start')")
   assert.equal(ref(/^ {2}e\d+ statictext label="Pond"/).code, "getByText('Pond', { exact: true })")
+  const menu = outline(ME_MENU)
+  const row = (pattern: RegExp) => {
+    const line = menu.outline.split('\n').find((line) => pattern.test(line))
+    assert.ok(line, String(pattern))
+    return menu.refs[line.trim().split(' ')[0]!]!
+  }
+  assert.equal(
+    row(/^ {4}e\d+ statictext label="Settings"/).code,
+    "getByText('Settings', { exact: true })",
+  )
+  assert.equal(row(/id=me_settings/).code, "getByTestId('me_settings')")
   assert.equal(
     Object.values(refs).some(({ ambiguous }) => ambiguous),
     false,
@@ -210,52 +259,126 @@ test("for an executor's session, a node of an iOS tree with nothing to locate it
   assert.equal(await rebuild(screen, ref.locator).count(), 1)
 })
 
-test("on iOS, a node off the screen is hidden, and one inside a node off the screen, as UIKit reports a cell's children at places that are not theirs: toBeHidden holds, a tap fails as not visible and taps nothing, and the outline leaves it out (ios-engine-tree; Sign in moved below the screen)", async () => {
-  // Sign in below the screen, as a row of a list scrolled out of it
-  const below = moved(ONBOARDING, 'onboarding_sign_in', { y: 1000 })
+test("on iOS, a node off the screen is hidden, and one inside a node off the screen, as UIKit reports a cell's children at places that are not theirs: toBeHidden holds, a tap fails as not visible and taps nothing, and the outline leaves it out (Feed, its second post below the screen and its memories past the right edge; the collage moved below the screen as a cell, till Pond for iOS has Messages)", async () => {
   // The collage below the screen, its tag left at its place, as UIKit's cells off the screen
   const cell = moved(ONBOARDING, 'onboarding_collage', { y: 900 }, { children: false })
-  const { driver, screen, hook } = await iphone(below)
+  const { driver, screen, hook } = await iphone(FEED)
   const expect = createExpect({
     timeout: () => 20,
     failSoftly: () => {},
     expect: playwrightExpect,
   })
 
-  await expect(screen.getByTestId('onboarding_sign_in')).toBeHidden()
-  await expect(screen.getByTestId('onboarding_start')).toBeVisible()
-  const error = await failure(screen.getByTestId('onboarding_sign_in').tap({ timeout: 50 }))
+  await expect(screen.getByTestId('feed_post').nth(1)).toBeHidden()
+  await expect(screen.getByTestId('feed_post').nth(0)).toBeVisible()
+  await expect(screen.getByText('Ben Hollis', { exact: true })).toBeHidden()
+  await expect(screen.getByText('Andre Wallace', { exact: true }).nth(0)).toBeVisible()
+  const error = await failure(screen.getByTestId('feed_post_share').nth(1).tap({ timeout: 50 }))
   assert.equal(error.code, 'ASSERTION_FAILED')
   assert.match(error.message, /the element is not visible/)
   assert.deepEqual(taps(driver.calls), [])
   // A leaf the screen does not show has no line, as on Android, whose tree leaves it out
-  assert.doesNotMatch(outline(hook.lastTree!).outline, /onboarding_sign_in/)
-  assert.equal(byId(hook.lastTree!, 'onboarding_sign_in').isVisible, false)
+  const { outline: text } = outline(hook.lastTree!)
+  assert.doesNotMatch(text, /Ben Hollis|Coffee I brewed/)
+  // A container off the screen still has its line, saying so
+  assert.match(text, /id=feed_post hidden \(24,1029,/)
+  assert.match(text, /id=feed_memory hidden clickable \(456,139,/)
 
   driver.show(cell)
   await expect(screen.getByTestId('onboarding_tag')).toBeHidden()
-  // A container off the screen still has its line, saying so
   assert.match(outline(hook.lastTree!).outline, /id=onboarding_collage hidden \(24,900,/)
   await expect(screen.getByTestId('onboarding_start')).toBeVisible()
 })
 
-test("on iOS, a tap, a long press or a fill whose point the keyboard holds fails as covered by it, its frame the keyboard's nodes in the tree; a tap above it goes (Send Code moved under the number pad)", async () => {
-  const under = moved(LOGIN, 'login_get_code', { y: 700 })
+test("on iOS, a tap, a long press or a fill whose point the keyboard holds fails as covered by it, its frame the keyboard's nodes in the tree: the letter keyboard's from the bar of suggestions over its keys to its globe and dictation keys under them, the number pad's its keys and dictation key; a tap above it goes (Comments' Send moved into the bar of suggestions)", async () => {
+  assert.deepEqual(iosKeyboard(COMMENTS_KEYBOARD)?.bounds, {
+    x: 0,
+    y: 516,
+    width: 393,
+    height: 335,
+  })
+  assert.deepEqual(iosKeyboard(LOGIN)?.bounds, { x: 0, y: 561, width: 393, height: 290 })
+  assert.equal(iosKeyboard(COMMENTS), null)
+  const under = moved(COMMENTS_KEYBOARD, 'comments_send', { y: 520 })
   const { driver, screen } = await iphone(under)
 
-  const tapped = await failure(screen.getByTestId('login_get_code').tap())
-  const pressed = await failure(screen.getByTestId('login_get_code').longPress())
-  await screen.getByTestId('login_back').tap()
+  const tapped = await failure(screen.getByTestId('comments_send').tap())
+  const pressed = await failure(screen.getByTestId('comments_send').longPress())
+  await screen.getByTestId('comments_emoji').tap()
 
   assert.equal(tapped.code, 'ASSERTION_FAILED')
   assert.equal(
     tapped.message,
-    "getByTestId('login_get_code').tap(): covered: the point it taps, (197,726), is under the keyboard (0,561,393,290)",
+    "getByTestId('comments_send').tap(): covered: the point it taps, (277,532), is under the keyboard (0,516,393,335)",
   )
   assert.doesNotMatch(tapped.hint ?? '', /BACK/)
   assert.match(tapped.hint ?? '', /keyboard/)
   assert.match(pressed.message, /\.longPress\(\): covered: .* under the keyboard/)
-  assert.deepEqual(taps(driver.calls), [['tap', 36, 91]])
+  assert.deepEqual(taps(driver.calls), [['tap', 337, 460]])
+})
+
+test("on iOS, a node wholly outside the frame of the list it is in is hidden, as the list shows it there alone, under the tab bar the App draws below the list: a tap fails as not visible where it tapped the tab over it; one whose point alone is outside fails as covered; scrollIntoView swipes from within the innermost list with room for it, as far as the node lies outside, till the node's middle is in the list's frame, where Mobilewright's took it as on the screen (Feed, its first post's like under the tab bar; Share moved across the list's edge, and the like into the list after the swipe; the memories moved above the list, where a swipe in them has no room)", async () => {
+  const { driver, screen, hook } = await iphone(FEED)
+
+  const hidden = await failure(screen.getByTestId('feed_post_like').nth(0).tap({ timeout: 50 }))
+  assert.match(hidden.message, /the element is not visible/)
+  assert.match(outline(hook.lastTree!).outline, /id=feed_post_like hidden clickable \(40,797,/)
+  assert.deepEqual(taps(driver.calls), [])
+
+  driver.show(moved(FEED, 'feed_post_share', { y: 745 }))
+  const covered = await failure(screen.getByTestId('feed_post_share').nth(0).tap())
+  assert.equal(
+    covered.message,
+    "getByTestId('feed_post_share').nth(0).tap(): covered: the point it taps, (200,763), is outside scrollview id=feed_list (0,123,393,634), the list it is in, which shows it there alone",
+  )
+  assert.deepEqual(taps(driver.calls), [])
+
+  driver.show(FEED)
+  driver.onSwipe = () => driver.show(moved(FEED, 'feed_post_like', { y: 700 }))
+  await screen.getByTestId('feed_post_like').nth(0).scrollIntoView()
+  await screen.getByTestId('feed_post_like').nth(0).tap()
+  assert.deepEqual(
+    driver.calls.filter(([call]) => call === 'swipe' || call === 'tap'),
+    [
+      ['swipe', 'up', { startX: 196.5, startY: 741, distance: 92 }],
+      ['tap', 78, 718],
+    ],
+  )
+
+  // The memories scrolled up past the list's top, cut by it to nothing: the swipe, down, goes in
+  // the list they are in (the memories moved above the list's frame)
+  driver.calls.length = 0
+  driver.show(moved(FEED, 'feed_memories', { y: -100 }))
+  driver.onSwipe = () => driver.show(FEED)
+  await screen.getByText('Andre Wallace', { exact: true }).nth(0).scrollIntoView()
+  assert.deepEqual(
+    driver.calls.filter(([call]) => call === 'swipe'),
+    [['swipe', 'down', { startX: 196.5, startY: 139, distance: 239 }]],
+  )
+})
+
+test("the iOS permission alert of turtle init's interrupts.ts, getByRole('alert') and Don’t Allow, gets rid of iOS's own alert, and the action goes on (camera-permission.json, over Edit profile, then me-menu.json)", async () => {
+  // As assets/templates/interrupts.ts has it, commented out
+  const alert: Interrupt = {
+    name: 'permission-alert',
+    platform: 'ios',
+    when: (s) => s.getByRole('alert'),
+    handle: (_, s) => s.getByText('Don’t Allow').tap(),
+  }
+  const { driver, screen, hook } = await iphone(CAMERA)
+  hook.install([alert])
+  driver.onTap = () => {
+    driver.onTap = undefined
+    driver.show(ME_MENU)
+  }
+
+  await screen.getByTestId('me_settings').tap()
+
+  assert.deepEqual(hook.handled, ['permission-alert'])
+  assert.deepEqual(taps(driver.calls), [
+    ['tap', 129, 497],
+    ['tap', 197, 718],
+  ])
 })
 
 test("on iOS, a tap whose point is under the status bar fails as covered by it, its frame read from mobilecli's raw dump, and only for a point near the top (Continue with phone moved under the status bar)", async () => {

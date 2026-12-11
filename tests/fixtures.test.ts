@@ -216,8 +216,9 @@ function stringsText(quoted: string): string {
   )
 }
 
-/** Everything Pond for iOS can show, read from demo/ios: its .strings and .stringsdict, the
- *  names of its images (an image with no label of its own is labelled by its name), its
+/** Everything Pond for iOS can show, read from demo/ios: its .strings and .stringsdict, its
+ *  Text(verbatim:)s, what its Info.plist tells the system's permission alerts, the names of its
+ *  images (an image with no label of its own is labelled by its name), its
  *  accessibilityIdentifiers, and the server's seed */
 function readPondIos(): Pond {
   const ios = join(DEMO, 'ios', 'Pond')
@@ -241,8 +242,14 @@ function readPondIos(): Pond {
   for (const entry of readdirSync(ios, { recursive: true, withFileTypes: true }))
     if (entry.isDirectory() && entry.name.endsWith('.imageset'))
       pond.texts.add(entry.name.slice(0, -'.imageset'.length))
+  for (const [, value = ''] of readFileSync(join(DEMO, 'ios', 'Info.plist'), 'utf8').matchAll(
+    /<key>\w+UsageDescription<\/key>\s*<string>([^<]*)<\/string>/g,
+  ))
+    pond.texts.add(resourceText(value))
   for (const file of filesUnder(ios, (name) => name.endsWith('.swift'))) {
     const swift = readFileSync(file, 'utf8')
+    for (const [, text = ''] of swift.matchAll(/\bText\(verbatim:\s*"([^"\\]+)"\)/g))
+      pond.texts.add(text)
     // .accessibilityIdentifier("…"), and the ids a component takes, testTag: "…", titleTestTag: "…"
     for (const [, id = '', tag = ''] of swift.matchAll(
       /\baccessibilityIdentifier(?:\(\s*|\s*=\s*)"([^"\\]+)"|\b(?:testTag|\w+TestTag):\s*"([^"\\]+)"/g,
@@ -280,10 +287,29 @@ function check(
     misses.set(JSON.stringify([file, field, value]), { file, field, value })
   }
 
+  function pondText(text: string): boolean {
+    return pond.texts.has(text) || pond.patterns.some((re) => re.test(text))
+  }
+
+  // A label SwiftUI makes of Texts put together with a space between, as a caption's author, its
+  // text and "more": each part Pond's own
+  const tails = new Map<string, boolean>()
+  function joined(text: string): boolean {
+    const known = tails.get(text)
+    if (known !== undefined) return known
+    let found = false
+    for (let at = text.indexOf(' '); at > 0 && !found; at = text.indexOf(' ', at + 1))
+      found =
+        pondText(text.slice(0, at)) && (pondText(text.slice(at + 1)) || joined(text.slice(at + 1)))
+    tails.set(text, found)
+    return found
+  }
+
   function knownText(text: string): boolean {
     // Pond for iOS's components put a space around a text of its own, as Text("\(prompt) ")
     const own = pond.platform === 'ios' ? text.trim() : text
-    if (pond.texts.has(own) || pond.patterns.some((re) => re.test(own))) return true
+    if (pondText(own)) return true
+    if (pond.platform === 'ios' && joined(own)) return true
     const entry = texts.get(text) ?? patterns.find(({ re }) => re.test(text))?.entry
     if (entry) used.add(entry)
     return entry !== undefined
@@ -428,7 +454,7 @@ test("the check fails on a text, an id or a package Pond doesn't have", () => {
   }
 })
 
-test("the check of the iOS trees fails on a text, an id, a name or a type Pond for iOS doesn't have", () => {
+test("the check of the iOS trees fails on a text, an id, a name or a type Pond for iOS doesn't have, and on a label of Pond's texts joined with one that is not", () => {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-fixtures-'))
   try {
     cpSync(IOS_TREES, dir, { recursive: true })
@@ -446,6 +472,8 @@ test("the check of the iOS trees fails on a text, an id, a name or a type Pond f
     assert.ok(badge?.raw && me)
     badge.label = 'Harbor Lantern Bakery'
     badge.raw.name = 'lantern_badge'
+    // Pond's texts joined by a space are Pond's; one of them and another not are not
+    me.label = 'Andre Wallace Harbor Lantern'
     me.identifier = 'lantern_tab'
     me.type = 'UILabel'
     writeFileSync(file, JSON.stringify(tree))
@@ -456,6 +484,7 @@ test("the check of the iOS trees fails on a text, an id, a name or a type Pond f
     assert.deepEqual(check(dir, pond, ios), [
       { file: 'tabs.json', field: 'label', value: 'Harbor Lantern Bakery' },
       { file: 'tabs.json', field: 'raw.name', value: 'lantern_badge' },
+      { file: 'tabs.json', field: 'label', value: 'Andre Wallace Harbor Lantern' },
       { file: 'tabs.json', field: 'identifier', value: 'lantern_tab' },
       { file: 'tabs.json', field: 'type', value: 'UILabel' },
     ])

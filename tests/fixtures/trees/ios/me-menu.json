@@ -1,0 +1,176 @@
+[
+  {
+    "type": "Other",
+    "identifier": "me_menu_sheet",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 4, "y": 581, "width": 385, "height": 229 },
+    "children": [
+      {
+        "type": "Button",
+        "label": "Edit profile",
+        "identifier": "me_edit_profile",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 32, "y": 642, "width": 329, "height": 40 },
+        "children": [
+          {
+            "type": "StaticText",
+            "label": "Edit profile",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 32, "y": 642, "width": 329, "height": 40 },
+            "children": [],
+            "raw": {
+              "ref": "@e3",
+              "type": "StaticText",
+              "label": "Edit profile",
+              "name": "Edit profile",
+              "rect": { "x": 32, "y": 642, "width": 329, "height": 40 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e2",
+          "type": "Button",
+          "label": "Edit profile",
+          "name": "me_edit_profile",
+          "identifier": "me_edit_profile",
+          "rect": { "x": 32, "y": 642, "width": 329, "height": 40 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Settings",
+        "identifier": "me_settings",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 32, "y": 698, "width": 329, "height": 40 },
+        "children": [
+          {
+            "type": "StaticText",
+            "label": "Settings",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 32, "y": 698, "width": 329, "height": 40 },
+            "children": [],
+            "raw": {
+              "ref": "@e5",
+              "type": "StaticText",
+              "label": "Settings",
+              "name": "Settings",
+              "rect": { "x": 32, "y": 698, "width": 329, "height": 40 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e4",
+          "type": "Button",
+          "label": "Settings",
+          "name": "me_settings",
+          "identifier": "me_settings",
+          "rect": { "x": 32, "y": 698, "width": 329, "height": 40 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Sign out",
+        "identifier": "me_sign_out",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 32, "y": 754, "width": 329, "height": 24 },
+        "children": [
+          {
+            "type": "StaticText",
+            "label": "Sign out",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 32, "y": 754, "width": 329, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e7",
+              "type": "StaticText",
+              "label": "Sign out",
+              "name": "Sign out",
+              "rect": { "x": 32, "y": 754, "width": 329, "height": 24 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e6",
+          "type": "Button",
+          "label": "Sign out",
+          "name": "me_sign_out",
+          "identifier": "me_sign_out",
+          "rect": { "x": 32, "y": 754, "width": 329, "height": 24 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Other",
+      "name": "me_menu_sheet",
+      "identifier": "me_menu_sheet",
+      "rect": { "x": 4, "y": 581, "width": 385, "height": 229 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "11:15 AM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 51, "y": 19, "width": 39, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e8",
+      "type": "StaticText",
+      "label": "11:15 AM",
+      "name": "11:15 AM",
+      "rect": { "x": 51, "y": 19, "width": 39, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e9",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

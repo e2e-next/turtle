@@ -633,21 +633,81 @@ export function iosSystem(tree: readonly ViewNode[]): Set<ViewNode> {
   return new Set([...iosStatusBar(tree), ...(iosKeyboard(tree)?.roots ?? [])])
 }
 
+type Frame = ViewNode['bounds']
+
+/** The nodes of an iOS tree that scroll what is in them and show it within their frame alone */
+const IOS_SCROLLERS = new Set(['scrollview', 'table', 'collectionview'])
+
+const scrolls = (node: ViewNode) => onIos(node) && IOS_SCROLLERS.has(bareTypeName(node.type))
+
+/** The part two frames share, none (0 wide or high) where they do not meet */
+function meet(a: Frame, b: Frame): Frame {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x)
+  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y)
+  return { x, y, width, height }
+}
+
+/** Whether a frame lies wholly outside another */
+const apart = (node: Frame, frame: Frame) =>
+  node.x >= frame.x + frame.width ||
+  node.y >= frame.y + frame.height ||
+  node.x + node.width <= frame.x ||
+  node.y + node.height <= frame.y
+
 /** The tree with each node that the screen does not show hidden, a copy (ios-engine-tree): a node
- *  whose frame lies wholly off the screen, and every node inside one, as UIKit reports the
- *  children of a cell scrolled off at places that are not theirs. iOS's tree says nothing of what
- *  is visible, and keeps a table's cells off the screen; Android's leaves those out. As it is
- *  where the screen's size is not known */
+ *  whose frame lies wholly off the screen, or wholly outside the frame of a scroll view it is in,
+ *  under a bar the App draws beside the list say (ios-fixtures-pages), and every node inside one,
+ *  as UIKit reports the children of a cell scrolled off at places that are not theirs. iOS's tree
+ *  says nothing of what is visible, and keeps a table's cells off the screen; Android's leaves
+ *  those out, and a list's rows it cuts to the list. As it is where the screen's size is not known */
 export function offScreen(tree: ViewNode[], screen: { width: number; height: number }): ViewNode[] {
   if (screen.width <= 0 || screen.height <= 0) return tree
-  const off = ({ bounds: { x, y, width, height } }: ViewNode) =>
-    x >= screen.width || y >= screen.height || x + width <= 0 || y + height <= 0
-  const copy = (nodes: ViewNode[], hidden: boolean): ViewNode[] =>
+  const copy = (nodes: ViewNode[], hidden: boolean, shown: Frame): ViewNode[] =>
     nodes.map((node) => {
-      const gone = hidden || off(node)
-      return { ...node, ...(gone && { isVisible: false }), children: copy(node.children, gone) }
+      const gone = hidden || apart(node.bounds, shown)
+      const inner = scrolls(node) ? meet(shown, node.bounds) : shown
+      return {
+        ...node,
+        ...(gone && { isVisible: false }),
+        children: copy(node.children, gone, inner),
+      }
     })
-  return copy(tree, false)
+  return copy(tree, false, { x: 0, y: 0, ...screen })
+}
+
+/** A scroll view `node` is in, and the part of the screen it shows what is in it on: its frame,
+ *  within those of the scroll views it is in and the screen's */
+export interface List {
+  scroller: ViewNode
+  frame: Frame
+}
+
+/** The scroll views of an iOS tree that `node` is in, the innermost first, each with the part of
+ *  the screen it shows it on (ios-fixtures-pages); its frame is the first's. Within the screen,
+ *  where its size is given. None for a node in no scroll view, and on Android */
+export function scrolledIn(
+  tree: ViewNode[],
+  node: ViewNode,
+  screen?: { width: number; height: number },
+): (List & { lists: List[] }) | undefined {
+  const visit = (nodes: ViewNode[], lists: List[], shown: Frame | undefined): List[] | null => {
+    for (const each of nodes) {
+      if (each === node) return lists
+      let inner = lists
+      let within = shown
+      if (scrolls(each)) {
+        within = within ? meet(within, each.bounds) : each.bounds
+        inner = [{ scroller: each, frame: within }, ...lists]
+      }
+      const found = visit(each.children, inner, within)
+      if (found !== null) return found
+    }
+    return null
+  }
+  const lists = visit(tree, [], screen && { x: 0, y: 0, ...screen })
+  return lists?.[0] && { ...lists[0], lists }
 }
 
 /** The bars iOS draws over the page, whose content scrolls under them: they come before the page's

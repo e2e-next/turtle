@@ -538,6 +538,26 @@ test('on iOS an Alert of more than one button gets an entry that taps the one th
   )
 })
 
+test("on iOS the system's permission alert, alone in the tree, is a dialog the registry does not know, and its entry refuses: Don’t Allow, its apostrophe U+2019; it has no id, and is found by its title (camera-permission.json, over Edit profile)", () => {
+  const dir = stepDir({})
+  writeFileSync(join(dir, 'tree.before.txt'), iosScreen('me-menu'))
+  writeFileSync(join(dir, 'tree.after.txt'), iosScreen('camera-permission'))
+  const verdict = triage(notFound("getByTestId('edit_profile_photo')"), dir, 'ios')
+
+  assert.equal(verdict.category, 'test')
+  assert.match(verdict.reason, /标题 "“Pond” Would Like to Access the Camera"/)
+  assert.equal(
+    verdict.patch,
+    [
+      '{',
+      "  name: 'pond-would-like-to-access-the-camera',",
+      "  when: (s) => s.getByText('“Pond” Would Like to Access the Camera', { exact: true }),",
+      "  handle: (_, s) => s.getByRole('button', { name: 'Don’t Allow' }).tap(),",
+      '},',
+    ].join('\n'),
+  )
+})
+
 test("a permission prompt in front is a dialog, not the App gone, though its package is in front: the dialog rules decide, one that came up in the step being a dialog the registry does not know, as is one on the first screen a step read after it launched the App first; with no dialog on the screen, another App in front is the App's", () => {
   const prompted = {
     ...notFound("getByTestId('tab_delta')"),
@@ -555,7 +575,8 @@ test("a permission prompt in front is a dialog, not the App gone, though its pac
       '{',
       "  name: 'grant-dialog',",
       "  when: (s) => s.getByTestId('grant_dialog'),",
-      "  handle: (_, s) => s.pressButton('BACK'),",
+      // Its Don't allow, which refuses as BACK did (ios-fixtures-pages)
+      "  handle: (_, s) => s.getByTestId('permission_deny_button').tap(),",
       '},',
     ].join('\n'),
   }

@@ -1,0 +1,1203 @@
+[
+  {
+    "type": "Button",
+    "label": "New post",
+    "identifier": "feed_new_post",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 16, "y": 71, "width": 40, "height": 40 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "Button",
+      "label": "New post",
+      "name": "feed_new_post",
+      "identifier": "feed_new_post",
+      "rect": { "x": 16, "y": 71, "width": 40, "height": 40 }
+    }
+  },
+  {
+    "type": "Image",
+    "label": "Feed",
+    "identifier": "feed_title",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 184, "y": 79, "width": 24, "height": 24 },
+    "children": [],
+    "raw": {
+      "ref": "@e2",
+      "type": "Image",
+      "label": "Feed",
+      "name": "feed_title",
+      "identifier": "feed_title",
+      "rect": { "x": 184, "y": 79, "width": 24, "height": 24 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Messages",
+    "identifier": "feed_messages",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 337, "y": 71, "width": 40, "height": 40 },
+    "children": [],
+    "raw": {
+      "ref": "@e3",
+      "type": "Button",
+      "label": "Messages",
+      "name": "feed_messages",
+      "identifier": "feed_messages",
+      "rect": { "x": 337, "y": 71, "width": 40, "height": 40 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "feed_refresh",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 123, "width": 393, "height": 634 },
+    "children": [
+      {
+        "type": "ScrollView",
+        "identifier": "feed_list",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 123, "width": 393, "height": 634 },
+        "children": [
+          {
+            "type": "ScrollView",
+            "label": "People you follow",
+            "identifier": "feed_memories",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 0, "y": 139, "width": 393, "height": 205 },
+            "children": [
+              {
+                "type": "Button",
+                "identifier": "feed_memory_new",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 24, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "New post",
+                    "identifier": "feed_memory_name",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e8",
+                      "type": "StaticText",
+                      "label": "New post",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 24, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e7",
+                  "type": "Button",
+                  "name": "feed_memory_new",
+                  "identifier": "feed_memory_new",
+                  "rect": { "x": 24, "y": 139, "width": 100, "height": 205 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_memory",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 132, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Andre Wallace",
+                    "identifier": "feed_memory_name",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 132, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e10",
+                      "type": "StaticText",
+                      "label": "Andre Wallace",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 132, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e9",
+                  "type": "Button",
+                  "name": "feed_memory",
+                  "identifier": "feed_memory",
+                  "rect": { "x": 132, "y": 139, "width": 100, "height": 205 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_memory",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 240, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Owen Kessler",
+                    "identifier": "feed_memory_name",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 240, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e12",
+                      "type": "StaticText",
+                      "label": "Owen Kessler",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 240, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e11",
+                  "type": "Button",
+                  "name": "feed_memory",
+                  "identifier": "feed_memory",
+                  "rect": { "x": 240, "y": 139, "width": 100, "height": 205 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_memory",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 348, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Jess, who runs a tiny pour-over bar down an old lane and roasts every bean herself",
+                    "identifier": "feed_memory_name",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 348, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e14",
+                      "type": "StaticText",
+                      "label": "Jess, who runs a tiny pour-over bar down an old lane and roasts every bean herself",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 348, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e13",
+                  "type": "Button",
+                  "name": "feed_memory",
+                  "identifier": "feed_memory",
+                  "rect": { "x": 348, "y": 139, "width": 100, "height": 205 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_memory",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 456, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Ben Hollis",
+                    "identifier": "feed_memory_name",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 456, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e16",
+                      "type": "StaticText",
+                      "label": "Ben Hollis",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 456, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e15",
+                  "type": "Button",
+                  "name": "feed_memory",
+                  "identifier": "feed_memory",
+                  "rect": { "x": 456, "y": 139, "width": 100, "height": 205 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_memory",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 564, "y": 139, "width": 100, "height": 205 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Marcus Reid",
+                    "identifier": "feed_memory_name",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 564, "y": 139, "width": 100, "height": 205 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e18",
+                      "type": "StaticText",
+                      "label": "Marcus Reid",
+                      "name": "feed_memory_name",
+                      "identifier": "feed_memory_name",
+                      "rect": { "x": 564, "y": 139, "width": 100, "height": 205 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e17",
+                  "type": "Button",
+                  "name": "feed_memory",
+                  "identifier": "feed_memory",
+                  "rect": { "x": 564, "y": 139, "width": 100, "height": 205 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e6",
+              "type": "ScrollView",
+              "label": "People you follow",
+              "name": "feed_memories",
+              "identifier": "feed_memories",
+              "rect": { "x": 0, "y": 139, "width": 393, "height": 205 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Following",
+            "identifier": "feed_tab_following",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": true,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 24, "y": 352, "width": 172, "height": 44 },
+            "children": [],
+            "raw": {
+              "ref": "@e19",
+              "type": "Button",
+              "label": "Following",
+              "name": "feed_tab_following",
+              "identifier": "feed_tab_following",
+              "rect": { "x": 24, "y": 352, "width": 172, "height": 44 },
+              "selected": true
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Latest",
+            "identifier": "feed_tab_latest",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 197, "y": 352, "width": 172, "height": 44 },
+            "children": [],
+            "raw": {
+              "ref": "@e20",
+              "type": "Button",
+              "label": "Latest",
+              "name": "feed_tab_latest",
+              "identifier": "feed_tab_latest",
+              "rect": { "x": 197, "y": 352, "width": 172, "height": 44 }
+            }
+          },
+          {
+            "type": "Other",
+            "identifier": "feed_post",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 24, "y": 412, "width": 345, "height": 601 },
+            "children": [
+              {
+                "type": "Button",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 428, "width": 281, "height": 32 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Andre Wallace",
+                    "identifier": "feed_post_author",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 40, "y": 428, "width": 281, "height": 32 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e23",
+                      "type": "StaticText",
+                      "label": "Andre Wallace",
+                      "name": "feed_post_author",
+                      "identifier": "feed_post_author",
+                      "rect": { "x": 40, "y": 428, "width": 281, "height": 32 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e22",
+                  "type": "Button",
+                  "rect": { "x": 40, "y": 428, "width": 281, "height": 32 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "More",
+                "identifier": "feed_post_more",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 329, "y": 432, "width": 24, "height": 24 },
+                "children": [],
+                "raw": {
+                  "ref": "@e24",
+                  "type": "Button",
+                  "label": "More",
+                  "name": "feed_post_more",
+                  "identifier": "feed_post_more",
+                  "rect": { "x": 329, "y": 432, "width": 24, "height": 24 }
+                }
+              },
+              {
+                "type": "Image",
+                "label": "Photo 1 of 2",
+                "identifier": "feed_post_image",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 476, "width": 155, "height": 312 },
+                "children": [],
+                "raw": {
+                  "ref": "@e25",
+                  "type": "Image",
+                  "label": "Photo 1 of 2",
+                  "name": "feed_post_image",
+                  "identifier": "feed_post_image",
+                  "rect": { "x": 40, "y": 476, "width": 155, "height": 312 }
+                }
+              },
+              {
+                "type": "Image",
+                "label": "Photo 2 of 2",
+                "identifier": "feed_post_image",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 198, "y": 476, "width": 155, "height": 312 },
+                "children": [],
+                "raw": {
+                  "ref": "@e26",
+                  "type": "Image",
+                  "label": "Photo 2 of 2",
+                  "name": "feed_post_image",
+                  "identifier": "feed_post_image",
+                  "rect": { "x": 198, "y": 476, "width": 155, "height": 312 }
+                }
+              },
+              {
+                "type": "Switch",
+                "label": "Like",
+                "identifier": "feed_post_like",
+                "value": "0",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 797, "width": 75, "height": 36 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "203",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 40, "y": 797, "width": 75, "height": 36 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e28",
+                      "type": "StaticText",
+                      "label": "203",
+                      "name": "203",
+                      "rect": { "x": 40, "y": 797, "width": 75, "height": 36 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e27",
+                  "type": "Switch",
+                  "label": "Like",
+                  "name": "feed_post_like",
+                  "value": "0",
+                  "identifier": "feed_post_like",
+                  "rect": { "x": 40, "y": 797, "width": 75, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Comments",
+                "identifier": "feed_post_comments",
+                "value": "1",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 119, "y": 797, "width": 55, "height": 36 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "1",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 119, "y": 797, "width": 55, "height": 36 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e30",
+                      "type": "StaticText",
+                      "label": "1",
+                      "name": "1",
+                      "rect": { "x": 119, "y": 797, "width": 55, "height": 36 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e29",
+                  "type": "Button",
+                  "label": "Comments",
+                  "name": "feed_post_comments",
+                  "value": "1",
+                  "identifier": "feed_post_comments",
+                  "rect": { "x": 119, "y": 797, "width": 55, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Share",
+                "identifier": "feed_post_share",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 178, "y": 797, "width": 44, "height": 36 },
+                "children": [],
+                "raw": {
+                  "ref": "@e31",
+                  "type": "Button",
+                  "label": "Share",
+                  "name": "feed_post_share",
+                  "identifier": "feed_post_share",
+                  "rect": { "x": 178, "y": 797, "width": 44, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "identifier": "feed_post_item",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 849, "width": 313, "height": 67 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Home-roasted house blend, 250 g",
+                    "identifier": "feed_post_item_title",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 104, "y": 864, "width": 207, "height": 17 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e33",
+                      "type": "StaticText",
+                      "label": "Home-roasted house blend, 250 g",
+                      "name": "feed_post_item_title",
+                      "identifier": "feed_post_item_title",
+                      "rect": { "x": 104, "y": 864, "width": 207, "height": 17 }
+                    }
+                  },
+                  {
+                    "type": "StaticText",
+                    "label": "¥72.00",
+                    "identifier": "feed_post_item_price",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 104, "y": 888, "width": 39, "height": 14 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e34",
+                      "type": "StaticText",
+                      "label": "¥72.00",
+                      "name": "feed_post_item_price",
+                      "identifier": "feed_post_item_price",
+                      "rect": { "x": 104, "y": 888, "width": 39, "height": 14 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e32",
+                  "type": "Button",
+                  "name": "feed_post_item",
+                  "identifier": "feed_post_item",
+                  "rect": { "x": 40, "y": 849, "width": 313, "height": 67 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Andre Wallace Batch thirty, and I finally got the caramel I was after. more",
+                "identifier": "feed_post_caption",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 933, "width": 313, "height": 40 },
+                "children": [],
+                "raw": {
+                  "ref": "@e35",
+                  "type": "Button",
+                  "label": "Andre Wallace Batch thirty, and I finally got the caramel I was after. more",
+                  "name": "feed_post_caption",
+                  "identifier": "feed_post_caption",
+                  "rect": { "x": 40, "y": 933, "width": 313, "height": 40 }
+                }
+              },
+              {
+                "type": "StaticText",
+                "label": "Nov 27",
+                "identifier": "feed_post_time",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 982, "width": 40, "height": 14 },
+                "children": [],
+                "raw": {
+                  "ref": "@e36",
+                  "type": "StaticText",
+                  "label": "Nov 27",
+                  "name": "feed_post_time",
+                  "identifier": "feed_post_time",
+                  "rect": { "x": 40, "y": 982, "width": 40, "height": 14 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e21",
+              "type": "Other",
+              "name": "feed_post",
+              "identifier": "feed_post",
+              "rect": { "x": 24, "y": 412, "width": 345, "height": 601 }
+            }
+          },
+          {
+            "type": "Other",
+            "identifier": "feed_post",
+            "isVisible": false,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 24, "y": 1029, "width": 345, "height": 517 },
+            "children": [
+              {
+                "type": "Button",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 1045, "width": 281, "height": 32 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "Owen Kessler",
+                    "identifier": "feed_post_author",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 40, "y": 1045, "width": 281, "height": 32 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e39",
+                      "type": "StaticText",
+                      "label": "Owen Kessler",
+                      "name": "feed_post_author",
+                      "identifier": "feed_post_author",
+                      "rect": { "x": 40, "y": 1045, "width": 281, "height": 32 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e38",
+                  "type": "Button",
+                  "rect": { "x": 40, "y": 1045, "width": 281, "height": 32 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "More",
+                "identifier": "feed_post_more",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 329, "y": 1049, "width": 24, "height": 24 },
+                "children": [],
+                "raw": {
+                  "ref": "@e40",
+                  "type": "Button",
+                  "label": "More",
+                  "name": "feed_post_more",
+                  "identifier": "feed_post_more",
+                  "rect": { "x": 329, "y": 1049, "width": 24, "height": 24 }
+                }
+              },
+              {
+                "type": "Image",
+                "label": "Photo 1 of 1",
+                "identifier": "feed_post_image",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 1093, "width": 313, "height": 313 },
+                "children": [],
+                "raw": {
+                  "ref": "@e41",
+                  "type": "Image",
+                  "label": "Photo 1 of 1",
+                  "name": "feed_post_image",
+                  "identifier": "feed_post_image",
+                  "rect": { "x": 40, "y": 1093, "width": 313, "height": 313 }
+                }
+              },
+              {
+                "type": "Switch",
+                "label": "Like",
+                "identifier": "feed_post_like",
+                "value": "0",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 1414, "width": 73, "height": 36 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "297",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 40, "y": 1414, "width": 73, "height": 36 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e43",
+                      "type": "StaticText",
+                      "label": "297",
+                      "name": "297",
+                      "rect": { "x": 40, "y": 1414, "width": 73, "height": 36 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e42",
+                  "type": "Switch",
+                  "label": "Like",
+                  "name": "feed_post_like",
+                  "value": "0",
+                  "identifier": "feed_post_like",
+                  "rect": { "x": 40, "y": 1414, "width": 73, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Comments",
+                "identifier": "feed_post_comments",
+                "value": "2",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 117, "y": 1414, "width": 58, "height": 36 },
+                "children": [
+                  {
+                    "type": "StaticText",
+                    "label": "2",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 117, "y": 1414, "width": 58, "height": 36 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e45",
+                      "type": "StaticText",
+                      "label": "2",
+                      "name": "2",
+                      "rect": { "x": 117, "y": 1414, "width": 58, "height": 36 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e44",
+                  "type": "Button",
+                  "label": "Comments",
+                  "name": "feed_post_comments",
+                  "value": "2",
+                  "identifier": "feed_post_comments",
+                  "rect": { "x": 117, "y": 1414, "width": 58, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Share",
+                "identifier": "feed_post_share",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 180, "y": 1414, "width": 44, "height": 36 },
+                "children": [],
+                "raw": {
+                  "ref": "@e46",
+                  "type": "Button",
+                  "label": "Share",
+                  "name": "feed_post_share",
+                  "identifier": "feed_post_share",
+                  "rect": { "x": 180, "y": 1414, "width": 44, "height": 36 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Owen Kessler Coffee I brewed, in a cup I made. That's what weekends are for. more",
+                "identifier": "feed_post_caption",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 1466, "width": 313, "height": 40 },
+                "children": [],
+                "raw": {
+                  "ref": "@e47",
+                  "type": "Button",
+                  "label": "Owen Kessler Coffee I brewed, in a cup I made. That's what weekends are for. more",
+                  "name": "feed_post_caption",
+                  "identifier": "feed_post_caption",
+                  "rect": { "x": 40, "y": 1466, "width": 313, "height": 40 }
+                }
+              },
+              {
+                "type": "StaticText",
+                "label": "Nov 26",
+                "identifier": "feed_post_time",
+                "isVisible": false,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 40, "y": 1515, "width": 41, "height": 14 },
+                "children": [],
+                "raw": {
+                  "ref": "@e48",
+                  "type": "StaticText",
+                  "label": "Nov 26",
+                  "name": "feed_post_time",
+                  "identifier": "feed_post_time",
+                  "rect": { "x": 40, "y": 1515, "width": 41, "height": 14 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e37",
+              "type": "Other",
+              "name": "feed_post",
+              "identifier": "feed_post",
+              "rect": { "x": 24, "y": 1029, "width": 345, "height": 517 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e5",
+          "type": "ScrollView",
+          "name": "feed_list",
+          "identifier": "feed_list",
+          "rect": { "x": 0, "y": 123, "width": 393, "height": 634 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e4",
+      "type": "Other",
+      "name": "feed_refresh",
+      "identifier": "feed_refresh",
+      "rect": { "x": 0, "y": 123, "width": 393, "height": 634 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Discover",
+    "identifier": "tab_discover",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 8, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 8, "y": 757, "width": 75, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e50",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 8, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e49",
+      "type": "Button",
+      "label": "Discover",
+      "name": "tab_discover",
+      "identifier": "tab_discover",
+      "rect": { "x": 8, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Feed",
+    "identifier": "tab_feed",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": true,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 83, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 83, "y": 757, "width": 75, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e52",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 83, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e51",
+      "type": "Button",
+      "label": "Feed",
+      "name": "tab_feed",
+      "identifier": "tab_feed",
+      "rect": { "x": 83, "y": 757, "width": 75, "height": 61 },
+      "selected": true
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Messages",
+    "identifier": "tab_messages",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 158, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 158, "y": 757, "width": 75, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e54",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 158, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e53",
+      "type": "Button",
+      "label": "Messages",
+      "name": "tab_messages",
+      "identifier": "tab_messages",
+      "rect": { "x": 158, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Cart",
+    "identifier": "tab_cart",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 234, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 260, "y": 783, "width": 24, "height": 24 },
+        "children": [],
+        "raw": {
+          "ref": "@e56",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 260, "y": 783, "width": 24, "height": 24 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "3",
+        "identifier": "tab_badge",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 274, "y": 773, "width": 20, "height": 20 },
+        "children": [],
+        "raw": {
+          "ref": "@e57",
+          "type": "StaticText",
+          "label": "3",
+          "name": "tab_badge",
+          "identifier": "tab_badge",
+          "rect": { "x": 274, "y": 773, "width": 20, "height": 20 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e55",
+      "type": "Button",
+      "label": "Cart",
+      "name": "tab_cart",
+      "identifier": "tab_cart",
+      "rect": { "x": 234, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Me",
+    "identifier": "tab_me",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 309, "y": 757, "width": 75, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 309, "y": 757, "width": 75, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e59",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 309, "y": 757, "width": 75, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e58",
+      "type": "Button",
+      "label": "Me",
+      "name": "tab_me",
+      "identifier": "tab_me",
+      "rect": { "x": 309, "y": 757, "width": 75, "height": 61 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "11:09 AM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 50, "y": 19, "width": 43, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e60",
+      "type": "StaticText",
+      "label": "11:09 AM",
+      "name": "11:09 AM",
+      "rect": { "x": 50, "y": 19, "width": 43, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e61",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

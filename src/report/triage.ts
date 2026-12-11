@@ -401,9 +401,10 @@ export function systemErrorOn(roots: readonly ViewNode[]): 'anr' | 'crash' | und
   return undefined
 }
 
-/** The words of a button that turns a dialog down */
+/** The words of a button that turns a dialog down: a permission's refused too, Android's Don't
+ *  allow and iOS's Don’t Allow, with U+2019 */
 const DECLINE =
-  /^(not now|maybe later|later|cancel|close|dismiss|skip|no,? thanks|not interested|×|✕)$/i
+  /^(not now|maybe later|later|cancel|close|dismiss|skip|no,? thanks|not interested|don['’]t allow|×|✕)$/i
 
 /** An entry for the registry that gets rid of the dialog: found by the outermost id in it that is
  *  the screen's alone, not its window's, else by its first text; turned down by its button that

@@ -64,6 +64,30 @@
       {
         "id": "dictation",
         "why": "The keyboard's dictation key, which iOS shows beside a number pad too"
+      },
+      {
+        "id": "SystemInputAssistantView",
+        "why": "The bar over the letter keyboard, a root of its own (its suggestions, empty before anything is typed)"
+      },
+      {
+        "id": "CenterPageView",
+        "why": "The middle of the keyboard's bar of suggestions (SystemInputAssistantView)"
+      },
+      {
+        "id": "shift",
+        "why": "The letter keyboard's shift key, which iOS gives its label as identifier"
+      },
+      {
+        "id": "delete",
+        "why": "The letter keyboard's delete key"
+      },
+      {
+        "id": "more",
+        "why": "The letter keyboard's key to the numbers (labelled numbers)"
+      },
+      {
+        "id": "Send",
+        "why": "The letter keyboard's return key, named for the field's return key type, .send (comments_input)"
       }
     ],
     "texts": [
@@ -74,12 +98,56 @@
       {
         "text": "Dictate",
         "why": "The label of the keyboard's dictation key (dictation)"
+      },
+      {
+        "text": "shift",
+        "why": "The label of the letter keyboard's shift key"
+      },
+      {
+        "text": "delete",
+        "why": "The label of the letter keyboard's delete key"
+      },
+      {
+        "text": "numbers",
+        "why": "The label of the letter keyboard's key to the numbers (more)"
+      },
+      {
+        "text": "Emoji",
+        "why": "The label of the letter keyboard's emoji key"
+      },
+      {
+        "text": "send",
+        "why": "The label of the letter keyboard's return key (Send)"
+      },
+      {
+        "text": "Next keyboard",
+        "why": "The label of the keyboard's globe key, a root of its own below the keys"
+      },
+      {
+        "text": "简体拼音",
+        "why": "The value of the keyboard's globe key: the input mode it goes to, Simplified Chinese Pinyin, which the simulator comments-keyboard.json was captured on has beside English"
+      },
+      {
+        "text": "“Pond” Would Like to Access the Camera",
+        "why": "The title iOS gives its camera permission alert, the App's name in it (camera-permission.json)"
+      },
+      {
+        "text": "Don’t Allow",
+        "why": "The button of iOS's permission alert that refuses, with U+2019 for its apostrophe"
+      },
+      {
+        "text": "Allow",
+        "why": "The button of iOS's permission alert that allows"
       }
     ],
     "patterns": [
       {
         "pattern": "[0-9]{1,2}:[0-9]{2}\\u202f(AM|PM)",
         "why": "The status bar's clock, a root of its own: the time the fixture was captured, as iOS writes it in English, with a narrow no-break space (U+202F) before AM or PM"
+      },
+      {
+        "pattern": "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2}",
+        "why": "A post's or a comment's time from the seed, as FeedFormat.swift writes a date of this year in English, MMM d"
       }
     ]
   }

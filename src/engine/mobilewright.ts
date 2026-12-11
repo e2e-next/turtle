@@ -32,6 +32,7 @@ import {
   isTextField,
   offScreen,
   STATUS_BAR_REACH,
+  scrolledIn,
 } from './tree.ts'
 import type {
   ActionOptions,
@@ -57,6 +58,7 @@ import type {
 interface Internals {
   driver: {
     getViewHierarchy(): Promise<ViewNode[]>
+    getScreenSize(): Promise<{ width: number; height: number }>
     tap(x: number, y: number): Promise<void>
     swipe(direction: Direction, opts?: SwipeOptions): Promise<void>
   }
@@ -375,7 +377,9 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
   }
 
   scrollIntoView(opts?: ScrollOptions): Promise<void> {
-    return this.#act('scrollIntoView', [opts], (raw) => raw.scrollIntoViewIfNeeded(opts))
+    return this.#act('scrollIntoView', [opts], (raw) =>
+      LISTS_CUT.has(this.hook) ? intoList(raw, opts) : raw.scrollIntoViewIfNeeded(opts),
+    )
   }
 
   screenshot(): Promise<Buffer> {
@@ -625,6 +629,7 @@ export function wrap({
     heldUpByTheApp(device.driver, device.id, busy)
     hook.unit = 'pt'
     hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
+    LISTS_CUT.add(hook)
     let statusBar: Promise<Bounds | null> | undefined
     tapUncovered(device.driver, hook, {
       ios: true,
@@ -830,6 +835,70 @@ interface Covers {
   statusBarOf?: () => Promise<Bounds | null>
 }
 
+/** The hooks of devices whose lists show what is in them within their frame alone, which the tree
+ *  does not cut a node to: iOS's (ios-fixtures-pages) */
+const LISTS_CUT = new WeakSet<Hook>()
+
+/** How far from a list's edge a swipe in it starts, and how far past the element it goes */
+const LIST_EDGE = 16
+
+/** Whether the middle of a node, where a tap lands, lies within the frame */
+const seenIn = (frame: Bounds, { x, y, width, height }: Bounds) =>
+  within(frame, { x: x + width / 2, y: y + height / 2 })
+
+/** scrollIntoView on iOS (ios-fixtures-pages): Mobilewright's takes an element within the screen
+ *  as in view, and one in a list yet outside the list's frame, under a bar the App draws beside
+ *  it, it leaves there. While the middle of the element, where a tap lands, lies outside the part
+ *  of the screen its list shows it on, swipe from within a list it is in, the innermost with room
+ *  for the swipe, as far as the element lies outside; not in a list, not in the tree, or no list
+ *  with room, Mobilewright's own */
+async function intoList(raw: MwLocator, opts?: ScrollOptions): Promise<void> {
+  const { driver, strategy } = internals(raw)
+  const swipes = opts?.maxSwipes ?? 10
+  const screen = await driver.getScreenSize()
+  const theirs = (swiped: number) =>
+    raw.scrollIntoViewIfNeeded({ ...opts, maxSwipes: Math.max(1, swipes - swiped) })
+  for (let swiped = 0; ; swiped += 1) {
+    const tree = await driver.getViewHierarchy()
+    const node = queryAll(tree, strategy)[0]
+    const list = node && scrolledIn(tree, node, screen)
+    if (node === undefined || list === undefined) return theirs(swiped)
+    if (seenIn(list.frame, node.bounds)) return
+    if (swiped === swipes) {
+      throw new LocatorError(`Element not scrolled into view after ${swipes} swipes`, strategy)
+    }
+    const { frame } = list
+    const { x, y, width, height } = node.bounds
+    const gaps = {
+      up: y + height - (frame.y + frame.height),
+      down: frame.y - y,
+      left: x + width - (frame.x + frame.width),
+      right: frame.x - x,
+    }
+    const [direction, gap] = (Object.entries(gaps) as [Direction, number][]).reduce((a, b) =>
+      b[1] > a[1] ? b : a,
+    )
+    const across = direction === 'left' || direction === 'right'
+    const roomOf = ({ frame }: { frame: Bounds }) =>
+      (across ? frame.width : frame.height) - 2 * LIST_EDGE
+    // A list cut to nothing by the one it is in, scrolled past: the swipe goes in that one
+    const swiper = list.lists.find((each) => roomOf(each) > 0)
+    if (swiper === undefined) return theirs(swiped)
+    const on = swiper.frame
+    const start = (from: number, size: number, back: boolean) =>
+      back ? from + LIST_EDGE : from + size - LIST_EDGE
+    await driver.swipe(direction, {
+      startX: across ? start(on.x, on.width, direction === 'right') : on.x + on.width / 2,
+      startY: across ? on.y + on.height / 2 : start(on.y, on.height, direction === 'down'),
+      distance: Math.round(Math.min(gap + LIST_EDGE, roomOf(swiper))),
+    })
+    await sleep(LIST_SETTLE)
+  }
+}
+
+/** How long a list takes to come to rest after a swipe, before the next read */
+const LIST_SETTLE = 300
+
 /** Whether the point is within the bounds */
 const within = ({ x, y, width, height }: Bounds, point: { x: number; y: number }) =>
   point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
@@ -920,6 +989,12 @@ function tapUncovered(
     if (bar !== undefined) {
       throw fail(
         `under ${bareTypeName(bar.type)} ${nodeSaid(bar)} ${frame(bar.bounds)}, a bar iOS draws over the page`,
+      )
+    }
+    const list = ios ? scrolledIn(tree, node) : undefined
+    if (list !== undefined && !within(list.frame, { x, y })) {
+      throw fail(
+        `outside ${bareTypeName(list.scroller.type)} ${nodeSaid(list.scroller)} ${frame(list.frame)}, the list it is in, which shows it there alone`,
       )
     }
     const over = tapping.types ? drawnOver(tree, node, { x, y }) : undefined

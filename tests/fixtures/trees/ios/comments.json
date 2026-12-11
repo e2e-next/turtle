@@ -1,0 +1,257 @@
+[
+  {
+    "type": "Other",
+    "identifier": "comments_sheet",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 4, "y": 473, "width": 385, "height": 337 },
+    "children": [
+      {
+        "type": "ScrollView",
+        "identifier": "comments_list",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 32, "y": 526, "width": 329, "height": 188 },
+        "children": [
+          {
+            "type": "StaticText",
+            "label": "Andre Wallace Batch thirty, and I finally got the caramel I was after.",
+            "identifier": "comments_post",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 80, "y": 527, "width": 270, "height": 34 },
+            "children": [],
+            "raw": {
+              "ref": "@e3",
+              "type": "StaticText",
+              "label": "Andre Wallace Batch thirty, and I finally got the caramel I was after.",
+              "name": "comments_post",
+              "identifier": "comments_post",
+              "rect": { "x": 80, "y": 527, "width": 270, "height": 34 }
+            }
+          },
+          {
+            "type": "StaticText",
+            "label": "#coffee",
+            "identifier": "comments_post_tags",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 80, "y": 571, "width": 44, "height": 14 },
+            "children": [],
+            "raw": {
+              "ref": "@e4",
+              "type": "StaticText",
+              "label": "#coffee",
+              "name": "comments_post_tags",
+              "identifier": "comments_post_tags",
+              "rect": { "x": 80, "y": 571, "width": 44, "height": 14 }
+            }
+          },
+          {
+            "type": "Other",
+            "identifier": "comments_row",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 32, "y": 635, "width": 329, "height": 77 },
+            "children": [
+              {
+                "type": "StaticText",
+                "label": "Jess, who runs a tiny pour-over bar down an old lane and roasts every bean herself Batch thirty! You could sell them at my bar.",
+                "identifier": "comments_row_text",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 80, "y": 636, "width": 281, "height": 52 },
+                "children": [],
+                "raw": {
+                  "ref": "@e6",
+                  "type": "StaticText",
+                  "label": "Jess, who runs a tiny pour-over bar down an old lane and roasts every bean herself Batch thirty! You could sell them at my bar.",
+                  "name": "comments_row_text",
+                  "identifier": "comments_row_text",
+                  "rect": { "x": 80, "y": 636, "width": 281, "height": 52 }
+                }
+              },
+              {
+                "type": "StaticText",
+                "label": "Nov 27",
+                "identifier": "comments_row_time",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 80, "y": 698, "width": 40, "height": 14 },
+                "children": [],
+                "raw": {
+                  "ref": "@e7",
+                  "type": "StaticText",
+                  "label": "Nov 27",
+                  "name": "comments_row_time",
+                  "identifier": "comments_row_time",
+                  "rect": { "x": 80, "y": 698, "width": 40, "height": 14 }
+                }
+              },
+              {
+                "type": "Button",
+                "label": "Reply",
+                "identifier": "comments_row_reply",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 128, "y": 698, "width": 32, "height": 14 },
+                "children": [],
+                "raw": {
+                  "ref": "@e8",
+                  "type": "Button",
+                  "label": "Reply",
+                  "name": "comments_row_reply",
+                  "identifier": "comments_row_reply",
+                  "rect": { "x": 128, "y": 698, "width": 32, "height": 14 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e5",
+              "type": "Other",
+              "name": "comments_row",
+              "identifier": "comments_row",
+              "rect": { "x": 32, "y": 635, "width": 329, "height": 77 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e2",
+          "type": "ScrollView",
+          "name": "comments_list",
+          "identifier": "comments_list",
+          "rect": { "x": 32, "y": 526, "width": 329, "height": 188 }
+        }
+      },
+      {
+        "type": "TextField",
+        "identifier": "comments_input",
+        "placeholder": "Add a comment",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 48, "y": 752, "width": 201, "height": 18 },
+        "children": [],
+        "raw": {
+          "ref": "@e9",
+          "type": "TextField",
+          "name": "comments_input",
+          "placeholder": "Add a comment",
+          "identifier": "comments_input",
+          "rect": { "x": 48, "y": 752, "width": 201, "height": 18 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Send",
+        "identifier": "comments_send",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 265, "y": 750, "width": 24, "height": 24 },
+        "children": [],
+        "raw": {
+          "ref": "@e10",
+          "type": "Button",
+          "label": "Send",
+          "name": "comments_send",
+          "identifier": "comments_send",
+          "rect": { "x": 265, "y": 750, "width": 24, "height": 24 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "😍",
+        "identifier": "comments_emoji",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 313, "y": 738, "width": 48, "height": 48 },
+        "children": [],
+        "raw": {
+          "ref": "@e11",
+          "type": "Button",
+          "label": "😍",
+          "name": "comments_emoji",
+          "identifier": "comments_emoji",
+          "rect": { "x": 313, "y": 738, "width": 48, "height": 48 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Other",
+      "name": "comments_sheet",
+      "identifier": "comments_sheet",
+      "rect": { "x": 4, "y": 473, "width": 385, "height": 337 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "11:10 AM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 51, "y": 19, "width": 40, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e12",
+      "type": "StaticText",
+      "label": "11:10 AM",
+      "name": "11:10 AM",
+      "rect": { "x": 51, "y": 19, "width": 40, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e13",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]
