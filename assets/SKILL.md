@@ -1,6 +1,6 @@
 ---
 name: turtle
-description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
+description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device or iOS simulator, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
 version: 0.8.1
 ---
 
@@ -13,7 +13,8 @@ of turtle and nothing else: a command it does not name does not exist yet. Where
 
 ## What turtle is
 
-turtle is an E2E testing tool for mobile Apps, Android in this version. A case is written in
+turtle is an E2E testing tool for mobile Apps: Android, an emulator or a phone, and iOS, on a
+simulator alone in this version (On an iOS simulator, below). A case is written in
 natural language in `cases/<id>.md`: by a person, a QA engineer or a developer, or by you, from the
 intents of a requirement or a person's own test cases, for a person to review (Writing a case md).
 You translate it into code in `tests/<id>.test.ts`, working against the App on a live device.
@@ -101,7 +102,7 @@ Each value comes from somewhere you can read, never from what seems likely:
 | Value | Read it from | More than one |
 | --- | --- | --- |
 | the device | `npx mobilecli devices`, in the project: an emulator's `name`, a phone's or a simulator's `id` | ask the person which |
-| the App's id | the App's build files, `applicationId`, checked against the packages on the device | ask the person: flavors, a debug suffix |
+| the App's id | the App's build files, `applicationId` on Android, the bundle identifier on iOS, checked against the Apps on the device | ask the person: flavors, a debug suffix |
 | the language | the language the cases are written in | ask the person |
 
 Copy a device's name or id from that list: never write one from memory or guess it. `doctor` then
@@ -119,6 +120,43 @@ mobilecli write `~/.mobilecli`, only when it starts in the project's directory o
 at the repository's root, it has no such access, and nothing turtle does on the device works: ask
 the person to start Codex in the project's directory, or with the `-c` options `doctor`'s mobilecli
 check gives when it is blocked.
+
+### On an iOS simulator
+
+turtle drives an iOS simulator on this Mac, never a real iPhone or iPad: this version does not
+support a real iOS device. What differs from Android, where this guide says no more:
+
+- **The project**: `init --device-id <udid>`, a simulator's udid as `npx mobilecli devices` lists
+  it, writes the project `ios-sim`, `platform: 'ios'`, its device that udid, in place of the
+  Android one. The App's id is its bundle identifier; the App is a simulator build, installed on
+  that simulator (turtle's `docs/app-test-build.md`, its iOS sections).
+- **mobilecli's agent**: every call to a simulator goes through it. The first `turtle run` or
+  `session open` on a simulator puts it there itself, and says so: about 84 s, once; it stays.
+  `doctor`'s `agent` line gives the command that does it beforehand,
+  `npx mobilecli agent install --device <udid>`.
+- **`doctor`** has an `xcode` line, and for each simulator `agent`, `app` (the App and its
+  version, by its Info.plist), `locale`, `tunnel`, `proxy` and `ca` lines, and no `adb` line where
+  every project is iOS's. A simulator not booted it says with `xcrun simctl boot <udid>`, the
+  person's to run.
+- **One simulator booted at a time.** mobilecli's runner listens on `127.0.0.1:13151` on every
+  simulator, and the simulators share the Mac's network: every command, a tap, a read of the
+  screen, lands on whichever simulator holds the port, whatever `--device` says. Where two are
+  booted, report it: which to shut down is the person's. Never two sessions or `run --workers` on
+  two simulators.
+- **No BACK**: iOS has no back button. `pressButton('BACK')`, `act press BACK` and `act back` are
+  `USAGE`. Go back as a person does: the page's back button by its testID, a sheet's close
+  button, or, where the page takes it, a swipe in from the left edge,
+  `screen.swipe('right', { startX: 1 })`. An md that says "press BACK" for "go back" is the md's to
+  fix (Translating a case, a case on Android and iOS).
+- **No double tap**: `tap({ times: 2 })` and `act tap --times 2` send no double tap on iOS:
+  mobilecli takes one gesture at a time, about 0.5 s each, so the taps come as slow single taps,
+  or mobilecli refuses the second, `only one gesture can be performed at a time`. A control that
+  takes a double tap cannot be driven on iOS: report it under `not checked, or in part`.
+- **Text that is hidden may be in the tree**: a view the App hides with SwiftUI's
+  `.accessibilityHidden(true)` or `.accessibilityElement(children: .ignore)` keeps its texts in
+  the tree, as StaticText. `getByText` can find a text the user cannot see, and `toBeVisible()` can
+  hold on it: prefer the testID of what the user sees, and where such a text could decide a check,
+  say so in your report.
 
 ## Testing an App
 
@@ -434,19 +472,20 @@ nothing when the case runs.
 Every ref in an outline carries a locator: `act` and `expect` print it inside the line of code, and
 `observe --json` lists them under `refs`, each with its `code`. **Use the locator the session
 suggests.** turtle picks it from the whole screen in this order: the element's testID (its Android
-resource id), chained from an ancestor's testID when the bare one repeats, and before the bare
-one where that ancestor is one of several alike, a tab bar's tabs; a field's hint
-(`getByPlaceholder`); its role and name, or the role alone of a slider or a progress bar without a
-name; its text, then its text under an ancestor's testID. The first of these that matches the
-element alone is the suggestion; when none does, see `ambiguous` below.
+resource id, its iOS accessibilityIdentifier), chained from an ancestor's testID when the bare one
+repeats, and before the bare one where that ancestor is one of several alike, a tab bar's tabs; a
+field's hint (`getByPlaceholder`); its role and name, or the role alone of a slider or a progress
+bar without a name; its text, then its text under an ancestor's testID. The first of these that
+matches the element alone is the suggestion; when none does, see `ambiguous` below.
 
 ```ts
-screen.getByTestId('save_button')                 // a resource id, without the package: prefix
+screen.getByTestId('save_button')                 // a resource id, without the package: prefix;
+                                                  // on iOS, the accessibilityIdentifier
 screen.getByTestId('row_email').getByTestId('value')   // chained: within the first one
 screen.getByRole('button', { name: 'Save' })      // roles: button, textfield, text, image, switch,
                                                   // checkbox, radio, tab, link, header, list, listitem, …
 screen.getByText('Save', { exact: true })         // the whole text; a RegExp works too
-screen.getByLabel('Close')                        // the content description
+screen.getByLabel('Close')                        // the content description; on iOS, the label
 screen.getByPlaceholder('Search')                 // a field, by its hint
 locator.first()  locator.last()  locator.nth(i)   // by position among the matches
 locator.filter({ hasText: 'Email' })  locator.filter({ has: other })  a.or(b)
@@ -454,6 +493,30 @@ locator.filter({ hasText: 'Email' })  locator.filter({ has: other })  a.or(b)
 
 `getByText`, `getByLabel` and `getByPlaceholder` match the whole string, exactly; with
 `{ exact: false }` they match a part of it, ignoring case.
+
+`getByText` and `getByLabel` take the innermost of the elements they match: an element that holds
+another match is left out, and a tap of the text lands in its row all the same. Two matches
+neither of which holds the other are both counted.
+
+**On iOS** the tree is XCUITest's, and reads otherwise than Android's:
+
+- **A row and its text often have the same name**: a row is a Button labelled as the StaticText
+  inside it, Me's menu's rows in Pond say. `getByText` finds the StaticText alone, as above, but a
+  locator of your own that reads a name, a role's say, can match both: prefer `getByTestId`, the
+  accessibilityIdentifier, wherever the element has one. iOS has no text apart from the label:
+  `getByText` matches the label.
+- **The tree has no clickable and no visible flags.** turtle marks `clickable` by the element's
+  type, the types that take a tap of their own, enabled: Button, Cell, Link, Switch, Toggle,
+  Slider, TextField, SecureTextField, SearchField, TextView, Tab, Key and the like. A view the App
+  makes tappable with a gesture, an Other or a StaticText, is not `clickable`, as an Android view
+  that sets no clickable; it still has a ref by its text or testID, and a tap on it works.
+  `hidden` is turtle's too: a node wholly off the screen, or outside the list it is in (Lists).
+- **A text field has no child.** What labels it is its own label, `label=` in the outline, where
+  Android's Compose keeps it in a child: find it by its testID. What was typed in it is its
+  `value=`: read it with `toHaveValue`, as `toHaveText` reads a labelled field's label
+  (`Name`, not what was typed in it).
+- **A tap is covered** under the status bar, a navigation bar, a tab bar or a toolbar, as it is
+  under the keyboard: `covered: …` names it, and the tap is not sent.
 
 **Locators are strict.** An action, or a matcher that reads one element, on a locator that matches
 more than one visible element fails with `AMBIGUOUS_LOCATOR`; turtle never takes the first one for
@@ -476,11 +539,11 @@ tap the child; the tap lands on the container. Otherwise stop and report the ele
 testID. A place on an element is no coordinate: `tap({ position })` (Translating a case, Gestures)
 holds on any screen.
 
-**Lists:** an element below the fold is not in the tree at all. In a session, swipe the list with
-`npx turtle act swipe <list ref> up` and observe until the element shows. In the ts, write
-`await screen.getByText('…', { exact: true }).scrollIntoView()`, which swipes until the element is
-on screen, rather than a fixed number of swipes. `swipe('up')` moves the finger up, which scrolls a
-list down.
+**Lists:** an element below the fold is not in the tree at all, or on iOS may be there, hidden. In a
+session, swipe the list with `npx turtle act swipe <list ref> up` and observe until the element
+shows. In the ts, write `await screen.getByText('…', { exact: true }).scrollIntoView()`, which
+swipes until the element is on screen, rather than a fixed number of swipes. `swipe('up')` moves the
+finger up, which scrolls a list down.
 
 - `scrollIntoView()` swipes the whole screen from its centre, half a screen at a time, up to 10
   times, until the element's box lies inside the screen. While the element is not in the tree it
@@ -518,7 +581,7 @@ it is false:
 | the slider is at "X": a value, where the element has a text or a label as well | `await expect(el).toHaveValue('X')` |
 | it does not contain "X" | `await expect(el).not.toContainText('X')` |
 | X is above Y, left of it, inside it | `await expect(x).toBeAbove(y)`, `toBeLeftOf(y)`, `toBeInside(y)` |
-| the button is at least 48 dp | `await expect(button).toHaveSize({ minWidth: 48, minHeight: 48 })` |
+| the button is at least 48 dp (pt on iOS) | `await expect(button).toHaveSize({ minWidth: 48, minHeight: 48 })` |
 | the list shows A, B, C, in this order, none twice | `await expect(list).toHaveTexts(['A', 'B', 'C'], { item: list.getByTestId('name') })` |
 
 - **Nothing else.** No assertion of your own choosing, however true it is on the screen today.
@@ -527,7 +590,9 @@ it is false:
 - `toBeVisible()` holds for an element the platform reports as visible, one partly cut off by the
   edge of the screen or of its list included. On Android, `toBeVisible()` and `toBeHidden()` go by
   whether the device shows the view, which the outline does not always know: a view faded out to
-  nothing is in the outline without `hidden`, and hidden to these two. Go by the matcher.
+  nothing is in the outline without `hidden`, and hidden to these two. Go by the matcher. On
+  iOS, a node is hidden when it lies wholly off the screen or outside the list it is in; a text
+  the App hides from accessibility may still be in the tree, visible (On an iOS simulator).
 - `toHaveCount(n)` counts every match in the tree, the hidden ones with the visible.
 - **A weak assertion is no assertion.** Ask of each one whether it would also pass on the wrong
   screen: "the title is X" is `toHaveText('X')` on the title, not `toBeVisible()` on whatever says
@@ -730,8 +795,12 @@ npx turtle act [-s S] tap <ref | --id testID | --text text> [--at x,y] [--times 
     A tap, fill or long press whose point is under the keyboard, while a field has focus, fails as
     covered before it taps, in a case too; so does a fill or a clear whose field a clickable node
     drawn after it covers (a bar over a form's last field). Scroll it into the open or press BACK.
+    On iOS a tap under the status bar, a navigation, tab or tool bar is covered as well, and the
+    keyboard goes away by a tap where nothing takes one, or press ENTER where its return key
+    closes it: iOS has no BACK.
     --times: that many taps at the one place, 100 ms apart, a double tap's, each sent without
-    waiting for the one before; --interval ms sets that time, tap({ times, interval })
+    waiting for the one before; --interval ms sets that time, tap({ times, interval }). No double
+    tap on iOS (On an iOS simulator)
 npx turtle act [-s S] fill <ref | --id testID | --text text> <text>
 npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|right> [--distance share] [--duration ms]
     without one, the whole screen. --id or --text in place of a ref, as expect takes them: an
@@ -739,6 +808,7 @@ npx turtle act [-s S] swipe [ref | --id testID | --text text] <up|down|left|righ
     --duration take an element: a share of its size, above 0 to 1, the stroke centred on it, and ms
 npx turtle act [-s S] press <BACK|HOME|ENTER|VOLUME_UP|VOLUME_DOWN>
 npx turtle act [-s S] back
+    BACK, and back, are Android's: on iOS they are USAGE, as screen.pressButton('BACK') is
 npx turtle act [-s S] launch [--snapshot name | --resume]
     --resume: the App back to the front as it was, not stopped first, app.launch({ resume: true })
 npx turtle act [-s S] deeplink <url>
@@ -878,7 +948,8 @@ npx turtle device restore [--project p] [--device id]
   and the outline only when the screen changed, or with `--full`. `--scope eN` outlines that
   element's part of the screen, with refs of its own. `interrupted: <name>` means the registry
   closed a dialog during the call. `popup: …` means the tree holds a popup alone, a menu or a
-  sheet: Android leaves the screen behind it out of the tree while it is up. An observe right
+  sheet: Android leaves the screen behind it out of the tree while it is up, and so does iOS for
+  a sheet, an alert or a dialog. An observe right
   after an action may catch the screen half changed: when it looks incomplete, observe again.
   `empty: …` in place of the outline is a tree with nothing to list, mostly a screen on its way to
   the next: observe again. `screenshot: <path>` says where `--screenshot` saved one, and `hash:`
@@ -886,8 +957,10 @@ npx turtle device restore [--project p] [--device id]
 - **A hint** is checked with `npx turtle expect attribute <ref> "<hint>" --attribute placeholder`,
   as `toHaveAttribute('placeholder', '<hint>')`. The attributes are those the platform reported:
   on Android, `label` is the content-desc, what a screen reader reads, `identifier` the
-  resource-id, `type` the class and `placeholder` the hint. `expect attribute` of one the element
-  does not have fails with the ones it has.
+  resource-id, `type` the class and `placeholder` the hint; on iOS, `label` is the accessibility
+  label, `identifier` the accessibilityIdentifier, `type` XCUITest's type, `Button` say, `value`
+  the accessibility value and `placeholder` the field's placeholder. `expect attribute` of one the
+  element does not have fails with the ones it has.
 - **Characters nobody sees**, such as the U+FE0F that can follow an emoji's text, show as escapes
   in outlines, failures and echoed code, `\uFE0F`. They are part of the text, so the md's words
   are part of a longer text there: `toContainText`.
@@ -972,10 +1045,17 @@ npx turtle device restore [--project p] [--device id]
   its session encrypted by a key of the device's Keystore, EncryptedSharedPreferences or Tink say:
   that one logs in once on each device, and `session open` on a new one shows the login screen.
   What the snapshot does not hold is the device's: a runtime permission, notifications say, is
-  granted once on each device.
-- **The App's test build** has to let tunnel answer its HTTPS, give its controls testIDs, install
-  on an emulator and be debuggable: `docs/app-test-build.md`, in turtle's package and repository,
-  says how, for the App's team. A control you need that has no testID is theirs to add.
+  granted once on each device. On an iOS simulator a snapshot holds the App's data container and
+  its keychain items, which go back on the simulator that saved it alone: on another, turtle
+  empties the App's keychain and warns, so an App that keeps its login in the keychain logs in
+  once on each simulator. `app.grantPermissions(['location'])`, before `app.launch()`, grants
+  permissions by short names, the same on both platforms; on iOS, by `simctl privacy`, which has
+  no camera and no notifications: the App's alert for those is an interrupt's (Interrupts). Its
+  type in `dist/engine/types.d.ts` lists the names.
+- **The App's test build** has to let tunnel answer its HTTPS, give its controls testIDs, install on
+  an emulator and be debuggable, or on iOS be a simulator build that takes the proxy turtle hands
+  it: `docs/app-test-build.md`, in turtle's package and repository, says how, for the App's team. A
+  control you need that has no testID is theirs to add.
 
 ## Errors
 
@@ -986,17 +1066,18 @@ npx turtle device restore [--project p] [--device id]
 | `ASSERTION_FAILED` | 1 | An `expect` did not hold in time, or an action found nothing to act on. `data.kind` says how: `not-found`, nothing matched the locator, or no request matched the key since the step began, in a session since it opened or since its last verdict or finding; `mismatch`, it matched but its text, state or content is not the expected one, `data.expected` against `data.actual`; a layout matcher's `actual` has both bounds, and one whose other element matched nothing says so. Under a popup alone in the tree, the hint says the screen behind it is not in the tree. `net.wait`, or `logs --grep … --wait` in a session, ran out of time. An `expect` on a plain value did not hold: Playwright's message says what it received, and there is no `data`. A failed run is a failure too, with the report above it and the code of the failure that gives its exit code, `ASSERTION_FAILED` where a case failed or ran out of time, `DEVICE_NOT_READY`, `APP_CRASHED` or another where that was it; its `data` has `runDir`, `trace`, `totals`, `failures`, `tsBehindMd`, `errors` and `exitCode` | `not-found`: observe. Is it the screen the step expects? Is a dialog in the way? Is the element below the fold, or not up yet? For a request: is the assertion in the step whose action sends it? In a session, was it sent before the last verdict or finding? `mismatch`: compare with the md. Your locator found the wrong element: fix it. The screen contradicts the md: the md stands, as in Translating a case |
 | `STEP_MISMATCH` | 1 | `step(n)` with a number the md does not have | Number the steps as the md does, 1 to N |
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
-| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed, the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died. An Android device's screen is off or locked, before a run and wherever the App is launched, a case's `app.launch()`, `session open` without `--attach` and `act launch` (`data.wakefulness`, `data.locked`): turtle neither wakes nor unlocks a device. Before a run, another tool holds the device's UiAutomation (`data.others`), or the devices of a project have different builds of the App | Do not repair the device or its environment yourself: report what the message and its hint say |
-| `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
-| `DEVICE_NOT_READY`: the device's language is not the project's | 4 | The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
-| `DEVICE_NOT_READY`: the device's proxy is the project's tunnel's | 4 | The device goes through a tunnel of its own, its instance of the project's tunnel, and its proxy is still on the project's tunnel's port, as each device was before it had its own: its requests would go past what turtle reads. `run` and `session open` stop before anything starts; `data` has `device`, `proxy` and `adminUrl`, the device's own tunnel | Report it with the hint, `npx turtle device prepare --device <id>`, which points the device's proxy at its own tunnel: the device is the person's to set up |
+| `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed (Android), the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or the App is not installed on the device (`the App <id> is not installed on device <id>`); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died. An Android device's screen is off or locked, before a run and wherever the App is launched, a case's `app.launch()`, `session open` without `--attach` and `act launch` (`data.wakefulness`, `data.locked`): turtle neither wakes nor unlocks a device. Before a run, another tool holds the device's UiAutomation (`data.others`), or the devices of a project have different builds of the App | Do not repair the device or its environment yourself: report what the message and its hint say |
+| `DEVICE_NOT_READY`: an iOS simulator not ready | 4 | The project's simulator is not booted (`simulator <udid> is not booted: Shutdown`, its hint `xcrun simctl boot <udid>`), or shut down under a case (`the simulator is not booted`), or this Mac has none of that udid (`no simulator <udid> on this Mac`); or mobilecli's agent would not go on it (`mobilecli could not put its agent on simulator <udid>`, its hint the install command with `--verbose`) | The simulator is the person's: report the message and its hint. Do not boot, shut down or erase a simulator yourself |
+| `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped; on iOS, simctl says the simulator is not booted | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
+| `DEVICE_NOT_READY`: the device's language is not the project's | 4 | Android's: an iOS simulator is not refused for its language, as turtle launches the App in the project's, and `doctor`'s `locale` line is degraded where the simulator's own differs. The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
+| `DEVICE_NOT_READY`: the device's proxy is the project's tunnel's | 4 | Android's: no proxy is set on an iOS simulator. The device goes through a tunnel of its own, its instance of the project's tunnel, and its proxy is still on the project's tunnel's port, as each device was before it had its own: its requests would go past what turtle reads. `run` and `session open` stop before anything starts; `data` has `device`, `proxy` and `adminUrl`, the device's own tunnel | Report it with the hint, `npx turtle device prepare --device <id>`, which points the device's proxy at its own tunnel: the device is the person's to set up |
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the tunnel's admin URL the message names, `net.adminUrl`'s of `turtle.config.ts` or the device's own, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach`. A `session close` that cannot put back the rules the session changed: the session stays open, to close once the tunnel answers | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
-| `APP_CRASHED` | 1 | The App's process died during the step: `logs.txt` of the step's evidence has the crash. Or the system's dialog that the App keeps stopping was on the screen when the step ended. In a session: that dialog was on the screen the call read, and `data.cause` has what the call itself came to; `observe` says it on a line `app: APP_CRASHED`; the session's directory has the App's log at that call, `logs-crash-<time>.txt`, or `logs-anr-<time>.txt` for an App not responding, and the whole session's, `logs.txt`, once it is closed: `session close` says when it has a crash | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every crash to come. CI does not retry it: a crash is a failure, as an assertion's is |
-| `APP_NOT_RESPONDING` | 4 | The system's dialog that the App isn't responding (its buttons `aerr_close` and `aerr_wait`) was on the screen when the step ended: the App froze, or the device is too slow for it. The process may still be alive, and `logs.txt` may say nothing. Also mobilecli's agent timing out on an action or a read (`agent timed out on port …`), the device online. In a session, as for `APP_CRASHED`; a session call that reads the screen says too when the App is not in front, on a line `app: the App is not running, crashed or stopped: … is in front` or `app: the App is not in front: …`, and a check that fails says it after its own message | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze to come. CI retries it once, as it does the environment |
+| `APP_CRASHED` | 1 | The App's process died during the step: `logs.txt` of the step's evidence has the crash, on iOS the signal it died of. Or the system's dialog that the App keeps stopping, Android's, was on the screen when the step ended. In a session: that dialog was on the screen the call read, and `data.cause` has what the call itself came to; `observe` says it on a line `app: APP_CRASHED`; the session's directory has the App's log at that call, `logs-crash-<time>.txt`, or `logs-anr-<time>.txt` for an App not responding, and the whole session's, `logs.txt`, once it is closed: `session close` says when it has a crash | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every crash to come. CI does not retry it: a crash is a failure, as an assertion's is |
+| `APP_NOT_RESPONDING` | 4 | The system's dialog that the App isn't responding (its buttons `aerr_close` and `aerr_wait`) was on the screen when the step ended: the App froze, or the device is too slow for it. The process may still be alive, and `logs.txt` may say nothing. Also mobilecli's agent timing out on an action or a read (`agent timed out on port …`), the device online; on iOS, which has no such dialog, this alone: `the device's agent did not answer … in time, waiting on the App`. In a session, as for `APP_CRASHED`; a session call that reads the screen says too when the App is not in front, on a line `app: the App is not running, crashed or stopped: … is in front` or `app: the App is not in front: …`, and a check that fails says it after its own message | The App's, never the ts's to work around: report it. That dialog never goes in the registry: an entry would close every freeze to come. CI retries it once, as it does the environment |
 | `INTERRUPT_LOOP` | 1 | A registered dialog came back 5 times in one step | Its `handle` does not close it: report it. If the case is about that dialog, see Interrupts |
-| `USAGE` | 2 | The command line is wrong, `run --workers n` with fewer devices of the project online, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply) | `npx turtle --help`; a scenario is the author's to fix: report it |
+| `USAGE` | 2 | The command line is wrong, `run --workers n` with fewer devices of the project online, or tunnel refused a scenario (one with `replace` or `config`, which a case may not apply). `pressButton('BACK')`, `act press BACK` or `act back` on iOS, which has no back button. A deep link the device opened nothing for (`the device opened nothing for <url>`): no App on it takes the URL. `app.launch({ snapshot })` of a snapshot only the other platform has | `npx turtle --help`; a scenario is the author's to fix: report it. On iOS, go back by the page's back button, a sheet's close button, or a swipe in from the left edge (On an iOS simulator). A deep link: check its scheme and host against the App's build |
 | `CONFIG_INVALID` | 2 | `turtle.config.ts`, or the registry it names, does not load, or lacks what the call needs, a tunnel for an md with `network:` say: the message says which, and the hint what to write. `session open --intent` with a file that is no intent names the file and the line. `quarantine.json` that is no JSON, a merge's conflict say, names the file, and `run` says so before anything starts; a `runs/stats.json` that is no JSON, `turtle stats` names, and `run` keeps its result and says on stderr that the history is not up to date. A request matcher in a session whose tunnel did not answer as it opened says so. Two devices at once through one tunnel, by `run --workers` or another device's session, names both and the tunnel. A `settings:` `timeZone` the device did not take names the zone the device has: the md's to fix, with a zone as the device's Settings > Date & time names it. In a project whose `package.json` says `"type": "commonjs"`, as `npm init -y` writes it, Node loads the config as CommonJS, where `import` and `export` do not work: the hint says to set `"type": "module"`, and `init` says so as it starts the project | The config and `package.json` are the person's: stop and report the message and its hint. An intent with a problem: report the line. A tunnel that did not answer at open: close the session, and when `doctor` says the tunnel is ok, open a session again |
 | `CASE_NOT_FOUND` | 2 | `test.case(id)` has no `cases/<id>.md`; or `run --case <id>` names an md no ts declares: the ts is not written yet, or its `test.case('…')` is not the md's id; or `--project` names a project with no ts of the case, or one the md's `devices:` leaves out | The id is the md's file name, in the md and in the ts alike |
 | `SYNC_DRIFT`, `SYNC_UNLOCKED` | 5 | `sync --check`: the md changed since the ts was locked, a step added, removed or reworded, or an expectation changed; a `step(n)` the md does not have; a step with an expectation and no `expect` of its own; two cases in one ts, or two ts of a case that one project would run; a project's own ts that is not `<id>.<project>.test.ts` beside the shared one, or of a project the md's `devices:` leaves out (`ts-project`); a project the case runs on with no ts of it; a ts that does not parse, at its file and line, which `run --case <id>` reports as well (`SYNC_DRIFT`). Or the ts has no lock yet (`SYNC_UNLOCKED`) | A ts that does not parse: fix the ts at that line. Otherwise translate the steps it names again, then `npx turtle sync --accept <id>`; a new ts is accepted once its run passes. Never edit the lock line |
@@ -1017,10 +1098,11 @@ When `turtle run` fails:
    `tree.after.txt`, the screenshot, `net.jsonl`, `logs.txt`, `action.log`; a patch to try
    (`建议补丁`); and the command that reproduces it (`复现`).
 2. **The classification** is one of four:
-   - **App**: the App did what the md says it must not: it crashed, or the system's dialog says
-     it keeps stopping (`APP_CRASHED`, exit 1), or that it isn't responding (`APP_NOT_RESPONDING`,
-     exit 4), and neither dialog ever goes in the registry; it left the foreground, with no dialog
-     on the screen; or its real backend answered 5xx. Report it; fix nothing in the ts.
+   - **App**: the App did what the md says it must not: it crashed, or the system's dialog says it
+     keeps stopping (`APP_CRASHED`, exit 1), or that it isn't responding (`APP_NOT_RESPONDING`, exit
+     4), and neither dialog ever goes in the registry; on iOS, which has no such dialogs, its log
+     says it crashed, or the device's agent waited on it; it left the foreground, with no dialog on
+     the screen; or its real backend answered 5xx. Report it; fix nothing in the ts.
    - **测试, the test**: the ts's own: a locator that finds nothing while a node like it that can
      take its place is there (of its role, checkable for `toBeChecked`, a text field for `fill`
      and `clear`; the patch names it), a dialog the registry does not know, a permission prompt
@@ -1131,13 +1213,14 @@ The English headings, `## Scenario`, `## Objective` (`## 目标`, where an inten
      screen). A screenshot alone is no check. Something gone, a card passed: check it `visible`
      before the action, then `expect hidden --text "<its text>"` after it.
    - **Where things are and how big**: `expect above|below|leftOf|rightOf|inside <A> <B>`, B a ref,
-     `id=<testID>` or `text=<text>`, and `expect size <A> --min-width 48 --min-height 48`, in dp.
+     `id=<testID>` or `text=<text>`, and `expect size <A> --min-width 48 --min-height 48`, in dp
+     (pt on iOS).
      These before `expect --ai`, which is for what only the eye can say, faces that overlap say.
-   - **Gestures**: `act tap <A> --at 0.1,0.5` taps a place of the element's own, shares of its
-     width and height; `covered: …` under a plain tap says a child took it. `--times 2` taps
-     twice at once, a double tap. `act swipe <A> left --distance 0.8 --duration 150`
-     swipes most of a carousel's width, fast. `act launch --resume` brings the App back as it was,
-     from another App or the home screen, where `act launch` starts it cold.
+   - **Gestures**: `act tap <A> --at 0.1,0.5` taps a place of the element's own, shares of its width
+     and height; `covered: …` under a plain tap says a child took it. `--times 2` taps twice at
+     once, a double tap, on Android: iOS has none. `act swipe <A> left --distance 0.8 --duration
+     150` swipes most of a carousel's width, fast. `act launch --resume` brings the App back as it
+     was, from another App or the home screen, where `act launch` starts it cold.
    - The requests: `npx turtle requests` lists what the App sent in this behavior's window, seq,
      time, request, status, and `unmatched` for one tunnel could not answer; `npx turtle requests
      <seq>` shows one with its response and saves it as evidence, `--path a.b[0].c` one field of
@@ -1208,17 +1291,19 @@ The rules:
   the path first in each reason. The report then gives each path's result, and a path that fails
   fails the behavior.
 - **`APP_NOT_RESPONDING` or `APP_CRASHED`** in a session: the system's dialog for the App frozen or
-  dead was on the screen. That is the environment's or the App's, not what the behavior says: give
-  this try `unchecked` and say so, naming `logs.txt` of the session and the logs-anr-*.txt or
-  logs-crash-*.txt the call wrote. Start over with `act launch`, which got past the dialog where
+  dead was on the screen, or on iOS the App's log has its crash, or the device's agent waited on it.
+  That is the environment's or the App's, not what the behavior says: give this try `unchecked` and
+  say so, naming `logs.txt` of the session and the logs-anr-*.txt or logs-crash-*.txt the call
+  wrote. Start over with `act launch`, which got past the dialog where
   `act press BACK` did not, and check the behavior again with `--again`. Your reply names every
   freeze and crash the report points out.
-- **A popup** (`popup: …` under `observe`, or a check that found nothing under one): while a menu,
-  a sheet or a popup window is up, Android leaves the screen behind it out of the tree, the App's
-  too, so nothing behind it can be found or checked. Close it, `act press BACK` or a tap outside
-  it, to reach that screen. A bubble the App puts up by itself, a tip that turns up when it likes,
-  is a dialog for the registry: report its text and the testID or text that finds it, and suggest
-  an entry (Interrupts); `interrupts.ts` changes only when the person asks.
+- **A popup** (`popup: …` under `observe`, or a check that found nothing under one): while a menu, a
+  sheet or a popup window is up, Android leaves the screen behind it out of the tree, the App's too,
+  so nothing behind it can be found or checked; so does iOS while a sheet, an alert or a dialog is
+  up. Close it, `act press BACK` or a tap outside it, on iOS its close button or a tap outside it,
+  to reach that screen. A bubble the App puts up by itself, a tip that turns up when it likes, is a
+  dialog for the registry: report its text and the testID or text that finds it, and suggest an
+  entry (Interrupts); `interrupts.ts` changes only when the person asks.
 - **A dialog the registry closes** (`interrupted: <name>`): every call that reads the screen
   handles them, `observe`, `act`, `expect` and `screenshot --scope`. When the screen to check is
   one an entry closes, `npx turtle interrupts off <name>` before the call that brings it up, and
@@ -1369,8 +1454,8 @@ people who confirm it, it does not check. What a session needs to start from, `n
   session: `session open --case` and `run` apply the md's scenario, `session open --scenario` the
   one you name, and put the rules back.
 - Drive the device with anything but turtle while translating: no `adb shell input`, no other UI
-  automation tool, no taps at coordinates. A case cannot do what the session did that way, and a
-  second UI automation tool takes the device's UiAutomation from turtle.
+  automation tool, no taps at coordinates. A case cannot do what the session did that way, and on
+  Android a second UI automation tool takes the device's UiAutomation from turtle.
 - Change the device or its environment: clear the App's data, uninstall or reinstall it, log out,
   change system settings, the proxy or certificates. The settings `settings:` knows are the md's
   to set.
@@ -1563,13 +1648,14 @@ export const interrupts: Interrupt[] = [
   of the case, do not handle it in the case: report it with its text and the testID or text that
   identifies it, and suggest an entry like the one above. Change `interrupts.ts` only when the
   person asks you to: every case shares it.
-- **Never an entry for the system's dialog that the App isn't responding or keeps stopping**, whose
-  buttons' testIDs start with `aerr_`: never suggest one, never add one. That dialog is the App's
-  failure, `APP_NOT_RESPONDING` or `APP_CRASHED`, and an entry would close every freeze and crash
-  to come.
+- **Never an entry for the system's dialog that the App isn't responding or keeps stopping**,
+  Android's, whose buttons' testIDs start with `aerr_`: never suggest one, never add one. That
+  dialog is the App's failure, `APP_NOT_RESPONDING` or `APP_CRASHED`, and an entry would close every
+  freeze and crash to come.
 - **A dialog of one platform's**, the system's own, has `platform: 'android'` or `platform: 'ios'`
   in its entry: a case or a session on the other platform does not check it. An entry without
-  one is checked on both.
+  one is checked on both, so its `handle` has to work on both: one that presses BACK is `USAGE`
+  on iOS. Close the dialog by its own button, the same on both, or give the entry `platform`.
 - **The permission prompt**: the `interrupts.ts` that `init` writes has an entry for Android's
   prompt and one for iOS's alert, commented out, which tap the deny button. When the App asks for
   a permission as it starts, and the case is neither about that permission nor needs it granted,

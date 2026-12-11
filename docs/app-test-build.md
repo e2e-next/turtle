@@ -1,7 +1,8 @@
 # A test build turtle can drive
 
-What an App's test build needs so that turtle's cases run against it on an emulator, on a
-developer's machine or in CI: sections 1 to 4 on Android, section 5 on an iOS simulator. Each item
+What an App's test build needs so that turtle's cases run against it on an Android emulator or an
+iOS simulator, on a developer's machine or in CI: sections 1 to 3 on Android, section 4 on both,
+sections 5 to 9 on an iOS simulator. A real iPhone is not supported in this version. Each item
 says why it matters, what to do, and how to check it. None of it belongs in a release build.
 
 ## 1. Its HTTPS goes through tunnel: no certificate pinning, and user CAs trusted
@@ -81,7 +82,8 @@ does not send the App there.
 - **Upload at once, or every few seconds.** In the test build, set the SDK's batch to one event, or
   its flush interval to a few seconds; most SDKs take both as options at their start.
 - **Through tunnel.** The upload's host goes through the system's proxy and trusts tunnel's CA as
-  the App's own requests do (section 1): an SDK that pins its host, or has a client of its own, is
+  the App's own requests do (section 1; on iOS, the SDK's `URLSession` takes the proxy of
+  section 5): an SDK that pins its host, or has a client of its own, is
   one turtle sees only as a CONNECT, and no event of it can be checked.
 - **Check:** in a session, do what makes an event, then `turtle requests --key <the upload's key>`:
   the upload is listed within seconds, a `POST`, and `turtle requests <its seq>` shows the events
@@ -127,3 +129,81 @@ own tunnel as a launch argument, `-TurtleProxy 127.0.0.1:<port>`, which iOS puts
   proxy from a launch, or its build names `TurtleProxy`. A Release build may compile so short a
   name into its code, where turtle cannot find it: the line is degraded then until a launch of
   turtle's, and a request tunnel decrypted settles it.
+
+## 6. On an iOS simulator, no pinning, and ATS as it is
+
+tunnel's CA is in the simulator's trust store (section 5), so the App trusts tunnel's certificates
+as it trusts any site's, unless it checks them itself.
+
+- **No pinning.** Leave out of the test build whatever pins a certificate or a key:
+  - a `URLSessionDelegate` that checks the server's trust itself;
+  - Alamofire's `ServerTrustManager`, or TrustKit;
+  - `NSPinnedDomains` in the Info.plist's `NSAppTransportSecurity`.
+
+  A pinned App refuses tunnel's certificates, and every request it sends fails.
+- **ATS needs nothing.** App Transport Security takes the certificates tunnel makes, which its
+  trusted CA signs: Pond for iOS has no ATS exception, and tunnel decrypts its requests. An
+  exception, `NSExceptionDomains` or `NSAllowsArbitraryLoads`, is for a host the App calls over
+  plain HTTP, in any build, not for tunnel.
+- **Check:** `turtle doctor`'s `ca` line for the simulator, then in a session
+  `turtle requests`: the App's requests are listed with their answers, decrypted.
+
+## 7. On iOS, its controls have accessibility identifiers
+
+A case finds what it taps and checks by testID first, which on iOS is the accessibility
+identifier. Give each control the same name as its Android id, and one ts runs on both.
+
+- **SwiftUI:** `.accessibilityIdentifier("login_submit")` on the control. **UIKit:**
+  `view.accessibilityIdentifier = "login_submit"`.
+- **A control is one element**, with its id on it. A group whose children have ids of their own,
+  a row with `item_title` say, is a container: `.accessibilityElement(children: .contain)`, then
+  its id. Give it `.isButton` where it is tapped as a whole.
+- **A row and its text.** A button's label is its text, and the tree often has the text again
+  inside it, with the same name: `getByText` takes the innermost, and a case taps the row by its id.
+- **A text field has no child.** What Android shows as a label inside the field is the field's own
+  accessibility label on iOS.
+- **A toggle** is `.isToggle` with `.isSelected` when on, and sets no `accessibilityValue`: the tree
+  then reads it as a Switch whose value is 1 or 0, which `toBeChecked` reads.
+- **Icons:** `Image(decorative: "ic_close")`. A plain `Image("ic_close")` is in the tree, labelled
+  with the asset's name, and `.accessibilityHidden(true)` does not take it out.
+- **Hidden text is not hidden.** `.accessibilityHidden(true)`, `.accessibilityElement(children:
+  .ignore)` and UIKit's `accessibilityElementsHidden` all leave a view's texts in the tree turtle
+  reads, where `getByText` finds them though no one sees them. A view that must stay out of it,
+  a card drawn behind another, has no ids, and draws its texts, in a `Canvas` say.
+- A control a case needs with no id is no case turtle writes, as on Android.
+- **Check:** `turtle observe` marks a control with no id `[needs a testID]`.
+
+## 8. A simulator build installs over itself, and turtle can save its data
+
+- **A build for the simulator.** A device's `.ipa` does not install on a simulator:
+
+  ```sh
+  xcodebuild -scheme <scheme> -configuration Debug -sdk iphonesimulator -derivedDataPath build
+  xcrun simctl install <udid> build/Build/Products/Debug-iphonesimulator/<App>.app
+  ```
+
+  An install over the App keeps its data. The project's device is the simulator's udid, which
+  `xcrun simctl list devices` shows.
+- **Snapshots.** `turtle snapshot save` saves the App's data container and its own keychain items,
+  by the access groups Xcode's simulator build writes into its executable: no debug flag, no
+  `run-as`. The keychain's items come back only on the simulator they were saved on, as each
+  simulator encrypts its own: on another, turtle restores the container, clears the App's
+  keychain items and says so, and the App signs in once there. An App Group's shared container
+  is not in a snapshot.
+- **Permissions.** `app.grantPermissions(['location'])` grants by `xcrun simctl privacy`, before
+  `app.launch()`. Camera and notifications cannot be granted so: their alert is closed by an
+  interrupt.
+- **Check:** `turtle doctor` has an `app` line for each simulator, the App and its version;
+  `npx turtle snapshot save <name> --project <the iOS project>` saves one.
+
+## 9. On iOS, it logs with Logger, and takes the launch turtle makes
+
+- **Logs.** turtle reads the App's lines from the simulator's log: those of `Logger` and `os_log`,
+  `NSLog`, Swift's fatal errors and an uncaught exception. `print()` writes nowhere turtle reads:
+  a test build that wants its lines in a failure's evidence logs with `Logger`.
+- **The launch.** turtle starts the App itself, `xcrun simctl launch`, and hands it the project's
+  language as `-AppleLanguages` and `-AppleLocale`, the proxy of section 5, and a case's time zone
+  as `TZ`. An App that reads its language and time zone as iOS gives them needs nothing more. A
+  launch turtle does not make, a link or the system, has none of these but the proxy the App
+  kept.
+- **Check:** `turtle logs` in a session lists the App's lines.

@@ -1,6 +1,7 @@
 # turtle
 
-E2E testing for mobile Apps, made to be driven by an AI coding agent. Android today; iOS is planned.
+E2E testing for mobile Apps, made to be driven by an AI coding agent. Android, and iOS on a
+simulator; a real iPhone is not supported yet.
 
 A person, or the agent, writes a test case in plain language. The agent translates it into a
 TypeScript test by working against the App on a live device. `turtle run` then runs that test
@@ -44,8 +45,8 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 - **The App's network under control.** Through [tunnel](https://www.npmjs.com/package/tunnel-use),
   a recording and mocking HTTPS proxy, a case runs under a scenario of rules, asserts on the
   requests the App sends (status, JSON body, headers, query, events an analytics SDK batches) and
-  makes endpoints hang or fail. Each Android device has a tunnel instance of its own, so devices run
-  in parallel. tunnel comes with turtle, and is optional: without it, the App talks to its real
+  makes endpoints hang or fail. Each Android device and each iOS simulator has a tunnel instance of
+  its own, so Android devices run in parallel. tunnel comes with turtle, and is optional: without it, the App talks to its real
   backend.
 - **Dialogs that turn up anywhere** go in one registry, `interrupts.ts`, and are closed on every
   read of the screen. Cases hold no "close it if it is there" code.
@@ -65,8 +66,10 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 
 ## Quick start
 
-You need Node 22.18 or newer, an Android emulator or phone that adb sees, and a test build of your
-App that turtle can drive: [docs/app-test-build.md](docs/app-test-build.md).
+You need Node 22.18 or newer, a device, and a test build of your App that turtle can drive:
+[docs/app-test-build.md](docs/app-test-build.md). The device is an Android emulator or phone that
+adb sees, or an iOS simulator on a Mac with Xcode, booted: one at a time, as two simulators share
+the port of mobilecli's agent. A real iPhone is not supported yet.
 
 turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). In your App's repository:
 
@@ -75,6 +78,15 @@ mkdir turtle && cd turtle
 printf '{ "private": true, "type": "module" }\n' > package.json
 npm i -D --save-exact turtle-use
 npx turtle init --claude --bundle-id <App id> --device-name '<emulator name>'   # or --codex
+npx turtle doctor
+```
+
+On an iOS simulator, give `init` the simulator's udid, which `xcrun simctl list devices booted`
+shows, in place of the emulator's name: it writes the project `ios-sim`.
+
+```sh
+npx turtle init --claude --bundle-id <App's bundle id> --device-id <udid>
+npx turtle device prepare --project ios-sim   # with a tunnel: its CA in the simulator's trust store
 npx turtle doctor
 ```
 
@@ -89,7 +101,8 @@ In the order of the commands:
    `npm i -D --save-exact turtle-use@latest`, run it again: it upgrades the Skill and leaves the
    files the project already has as they are.
 4. `doctor` says, check by check, what is still missing: the device, the App, the Skill, and the
-   tunnel once the config names one.
+   tunnel once the config names one. On a simulator it also checks Xcode, mobilecli's agent,
+   which `turtle run` installs the first time (about a minute and a half), the proxy and the CA.
 
 Then ask the agent to translate a case, or to test the App against a requirement, and run the cases
 with `npx turtle run --all`.
@@ -169,9 +182,9 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 | | |
 | --- | --- |
 | [assets/SKILL.md](assets/SKILL.md) | The guide for coding agents: testing an App, translating a case, locators, assertions, every command, errors, triage, reviewing a run, verifying and writing intents, writing a case md |
-| [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it |
+| [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it, on Android and on an iOS simulator |
 | [docs/ca.md](docs/ca.md) | tunnel's CA on a device: installing it, and when it is needed again |
-| [demo/README.md](demo/README.md) | Pond, the demo App, end to end: server, tunnel, emulator, sign-in, run |
+| [demo/README.md](demo/README.md) | Pond, the demo App, end to end: server, tunnel, emulator or simulator, sign-in, run |
 | [demo/e2e/README.md](demo/e2e/README.md) | Pond's turtle project: live and replay, two devices |
 | [demo/TRAITS.md](demo/TRAITS.md) | What Pond's pages keep on purpose for turtle to show |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setting up, where examples come from, tree fixtures, versions |
@@ -183,7 +196,7 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 src/       the package, turtle-use, and its CLI, turtle
 assets/    the Skill, the prompts of expect.ai and agent.act, and what init writes
 docs/      the docs shipped in the package
-demo/      Pond: its Android App, server, design and turtle project
+demo/      Pond: its Android and iOS Apps, server, design and turtle project
 tests/     turtle's tests, with fixtures captured from Pond
 scripts/   capture-tree.ts and check-install.ts
 ```

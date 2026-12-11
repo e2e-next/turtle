@@ -32,7 +32,19 @@ The rules are the tunnel's: each emulator goes through an instance of it of its 
 
 ## Pond for iOS
 
-The project `ios-sim` runs the cases whose `devices` names it on an iPhone 16 simulator, with Pond for iOS built from [`../ios`](../ios/README.md) without a `Local.xcconfig`, as `io.github.e2e-next.pond`. Once: boot the simulator, `mobilecli agent install --device <udid>`, build and install Pond (`xcodebuild -project ../ios/Pond.xcodeproj -scheme Pond -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath ../ios/build build`, then `xcrun simctl install <udid> ../ios/build/Build/Products/Debug-iphonesimulator/Pond.app`), start it, and once onboarding shows, `npx turtle snapshot save fresh --project ios-sim --device <udid>`. Then `npx turtle device prepare --project ios-sim`, which installs the tunnel's CA in the simulator's trust store; no proxy is set on it, as each launch turtle makes hands Pond `-TurtleProxy 127.0.0.1:<port>`, the simulator's own instance of the tunnel. Then `npx turtle run --case POND-ONBOARDING-001 --project ios-sim`; `POND-LOGIN-002` sends a request through the tunnel. `npx turtle device restore --project ios-sim` takes the CA out again.
+The project `ios-sim` runs the cases whose `devices` names it on an iPhone 16 simulator, with Pond for iOS built from [`../ios`](../ios/README.md) without a `Local.xcconfig`, as `io.github.e2e-next.pond`. Boot one simulator at a time: mobilecli's agent listens on the same port on each, and a second one booted takes the commands meant for the first.
+
+Once:
+
+1. Boot the simulator, and `npx mobilecli agent install --device <udid>` (about a minute and a half; `turtle run` does it too, where it is missing). The udid is in `xcrun simctl list devices booted`.
+2. Build and install Pond: `xcodebuild -project ../ios/Pond.xcodeproj -scheme Pond -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath ../ios/build build`, then `xcrun simctl install <udid> ../ios/build/Build/Products/Debug-iphonesimulator/Pond.app`.
+3. With the server and the tunnel up, `npx turtle device prepare --project ios-sim`. It installs the tunnel's CA in the simulator's trust store, and says the launch argument of the simulator's own instance of the tunnel, `-TurtleProxy 127.0.0.1:<port>`. No proxy is set on the simulator, which shares the Mac's network: each launch turtle makes hands Pond that argument, and Pond keeps it for a launch without it.
+4. Start Pond with it, `xcrun simctl launch <udid> io.github.e2e-next.pond -TurtleProxy 127.0.0.1:<port>`, and once onboarding shows, `npx turtle snapshot save fresh --project ios-sim --device <udid>`. A launch just after the simulator boots can be pushed behind by mobilecli's agent starting: launch it again with `--terminate-running-process`.
+5. Sign in as u01 (phone `5550101`, code `246810`) and `npx turtle snapshot save u01 --project ios-sim --device <udid>`.
+
+Then `npx turtle run --all --project ios-sim`; `POND-LOGIN-002` sends a request through the tunnel. `npx turtle device restore --project ios-sim` takes the CA out again, and the proxy Pond kept.
+
+Where the letter keyboard does not come up on a field, the simulator has taken the Mac's keyboard for a hardware one: `xcrun simctl spawn <udid> defaults write com.apple.keyboard.preferences HardwareKeyboardLastSeen -bool false`, then boot it again.
 
 A case has one ts both projects run, as `POND-ONBOARDING-001` has: Pond for iOS has Android's ids. Where iOS does it another way, the case has a ts of iOS's own beside it, `tests/<id>.ios-sim.test.ts`, which `ios-sim` runs in its place: `POND-LOGIN-001` goes back with Android's BACK button, and on iOS with a swipe in from the left edge.
 

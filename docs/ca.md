@@ -1,7 +1,9 @@
 # tunnel's CA on a device
 
 turtle answers an App's requests with tunnel, a proxy that decrypts HTTPS with a certificate
-authority of its own. A device has to trust that CA, and a person installs it, once. This page says
+authority of its own. A device has to trust that CA, and a person installs it, once: on an
+Android device, as this page says; on an iOS simulator turtle installs it itself
+([below](#on-an-ios-simulator)). This page says
 where the CA is, when a device needs it again, what `turtle doctor` and `turtle device prepare` say
 of it, and what to keep safe.
 
