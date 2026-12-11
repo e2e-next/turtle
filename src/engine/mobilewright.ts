@@ -64,6 +64,8 @@ interface Internals {
     swipe(direction: Direction, opts?: SwipeOptions): Promise<void>
   }
   strategy: LocatorStrategy
+  /** The locator's defaults: how long an action waits, and how often it reads while it waits */
+  options: { timeout?: number; pollInterval?: number }
   /** The wait tap() does: visible, enabled and still (iter-3) */
   resolveActionable(timeout?: number): Promise<ViewNode>
   /** The step a Mobilewright action is to a runner that reports them, Playwright's (review 5) */
@@ -458,12 +460,18 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
    *  fails as an assertion does, rather than with Mobilewright's error. The step logs the action as
    *  the case wrote it, with `args` */
   #act<T>(name: string, args: unknown[], action: (raw: MwLocator) => Promise<T>): Promise<T> {
+    // A tap's options come last, as they do in each call that taps
+    const timeout = (args.at(-1) as ActionOptions | undefined)?.timeout
     return this.hook.logged(`screen.${this.code}.${callCode(name, args)}`, () =>
-      this.#acting(name, action),
+      this.#acting(name, action, timeout),
     )
   }
 
-  async #acting<T>(name: string, action: (raw: MwLocator) => Promise<T>): Promise<T> {
+  async #acting<T>(
+    name: string,
+    action: (raw: MwLocator) => Promise<T>,
+    timeout?: number,
+  ): Promise<T> {
     const started = performance.now()
     const target = this.source.nth(0)
     const aimed = internals(target).strategy as Extract<LocatorStrategy, { kind: 'nth' }>
@@ -489,7 +497,21 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
       }
     }
     try {
-      return await action(target)
+      // A covered element is waited for till the action's timeout, as Playwright waits while
+      // another element would take a click: a page that scrolls a field above a bar a frame or
+      // more after the focus moved to the one before it, on an emulator slow to draw, had it
+      // still and covered in both of Mobilewright's reads. Nothing was sent: the check is before
+      // the tap. Each try finds the element anew, where it is then
+      const { options } = internals(target)
+      const until = started + (timeout ?? options.timeout ?? MW_TIMEOUT)
+      for (;;) {
+        try {
+          return await action(target)
+        } catch (error) {
+          if (!COVERS.has(error as object) || performance.now() >= until) throw error
+          await sleep(options.pollInterval ?? MW_POLL)
+        }
+      }
     } catch (error) {
       // The strict check of a read in Mobilewright's wait: thrown again here, it starts at the caller
       if (error instanceof TurtleError) throw new TurtleError(error.code, error.message, error)
@@ -813,6 +835,13 @@ async function unseenOn(driver: MobilewrightDriver): Promise<Unseen[]> {
 /** The actions that tap their element, on its center or at a place of it */
 const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']
 
+/** Mobilewright's own defaults, where a locator has none: an action's timeout, and its poll */
+const MW_TIMEOUT = 5_000
+const MW_POLL = 100
+
+/** The errors of a tap found covered, which the action waits out */
+const COVERS = new WeakSet<object>()
+
 /** Those of them that type into the element after the tap */
 const TYPES: readonly string[] = ['fill', 'clear']
 
@@ -949,7 +978,8 @@ async function statusBarOn(driver: MobilewrightDriver): Promise<Bounds | null> {
  *  fill or a clear, a clickable node drawn over the field in the tree, which would take the tap
  *  while the text went into the field focused before, as a bar over a form's last field did
  *  (review of Pond's pages). Not for a tap or a long press: an elevation lifts a node over the
- *  ones after it, which the tree does not say, and a tap that worked would fail */
+ *  ones after it, which the tree does not say, and a tap that worked would fail. The action tries
+ *  again till its timeout, and fails as covered once the element is still covered then */
 function tapUncovered(
   driver: MobilewrightDriver,
   hook: Hook,
@@ -960,8 +990,8 @@ function tapUncovered(
     const tapping = hook.tapping
     const node = tree && tapping?.node(tree)
     if (tree === null || tapping === undefined || node === undefined || node === null) return
-    const fail = (said: string) =>
-      new TurtleError(
+    const fail = (said: string) => {
+      const error = new TurtleError(
         'ASSERTION_FAILED',
         `${tapping.code}: covered: the point it taps, (${x},${y}), is ${said}`,
         {
@@ -969,6 +999,9 @@ function tapUncovered(
           data: { kind: 'mismatch', action: tapping.code, reason: said },
         },
       )
+      COVERS.add(error)
+      return error
+    }
     const frame = ({ x, y, width, height }: Bounds) => `(${x},${y},${width},${height})`
     // A key of the keyboard, or the status bar's own, is what it is over
     const system = ios ? [...iosSystem(tree)].some((root) => inside(root, node)) : false

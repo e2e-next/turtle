@@ -871,6 +871,21 @@ test("a fill or a clear whose point a clickable node drawn over the field holds 
   assert.deepEqual(inside.driver.calls[0], ['tap', 540, 1863])
 })
 
+test('a fill whose field is covered while the page has yet to scroll it into the open waits for it to come out, and taps it where it is then, as Playwright waits while another element would take a click', async () => {
+  // The page brings the field up over the bar a frame or more after the focus moved, as Pond's
+  // checkout does on an emulator slow to draw: the first reads find the field still and covered
+  const up = { ...FIELD_B, bounds: { ...FIELD_B.bounds, y: 1500 } }
+  const covered = screenOf(FIELD_B, BAR)
+  const { driver, device } = await fakeDevice(covered, covered, covered, screenOf(up, BAR))
+
+  await wrap({ device }).screen.getByTestId('field_b').fill('29928')
+
+  assert.deepEqual(driver.calls, [
+    ['tap', 540, 1563],
+    ['fill', '29928'],
+  ])
+})
+
 test('a tap, a long press or a fill whose point the keyboard holds, with a text field focused, fails as covered by it, by its frame the window manager gives; with the keyboard down, or the point above it, it taps', async () => {
   const focused = { ...FIELD_B, isFocused: true }
   const high = node({

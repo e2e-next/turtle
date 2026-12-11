@@ -515,7 +515,8 @@ neither of which holds the other are both counted.
   Android's Compose keeps it in a child: find it by its testID. What was typed in it is its
   `value=`, which `toHaveText` and `toHaveValue` both read, as on Android.
 - **A tap is covered** under the status bar, a navigation bar, a tab bar or a toolbar, as it is
-  under the keyboard: `covered: …` names it, and the tap is not sent.
+  under the keyboard: `covered: …` names it, and the tap is not sent. An action waits till its
+  timeout for its element to come out, as Playwright's does, before it fails so.
 
 **Locators are strict.** An action, or a matcher that reads one element, on a locator that matches
 more than one visible element fails with `AMBIGUOUS_LOCATOR`; turtle never takes the first one for
@@ -793,7 +794,9 @@ npx turtle act [-s S] tap <ref | --id testID | --text text> [--at x,y] [--times 
     tap of the centre, covered: names the clickable child the centre is on, which took the tap.
     A tap, fill or long press whose point is under the keyboard, while a field has focus, fails as
     covered before it taps, in a case too; so does a fill or a clear whose field a clickable node
-    drawn after it covers (a bar over a form's last field). Scroll it into the open or press BACK.
+    drawn after it covers (a bar over a form's last field). Each waits till its timeout for the
+    element to come out, a page scrolling it up, say, and fails so only if it has not. Scroll it
+    into the open or press BACK.
     On iOS a tap under the status bar, a navigation, tab or tool bar is covered as well, and the
     keyboard goes away by a tap where nothing takes one, or press ENTER where its return key
     closes it: iOS has no BACK.
