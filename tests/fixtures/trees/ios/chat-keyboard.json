@@ -1,0 +1,904 @@
+[
+  {
+    "type": "Other",
+    "identifier": "chat_page",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 393, "height": 852 },
+    "children": [
+      {
+        "type": "Other",
+        "identifier": "chat_content",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 59, "width": 393, "height": 793 },
+        "children": [
+          {
+            "type": "Button",
+            "label": "Back",
+            "identifier": "chat_back",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 24, "y": 71, "width": 34, "height": 40 },
+            "children": [
+              {
+                "type": "StaticText",
+                "label": "Back",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 24, "y": 81, "width": 34, "height": 20 },
+                "children": [],
+                "raw": {
+                  "ref": "@e4",
+                  "type": "StaticText",
+                  "label": "Back",
+                  "name": "Back",
+                  "rect": { "x": 24, "y": 81, "width": 34, "height": 20 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e3",
+              "type": "Button",
+              "label": "Back",
+              "name": "chat_back",
+              "identifier": "chat_back",
+              "rect": { "x": 24, "y": 71, "width": 34, "height": 40 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Search",
+            "identifier": "chat_search",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 320, "y": 71, "width": 49, "height": 40 },
+            "children": [
+              {
+                "type": "StaticText",
+                "label": "Search",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 320, "y": 81, "width": 49, "height": 20 },
+                "children": [],
+                "raw": {
+                  "ref": "@e6",
+                  "type": "StaticText",
+                  "label": "Search",
+                  "name": "Search",
+                  "rect": { "x": 320, "y": 81, "width": 49, "height": 20 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e5",
+              "type": "Button",
+              "label": "Search",
+              "name": "chat_search",
+              "identifier": "chat_search",
+              "rect": { "x": 320, "y": 71, "width": 49, "height": 40 }
+            }
+          },
+          {
+            "type": "Image",
+            "identifier": "chat_avatar",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 24, "y": 139, "width": 32, "height": 32 },
+            "children": [],
+            "raw": {
+              "ref": "@e7",
+              "type": "Image",
+              "name": "chat_avatar",
+              "identifier": "chat_avatar",
+              "rect": { "x": 24, "y": 139, "width": 32, "height": 32 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Call",
+            "identifier": "chat_call",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 277, "y": 135, "width": 40, "height": 40 },
+            "children": [],
+            "raw": {
+              "ref": "@e8",
+              "type": "Button",
+              "label": "Call",
+              "name": "chat_call",
+              "identifier": "chat_call",
+              "rect": { "x": 277, "y": 135, "width": 40, "height": 40 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Information",
+            "identifier": "chat_info",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 329, "y": 135, "width": 40, "height": 40 },
+            "children": [],
+            "raw": {
+              "ref": "@e9",
+              "type": "Button",
+              "label": "Information",
+              "name": "chat_info",
+              "identifier": "chat_info",
+              "rect": { "x": 329, "y": 135, "width": 40, "height": 40 }
+            }
+          },
+          {
+            "type": "StaticText",
+            "label": "Owen Kessler",
+            "identifier": "chat_name",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 68, "y": 143, "width": 197, "height": 24 },
+            "children": [],
+            "raw": {
+              "ref": "@e10",
+              "type": "StaticText",
+              "label": "Owen Kessler",
+              "name": "chat_name",
+              "identifier": "chat_name",
+              "rect": { "x": 68, "y": 143, "width": 197, "height": 24 }
+            }
+          },
+          {
+            "type": "Other",
+            "identifier": "chat_card",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 0, "y": 190, "width": 393, "height": 662 },
+            "children": [
+              {
+                "type": "Table",
+                "identifier": "chat_messages",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 24, "y": 190, "width": 345, "height": 275 },
+                "children": [
+                  {
+                    "type": "Image",
+                    "identifier": "chat_message_avatar",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 56, "width": 32, "height": 32 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e13",
+                      "type": "Image",
+                      "name": "chat_message_avatar",
+                      "identifier": "chat_message_avatar",
+                      "rect": { "x": 24, "y": 56, "width": 32, "height": 32 }
+                    }
+                  },
+                  {
+                    "type": "StaticText",
+                    "label": "10:15 AM",
+                    "identifier": "chat_message_time",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 319, "y": 30, "width": 50, "height": 16 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e14",
+                      "type": "StaticText",
+                      "label": "10:15 AM",
+                      "name": "chat_message_time",
+                      "identifier": "chat_message_time",
+                      "rect": { "x": 319, "y": 30, "width": 50, "height": 16 }
+                    }
+                  },
+                  {
+                    "type": "Cell",
+                    "identifier": "chat_message",
+                    "isVisible": false,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 88, "width": 345, "height": 93 },
+                    "children": [
+                      {
+                        "type": "StaticText",
+                        "label": "10:20 AM",
+                        "identifier": "chat_message_time",
+                        "isVisible": false,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 24, "y": 134, "width": 53, "height": 16 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e16",
+                          "type": "StaticText",
+                          "label": "10:20 AM",
+                          "name": "chat_message_time",
+                          "identifier": "chat_message_time",
+                          "rect": { "x": 24, "y": 134, "width": 53, "height": 16 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "Great! Can I pick it up this weekend?",
+                        "identifier": "chat_message_text",
+                        "isVisible": false,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 160, "y": 104, "width": 209, "height": 77 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e17",
+                          "type": "StaticText",
+                          "label": "Great! Can I pick it up this weekend?",
+                          "name": "chat_message_text",
+                          "identifier": "chat_message_text",
+                          "rect": { "x": 160, "y": 104, "width": 209, "height": 77 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e15",
+                      "type": "Cell",
+                      "name": "chat_message",
+                      "value": "",
+                      "identifier": "chat_message",
+                      "rect": { "x": 24, "y": 88, "width": 345, "height": 93 }
+                    }
+                  },
+                  {
+                    "type": "Cell",
+                    "identifier": "chat_message",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 181, "width": 345, "height": 71 },
+                    "children": [
+                      {
+                        "type": "Image",
+                        "identifier": "chat_message_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 24, "y": 220, "width": 32, "height": 32 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e19",
+                          "type": "Image",
+                          "name": "chat_message_avatar",
+                          "identifier": "chat_message_avatar",
+                          "rect": { "x": 24, "y": 220, "width": 32, "height": 32 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "I'm in all Saturday afternoon.",
+                        "identifier": "chat_message_text",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 68, "y": 197, "width": 225, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e20",
+                          "type": "StaticText",
+                          "label": "I'm in all Saturday afternoon.",
+                          "name": "chat_message_text",
+                          "identifier": "chat_message_text",
+                          "rect": { "x": 68, "y": 197, "width": 225, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "10:31 AM",
+                        "identifier": "chat_message_time",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 319, "y": 216, "width": 50, "height": 16 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e21",
+                          "type": "StaticText",
+                          "label": "10:31 AM",
+                          "name": "chat_message_time",
+                          "identifier": "chat_message_time",
+                          "rect": { "x": 319, "y": 216, "width": 50, "height": 16 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e18",
+                      "type": "Cell",
+                      "name": "chat_message",
+                      "value": "",
+                      "identifier": "chat_message",
+                      "rect": { "x": 24, "y": 181, "width": 345, "height": 71 }
+                    }
+                  },
+                  {
+                    "type": "Cell",
+                    "identifier": "chat_message",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 252, "width": 345, "height": 71 },
+                    "children": [
+                      {
+                        "type": "StaticText",
+                        "label": "9:05 PM",
+                        "identifier": "chat_message_time",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 24, "y": 287, "width": 47, "height": 16 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e23",
+                          "type": "StaticText",
+                          "label": "9:05 PM",
+                          "name": "chat_message_time",
+                          "identifier": "chat_message_time",
+                          "rect": { "x": 24, "y": 287, "width": 47, "height": 16 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "I'll bring a bag of beans.",
+                        "identifier": "chat_message_text",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 174, "y": 268, "width": 195, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e24",
+                          "type": "StaticText",
+                          "label": "I'll bring a bag of beans.",
+                          "name": "chat_message_text",
+                          "identifier": "chat_message_text",
+                          "rect": { "x": 174, "y": 268, "width": 195, "height": 55 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e22",
+                      "type": "Cell",
+                      "name": "chat_message",
+                      "value": "",
+                      "identifier": "chat_message",
+                      "rect": { "x": 24, "y": 252, "width": 345, "height": 71 }
+                    }
+                  },
+                  {
+                    "type": "Cell",
+                    "identifier": "chat_message",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 323, "width": 345, "height": 71 },
+                    "children": [
+                      {
+                        "type": "Image",
+                        "identifier": "chat_message_avatar",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 24, "y": 362, "width": 32, "height": 32 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e26",
+                          "type": "Image",
+                          "name": "chat_message_avatar",
+                          "identifier": "chat_message_avatar",
+                          "rect": { "x": 24, "y": 362, "width": 32, "height": 32 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "Deal, see you then ❤️",
+                        "identifier": "chat_message_text",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 68, "y": 339, "width": 180, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e27",
+                          "type": "StaticText",
+                          "label": "Deal, see you then ❤️",
+                          "name": "chat_message_text",
+                          "identifier": "chat_message_text",
+                          "rect": { "x": 68, "y": 339, "width": 180, "height": 55 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "7:50 AM",
+                        "identifier": "chat_message_time",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 322, "y": 358, "width": 47, "height": 16 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e28",
+                          "type": "StaticText",
+                          "label": "7:50 AM",
+                          "name": "chat_message_time",
+                          "identifier": "chat_message_time",
+                          "rect": { "x": 322, "y": 358, "width": 47, "height": 16 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e25",
+                      "type": "Cell",
+                      "name": "chat_message",
+                      "value": "",
+                      "identifier": "chat_message",
+                      "rect": { "x": 24, "y": 323, "width": 345, "height": 71 }
+                    }
+                  },
+                  {
+                    "type": "Cell",
+                    "identifier": "chat_message",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 24, "y": 394, "width": 345, "height": 71 },
+                    "children": [
+                      {
+                        "type": "StaticText",
+                        "label": "8:10 AM",
+                        "identifier": "chat_message_time",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 24, "y": 429, "width": 45, "height": 16 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e30",
+                          "type": "StaticText",
+                          "label": "8:10 AM",
+                          "name": "chat_message_time",
+                          "identifier": "chat_message_time",
+                          "rect": { "x": 24, "y": 429, "width": 45, "height": 16 }
+                        }
+                      },
+                      {
+                        "type": "StaticText",
+                        "label": "See you Saturday",
+                        "identifier": "chat_message_text",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 219, "y": 410, "width": 150, "height": 55 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e31",
+                          "type": "StaticText",
+                          "label": "See you Saturday",
+                          "name": "chat_message_text",
+                          "identifier": "chat_message_text",
+                          "rect": { "x": 219, "y": 410, "width": 150, "height": 55 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e29",
+                      "type": "Cell",
+                      "name": "chat_message",
+                      "value": "",
+                      "identifier": "chat_message",
+                      "rect": { "x": 24, "y": 394, "width": 345, "height": 71 }
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e12",
+                  "type": "Table",
+                  "name": "chat_messages",
+                  "identifier": "chat_messages",
+                  "rect": { "x": 24, "y": 190, "width": 345, "height": 275 }
+                }
+              },
+              {
+                "type": "Other",
+                "identifier": "chat_composer",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 24, "y": 489, "width": 345, "height": 48 },
+                "children": [
+                  {
+                    "type": "TextField",
+                    "identifier": "chat_input",
+                    "placeholder": "Type your message ...",
+                    "isVisible": true,
+                    "isEnabled": true,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": true,
+                    "bounds": { "x": 40, "y": 489, "width": 261, "height": 48 },
+                    "children": [],
+                    "raw": {
+                      "ref": "@e33",
+                      "type": "TextField",
+                      "name": "chat_input",
+                      "placeholder": "Type your message ...",
+                      "identifier": "chat_input",
+                      "rect": { "x": 40, "y": 489, "width": 261, "height": 48 },
+                      "focused": true
+                    }
+                  },
+                  {
+                    "type": "Button",
+                    "label": "Send",
+                    "identifier": "chat_send",
+                    "isVisible": true,
+                    "isEnabled": false,
+                    "isSelected": false,
+                    "isChecked": false,
+                    "isFocused": false,
+                    "bounds": { "x": 317, "y": 489, "width": 36, "height": 48 },
+                    "children": [
+                      {
+                        "type": "StaticText",
+                        "label": "Send",
+                        "isVisible": true,
+                        "isEnabled": true,
+                        "isSelected": false,
+                        "isChecked": false,
+                        "isFocused": false,
+                        "bounds": { "x": 317, "y": 503, "width": 36, "height": 20 },
+                        "children": [],
+                        "raw": {
+                          "ref": "@e35",
+                          "type": "StaticText",
+                          "label": "Send",
+                          "name": "Send",
+                          "rect": { "x": 317, "y": 503, "width": 36, "height": 20 }
+                        }
+                      }
+                    ],
+                    "raw": {
+                      "ref": "@e34",
+                      "type": "Button",
+                      "label": "Send",
+                      "name": "chat_send",
+                      "identifier": "chat_send",
+                      "rect": { "x": 317, "y": 489, "width": 36, "height": 48 },
+                      "enabled": false
+                    }
+                  }
+                ],
+                "raw": {
+                  "ref": "@e32",
+                  "type": "Other",
+                  "name": "chat_composer",
+                  "identifier": "chat_composer",
+                  "rect": { "x": 24, "y": 489, "width": 345, "height": 48 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e11",
+              "type": "Other",
+              "name": "chat_card",
+              "identifier": "chat_card",
+              "rect": { "x": 0, "y": 190, "width": 393, "height": 662 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e2",
+          "type": "Other",
+          "name": "chat_content",
+          "identifier": "chat_content",
+          "rect": { "x": 0, "y": 59, "width": 393, "height": 793 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e1",
+      "type": "Other",
+      "name": "chat_page",
+      "identifier": "chat_page",
+      "rect": { "x": 0, "y": 0, "width": 393, "height": 852 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "UIKeyboardLayoutStar Preview",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 561, "width": 393, "height": 233 },
+    "children": [
+      {
+        "type": "Button",
+        "label": "shift",
+        "identifier": "shift",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": true,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 676, "width": 50, "height": 46 },
+        "children": [],
+        "raw": {
+          "ref": "@e37",
+          "type": "Button",
+          "label": "shift",
+          "name": "shift",
+          "identifier": "shift",
+          "rect": { "x": 0, "y": 676, "width": 50, "height": 46 },
+          "selected": true
+        }
+      },
+      {
+        "type": "Key",
+        "label": "delete",
+        "identifier": "delete",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 342, "y": 676, "width": 50, "height": 46 },
+        "children": [],
+        "raw": {
+          "ref": "@e38",
+          "type": "Key",
+          "label": "delete",
+          "name": "delete",
+          "identifier": "delete",
+          "rect": { "x": 342, "y": 676, "width": 50, "height": 46 }
+        }
+      },
+      {
+        "type": "Key",
+        "label": "numbers",
+        "identifier": "more",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 0, "y": 730, "width": 48, "height": 46 },
+        "children": [],
+        "raw": {
+          "ref": "@e39",
+          "type": "Key",
+          "label": "numbers",
+          "name": "more",
+          "identifier": "more",
+          "rect": { "x": 0, "y": 730, "width": 48, "height": 46 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Emoji",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 48, "y": 730, "width": 49, "height": 46 },
+        "children": [],
+        "raw": {
+          "ref": "@e40",
+          "type": "Button",
+          "label": "Emoji",
+          "name": "Emoji",
+          "rect": { "x": 48, "y": 730, "width": 49, "height": 46 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "send",
+        "identifier": "Send",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 295, "y": 730, "width": 98, "height": 46 },
+        "children": [],
+        "raw": {
+          "ref": "@e41",
+          "type": "Button",
+          "label": "send",
+          "name": "Send",
+          "identifier": "Send",
+          "rect": { "x": 295, "y": 730, "width": 98, "height": 46 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e36",
+      "type": "Other",
+      "name": "UIKeyboardLayoutStar Preview",
+      "identifier": "UIKeyboardLayoutStar Preview",
+      "rect": { "x": 0, "y": 561, "width": 393, "height": 233 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Next keyboard",
+    "value": "简体拼音",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 8, "y": 783, "width": 68, "height": 68 },
+    "children": [],
+    "raw": {
+      "ref": "@e42",
+      "type": "Button",
+      "label": "Next keyboard",
+      "name": "Next keyboard",
+      "value": "简体拼音",
+      "rect": { "x": 8, "y": 783, "width": 68, "height": 68 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Dictate",
+    "identifier": "dictation",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 316, "y": 783, "width": 68, "height": 68 },
+    "children": [],
+    "raw": {
+      "ref": "@e43",
+      "type": "Button",
+      "label": "Dictate",
+      "name": "dictation",
+      "identifier": "dictation",
+      "rect": { "x": 316, "y": 783, "width": 68, "height": 68 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Dictate",
+    "identifier": "dictation",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 316, "y": 783, "width": 68, "height": 68 },
+    "children": [],
+    "raw": {
+      "ref": "@e44",
+      "type": "Button",
+      "label": "Dictate",
+      "name": "dictation",
+      "identifier": "dictation",
+      "rect": { "x": 316, "y": 783, "width": 68, "height": 68 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "5:23 PM",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 53, "y": 19, "width": 37, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e45",
+      "type": "StaticText",
+      "label": "5:23 PM",
+      "name": "5:23 PM",
+      "rect": { "x": 53, "y": 19, "width": 37, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3 of 3 Wi-Fi bars",
+    "value": "SSID, 3 of 3 Wi-Fi bars",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
+    "children": [],
+    "raw": {
+      "ref": "@e46",
+      "type": "Other",
+      "name": "3 of 3 Wi-Fi bars",
+      "value": "SSID, 3 of 3 Wi-Fi bars",
+      "identifier": "3 of 3 Wi-Fi bars",
+      "rect": { "x": 308, "y": 23, "width": 17, "height": 12 }
+    }
+  }
+]

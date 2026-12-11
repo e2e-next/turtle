@@ -1,111 +1,827 @@
 [
   {
-    "type": "Other",
-    "identifier": "cart_coming_soon",
+    "type": "StaticText",
+    "label": "Cart",
+    "identifier": "cart_title",
     "isVisible": true,
     "isEnabled": true,
     "isSelected": false,
     "isChecked": false,
     "isFocused": false,
-    "bounds": { "x": 100, "y": 101, "width": 191, "height": 235 },
+    "bounds": { "x": 177, "y": 80, "width": 38, "height": 22 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "StaticText",
+      "label": "Cart",
+      "name": "cart_title",
+      "identifier": "cart_title",
+      "rect": { "x": 177, "y": 80, "width": 38, "height": 22 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "3 items",
+    "identifier": "cart_count",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 132, "width": 64, "height": 22 },
+    "children": [],
+    "raw": {
+      "ref": "@e2",
+      "type": "StaticText",
+      "label": "3 items",
+      "name": "cart_count",
+      "identifier": "cart_count",
+      "rect": { "x": 24, "y": 132, "width": 64, "height": 22 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_item",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 172, "width": 345, "height": 111 },
     "children": [
       {
         "type": "Image",
-        "label": "ic_buy",
+        "identifier": "cart_item_photo",
         "isVisible": true,
         "isEnabled": true,
         "isSelected": false,
         "isChecked": false,
         "isFocused": false,
-        "bounds": { "x": 168, "y": 193, "width": 15, "height": 15 },
-        "children": [],
-        "raw": {
-          "ref": "@e2",
-          "type": "Image",
-          "label": "ic_buy",
-          "name": "ic_buy",
-          "rect": { "x": 168, "y": 193, "width": 15, "height": 15 }
-        }
-      },
-      {
-        "type": "Image",
-        "label": "ic_sparkle",
-        "isVisible": true,
-        "isEnabled": true,
-        "isSelected": false,
-        "isChecked": false,
-        "isFocused": false,
-        "bounds": { "x": 100, "y": 101, "width": 17, "height": 17 },
-        "children": [],
-        "raw": {
-          "ref": "@e3",
-          "type": "Image",
-          "label": "ic_sparkle",
-          "name": "ic_sparkle",
-          "rect": { "x": 100, "y": 101, "width": 17, "height": 17 }
-        }
-      },
-      {
-        "type": "Image",
-        "label": "ic_sparkle",
-        "isVisible": true,
-        "isEnabled": true,
-        "isSelected": false,
-        "isChecked": false,
-        "isFocused": false,
-        "bounds": { "x": 278, "y": 160, "width": 13, "height": 13 },
+        "bounds": { "x": 24, "y": 172, "width": 40, "height": 40 },
         "children": [],
         "raw": {
           "ref": "@e4",
           "type": "Image",
-          "label": "ic_sparkle",
-          "name": "ic_sparkle",
-          "rect": { "x": 278, "y": 160, "width": 13, "height": 13 }
-        }
-      },
-      {
-        "type": "Image",
-        "label": "ic_sparkle",
-        "isVisible": true,
-        "isEnabled": true,
-        "isSelected": false,
-        "isChecked": false,
-        "isFocused": false,
-        "bounds": { "x": 101, "y": 240, "width": 21, "height": 21 },
-        "children": [],
-        "raw": {
-          "ref": "@e5",
-          "type": "Image",
-          "label": "ic_sparkle",
-          "name": "ic_sparkle",
-          "rect": { "x": 101, "y": 240, "width": 21, "height": 21 }
+          "name": "cart_item_photo",
+          "identifier": "cart_item_photo",
+          "rect": { "x": 24, "y": 172, "width": 40, "height": 40 }
         }
       },
       {
         "type": "StaticText",
-        "label": "On its way",
+        "label": "35mm black-and-white film, single roll",
+        "identifier": "cart_item_title",
         "isVisible": true,
         "isEnabled": true,
         "isSelected": false,
         "isChecked": false,
         "isFocused": false,
-        "bounds": { "x": 139, "y": 310, "width": 113, "height": 26 },
+        "bounds": { "x": 80, "y": 175, "width": 192, "height": 39 },
+        "children": [],
+        "raw": {
+          "ref": "@e5",
+          "type": "StaticText",
+          "label": "35mm black-and-white film, single roll",
+          "name": "cart_item_title",
+          "identifier": "cart_item_title",
+          "rect": { "x": 80, "y": 175, "width": 192, "height": 39 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥65.00",
+        "identifier": "cart_item_price",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 224, "width": 50, "height": 17 },
         "children": [],
         "raw": {
           "ref": "@e6",
           "type": "StaticText",
-          "label": "On its way",
-          "name": "On its way",
-          "rect": { "x": 139, "y": 310, "width": 113, "height": 26 }
+          "label": "¥65.00",
+          "name": "cart_item_price",
+          "identifier": "cart_item_price",
+          "rect": { "x": 80, "y": 224, "width": 50, "height": 17 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "One fewer",
+        "identifier": "cart_item_less",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 252, "width": 32, "height": 32 },
+        "children": [],
+        "raw": {
+          "ref": "@e7",
+          "type": "Button",
+          "label": "One fewer",
+          "name": "cart_item_less",
+          "identifier": "cart_item_less",
+          "rect": { "x": 80, "y": 252, "width": 32, "height": 32 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "2",
+        "identifier": "cart_item_quantity",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 131, "y": 259, "width": 9, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e8",
+          "type": "StaticText",
+          "label": "2",
+          "name": "cart_item_quantity",
+          "identifier": "cart_item_quantity",
+          "rect": { "x": 131, "y": 259, "width": 9, "height": 17 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "One more",
+        "identifier": "cart_item_more",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 160, "y": 252, "width": 32, "height": 32 },
+        "children": [],
+        "raw": {
+          "ref": "@e9",
+          "type": "Button",
+          "label": "One more",
+          "name": "cart_item_more",
+          "identifier": "cart_item_more",
+          "rect": { "x": 160, "y": 252, "width": 32, "height": 32 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Remove",
+        "identifier": "cart_item_remove",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 321, "y": 172, "width": 48, "height": 48 },
+        "children": [],
+        "raw": {
+          "ref": "@e10",
+          "type": "Button",
+          "label": "Remove",
+          "name": "cart_item_remove",
+          "identifier": "cart_item_remove",
+          "rect": { "x": 321, "y": 172, "width": 48, "height": 48 }
         }
       }
     ],
     "raw": {
-      "ref": "@e1",
+      "ref": "@e3",
       "type": "Other",
-      "name": "cart_coming_soon",
-      "identifier": "cart_coming_soon",
-      "rect": { "x": 100, "y": 101, "width": 191, "height": 235 }
+      "name": "cart_item",
+      "identifier": "cart_item",
+      "rect": { "x": 24, "y": 172, "width": 345, "height": 111 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_item",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 317, "width": 345, "height": 111 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "cart_item_photo",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 317, "width": 40, "height": 40 },
+        "children": [],
+        "raw": {
+          "ref": "@e12",
+          "type": "Image",
+          "name": "cart_item_photo",
+          "identifier": "cart_item_photo",
+          "rect": { "x": 24, "y": 317, "width": 40, "height": 40 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Wheel-thrown coffee cup, ash-white glaze",
+        "identifier": "cart_item_title",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 319, "width": 210, "height": 39 },
+        "children": [],
+        "raw": {
+          "ref": "@e13",
+          "type": "StaticText",
+          "label": "Wheel-thrown coffee cup, ash-white glaze",
+          "name": "cart_item_title",
+          "identifier": "cart_item_title",
+          "rect": { "x": 80, "y": 319, "width": 210, "height": 39 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥128.00",
+        "identifier": "cart_item_price",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 368, "width": 56, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e14",
+          "type": "StaticText",
+          "label": "¥128.00",
+          "name": "cart_item_price",
+          "identifier": "cart_item_price",
+          "rect": { "x": 80, "y": 368, "width": 56, "height": 17 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "One fewer",
+        "identifier": "cart_item_less",
+        "isVisible": true,
+        "isEnabled": false,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 396, "width": 32, "height": 32 },
+        "children": [],
+        "raw": {
+          "ref": "@e15",
+          "type": "Button",
+          "label": "One fewer",
+          "name": "cart_item_less",
+          "identifier": "cart_item_less",
+          "rect": { "x": 80, "y": 396, "width": 32, "height": 32 },
+          "enabled": false
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "1",
+        "identifier": "cart_item_quantity",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 132, "y": 404, "width": 6, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e16",
+          "type": "StaticText",
+          "label": "1",
+          "name": "cart_item_quantity",
+          "identifier": "cart_item_quantity",
+          "rect": { "x": 132, "y": 404, "width": 6, "height": 17 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "One more",
+        "identifier": "cart_item_more",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 160, "y": 396, "width": 32, "height": 32 },
+        "children": [],
+        "raw": {
+          "ref": "@e17",
+          "type": "Button",
+          "label": "One more",
+          "name": "cart_item_more",
+          "identifier": "cart_item_more",
+          "rect": { "x": 160, "y": 396, "width": 32, "height": 32 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Remove",
+        "identifier": "cart_item_remove",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 321, "y": 317, "width": 48, "height": 48 },
+        "children": [],
+        "raw": {
+          "ref": "@e18",
+          "type": "Button",
+          "label": "Remove",
+          "name": "cart_item_remove",
+          "identifier": "cart_item_remove",
+          "rect": { "x": 321, "y": 317, "width": 48, "height": 48 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e11",
+      "type": "Other",
+      "name": "cart_item",
+      "identifier": "cart_item",
+      "rect": { "x": 24, "y": 317, "width": 345, "height": 111 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "Coupons",
+    "identifier": "cart_coupons_title",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 471, "width": 79, "height": 22 },
+    "children": [],
+    "raw": {
+      "ref": "@e19",
+      "type": "StaticText",
+      "label": "Coupons",
+      "name": "cart_coupons_title",
+      "identifier": "cart_coupons_title",
+      "rect": { "x": 24, "y": 471, "width": 79, "height": 22 }
+    }
+  },
+  {
+    "type": "TextField",
+    "identifier": "cart_coupon_field",
+    "placeholder": "Coupon code",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 511, "width": 281, "height": 48 },
+    "children": [],
+    "raw": {
+      "ref": "@e20",
+      "type": "TextField",
+      "name": "cart_coupon_field",
+      "placeholder": "Coupon code",
+      "identifier": "cart_coupon_field",
+      "rect": { "x": 24, "y": 511, "width": 281, "height": 48 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Apply",
+    "identifier": "cart_coupon_apply",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 321, "y": 511, "width": 48, "height": 48 },
+    "children": [],
+    "raw": {
+      "ref": "@e21",
+      "type": "Button",
+      "label": "Apply",
+      "name": "cart_coupon_apply",
+      "identifier": "cart_coupon_apply",
+      "rect": { "x": 321, "y": 511, "width": 48, "height": 48 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_offer",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 576, "width": 345, "height": 40 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "POND10",
+        "identifier": "cart_offer_code",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 577, "width": 57, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e23",
+          "type": "StaticText",
+          "label": "POND10",
+          "name": "cart_offer_code",
+          "identifier": "cart_offer_code",
+          "rect": { "x": 80, "y": 577, "width": 57, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥10 off orders over ¥100",
+        "identifier": "cart_offer_title",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 602, "width": 136, "height": 14 },
+        "children": [],
+        "raw": {
+          "ref": "@e24",
+          "type": "StaticText",
+          "label": "¥10 off orders over ¥100",
+          "name": "cart_offer_title",
+          "identifier": "cart_offer_title",
+          "rect": { "x": 80, "y": 602, "width": 136, "height": 14 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Use",
+        "identifier": "cart_offer_use",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 237, "y": 578, "width": 132, "height": 36 },
+        "children": [],
+        "raw": {
+          "ref": "@e25",
+          "type": "Button",
+          "label": "Use",
+          "name": "cart_offer_use",
+          "identifier": "cart_offer_use",
+          "rect": { "x": 237, "y": 578, "width": 132, "height": 36 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e22",
+      "type": "Other",
+      "name": "cart_offer",
+      "identifier": "cart_offer",
+      "rect": { "x": 24, "y": 576, "width": 345, "height": 40 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_offer",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 653, "width": 345, "height": 55 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "POND30",
+        "identifier": "cart_offer_code",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 653, "width": 60, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e27",
+          "type": "StaticText",
+          "label": "POND30",
+          "name": "cart_offer_code",
+          "identifier": "cart_offer_code",
+          "rect": { "x": 80, "y": 653, "width": 60, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥30 off orders over ¥300",
+        "identifier": "cart_offer_title",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 677, "width": 112, "height": 30 },
+        "children": [],
+        "raw": {
+          "ref": "@e28",
+          "type": "StaticText",
+          "label": "¥30 off orders over ¥300",
+          "name": "cart_offer_title",
+          "identifier": "cart_offer_title",
+          "rect": { "x": 80, "y": 677, "width": 112, "height": 30 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Use",
+        "identifier": "cart_offer_use",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 237, "y": 662, "width": 132, "height": 36 },
+        "children": [],
+        "raw": {
+          "ref": "@e29",
+          "type": "Button",
+          "label": "Use",
+          "name": "cart_offer_use",
+          "identifier": "cart_offer_use",
+          "rect": { "x": 237, "y": 662, "width": 132, "height": 36 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e26",
+      "type": "Other",
+      "name": "cart_offer",
+      "identifier": "cart_offer",
+      "rect": { "x": 24, "y": 653, "width": 345, "height": 55 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_offer",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 744, "width": 345, "height": 55 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "FILM20",
+        "identifier": "cart_offer_code",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 744, "width": 52, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e31",
+          "type": "StaticText",
+          "label": "FILM20",
+          "name": "cart_offer_code",
+          "identifier": "cart_offer_code",
+          "rect": { "x": 80, "y": 744, "width": 52, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥20 off orders over ¥200",
+        "identifier": "cart_offer_title",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 80, "y": 769, "width": 112, "height": 30 },
+        "children": [],
+        "raw": {
+          "ref": "@e32",
+          "type": "StaticText",
+          "label": "¥20 off orders over ¥200",
+          "name": "cart_offer_title",
+          "identifier": "cart_offer_title",
+          "rect": { "x": 80, "y": 769, "width": 112, "height": 30 }
+        }
+      },
+      {
+        "type": "Button",
+        "label": "Use",
+        "identifier": "cart_offer_use",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 237, "y": 753, "width": 132, "height": 36 },
+        "children": [],
+        "raw": {
+          "ref": "@e33",
+          "type": "Button",
+          "label": "Use",
+          "name": "cart_offer_use",
+          "identifier": "cart_offer_use",
+          "rect": { "x": 237, "y": 753, "width": 132, "height": 36 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e30",
+      "type": "Other",
+      "name": "cart_offer",
+      "identifier": "cart_offer",
+      "rect": { "x": 24, "y": 744, "width": 345, "height": 55 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "Summary",
+    "identifier": "cart_summary_title",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 843, "width": 85, "height": 22 },
+    "children": [],
+    "raw": {
+      "ref": "@e34",
+      "type": "StaticText",
+      "label": "Summary",
+      "name": "cart_summary_title",
+      "identifier": "cart_summary_title",
+      "rect": { "x": 24, "y": 843, "width": 85, "height": 22 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "cart_summary",
+    "isVisible": false,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 886, "width": 345, "height": 128 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "Subtotal",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 886, "width": 54, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e36",
+          "type": "StaticText",
+          "label": "Subtotal",
+          "name": "Subtotal",
+          "rect": { "x": 24, "y": 886, "width": 54, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥258.00",
+        "identifier": "cart_subtotal",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 116, "y": 886, "width": 54, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e37",
+          "type": "StaticText",
+          "label": "¥258.00",
+          "name": "cart_subtotal",
+          "identifier": "cart_subtotal",
+          "rect": { "x": 116, "y": 886, "width": 54, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Discount",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 934, "width": 58, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e38",
+          "type": "StaticText",
+          "label": "Discount",
+          "name": "Discount",
+          "rect": { "x": 24, "y": 934, "width": 58, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥0.00",
+        "identifier": "cart_discount",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 116, "y": 934, "width": 37, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e39",
+          "type": "StaticText",
+          "label": "¥0.00",
+          "name": "cart_discount",
+          "identifier": "cart_discount",
+          "rect": { "x": 116, "y": 934, "width": 37, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "Total",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 982, "width": 32, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e40",
+          "type": "StaticText",
+          "label": "Total",
+          "name": "Total",
+          "rect": { "x": 24, "y": 982, "width": 32, "height": 17 }
+        }
+      },
+      {
+        "type": "StaticText",
+        "label": "¥258.00",
+        "identifier": "cart_total",
+        "isVisible": false,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 116, "y": 982, "width": 54, "height": 17 },
+        "children": [],
+        "raw": {
+          "ref": "@e41",
+          "type": "StaticText",
+          "label": "¥258.00",
+          "name": "cart_total",
+          "identifier": "cart_total",
+          "rect": { "x": 116, "y": 982, "width": 54, "height": 17 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e35",
+      "type": "Other",
+      "name": "cart_summary",
+      "identifier": "cart_summary",
+      "rect": { "x": 24, "y": 886, "width": 345, "height": 128 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Checkout",
+    "identifier": "cart_checkout",
+    "isVisible": false,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 1039, "width": 345, "height": 52 },
+    "children": [],
+    "raw": {
+      "ref": "@e42",
+      "type": "Button",
+      "label": "Checkout",
+      "name": "cart_checkout",
+      "identifier": "cart_checkout",
+      "rect": { "x": 24, "y": 1039, "width": 345, "height": 52 }
     }
   },
   {
@@ -128,28 +844,9 @@
         "isChecked": false,
         "isFocused": false,
         "bounds": { "x": 8, "y": 757, "width": 75, "height": 61 },
-        "children": [
-          {
-            "type": "Image",
-            "label": "ic_discovery",
-            "isVisible": true,
-            "isEnabled": true,
-            "isSelected": false,
-            "isChecked": false,
-            "isFocused": false,
-            "bounds": { "x": 33, "y": 783, "width": 24, "height": 24 },
-            "children": [],
-            "raw": {
-              "ref": "@e9",
-              "type": "Image",
-              "label": "ic_discovery",
-              "name": "ic_discovery",
-              "rect": { "x": 33, "y": 783, "width": 24, "height": 24 }
-            }
-          }
-        ],
+        "children": [],
         "raw": {
-          "ref": "@e8",
+          "ref": "@e44",
           "type": "Image",
           "name": "tab_icon",
           "identifier": "tab_icon",
@@ -158,7 +855,7 @@
       }
     ],
     "raw": {
-      "ref": "@e7",
+      "ref": "@e43",
       "type": "Button",
       "label": "Discover",
       "name": "tab_discover",
@@ -186,28 +883,9 @@
         "isChecked": false,
         "isFocused": false,
         "bounds": { "x": 83, "y": 757, "width": 75, "height": 61 },
-        "children": [
-          {
-            "type": "Image",
-            "label": "ic_home",
-            "isVisible": true,
-            "isEnabled": true,
-            "isSelected": false,
-            "isChecked": false,
-            "isFocused": false,
-            "bounds": { "x": 109, "y": 783, "width": 24, "height": 24 },
-            "children": [],
-            "raw": {
-              "ref": "@e12",
-              "type": "Image",
-              "label": "ic_home",
-              "name": "ic_home",
-              "rect": { "x": 109, "y": 783, "width": 24, "height": 24 }
-            }
-          }
-        ],
+        "children": [],
         "raw": {
-          "ref": "@e11",
+          "ref": "@e46",
           "type": "Image",
           "name": "tab_icon",
           "identifier": "tab_icon",
@@ -216,7 +894,7 @@
       }
     ],
     "raw": {
-      "ref": "@e10",
+      "ref": "@e45",
       "type": "Button",
       "label": "Feed",
       "name": "tab_feed",
@@ -244,28 +922,9 @@
         "isChecked": false,
         "isFocused": false,
         "bounds": { "x": 158, "y": 757, "width": 75, "height": 61 },
-        "children": [
-          {
-            "type": "Image",
-            "label": "ic_chat",
-            "isVisible": true,
-            "isEnabled": true,
-            "isSelected": false,
-            "isChecked": false,
-            "isFocused": false,
-            "bounds": { "x": 184, "y": 783, "width": 24, "height": 24 },
-            "children": [],
-            "raw": {
-              "ref": "@e15",
-              "type": "Image",
-              "label": "ic_chat",
-              "name": "ic_chat",
-              "rect": { "x": 184, "y": 783, "width": 24, "height": 24 }
-            }
-          }
-        ],
+        "children": [],
         "raw": {
-          "ref": "@e14",
+          "ref": "@e48",
           "type": "Image",
           "name": "tab_icon",
           "identifier": "tab_icon",
@@ -274,7 +933,7 @@
       }
     ],
     "raw": {
-      "ref": "@e13",
+      "ref": "@e47",
       "type": "Button",
       "label": "Messages",
       "name": "tab_messages",
@@ -302,28 +961,9 @@
         "isChecked": false,
         "isFocused": false,
         "bounds": { "x": 260, "y": 783, "width": 24, "height": 24 },
-        "children": [
-          {
-            "type": "Image",
-            "label": "ic_buy_filled",
-            "isVisible": true,
-            "isEnabled": true,
-            "isSelected": false,
-            "isChecked": false,
-            "isFocused": false,
-            "bounds": { "x": 260, "y": 783, "width": 24, "height": 24 },
-            "children": [],
-            "raw": {
-              "ref": "@e18",
-              "type": "Image",
-              "label": "ic_buy_filled",
-              "name": "ic_buy_filled",
-              "rect": { "x": 260, "y": 783, "width": 24, "height": 24 }
-            }
-          }
-        ],
+        "children": [],
         "raw": {
-          "ref": "@e17",
+          "ref": "@e50",
           "type": "Image",
           "name": "tab_icon",
           "identifier": "tab_icon",
@@ -342,7 +982,7 @@
         "bounds": { "x": 274, "y": 773, "width": 20, "height": 20 },
         "children": [],
         "raw": {
-          "ref": "@e19",
+          "ref": "@e51",
           "type": "StaticText",
           "label": "3",
           "name": "tab_badge",
@@ -352,7 +992,7 @@
       }
     ],
     "raw": {
-      "ref": "@e16",
+      "ref": "@e49",
       "type": "Button",
       "label": "Cart",
       "name": "tab_cart",
@@ -383,7 +1023,7 @@
         "bounds": { "x": 309, "y": 757, "width": 75, "height": 61 },
         "children": [],
         "raw": {
-          "ref": "@e21",
+          "ref": "@e53",
           "type": "Image",
           "name": "tab_icon",
           "identifier": "tab_icon",
@@ -392,7 +1032,7 @@
       }
     ],
     "raw": {
-      "ref": "@e20",
+      "ref": "@e52",
       "type": "Button",
       "label": "Me",
       "name": "tab_me",
@@ -402,20 +1042,20 @@
   },
   {
     "type": "StaticText",
-    "label": "3:09 PM",
+    "label": "5:19 PM",
     "isVisible": true,
     "isEnabled": true,
     "isSelected": false,
     "isChecked": false,
     "isFocused": false,
-    "bounds": { "x": 52, "y": 19, "width": 37, "height": 20 },
+    "bounds": { "x": 54, "y": 19, "width": 34, "height": 20 },
     "children": [],
     "raw": {
-      "ref": "@e22",
+      "ref": "@e54",
       "type": "StaticText",
-      "label": "3:09 PM",
-      "name": "3:09 PM",
-      "rect": { "x": 52, "y": 19, "width": 37, "height": 20 }
+      "label": "5:19 PM",
+      "name": "5:19 PM",
+      "rect": { "x": 54, "y": 19, "width": 34, "height": 20 }
     }
   },
   {
@@ -430,7 +1070,7 @@
     "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
     "children": [],
     "raw": {
-      "ref": "@e23",
+      "ref": "@e55",
       "type": "Other",
       "name": "3 of 3 Wi-Fi bars",
       "value": "SSID, 3 of 3 Wi-Fi bars",

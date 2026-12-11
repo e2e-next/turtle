@@ -41,6 +41,12 @@ const FEED = fixture('feed')
 const COMMENTS = fixture('comments')
 /** The same, its field focused, the letter keyboard up */
 const COMMENTS_KEYBOARD = fixture('comments-keyboard')
+/** Chat, a UIKit page, its field focused, the letter keyboard up: its list shrunk above the
+ *  keyboard, the older messages scrolled above the list's frame, still on the screen */
+const CHAT_KEYBOARD = fixture('chat-keyboard')
+/** The same, its list swiped down from within: the first messages in its frame, the last below
+ *  it, under the keyboard */
+const CHAT_KEYBOARD_SCROLLED = fixture('chat-keyboard-scrolled')
 /** Me's more menu, a sheet: rows that are Buttons, each with a StaticText of its label inside */
 const ME_MENU = fixture('me-menu')
 /** iOS's own camera permission alert, over Edit profile, alone in the tree */
@@ -207,10 +213,11 @@ test('getByText and getByLabel find the innermost of a node and the one inside i
   await menu.screen.getByText('Settings', { exact: true }).tap()
   assert.deepEqual(taps(menu.driver.calls), [['tap', 197, 718]])
 
+  // Cart's two Remove buttons, one in each line
   const tabs = await iphone(TABS)
-  const sparkles = await failure(tabs.screen.getByText('ic_sparkle', { exact: true }).tap())
-  assert.equal(sparkles.code, 'AMBIGUOUS_LOCATOR')
-  assert.equal(await tabs.screen.getByText('ic_sparkle', { exact: true }).count(), 3)
+  const removes = await failure(tabs.screen.getByText('Remove', { exact: true }).tap())
+  assert.equal(removes.code, 'AMBIGUOUS_LOCATOR')
+  assert.equal(await tabs.screen.getByText('Remove', { exact: true }).count(), 2)
 })
 
 test("the outline's ref for a text inside a node of the same text is the text alone, which finds it, and the node keeps its id", () => {
@@ -252,14 +259,14 @@ test("for an executor's session, a node of an iOS tree with nothing to locate it
   const line = text.split('\n').find((line) => line.includes('[needs a testID, by its place]'))
   assert.ok(line, text)
   const ref = refs[line.trim().split(' ')[0]!]!
-  assert.equal(ref.code, "getByType('Button').nth(4)")
+  assert.equal(ref.code, "getByType('Button').nth(15)")
   const { screen } = await iphone(bare)
   const [found] = await rebuild(screen, ref.locator).nodes()
   assert.deepEqual(found!.bounds, { x: 309, y: 757, width: 75, height: 61 })
   assert.equal(await rebuild(screen, ref.locator).count(), 1)
 })
 
-test("on iOS, a node off the screen is hidden, and one inside a node off the screen, as UIKit reports a cell's children at places that are not theirs: toBeHidden holds, a tap fails as not visible and taps nothing, and the outline leaves it out (Feed, its second post below the screen and its memories past the right edge; the collage moved below the screen as a cell, till Pond for iOS has Messages)", async () => {
+test("on iOS, a node off the screen is hidden, and one inside a node off the screen, as UIKit reports a cell's children at places that are not theirs: toBeHidden holds, a tap fails as not visible and taps nothing, and the outline leaves it out (Feed, its second post below the screen and its memories past the right edge; the collage moved below the screen as a cell, as Pond's UIKit lists, Messages and Chat, are too short on an iPhone 16 to have one)", async () => {
   // The collage below the screen, its tag left at its place, as UIKit's cells off the screen
   const cell = moved(ONBOARDING, 'onboarding_collage', { y: 900 }, { children: false })
   const { driver, screen, hook } = await iphone(FEED)
@@ -355,6 +362,39 @@ test("on iOS, a node wholly outside the frame of the list it is in is hidden, as
     driver.calls.filter(([call]) => call === 'swipe'),
     [['swipe', 'down', { startX: 196.5, startY: 139, distance: 239 }]],
   )
+})
+
+test("on iOS, a message of Chat's list, a UIKit table, that the keyboard has scrolled above the list's frame is hidden though it is on the screen, as mobilecli reports it, and a tap fails as not visible; of a cell UIKit let go only its avatar and its time are left, in the list, hidden, its text not in the tree; scrollIntoView swipes down from within the list till the message's middle is in its frame, the keyboard still up (Chat with the keyboard up, then as the same swipe left it on an iPhone 16 simulator)", async () => {
+  const { driver, screen, hook } = await iphone(CHAT_KEYBOARD)
+  const expect = createExpect({
+    timeout: () => 20,
+    failSoftly: () => {},
+    expect: playwrightExpect,
+  })
+  const great = screen.getByText('Great! Can I pick it up this weekend?', { exact: true })
+
+  await expect(great).toBeHidden()
+  await expect(screen.getByText('See you Saturday', { exact: true })).toBeVisible()
+  const error = await failure(great.tap({ timeout: 50 }))
+  assert.match(error.message, /the element is not visible/)
+  assert.deepEqual(taps(driver.calls), [])
+  assert.match(outline(hook.lastTree!).outline, /id=chat_message hidden clickable \(24,88,/)
+  // The first message's cell, let go: its avatar and its time where they were, its text gone
+  await expect(screen.getByTestId('chat_message_avatar').first()).toBeHidden()
+  await expect(screen.getByText('10:15 AM', { exact: true })).toBeHidden()
+  assert.equal(await screen.getByText('The cup we talked about', { exact: false }).count(), 0)
+
+  driver.onSwipe = () => driver.show(CHAT_KEYBOARD_SCROLLED)
+  await great.scrollIntoView()
+  await great.tap()
+  assert.deepEqual(
+    driver.calls.filter(([call]) => call === 'swipe' || call === 'tap'),
+    [
+      ['swipe', 'down', { startX: 196.5, startY: 206, distance: 102 }],
+      ['tap', 265, 375],
+    ],
+  )
+  await expect(screen.getByText('See you Saturday', { exact: true })).toBeHidden()
 })
 
 test("the iOS permission alert of turtle init's interrupts.ts, getByRole('alert') and Don’t Allow, gets rid of iOS's own alert, and the action goes on (camera-permission.json, over Edit profile, then me-menu.json)", async () => {
