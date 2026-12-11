@@ -804,15 +804,15 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       }
     }
     const port = await (deps.server ?? SERVER).ensure(turtleDir(deps.cwd))
-    // Before the App starts, as a run's fixture sets them: Android's alone so far. Kept outside
-    // the device by this process, then by the session (doctor-settings-leftover)
+    // Before the App starts, as a run's fixture sets them. Kept outside the device by this
+    // process, then by the session (doctor-settings-leftover)
     if (settings !== null && serial !== null) {
       setting = {
         applied: settings,
         previous: await applySettings(deps.adb, serial, settings, keeping),
       }
     } else if (settings !== null && simulator) {
-      const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings)
+      const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings, keeping)
       // What iOS has none of is said on a line of its own
       setting = { applied: setOnIos(settings), previous }
     }
@@ -849,7 +849,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // No session to close: the settings and the rules go back now, each whatever the other does,
     // and the failure is the one that stopped the session, not one of putting things back (review 4)
     if (setting && simulator) {
-      await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous).catch(() => {})
+      await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous, keeping).catch(
+        () => {},
+      )
     } else if (setting) {
       await restoreSettings(deps.adb, serial!, setting.previous, keeping).catch(() => {})
     }
@@ -2947,7 +2949,7 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
       : serial !== null
         ? () => restoreSettings(deps.adb, serial, session.settings!.previous, kept)
         : platform === 'ios'
-          ? () => restoreIosSettings(deps.exec ?? realExec, id, session.settings!.previous)
+          ? () => restoreIosSettings(deps.exec ?? realExec, id, session.settings!.previous, kept)
           : undefined
   if (restore !== undefined) {
     settingsBack = await restore().then(

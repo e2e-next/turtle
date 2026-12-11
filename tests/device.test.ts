@@ -491,6 +491,48 @@ test("on an iOS simulator, device prepare sets no proxy and says the -TurtleProx
   assert.equal(twice.out, `phone: ${UDID}\nNothing to put back\n`)
 })
 
+test('on an iOS simulator, device restore puts back the global defaults a run or a session left on it, each that holds what turtle set still, and forgets them; one changed since is left and said (doctor-settings-leftover)', async () => {
+  const read = (key: string) => `xcrun simctl spawn ${UDID} defaults read -g ${key}`
+  const { exec, lines } = fakeExec(simulator(), {
+    [read('AppleICUForce24HourTime')]: '1\n',
+    // The person turned 12 hours forced on again since
+    [read('AppleICUForce12HourTime')]: '1\n',
+    [`xcrun simctl spawn ${UDID} defaults delete -g AppleICUForce24HourTime`]: '',
+  })
+  const cwd = project({ platform: 'ios' })
+  mkdirSync(dirname(keptFile(UDID)), { recursive: true })
+  writeFileSync(
+    keptFile(UDID),
+    JSON.stringify({
+      by: { pid: spawnSync(process.execPath, ['-e', '']).pid },
+      at: new Date().toISOString(),
+      settings: { timeFormat: '24h' },
+      places: {
+        'ios/AppleICUForce24HourTime': { was: null, set: '1' },
+        'ios/AppleICUForce12HourTime': { was: '1', set: '0' },
+      },
+    }),
+  )
+
+  const restored = await onIos(IPHONE, cwd, exec, 'device', 'restore')
+
+  assert.deepEqual([restored.code, restored.err], [0, ''])
+  assert.equal(
+    restored.out,
+    [
+      `phone: ${UDID}`,
+      'settings: AppleICUForce12HourTime 1, not the 0 a run or a session set: left as it is',
+      'settings: AppleICUForce24HourTime 1, put back to none, the default',
+      '',
+    ].join('\n'),
+  )
+  assert.deepEqual(
+    lines.filter((line) => / defaults (write|delete) /.test(line)),
+    [`xcrun simctl spawn ${UDID} defaults delete -g AppleICUForce24HourTime`],
+  )
+  assert.equal(existsSync(keptFile(UDID)), false)
+})
+
 test("device prepare on a real iOS device is USAGE, which says a real iPhone's proxy and CA are set by hand, docs/ca.md, and touches nothing (ios-net-simulator)", async () => {
   const sim = simulator()
   const { exec, lines } = fakeExec(sim)

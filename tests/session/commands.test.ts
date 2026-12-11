@@ -2538,7 +2538,7 @@ function iosLog(when: number) {
 }
 
 test("on an iOS simulator, session open launches the App in the project's language and the case's time zone, by its launch arguments and TZ, sets timeFormat in the simulator's global defaults, says what iOS has no setting of, and says the time the App reads: this Mac's clock, the case's zone, the hours set. session close puts the defaults back (ios-logs-locale-settings)", async () => {
-  const { cwd, ios, state } = iosSimulatorSession([
+  const { cwd, ios, state, udid } = iosSimulatorSession([
     'animations: off',
     'timeFormat: 24h',
     'timeZone: Asia/Tokyo',
@@ -2571,6 +2571,12 @@ test("on an iOS simulator, session open launches the App in the project's langua
     /^settings: animations: off is not set on iOS, which has no setting that turns animations off; XCUITest waits for them to end$/m,
   )
   assert.deepEqual(sessionFile(cwd, id).app.launchEnvironment, { TZ: 'Asia/Tokyo' })
+  // Kept outside the simulator by the session till close puts them back (doctor-settings-leftover)
+  assert.deepEqual(keptSettings(udid)?.by, { session: id, cwd })
+  assert.deepEqual(Object.keys(keptSettings(udid)!.places), [
+    'ios/AppleICUForce24HourTime',
+    'ios/AppleICUForce12HourTime',
+  ])
 
   // A launch in the session launches it the same
   await json(cwd, ios, 'act', 'launch')
@@ -2580,6 +2586,7 @@ test("on an iOS simulator, session open launches the App in the project's langua
   const closed = await json(cwd, ios, 'session', 'close')
   assert.equal(closed.code, 0)
   assert.deepEqual(state.global, { AppleLanguages: '(\n    "en-US"\n)' })
+  assert.equal(existsSync(keptFile(udid)), false)
 })
 
 test("on an iOS simulator, a session is on the simulator's own instance of the project's tunnel, named for its udid: its scenario goes there, and each launch hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, after its language; the project's tunnel is left as it was, and close puts the instance's rules back (ios-net-simulator)", async () => {

@@ -3,16 +3,32 @@
 // back after; timeZone is the App's own TZ, which its launch takes; animations iOS has no setting
 // of, which is said, not done.
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, test } from 'node:test'
 import type { Exec } from '../src/engine/ios-app.ts'
 import { ExecFailed } from '../src/engine/ios-app.ts'
 import {
   applyIosSettings,
   iosLaunchEnvironment,
+  keptFile,
+  keptSettings,
   notSetOnIos,
+  putBackIosSettings,
   restoreIosSettings,
   setOnIos,
 } from '../src/settings.ts'
+
+// What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
+beforeEach(() => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+})
+
+/** This process, which holds what it keeps; and a pid that is gone, a turtle stopped */
+const ME = { pid: process.pid }
+const GONE = { pid: spawnSync(process.execPath, ['-e', '']).pid }
 
 const UDID = 'FF92E4D7-0000-0000-0000-000000000001'
 
@@ -113,4 +129,60 @@ test('setOnIos() is the settings iOS has, which a session says it set', () => {
     timeFormat: '24h',
     timeZone: 'UTC',
   })
+})
+
+test('with a simulator to keep them for, each global default is kept outside it before it changes, with what it held and what turtle set; restore forgets them once all are back (doctor-settings-leftover)', async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  const seen: unknown[] = []
+  const exec: Exec = async (file, args) => {
+    if (args.includes('write')) seen.push(keptSettings(UDID)?.places)
+    return sim.exec(file, args)
+  }
+
+  const previous = await applyIosSettings(exec, UDID, { timeFormat: '24h' }, { id: UDID, by: ME })
+  const kept = keptSettings(UDID)
+  await restoreIosSettings(exec, UDID, previous, { id: UDID, by: ME })
+
+  assert.deepEqual(seen.slice(0, 2), [
+    { 'ios/AppleICUForce24HourTime': { was: null, set: '1' } },
+    {
+      'ios/AppleICUForce24HourTime': { was: null, set: '1' },
+      'ios/AppleICUForce12HourTime': { was: '1', set: '0' },
+    },
+  ])
+  assert.deepEqual([kept?.by, kept?.settings], [ME, { timeFormat: '24h' }])
+  assert.equal(existsSync(keptFile(UDID)), false)
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+
+  // A case that sets nothing iOS keeps in its defaults keeps nothing
+  await applyIosSettings(sim.exec, UDID, { timeZone: 'UTC' }, { id: UDID, by: ME })
+  assert.equal(existsSync(keptFile(UDID)), false)
+})
+
+test('what a turtle stopped before it put them back left on a simulator, the next one that sets settings on it puts back first, and reads the simulator as it was then; putBackIosSettings leaves a default changed since (doctor-settings-leftover)', async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  await applyIosSettings(sim.exec, UDID, { timeFormat: '24h' }, { id: UDID, by: GONE })
+
+  const previous = await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeFormat: '24h' },
+    { id: UDID, by: ME },
+  )
+
+  assert.deepEqual(previous, {
+    'ios/AppleICUForce24HourTime': null,
+    'ios/AppleICUForce12HourTime': '1',
+  })
+  assert.deepEqual(keptSettings(UDID)?.by, ME)
+
+  // The person forced 12 hours off again since: that one is theirs
+  sim.global.AppleICUForce24HourTime = '0'
+  const done = await putBackIosSettings(sim.exec, UDID, keptSettings(UDID)!)
+
+  assert.deepEqual(done, [
+    { at: 'ios/AppleICUForce12HourTime', was: '0', now: '1', changed: true },
+    { at: 'ios/AppleICUForce24HourTime', was: '0', now: '0', changed: false },
+  ])
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
 })

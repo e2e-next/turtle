@@ -810,6 +810,10 @@ export async function doctor(
     for (const udid of booted) {
       checks.push(await check('agent', () => agent(run, binary, udid)))
       checks.push(await check('app', () => simulatorApp(run, udid, project)))
+      // Its global defaults, timeFormat's, outlast the App as Android's settings do
+      const named = config!.projects.length > 1 ? `--project ${project.name} ` : ''
+      const restore = `npx turtle device restore ${named}--device ${udid}`
+      checks.push(await check('settings', async () => settingsLeft(udid, udid, restore)))
       if (locale !== undefined) {
         checks.push(await check('locale', () => simulatorLocale(run, udid, project.name, locale)))
       }

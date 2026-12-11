@@ -31,7 +31,16 @@ import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
-import { forgetSettings, holderOf, keptSettings, placeName, putBackSettings } from './settings.ts'
+import {
+  forgetSettings,
+  holderOf,
+  type Kept,
+  keptSettings,
+  placeName,
+  type PutBack,
+  putBackIosSettings,
+  putBackSettings,
+} from './settings.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -347,6 +356,40 @@ function keep(
   write(all)
 }
 
+/** The settings a run or a session left on the device, as turtle keeps them, put back by `back`
+ *  and forgotten, each place said in `lines`: left where a turtle running now or a session open
+ *  holds them, and undefined where none are kept (doctor-settings-leftover) */
+async function settingsBack(
+  id: string,
+  lines: string[],
+  back: (kept: Kept) => Promise<PutBack>,
+): Promise<PutBack | { holder: string; changed: false } | undefined> {
+  const left = keptSettings(id)
+  if (left === undefined) return undefined
+  const holder = holderOf(left)
+  if (holder !== undefined) {
+    const set = Object.entries(left.settings).map(([name, value]) => `${name} ${value}`)
+    lines.push(
+      `settings: ${set.join(', ')}, set by ${holder}, which puts them back: left as they are`,
+    )
+    return { holder, changed: false }
+  }
+  const done = await back(left)
+  forgetSettings(id, left.by)
+  for (const { at, was, now, changed } of done) {
+    const { set } = left.places[at]!
+    lines.push(
+      changed
+        ? `settings: ${placeName(at)} ${set}, put back to ${now ?? 'none, the default'}`
+        : was === set
+          ? `settings: ${placeName(at)} ${set}: the device had none before, which Android ` +
+            'cannot set back: left as it is'
+          : `settings: ${placeName(at)} ${was}, not the ${set} a run or a session set: left as it is`,
+    )
+  }
+  return done
+}
+
 /** turtle device restore: puts back what device prepare changed on the device, where it is still
  *  what prepare set, and the settings a run or a session left on it, where each place holds what
  *  it set still (doctor-settings-leftover); what the person changed since is left, and said */
@@ -376,34 +419,12 @@ async function restore(
     }
   }
   const lines = [head]
-  const holder = left && holderOf(left)
+  const settings = await settingsBack(id, lines, (kept) => putBackSettings(adb, serial, kept))
   // Nothing done where the settings are another's still and prepare changed nothing (review 4)
-  const restored = change !== undefined || holder === undefined
+  const held = settings !== undefined && 'holder' in settings
+  const restored = change !== undefined || !held
   const data: Record<string, unknown> = { project: projectName, serial, restored }
-  if (left !== undefined) {
-    if (holder !== undefined) {
-      const set = Object.entries(left.settings).map(([name, value]) => `${name} ${value}`)
-      lines.push(
-        `settings: ${set.join(', ')}, set by ${holder}, which puts them back: left as they are`,
-      )
-      data.settings = { holder, changed: false }
-    } else {
-      const done = await putBackSettings(adb, serial, left)
-      forgetSettings(id, left.by)
-      for (const { at, was, now, changed } of done) {
-        const { set } = left.places[at]!
-        lines.push(
-          changed
-            ? `settings: ${placeName(at)} ${set}, put back to ${now ?? 'none, the default'}`
-            : was === set
-              ? `settings: ${placeName(at)} ${set}: the device had none before, which Android ` +
-                'cannot set back: left as it is'
-              : `settings: ${placeName(at)} ${was}, not the ${set} a run or a session set: left as it is`,
-        )
-      }
-      data.settings = done
-    }
-  }
+  if (settings !== undefined) data.settings = settings
   if (change === undefined) return { data, text: `${lines.join('\n')}\n` }
   // What is put back is forgotten as it goes: a failure after leaves the rest to do again
   const forget = (piece: () => void) => {
@@ -533,7 +554,9 @@ async function prepareSimulator(
 }
 
 /** device restore on an iOS simulator: the CA device prepare installed taken out, and the proxy
- *  the App kept from turtle's launches forgotten, so that a launch of a person's goes past tunnel */
+ *  the App kept from turtle's launches forgotten, so that a launch of a person's goes past tunnel;
+ *  the global defaults a run or a session left on it put back, as restore puts Android's settings
+ *  back (doctor-settings-leftover) */
 async function restoreSimulator(
   project: ReturnType<typeof projectOf>,
   id: string,
@@ -561,6 +584,9 @@ async function restoreSimulator(
     lines.push(`proxy: the App kept ${proxy} from turtle's launches: forgotten`)
   }
   data.proxy = { forgotten: proxy }
-  if (proxy === null && cas.length === 0) lines.push('Nothing to put back')
+  const settings = await settingsBack(id, lines, (left) => putBackIosSettings(run, id, left))
+  if (settings !== undefined) data.settings = settings
+  if (proxy === null && cas.length === 0 && settings === undefined)
+    lines.push('Nothing to put back')
   return { data, text: `${lines.join('\n')}\n` }
 }

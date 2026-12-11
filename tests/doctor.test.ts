@@ -2018,6 +2018,33 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
     `ios-sim: its cases are written for en-US, which each launch hands the App, and ${UDID}'s own, which its system's alerts are in, is en-GB`,
   )
 
+  // The global defaults a run stopped before it put them back left, as on Android
+  // (doctor-settings-leftover)
+  assert.deepEqual(
+    [of(ready, 'settings').status, of(ready, 'settings').detail],
+    ['ok', `${UDID}: nothing turtle set is left`],
+  )
+  mkdirSync(dirname(keptFile(UDID)), { recursive: true })
+  writeFileSync(
+    keptFile(UDID),
+    JSON.stringify({
+      by: { pid: spawnSync(process.execPath, ['-e', '']).pid },
+      at: new Date().toISOString(),
+      settings: { timeFormat: '24h' },
+      places: { 'ios/AppleICUForce24HourTime': { was: null, set: '1' } },
+    }),
+  )
+  const left = of(await examined(english), 'settings')
+  rmSync(keptFile(UDID))
+  assert.equal(left.status, 'degraded')
+  assert.match(
+    left.detail,
+    new RegExp(
+      `^${UDID}: timeFormat 24h, which a run or a session set at .* and did not put back$`,
+    ),
+  )
+  assert.equal(left.fix, `npx turtle device restore --device ${UDID}`)
+
   // Its own language another: the system's alerts are in it
   const german = await examined({ [LANGUAGE]: '(\n    "de-DE",\n    en\n)\n' })
   assert.equal(of(german, 'locale').status, 'degraded')

@@ -425,20 +425,20 @@ const playwright = mobilewright.extend<Fixtures>({
           },
         )
       }
+      // Kept outside the device by this worker till they are back, for doctor and device restore
+      // where the run stops before (doctor-settings-leftover)
+      const keeping = { id, by: { pid: process.pid } }
       if (platform === 'ios') {
         // Playwright shows what a test writes to stderr with the test
         for (const said of notSetOnIos(settings as Settings)) console.warn(`turtle: ${said}`)
         const previous = await outsideSteps(evidence, () =>
-          applyIosSettings(exec, id, settings as Settings),
+          applyIosSettings(exec, id, settings as Settings, keeping),
         )
         await use()
-        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous))
+        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous, keeping))
         return
       }
       const serial = await outsideSteps(evidence, () => serialOf(adb, id))
-      // Kept outside the device by this worker till they are back, for doctor and device restore
-      // where the run stops before (doctor-settings-leftover)
-      const keeping = { id, by: { pid: process.pid } }
       const previous = await outsideSteps(evidence, () =>
         applySettings(adb, serial, settings as Settings, keeping),
       )
