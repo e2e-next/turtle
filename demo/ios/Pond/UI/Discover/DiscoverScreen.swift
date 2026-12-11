@@ -147,7 +147,10 @@ private struct People: View {
                 .padding(.vertical, 24)
             }
             .scrollPosition(id: $position)
-            .background(Color.clear.contentShape(Rectangle()).onTapGesture { dismissKeyboard() })
+            // On the scroll view itself, the whole of it, and not behind it, where the rows' scroll view
+            // kept the taps; a row's own tap still wins.
+            .contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("discover_people")
             .onAppear {

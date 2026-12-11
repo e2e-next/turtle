@@ -495,7 +495,10 @@ private struct LoadingRows: View {
             Spacer(minLength: 0)
         }
         .padding(EdgeInsets(top: PondSpacing.l, leading: PondSpacing.gutter, bottom: 0, trailing: PondSpacing.gutter))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // minHeight with maxHeight: the frame takes the room it is given, the rows running on below it
+        // and cut, as Android's clipToBounds; with maxHeight alone it took the rows' height, taller
+        // than the room on the iPhone, and pushed the top bar up.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
         .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
         .onAppear { dim = true }

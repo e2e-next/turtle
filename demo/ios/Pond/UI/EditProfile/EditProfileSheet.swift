@@ -27,6 +27,8 @@ struct EditProfileSheet: View {
     let onDismiss: () -> Void
     let onSaved: (Me) -> Void
 
+    /// The photo menu's cover, there until its card has slid away; [photoMenu] is the card.
+    @State private var photoMenuCover = false
     @State private var photoMenu = false
     /// What the photo menu's choice opens once the menu has gone: one sheet at a time.
     @State private var afterPhotoMenu: (() -> Void)?
@@ -75,26 +77,12 @@ struct EditProfileSheet: View {
             }
             .frame(height: height)
         }
-        .pondBottomSheet(isPresented: $photoMenu, onDismiss: {
+        .pondDialog(isPresented: $photoMenuCover, onDismiss: {
             afterPhotoMenu?()
             afterPhotoMenu = nil
         }) {
-            PondBottomSheet(onDismissRequest: { photoMenu = false }, testTag: "edit_profile_photo_menu", contentTop: 32, contentBottom: 32) {
-                VStack(alignment: .leading, spacing: 16) {
-                    PondMenuRow(
-                        icon: Image(decorative: "ic_camera"),
-                        text: tr("edit_profile", "edit_profile_take_photo"),
-                        onClick: { closePhotoMenu(then: takePhoto) },
-                        testTag: "edit_profile_take_photo"
-                    )
-                    PondMenuRow(
-                        icon: Image(decorative: "ic_image"),
-                        text: tr("edit_profile", "edit_profile_choose_photo"),
-                        onClick: { closePhotoMenu(then: { picker = true }) },
-                        testTag: "edit_profile_choose_photo",
-                        divider: false
-                    )
-                }
+            CoverSheet(isPresented: $photoMenu, onGone: { photoMenuCover = false }) {
+                photoMenuSheet
             }
         }
         .pondDialog(isPresented: $birthdayDialog) {
@@ -127,7 +115,10 @@ struct EditProfileSheet: View {
             PhotoBlock(
                 state: state,
                 serverAvatar: me.avatar,
-                onChange: { photoMenu = true },
+                onChange: {
+                    photoMenu = true
+                    photoMenuCover = true
+                },
                 onRemove: vm.removePhoto
             )
             Spacer().frame(height: 24)
@@ -177,6 +168,27 @@ struct EditProfileSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 16)
                     .accessibilityIdentifier("edit_profile_error")
+            }
+        }
+    }
+
+    /// Take a photo and Choose from your photos, 7.3's rows; a choice opens once the menu has gone.
+    private var photoMenuSheet: some View {
+        PondBottomSheet(onDismissRequest: { photoMenu = false }, testTag: "edit_profile_photo_menu", contentTop: 32, contentBottom: 32) {
+            VStack(alignment: .leading, spacing: 16) {
+                PondMenuRow(
+                    icon: Image(decorative: "ic_camera"),
+                    text: tr("edit_profile", "edit_profile_take_photo"),
+                    onClick: { closePhotoMenu(then: takePhoto) },
+                    testTag: "edit_profile_take_photo"
+                )
+                PondMenuRow(
+                    icon: Image(decorative: "ic_image"),
+                    text: tr("edit_profile", "edit_profile_choose_photo"),
+                    onClick: { closePhotoMenu(then: { picker = true }) },
+                    testTag: "edit_profile_choose_photo",
+                    divider: false
+                )
             }
         }
     }
@@ -613,5 +625,53 @@ private struct CameraPicker: UIViewControllerRepresentable {
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.onDone() }
+    }
+}
+
+/// A PondBottomSheet over Edit Profile's, as Android's photo menu is over its sheet. The system's sheet
+/// presented from Edit Profile's moves Edit Profile down out of sight, and one presented from a clear
+/// cover leaves the App out of the tree; so the card is drawn in pondDialog's cover, which holds it
+/// alone in the tree, with the scrim and the slide of a sheet: up as it opens, down as it goes (a tap
+/// on the scrim, a choice, or a drag down past a third of its height), then [onGone].
+private struct CoverSheet<Sheet: View>: View {
+    @Binding var isPresented: Bool
+    let onGone: () -> Void
+    @ViewBuilder let sheet: () -> Sheet
+
+    @State private var up = false
+    @State private var drag: CGFloat = 0
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            PondColors.scrim
+                .opacity(up ? 1 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { isPresented = false }
+                .accessibilityHidden(true)
+            if up {
+                sheet()
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+                    .offset(y: drag)
+                    .gesture(
+                        DragGesture()
+                            .onChanged { drag = max(0, $0.translation.height) }
+                            .onEnded { value in
+                                if value.translation.height > height / 3 || value.predictedEndTranslation.height > height {
+                                    isPresented = false
+                                } else {
+                                    withAnimation(.spring(duration: 0.3)) { drag = 0 }
+                                }
+                            }
+                    )
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.3)) { up = true } }
+        .onChange(of: isPresented) { _, now in
+            guard !now else { return }
+            withAnimation(.easeIn(duration: 0.25)) { up = false } completion: { onGone() }
+        }
     }
 }

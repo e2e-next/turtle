@@ -32,6 +32,9 @@ struct ChatScreen: View {
     @State private var clock = 0
 
     var body: some View {
+        // Read here, so that the dialog's content is made again when it changes: read only inside the
+        // cover's closure, the first dialog opened showed the one before (none: Search's text).
+        let which = dialog
         Group {
             if let vm {
                 ChatPageView(
@@ -71,7 +74,7 @@ struct ChatScreen: View {
         }
         .onClockChange { clock += 1 }
         .pondDialog(isPresented: $dialogShown) {
-            switch dialog {
+            switch which {
             case .info:
                 PondDialog(
                     title: route.peerName,
@@ -90,7 +93,7 @@ struct ChatScreen: View {
                     onDismissRequest: { dialogShown = false },
                     testTag: "chat_dialog",
                     confirmTestTag: "chat_dialog_ok",
-                    text: tr("chat", dialog == .call ? "chat_call_text" : "chat_search_text")
+                    text: tr("chat", which == .call ? "chat_call_text" : "chat_search_text")
                 )
             }
         }
