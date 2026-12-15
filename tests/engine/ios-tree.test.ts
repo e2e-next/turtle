@@ -455,6 +455,24 @@ test('on iOS, a fill whose point a button drawn over the field holds fails as co
   assert.deepEqual(taps(driver.calls), [])
 })
 
+test("on iOS, a fill whose point a disabled button drawn over the field holds fails as covered too, as iOS gives the button the tap, which does nothing, and the text would go into the field focused before (Chat's Send, disabled, moved over the message field)", async () => {
+  const over = moved(CHAT_KEYBOARD, 'chat_send', { x: 152 })
+  assert.equal(byId(over, 'chat_send').isEnabled, false)
+  const { driver, screen } = await iphone(over)
+
+  const error = await failure(screen.getByTestId('chat_input').fill('Hello'))
+
+  assert.match(
+    error.message,
+    /^getByTestId\('chat_input'\)\.fill\(\): covered: the point it taps, \(171,513\), is on label="Send" \(152,489,36,48\), drawn over it, which would take the tap$/,
+  )
+  assert.deepEqual(taps(driver.calls), [])
+  // Where it is, beside the field, it covers nothing
+  const beside = await iphone(CHAT_KEYBOARD)
+  await beside.screen.getByTestId('chat_input').fill('Hello')
+  assert.deepEqual(taps(beside.driver.calls)[0], ['tap', 171, 513])
+})
+
 test('on iOS, toHaveSize compares in points, which a size on iOS is in, as dp on Android: a tab of 75 by 61 pt is 44 pt wide and high, not 80 wide', async () => {
   const { screen } = await iphone(TABS)
   const expect = createExpect({

@@ -80,12 +80,15 @@ const IOS_TAPPABLE = new Set([
   'tab',
 ])
 
+/** An iOS node of a type that takes a tap, enabled or not */
+const iosTappable = (node: ViewNode) => onIos(node) && IOS_TAPPABLE.has(bareTypeName(node.type))
+
 /** mobilecli reports clickable as a boolean, Appium-style drivers as a string, as Mobilewright's
  *  isClickable reads it. On iOS, a node of a type that takes a tap, enabled */
 export const clickable = (node: ViewNode) =>
   node.raw?.clickable === true ||
   node.raw?.clickable === 'true' ||
-  (onIos(node) && node.isEnabled && IOS_TAPPABLE.has(bareTypeName(node.type)))
+  (node.isEnabled && iosTappable(node))
 
 /** The states a line names: only where a node is not a plain one */
 const FLAGS: [string, (node: ViewNode) => boolean | undefined][] = [
@@ -545,7 +548,9 @@ export function popupAlone(
 
 /** The clickable node drawn over `node` that `point` is on, the topmost: one after it in the tree,
  *  outside its own subtree, as a later sibling of it or of an ancestor, or a later window, is
- *  drawn over it. What a tap there reaches instead of the node. None when nothing covers it */
+ *  drawn over it. What a tap there reaches instead of the node. None when nothing covers it. On
+ *  iOS a disabled one too: a disabled Button still takes the tap on its frame, and does nothing
+ *  with it, as Android's disabled View does, which reports clickable all the same */
 export function drawnOver(
   tree: ViewNode[],
   node: ViewNode,
@@ -561,7 +566,7 @@ export function drawnOver(
       }
       const { x, y, width, height } = each.bounds
       const on = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
-      if (after && each.isVisible && clickable(each) && on) found = each
+      if (after && each.isVisible && (clickable(each) || iosTappable(each)) && on) found = each
       visit(each.children)
     }
   }
