@@ -571,6 +571,36 @@ test('session open keeps the settings it sets outside the device, by the session
   rmSync(keptFile(PIXEL.id))
 })
 
+test('session open --case on a device whose settings another session open holds is refused, DEVICE_NOT_READY naming that session, and sets nothing; closing that one first, the device is its own again, and the second opens (settings-two-turtles-one-device)', async () => {
+  const withSettings = (settings: string) =>
+    md('DEMO-SET').replace('---\n## 步骤', `settings:\n  ${settings}\n---\n## 步骤`)
+  const first = project()
+  const second = project()
+  write(first, { 'cases/DEMO-SET.md': withSettings('animations: off') })
+  write(second, { 'cases/DEMO-SET.md': withSettings('timeFormat: 24h') })
+  const on = phone()
+
+  const opened = await json(first, on, 'session', 'open', '--case', 'DEMO-SET')
+  const refused = await json(second, on, 'session', 'open', '--case', 'DEMO-SET')
+  await turtle(first, on, 'session', 'close')
+  const after = await json(second, on, 'session', 'open', '--case', 'DEMO-SET')
+  await turtle(second, on, 'session', 'close')
+
+  assert.deepEqual(
+    [refused.error.code, refused.error.message],
+    [
+      'DEVICE_NOT_READY',
+      `device ${PIXEL.id} has settings set by session ${opened.data.sessionId}, open in ${first}, which puts them back as it ends: two turtles cannot set one device's settings at once`,
+    ],
+  )
+  assert.equal(
+    on.adb.calls.filter((call) => call.endsWith('settings put system time_12_24 24')).length,
+    1,
+  )
+  assert.equal(after.error, undefined)
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
+})
+
 test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {
   const cwd = project()
   write(cwd, {
@@ -2652,6 +2682,8 @@ test("on an iOS simulator, a session reads the App's log: logs and --grep, redac
   assert.match(logs.out, / 4242 7 E com\.example\.app:sync: sync failed: token=\[REDACTED\]$/m)
   assert.equal(grep.data.lines, 1)
   assert.ok(state.lines.some((line) => line.includes(' log show --start ')))
+  // Closed: the simulator's settings are this session's till then
+  await turtle(cwd, ios, 'session', 'close')
 })
 
 test("on an iOS simulator, a call that reads the screen says the App is gone from the front: not running, crashed or stopped, or another App in front; SpringBoard's alert over the App running is the App's (ios-logs-locale-settings)", async () => {

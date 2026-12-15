@@ -2,7 +2,7 @@
 // and puts back as it was; and what is wrong with one
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
@@ -374,7 +374,7 @@ test('putBackSettings puts back each place that holds what turtle set still, the
   )
 })
 
-test('what a turtle stopped before it put them back left on the device, the next one that sets settings on it puts back first, and reads the device as it was then; what a turtle running now holds it leaves, and keeps nothing over it (doctor-settings-leftover)', async () => {
+test('what a turtle stopped before it put them back left on the device, the next one that sets settings on it puts back first, and reads the device as it was then (doctor-settings-leftover)', async () => {
   const shell = '-s emulator-5554 shell'
   const zone = `${shell} getprop persist.sys.timezone`
   // The zone the stopped run set, put back to London, then set to Tokyo again, and read back
@@ -410,8 +410,9 @@ test('what a turtle stopped before it put them back left on the device, the next
     `${shell} settings put global auto_time_zone 1`,
   ])
   assert.deepEqual(keptSettings('Pixel_8')?.by, ME)
+})
 
-  // Another turtle running now: its own stays as it is, and nothing of this one is kept
+test("a device whose settings another turtle running now holds, settings set on it are refused, DEVICE_NOT_READY naming the holder, and nothing is read or written: the one that ended first would put back what it read, and the other the first one's, kept by no one (settings-two-turtles-one-device)", async () => {
   const theirs = { pid: process.ppid }
   await applySettings(
     fakeAdb().adb,
@@ -420,10 +421,16 @@ test('what a turtle stopped before it put them back left on the device, the next
     { id: 'Pixel_9', by: theirs },
   )
   const again = fakeAdb()
-  await applySettings(again.adb, 'emulator-5555', { timeFormat: '12h' }, { id: 'Pixel_9', by: ME })
 
+  await assert.rejects(
+    applySettings(again.adb, 'emulator-5555', { timeFormat: '24h' }, { id: 'Pixel_9', by: ME }),
+    (error: TurtleError) =>
+      error.code === 'DEVICE_NOT_READY' &&
+      error.message ===
+        `device Pixel_9 has settings set by the turtle running now as pid ${process.ppid}, which puts them back as it ends: two turtles cannot set one device's settings at once`,
+  )
+
+  assert.deepEqual(again.calls, [])
   assert.deepEqual(keptSettings('Pixel_9')?.by, theirs)
   assert.deepEqual(keptSettings('Pixel_9')?.settings, { animations: 'off' })
-  assert.ok(!again.calls.some((call) => call.includes('animator_duration_scale 1')))
-  assert.match(readFileSync(keptFile('Pixel_9'), 'utf8'), /"pid"/)
 })

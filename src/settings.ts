@@ -325,11 +325,22 @@ async function leftBefore(
   return { held }
 }
 
+/** Two turtles setting one device's settings: the one that ends first puts back what it read, and
+ *  the other puts back the first one's, its own read of the device, which no one keeps then. The
+ *  second refuses, as each would run its case in the other's settings besides */
+function refuse(id: string, held: string): never {
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `device ${id} has settings set by ${held}, which puts them back as it ends: two turtles cannot set one device's settings at once`,
+    { hint: 'wait for that run to end or close that session, or use another device' },
+  )
+}
+
 /** Sets the settings on the device, each place read first: what they held, for restoreSettings.
  *  With `keeping`, kept outside the device as it goes, the device by its id, for the holder to
  *  forget once put back; what a run or a session stopped before left there is put back first, as
  *  device restore would, and the device then read as it was before that one. What another turtle
- *  holds now it leaves, and keeps nothing of its own over it */
+ *  holds now it refuses, writing nothing (settings-two-turtles-one-device) */
 export async function applySettings(
   adb: Adb,
   serial: string,
@@ -337,10 +348,13 @@ export async function applySettings(
   keeping?: { id: string; by: Holder },
 ): Promise<Previous> {
   const { held } = await leftBefore(keeping, (left) => putBackSettings(adb, serial, left))
-  const kept: Kept | undefined =
-    keeping && held === undefined
-      ? { by: keeping.by, at: new Date().toISOString(), settings, places: {} }
-      : undefined
+  if (held !== undefined) refuse(keeping!.id, held)
+  const kept: Kept | undefined = keeping && {
+    by: keeping.by,
+    at: new Date().toISOString(),
+    settings,
+    places: {},
+  }
   const previous: Previous = {}
   try {
     for (const [at, value] of writes(settings)) {
@@ -428,7 +442,8 @@ export const putBackIosSettings = (run: Exec, udid: string, kept: Kept): Promise
 
 /** Sets the settings that are the simulator's global defaults, each key read first: what they
  *  held, for restoreIosSettings. An App reads them as it starts, so before the launch. With
- *  `keeping`, kept outside the simulator as applySettings keeps Android's */
+ *  `keeping`, kept outside the simulator as applySettings keeps Android's, and refused where another
+ *  turtle holds them */
 export async function applyIosSettings(
   run: Exec,
   udid: string,
@@ -440,10 +455,14 @@ export async function applyIosSettings(
   const lasting = Object.fromEntries(
     Object.entries(settings).filter(([name]) => 'defaults' in SETTINGS[name]!.ios),
   )
-  const kept: Kept | undefined =
-    keeping && held === undefined
-      ? { by: keeping.by, at: new Date().toISOString(), settings: lasting, places: {} }
-      : undefined
+  // A case that sets nothing on the simulator, a timeZone alone, changes nothing another holds
+  if (held !== undefined && Object.keys(lasting).length > 0) refuse(keeping!.id, held)
+  const kept: Kept | undefined = keeping && {
+    by: keeping.by,
+    at: new Date().toISOString(),
+    settings: lasting,
+    places: {},
+  }
   const previous: Previous = {}
   try {
     for (const [name, value] of Object.entries(lasting)) {

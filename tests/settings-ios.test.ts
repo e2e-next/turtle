@@ -20,6 +20,7 @@ import {
   restoreIosSettings,
   setOnIos,
 } from '../src/settings.ts'
+import type { TurtleError } from '../src/errors.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -185,6 +186,32 @@ test('what a turtle stopped before it put them back left on a simulator, the nex
     { at: 'ios/AppleICUForce24HourTime', was: '0', now: '0', changed: false },
   ])
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+})
+
+test("a simulator whose global defaults another turtle running now holds, a timeFormat set on it is refused, DEVICE_NOT_READY naming the holder, and nothing is read or written; a timeZone alone, the App's, is not (settings-two-turtles-one-device)", async () => {
+  const theirs = { pid: process.ppid }
+  const sim = simulator()
+  await applyIosSettings(sim.exec, UDID, { timeFormat: '24h' }, { id: UDID, by: theirs })
+  const before = sim.lines.length
+
+  await assert.rejects(
+    applyIosSettings(sim.exec, UDID, { timeFormat: '12h' }, { id: UDID, by: ME }),
+    (error: TurtleError) =>
+      error.code === 'DEVICE_NOT_READY' &&
+      error.message.startsWith(
+        `device ${UDID} has settings set by the turtle running now as pid ${process.ppid}`,
+      ),
+  )
+  const zone = await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeZone: 'Asia/Tokyo' },
+    { id: UDID, by: ME },
+  )
+
+  assert.deepEqual(sim.lines.slice(before), [])
+  assert.deepEqual(zone, {})
+  assert.deepEqual(keptSettings(UDID)?.by, theirs)
 })
 
 test('a simulator that cannot be read, one shutting down, is no default it has none of: putBackIosSettings throws, and what is kept stays for device restore; what is kept names only what stays on the simulator (doctor-settings-leftover, review)', async () => {
