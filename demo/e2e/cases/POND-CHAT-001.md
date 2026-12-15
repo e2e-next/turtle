@@ -2,7 +2,7 @@
 id: POND-CHAT-001
 title: A message sent in a chat shows in it, and Send waits for the next one
 tags: [messages, chat, p0]
-devices: [android-emu]
+devices: [android-emu, ios-sim]
 ---
 ## Preconditions
 - Signed in as u01 (the snapshot u01), who has a chat with Owen Kessler

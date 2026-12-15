@@ -17,8 +17,8 @@ enum AddressField: Int, CaseIterable {
 /// placeholder or their place. The page owns the focus ([focused]): Full name has it as the page first
 /// opens, each field's Next moves it on, and Postcode's Done (a hardware return too) places the order.
 /// While the order is on its way the fields are disabled and faded. The page scrolls so that the field
-/// with the focus and the one after it are above Place order, as the focus moves and as the keyboard
-/// comes up ([proxy], [viewportHeight]).
+/// with the focus and the one after it are above Place order, as the focus moves and once the keyboard
+/// has come up ([proxy], [viewportHeight]).
 struct AddressForm: View {
     let state: CheckoutState
     let vm: CheckoutViewModel
@@ -98,6 +98,10 @@ struct AddressForm: View {
         .opacity(enabled ? 1 : disabledAlpha)
         .onChange(of: focused.wrappedValue) { bringIntoView() }
         .onChange(of: viewportHeight) { bringIntoView() }
+        // Once the keyboard has come to rest: a scroll while it is still sliding in is lost.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidChangeFrameNotification)) { _ in
+            bringIntoView()
+        }
     }
 
     /// The field with the focus and the one after it, into the visible area with as little scroll as it takes.

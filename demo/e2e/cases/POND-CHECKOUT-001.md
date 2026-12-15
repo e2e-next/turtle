@@ -2,7 +2,7 @@
 id: POND-CHECKOUT-001
 title: An order the server fails says it didn't go through
 tags: [checkout, cart, p0]
-devices: [android-emu]
+devices: [android-emu, ios-sim]
 network: scenarios/order-fails.scenario.json
 ---
 ## Preconditions

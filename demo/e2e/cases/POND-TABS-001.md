@@ -2,7 +2,7 @@
 id: POND-TABS-001
 title: Signed in, the five tabs each open their page
 tags: [tabs, p0]
-devices: [android-emu]
+devices: [android-emu, ios-sim]
 ---
 ## Preconditions
 - Signed in as u01 (the snapshot u01)
