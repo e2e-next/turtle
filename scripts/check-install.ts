@@ -7,9 +7,10 @@
 // have a tunnel of 3.3 or later of its own, the tunnel-use that comes with turtle, turtle agents the
 // guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
 // has to find no error in the example case init wrote, which loads the config init wrote, through
-// the installed package. Then, in a git repository of an App's, whose root has a package.json and
-// a .gitignore of its own, the guide's commands that start a project in turtle/, as the guide has
-// them but for doctor: the root has to stay as it was, turtle/ alone new, the installed turtle-use
+// the installed package; so has init --device-id with an iOS simulator's udid, whose config has to
+// have the project ios-sim alone. Then, in a git repository of an App's, whose root has a
+// package.json and a .gitignore of its own, the guide's commands that start a project in turtle/,
+// as the guide has them but for doctor: the root has to stay as it was, turtle/ alone new, the installed turtle-use
 // a copy rather than a link, and lint has to pass there; with --local, git has to see nothing of
 // it (app-repo-layout). It prints a line for each check, exits 1 if one fails, and removes the
 // throwaway directory either way. It needs the network to fetch the dependencies.
@@ -125,9 +126,52 @@ try {
     fail(`npx turtle lint exited ${lint.status}: ${lint.stdout.trimEnd()}`)
   }
 
+  initSimulator(project, turtleIn)
+
   for (const local of [false, true]) inAppRepository(join(tmp, tarball.filename), local, turtleIn)
 } finally {
   rmSync(tmp, { recursive: true, force: true })
+}
+
+/** turtle init --device-id with an iOS simulator's udid, in a directory of the project that installed
+ *  turtle: the config it writes has the project ios-sim alone, on that simulator, and lint passes on
+ *  the example case, which names it. init and lint read no device, so the udid is an invented one */
+function initSimulator(
+  project: string,
+  turtleIn: (cwd: string, ...words: string[]) => SpawnSyncReturns<string>,
+): void {
+  const udid = '1A2B3C4D-0000-4000-8000-00000000000A'
+  const cwd = join(project, 'ios')
+  mkdirSync(cwd)
+  const init = turtleIn(cwd, 'init', '--device-id', udid, '--bundle-id', 'com.example.app')
+  const config = existsSync(join(cwd, 'turtle.config.ts'))
+    ? readFileSync(join(cwd, 'turtle.config.ts'), 'utf8')
+    : ''
+  const example = existsSync(join(cwd, 'cases', 'EXAMPLE-001.md'))
+    ? readFileSync(join(cwd, 'cases', 'EXAMPLE-001.md'), 'utf8')
+    : ''
+  const names = [...config.matchAll(/^ {6}name: '([^']*)',$/gm)].map(([, name]) => name)
+  if (
+    init.status === 0 &&
+    names.join() === 'ios-sim' &&
+    config.includes(`device: { type: 'simulator', id: '${udid}' },`) &&
+    /^devices: \[ios-sim\]$/m.test(example)
+  ) {
+    pass(`npx turtle init --device-id <udid> wrote the project ios-sim alone, on that simulator`)
+  } else {
+    fail(
+      `npx turtle init --device-id <udid> exited ${init.status}, its config's projects ` +
+        `${JSON.stringify(names)}, not ios-sim alone on that simulator, or the example case not on it`,
+    )
+  }
+
+  const lint = turtleIn(cwd, 'lint')
+  const summary = lint.stdout.trimEnd().split('\n').at(-1) ?? ''
+  if (lint.status === 0 && /\b0 errors\b/.test(summary)) {
+    pass(`npx turtle lint on the example case of ios-sim: ${summary}`)
+  } else {
+    fail(`npx turtle lint of ios-sim exited ${lint.status}: ${lint.stdout.trimEnd()}`)
+  }
 }
 
 /** The guide's commands that start a project in the App's repository, its placeholders filled in
