@@ -283,3 +283,76 @@ test("a run in the session whose timeFormat the simulator has sets its case's ov
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
   assert.equal(existsSync(keptFile(UDID)), false)
 })
+
+test("with more, a timeFormat set again on a simulator goes on from the holder's own: nothing goes back between, and what is kept has what each default held before the first; a timeZone alone reads and writes nothing (settings-mid-case)", async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  const more = { id: UDID, by: ME, more: true as const }
+  const previous = await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeFormat: '24h' },
+    { id: UDID, by: ME },
+  )
+  const from = sim.lines.length
+
+  const zone = await applyIosSettings(sim.exec, UDID, { timeZone: 'Asia/Tokyo' }, more)
+  assert.deepEqual([zone, sim.lines.slice(from)], [{}, []])
+  const held = await applyIosSettings(sim.exec, UDID, { timeFormat: '12h' }, more)
+
+  assert.deepEqual(sim.lines.slice(from), [
+    `xcrun simctl spawn ${UDID} defaults read -g AppleICUForce12HourTime`,
+    `xcrun simctl spawn ${UDID} defaults write -g AppleICUForce12HourTime -bool YES`,
+    `xcrun simctl spawn ${UDID} defaults read -g AppleICUForce24HourTime`,
+    `xcrun simctl spawn ${UDID} defaults write -g AppleICUForce24HourTime -bool NO`,
+  ])
+  assert.deepEqual(held, {
+    'ios/AppleICUForce12HourTime': '0',
+    'ios/AppleICUForce24HourTime': '1',
+  })
+  assert.deepEqual(keptSettings(UDID)?.settings, { timeFormat: '12h' })
+  assert.deepEqual(
+    Object.entries(keptSettings(UDID)!.places).map(([at, { was, set }]) => [at, was, set]),
+    [
+      ['ios/AppleICUForce24HourTime', null, '0'],
+      ['ios/AppleICUForce12HourTime', '1', '1'],
+    ],
+  )
+
+  await restoreIosSettings(sim.exec, UDID, previous, { id: UDID, by: ME })
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+  assert.equal(existsSync(keptFile(UDID)), false)
+})
+
+test('with more, a simulator that fails half way has back what this call wrote alone, and what is kept as it was; with rest, restore leaves kept what a session set as it opened, what stays on the simulator alone (settings-mid-case)', async () => {
+  const sim = simulator()
+  const keeping = { id: UDID, by: ME }
+  const previous = await applyIosSettings(sim.exec, UDID, { timeFormat: '24h' }, keeping)
+  const ofCase = { ...sim.global }
+  const kept = keptSettings(UDID)
+  const failing: Exec = async (file, args, input, env) => {
+    if (args.includes('AppleICUForce24HourTime') && args.includes('NO')) {
+      throw new ExecFailed('', 1, 'cfprefsd is gone')
+    }
+    return sim.exec(file, args, input, env)
+  }
+
+  await assert.rejects(
+    applyIosSettings(failing, UDID, { timeFormat: '12h' }, { ...keeping, more: true }),
+    /cfprefsd is gone/,
+  )
+  assert.deepEqual(sim.global, ofCase)
+  assert.deepEqual(keptSettings(UDID), kept)
+
+  const changed = await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeFormat: '12h' },
+    { ...keeping, more: true },
+  )
+  await restoreIosSettings(sim.exec, UDID, changed, {
+    ...keeping,
+    rest: { applied: { timeFormat: '24h', timeZone: 'UTC' }, previous },
+  })
+  assert.deepEqual(sim.global, ofCase)
+  assert.deepEqual(keptSettings(UDID), kept)
+})

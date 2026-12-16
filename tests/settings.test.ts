@@ -548,3 +548,171 @@ test("a run in no session, or in another than the one whose settings the device 
   await refused(by)
   assert.deepEqual(state, ofSession)
 })
+
+/** A device whose settings this worker has set to 24 hours, as the case's settings: did */
+async function at24h() {
+  const before = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const { adb: on, calls } = recorded(adb)
+  const keeping = { id: 'Pixel_8', by: ME }
+  const previous = await applySettings(on, 'emulator-5554', { timeFormat: '24h' }, keeping)
+  return { adb: on, calls, state, before, keeping, previous }
+}
+
+/** The same adb, with its command lines */
+function recorded(adb: Adb) {
+  const calls: string[] = []
+  const on: Adb = async (args) => {
+    calls.push(args.slice(3).join(' '))
+    return adb(args)
+  }
+  return { adb: on, calls }
+}
+
+test("with more, a holder's settings go on from its own: nothing it set before goes back, what is kept has every place it set, each with what it held before the first, and what is returned is what this call read (settings-mid-case)", async () => {
+  const { adb, calls, state, before, keeping, previous } = await at24h()
+  const from = calls.length
+
+  const held = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeZone: 'Asia/Tokyo' },
+    { ...keeping, more: true },
+  )
+  const kept = keptSettings('Pixel_8')
+  const again = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeFormat: '12h', timeZone: 'Europe/Paris' },
+    { ...keeping, more: true },
+  )
+  const keptAgain = keptSettings('Pixel_8')
+
+  assert.deepEqual(calls.slice(from, from + 5), [
+    'settings get global auto_time_zone',
+    'settings put global auto_time_zone 0',
+    'getprop persist.sys.timezone',
+    'cmd alarm set-timezone Asia/Tokyo',
+    'getprop persist.sys.timezone',
+  ])
+  assert.deepEqual(held, { 'global/auto_time_zone': '1', zone: 'Europe/London' })
+  assert.deepEqual([kept?.by, kept?.settings], [ME, { timeFormat: '24h', timeZone: 'Asia/Tokyo' }])
+  assert.deepEqual(kept?.places, {
+    'system/time_12_24': { was: null, set: '24' },
+    'global/auto_time_zone': { was: '1', set: '0' },
+    zone: { was: 'Europe/London', set: 'Asia/Tokyo' },
+  })
+  // What this call read, the settings turtle had set before it
+  assert.deepEqual(again, {
+    'system/time_12_24': '24',
+    'global/auto_time_zone': '0',
+    zone: 'Asia/Tokyo',
+  })
+  assert.deepEqual(keptAgain?.settings, { timeFormat: '12h', timeZone: 'Europe/Paris' })
+  assert.deepEqual(
+    Object.entries(keptAgain!.places).map(([at, { was, set }]) => [at, was, set]),
+    [
+      ['system/time_12_24', null, '12'],
+      ['global/auto_time_zone', '1', '0'],
+      ['zone', 'Europe/London', 'Europe/Paris'],
+    ],
+  )
+
+  await restoreSettings(adb, 'emulator-5554', { ...previous, ...held }, keeping)
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+})
+
+test('with more, a zone the device does not take puts back what this call wrote alone, and what is kept is as it was before the call (settings-mid-case)', async () => {
+  const { adb, state, keeping } = await at24h()
+  const ofCase = structuredClone(state)
+  const kept = keptSettings('Pixel_8')
+  const refusing: Adb = async (args) => (args.includes('alarm') ? Buffer.from('') : adb(args))
+
+  await assert.rejects(
+    applySettings(
+      refusing,
+      'emulator-5554',
+      { timeFormat: '12h', timeZone: 'Asia/Tokyo' },
+      { ...keeping, more: true },
+    ),
+    (error: TurtleError) => error.code === 'CONFIG_INVALID',
+  )
+
+  assert.equal(ofCase.settings['system/time_12_24'], '24')
+  assert.deepEqual(state, ofCase)
+  assert.deepEqual(keptSettings('Pixel_8'), kept)
+})
+
+test("with more and nothing kept, what is set is kept as a first one's is; another holder running now refuses it, and one that is gone has its own put back first (settings-mid-case)", async () => {
+  const { adb, state } = stateful({}, 'Europe/London')
+  const more = { id: 'Pixel_8', by: ME, more: true as const }
+
+  await applySettings(adb, 'emulator-5554', { timeFormat: '24h' }, more)
+  assert.deepEqual(keptSettings('Pixel_8')?.places, {
+    'system/time_12_24': { was: null, set: '24' },
+  })
+
+  handSettings('Pixel_8', ME, { pid: process.ppid })
+  const { adb: refused, calls } = recorded(adb)
+  await assert.rejects(
+    applySettings(refused, 'emulator-5554', { timeFormat: '12h' }, more),
+    (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
+  )
+  assert.deepEqual(calls, [])
+
+  handSettings('Pixel_8', { pid: process.ppid }, { pid: GONE })
+  const held = await applySettings(adb, 'emulator-5554', { timeZone: 'Asia/Tokyo' }, more)
+  assert.deepEqual(held, { 'global/auto_time_zone': null, zone: 'Europe/London' })
+  assert.deepEqual(state.settings, { 'global/auto_time_zone': '0' })
+  assert.deepEqual(keptSettings('Pixel_8')?.settings, { timeZone: 'Asia/Tokyo' })
+})
+
+test('a turtle stopped as it set a place a second time, kept and not written yet, leaves what it set first there, which putBackSettings puts back still (settings-mid-case)', async () => {
+  const { adb, state, before, keeping } = await at24h()
+  const offline: Adb = async (args) => {
+    if (args.includes('put')) throw new Error('adb: device offline')
+    return adb(args)
+  }
+
+  await assert.rejects(
+    applySettings(offline, 'emulator-5554', { timeFormat: '12h' }, { ...keeping, more: true }),
+    /device offline/,
+  )
+  assert.equal(state.settings['system/time_12_24'], '24')
+  const done = await putBackSettings(adb, 'emulator-5554', keptSettings('Pixel_8')!)
+
+  assert.deepEqual(done, [{ at: 'system/time_12_24', was: '24', now: null, changed: true }])
+  assert.deepEqual(state.settings, before)
+})
+
+test('restore takes out of what is kept the places it puts back alone: one it was not given stays, for doctor; with rest, what a session set as it opened stays, holding that again (settings-mid-case)', async () => {
+  const { adb, state, keeping, previous } = await at24h()
+  await applySettings(adb, 'emulator-5554', { timeZone: 'Asia/Tokyo' }, { ...keeping, more: true })
+
+  await restoreSettings(adb, 'emulator-5554', previous, keeping)
+  assert.deepEqual(keptSettings('Pixel_8')?.places, {
+    'global/auto_time_zone': { was: '1', set: '0' },
+    zone: { was: 'Europe/London', set: 'Asia/Tokyo' },
+  })
+  await putBackSettings(adb, 'emulator-5554', keptSettings('Pixel_8')!)
+  forgetSettings('Pixel_8', ME)
+  assert.deepEqual(state, { settings: { 'global/auto_time_zone': '1' }, zone: 'Europe/London' })
+
+  const { by, previous: opened } = await sessionWith(adb, { timeFormat: '24h' })
+  const ofSession = structuredClone(state)
+  const kept = keptSettings('Pixel_8')
+  const session = { id: 'Pixel_8', by }
+  const changed = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeFormat: '12h', timeZone: 'Asia/Tokyo' },
+    { ...session, more: true },
+  )
+  await restoreSettings(adb, 'emulator-5554', changed, {
+    ...session,
+    rest: { applied: { timeFormat: '24h' }, previous: opened },
+  })
+  assert.deepEqual(state, ofSession)
+  assert.deepEqual(keptSettings('Pixel_8'), kept)
+})

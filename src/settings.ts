@@ -176,8 +176,10 @@ export interface Kept {
   at: string
   /** The settings set, by name */
   settings: Settings
-  /** Each place set, in the order set: what it held, null for nothing, and what turtle set */
-  places: Record<string, { was: string | null; set: string }>
+  /** Each place set, in the order set: what it held, null for nothing, and what turtle set; of one
+   *  set again (settings-mid-case), what it held before the first, and `before`, what turtle had set
+   *  till then, which it holds still where turtle stopped before it wrote the new one */
+  places: Record<string, { was: string | null; set: string; before?: string }>
 }
 
 /** A device's, by the id mobilecli knows it by: beside proxies.json, what device prepare changed.
@@ -291,9 +293,9 @@ async function putBack(
   write: (at: string, was: string | null) => Promise<void>,
 ): Promise<PutBack> {
   const done = []
-  for (const [at, { was, set }] of Object.entries(places).reverse()) {
+  for (const [at, { was, set, before }] of Object.entries(places).reverse()) {
     const now = await read(at)
-    const back = now === set && !(at === ZONE && was === null)
+    const back = (now === set || now === before) && !(at === ZONE && was === null)
     if (back) await write(at, was)
     done.push(
       back ? { at, was: now, now: was, changed: true } : { at, was: now, now, changed: false },
@@ -311,21 +313,28 @@ export const putBackSettings = (adb: Adb, serial: string, kept: Kept): Promise<P
   )
 
 /** Whom the settings set on a device are kept for: the device by its id, who sets them, and, for a
- *  run in a session, that session, whose own a case's go over (run-in-session-own-settings) */
+ *  run in a session, that session, whose own a case's go over (run-in-session-own-settings). With
+ *  `more`, they go on from those the holder has set already (settings-mid-case), which it says
+ *  itself: what is kept as its own may be what its last case could not put back */
 interface Keeping {
   id: string
   by: Holder
   within?: Holder
+  more?: true
 }
 
 /** What a run or a session stopped before left on the device put back, as device restore would,
  *  and forgotten, where no turtle holds it now; `held` says who does, which leaves it, and `over`
- *  that it is the run's own session, which keeps its own till it closes */
+ *  that it is the run's own session, which keeps its own till it closes. `own` is what the holder
+ *  keeps and goes on from, left as it is */
 async function leftBefore(
   keeping: Keeping | undefined,
   back: (kept: Kept) => Promise<PutBack>,
-): Promise<{ held: string | undefined; over: boolean }> {
+): Promise<{ held: string | undefined; over: boolean; own?: Kept }> {
   const left = keeping && keptSettings(keeping.id)
+  if (left && keeping?.more && same(left.by, keeping.by)) {
+    return { held: undefined, over: false, own: left }
+  }
   const held = left && holderOf(left)
   if (left && held === undefined) {
     await back(left)
@@ -346,34 +355,63 @@ function refuse(id: string, held: string): never {
   )
 }
 
+/** What is kept as settings are set, with no place yet, or, from the holder's `own`, its places */
+const keptOf = ({ by }: Keeping, settings: Settings, own: Kept | undefined): Kept => ({
+  by,
+  at: own?.at ?? new Date().toISOString(),
+  settings: { ...own?.settings, ...settings },
+  places: { ...own?.places },
+})
+
+/** Keeps a place before it changes: a turtle stopped between the two leaves nothing unkept. What it
+ *  held before the first time its holder set it stays */
+function keepPlace(id: string, kept: Kept, at: string, was: string | null, set: string): void {
+  const own = kept.places[at]
+  kept.places[at] = own === undefined ? { was, set } : { was: own.was, set, before: own.set }
+  keep(id, kept)
+}
+
+/** Puts back by `back` what a call that fails has set so far, before the failure is said (review
+ *  4): what is kept is then what was before the call, the holder's `own` or nothing. The device may
+ *  not take that either, which leaves the failure as it was, and them kept */
+async function undo(
+  keeping: Keeping | undefined,
+  own: Kept | undefined,
+  back: (kept: Keeping | undefined) => Promise<void>,
+): Promise<void> {
+  try {
+    await back(own ? undefined : keeping)
+    if (own) keep(keeping!.id, own)
+  } catch {
+    // Kept still
+  }
+}
+
 /** Sets the settings on the device, each place read first: what they held, for restoreSettings.
  *  With `keeping`, kept outside the device as it goes, the device by its id, for the holder to
  *  forget once put back; what a run or a session stopped before left there is put back first, as
  *  device restore would, and the device then read as it was before that one. What another turtle
  *  holds now it refuses, writing nothing (settings-two-turtles-one-device). Over those of the run's
  *  own session it sets these and keeps none: what is kept stays the session's, and what these held,
- *  the session's, goes back as the case ends (run-in-session-own-settings) */
+ *  the session's, goes back as the case ends (run-in-session-own-settings). With `more`, over those
+ *  the holder has set already, which stay: what is kept has the places of both, and a call that
+ *  fails undoes itself alone (settings-mid-case) */
 export async function applySettings(
   adb: Adb,
   serial: string,
   settings: Settings,
   keeping?: Keeping,
 ): Promise<Previous> {
-  const { held, over } = await leftBefore(keeping, (left) => putBackSettings(adb, serial, left))
+  const { held, over, own } = await leftBefore(keeping, (left) =>
+    putBackSettings(adb, serial, left),
+  )
   if (held !== undefined && !over) refuse(keeping!.id, held)
-  const kept: Kept | undefined =
-    keeping && !over
-      ? { by: keeping.by, at: new Date().toISOString(), settings, places: {} }
-      : undefined
+  const kept = keeping && !over ? keptOf(keeping, settings, own) : undefined
   const previous: Previous = {}
   try {
     for (const [at, value] of writes(settings)) {
       previous[at] = await read(adb, serial, at)
-      // Kept before the device changes: a turtle stopped between the two leaves nothing unkept
-      if (kept) {
-        kept.places[at] = { was: previous[at], set: value }
-        keep(keeping!.id, kept)
-      }
+      if (kept) keepPlace(keeping!.id, kept, at, previous[at], value)
       await write(adb, serial, at, value)
       // A zone the device does not know leaves its own: the case would run in it, and say nothing
       const now = at === ZONE ? await read(adb, serial, at) : value
@@ -386,25 +424,48 @@ export async function applySettings(
       }
     }
   } catch (error) {
-    // The keys set so far go back before the failure is said (review 4): the device may not take
-    // that either, which leaves the failure as it was, and them kept
-    await restoreSettings(adb, serial, previous, keeping).catch(() => {})
+    await undo(keeping, own, (kept) => restoreSettings(adb, serial, previous, kept))
     throw error
   }
   return previous
 }
 
+/** Whom what is put back was kept for. `rest` is what a session set as it opened, where what it
+ *  changed since goes back alone: that stays set, and kept (settings-mid-case) */
+interface KeptFor {
+  id: string
+  by: Holder
+  rest?: { applied: Settings; previous: Previous }
+}
+
+/** Takes the places put back out of what their holder keeps of the device, and forgets it with none
+ *  left: a place it set and was stopped before it said so stays, for doctor and device restore. One
+ *  of `rest` stays too, holding what it was put back to */
+function forgetPlaces(previous: Previous, { id, by, rest }: KeptFor): void {
+  const kept = keptSettings(id)
+  if (kept === undefined || !same(kept.by, by)) return
+  const places = { ...kept.places }
+  for (const [at, set] of Object.entries(previous)) {
+    const place = places[at]
+    const stays = rest !== undefined && Object.hasOwn(rest.previous, at)
+    if (place && stays && set !== null) places[at] = { was: place.was, set }
+    else delete places[at]
+  }
+  if (Object.keys(places).length === 0) forgetSettings(id, by)
+  else keep(id, { ...kept, ...(rest && { settings: rest.applied }), places })
+}
+
 /** Puts the places back as they were, the last set first: the zone while the automatic one is off
  *  still, which may not take a zone once on. A key that had no value loses the one set. With
- *  `kept`, what its holder keeps of the device is forgotten once they are all back */
+ *  `kept`, what its holder keeps of them is forgotten once they are all back */
 export async function restoreSettings(
   adb: Adb,
   serial: string,
   previous: Previous,
-  kept?: { id: string; by: Holder },
+  kept?: KeptFor,
 ): Promise<void> {
   for (const [at, was] of Object.entries(previous).reverse()) await write(adb, serial, at, was)
-  if (kept) forgetSettings(kept.id, kept.by)
+  if (kept) forgetPlaces(previous, kept)
 }
 
 /** Whether any of the animation scales is 0: a run or a session stopped before it put them back */
@@ -450,27 +511,27 @@ export const putBackIosSettings = (run: Exec, udid: string, kept: Kept): Promise
     (at, was) => writeGlobal(run, udid, at.slice(IOS.length), was),
   )
 
+/** The settings that stay on the simulator: timeZone is the App's, and iOS has no animations */
+const lastingOnIos = (settings: Settings): Settings =>
+  Object.fromEntries(Object.entries(settings).filter(([name]) => 'defaults' in SETTINGS[name]!.ios))
+
 /** Sets the settings that are the simulator's global defaults, each key read first: what they
  *  held, for restoreIosSettings. An App reads them as it starts, so before the launch. With
  *  `keeping`, kept outside the simulator as applySettings keeps Android's, refused where another
- *  turtle holds them, and set over those of the run's own session */
+ *  turtle holds them, set over those of the run's own session, and with `more` over the holder's */
 export async function applyIosSettings(
   run: Exec,
   udid: string,
   settings: Settings,
   keeping?: Keeping,
 ): Promise<Previous> {
-  const { held, over } = await leftBefore(keeping, (left) => putBackIosSettings(run, udid, left))
-  // Only what stays on the simulator: timeZone is the App's, and iOS has no animations
-  const lasting = Object.fromEntries(
-    Object.entries(settings).filter(([name]) => 'defaults' in SETTINGS[name]!.ios),
+  const { held, over, own } = await leftBefore(keeping, (left) =>
+    putBackIosSettings(run, udid, left),
   )
+  const lasting = lastingOnIos(settings)
   // A case that sets nothing on the simulator, a timeZone alone, changes nothing another holds
   if (held !== undefined && !over && Object.keys(lasting).length > 0) refuse(keeping!.id, held)
-  const kept: Kept | undefined =
-    keeping && !over
-      ? { by: keeping.by, at: new Date().toISOString(), settings: lasting, places: {} }
-      : undefined
+  const kept = keeping && !over ? keptOf(keeping, lasting, own) : undefined
   const previous: Previous = {}
   try {
     for (const [name, value] of Object.entries(lasting)) {
@@ -479,33 +540,34 @@ export async function applyIosSettings(
       for (const [key, on] of ios.defaults(value)) {
         const at = `${IOS}${key}`
         previous[at] = await readGlobal(run, udid, key)
-        // Kept before the simulator changes, as on Android
-        if (kept) {
-          kept.places[at] = { was: previous[at], set: on ? '1' : '0' }
-          keep(keeping!.id, kept)
-        }
+        if (kept) keepPlace(keeping!.id, kept, at, previous[at], on ? '1' : '0')
         await writeGlobal(run, udid, key, on ? '1' : '0')
       }
     }
   } catch (error) {
-    await restoreIosSettings(run, udid, previous, keeping).catch(() => {})
+    await undo(keeping, own, (kept) => restoreIosSettings(run, udid, previous, kept))
     throw error
   }
   return previous
 }
 
 /** Puts the simulator's global defaults back as they were, the last set first. With `kept`, what
- *  its holder keeps of the simulator is forgotten once they are all back */
+ *  its holder keeps of them is forgotten once they are all back */
 export async function restoreIosSettings(
   run: Exec,
   udid: string,
   previous: Previous,
-  kept?: { id: string; by: Holder },
+  kept?: KeptFor,
 ): Promise<void> {
   for (const [at, was] of Object.entries(previous).reverse()) {
     if (at.startsWith(IOS)) await writeGlobal(run, udid, at.slice(IOS.length), was)
   }
-  if (kept) forgetSettings(kept.id, kept.by)
+  if (kept === undefined) return
+  const { rest } = kept
+  forgetPlaces(previous, {
+    ...kept,
+    ...(rest && { rest: { ...rest, applied: lastingOnIos(rest.applied) } }),
+  })
 }
 
 /** The App's environment the settings ask for, which its launch on a simulator takes */
