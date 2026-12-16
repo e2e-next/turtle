@@ -425,7 +425,7 @@ const IPHONE: DeviceInfo = {
   state: 'online',
 }
 
-test("on an iOS simulator, device prepare sets no proxy and says the -TurtleProxy each launch of turtle's hands the App, its own tunnel's, an instance named for its udid; it installs tunnel's CA as a trusted root with simctl keychain, once. device restore takes out the CA it installed and the proxy the App kept, and leaves a person's own CA; a second has nothing to put back (ios-net-simulator)", async () => {
+test("on an iOS simulator, device prepare sets no proxy and says where each launch of turtle's sends the App's requests, its own tunnel, an instance named for its udid; it installs tunnel's CA as a trusted root with simctl keychain, once. device restore takes out the CA it installed and the proxy the App kept, and leaves a person's own CA; a second has nothing to put back (ios-net-simulator)", async () => {
   const sim = simulator()
   const { exec, lines } = fakeExec(sim)
   const cwd = project({ platform: 'ios' })
@@ -443,7 +443,7 @@ test("on an iOS simulator, device prepare sets no proxy and says the -TurtleProx
     prepared.out,
     [
       `phone: ${UDID}`,
-      `proxy: none set on the simulator; each launch turtle makes hands the App -TurtleProxy ` +
+      `proxy: none set on the simulator; each launch turtle makes sends the App's requests to ` +
         `127.0.0.1:${proxy.port}, its tunnel's, ${own}`,
       `ca: tunnel's CA, ${FINGERPRINT.slice(0, 11)}…, installed as a trusted root`,
       `Take it out: npx turtle device restore --project phone --device ${UDID}`,

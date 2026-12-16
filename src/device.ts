@@ -6,8 +6,8 @@
 // (ca-management): a CA is installed once, and a person is not asked for it again. Its proxy a run
 // and a session set as they start and put back as they end (net-no-app-change): prepare says what
 // it is, and changes nothing of it. On an iOS simulator (ios-net-simulator) turtle installs the CA
-// itself, with simctl, and sets no proxy: each launch it makes hands the App its tunnel's,
-// -TurtleProxy. A real iPhone's proxy and CA are a person's to set (docs/ca.md).
+// itself, with simctl, and sets no proxy: each launch it makes sends the App's requests to its
+// tunnel (src/proxy.ts). A real iPhone's proxy and CA are a person's to set (docs/ca.md).
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +30,7 @@ import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { deviceTunnel, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
+import { deviceTunnel, tunnelHealth } from './net.ts'
 import { prepared, proxyHolders, proxyLeft, putBackLeft, writePrepared } from './proxy.ts'
 import {
   forgetSettings,
@@ -372,7 +372,7 @@ async function simulatorOf(
 }
 
 /** device prepare on an iOS simulator: its own tunnel, an instance of the project's, made where
- *  there is none, whose proxy turtle hands the App at each launch; tunnel's CA installed as a
+ *  there is none, which each launch turtle makes has the App go through; tunnel's CA installed as a
  *  trusted root where it is not one, which device restore takes out again */
 async function prepareSimulator(
   project: ReturnType<typeof projectOf>,
@@ -386,8 +386,8 @@ async function prepareSimulator(
   const fingerprint = health.ca_fingerprint
   const head = [
     `${project.name}: ${id}`,
-    `proxy: none set on the simulator; each launch turtle makes hands the App ` +
-      `${PROXY_ARGUMENT} ${proxy}, its tunnel's, ${adminUrl}`,
+    `proxy: none set on the simulator; each launch turtle makes sends the App's ` +
+      `requests to ${proxy}, its tunnel's, ${adminUrl}`,
   ]
   const data = { project: project.name, device: id, adminUrl, proxy: { argument: proxy } }
   if (await trustsCa(run, id, fingerprint)) {
