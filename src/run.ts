@@ -64,6 +64,10 @@ export interface Selection {
  *  readies the tunnels of (stage 2) */
 export const RUN_DEVICES = 'TURTLE_DEVICES'
 
+/** Those of them that are Android's, as a JSON array of { project, id, serial }: the run's setup
+ *  points their proxies at their tunnels (net-no-app-change) */
+export const RUN_ANDROID = 'TURTLE_ANDROID_DEVICES'
+
 /** --device, for defineConfig: each project's deviceId (device-selection) */
 export const RUN_DEVICE = 'TURTLE_DEVICE'
 
@@ -555,6 +559,11 @@ export async function run(
     TURTLE_RUN_INFO: JSON.stringify(info),
     // The run's setup readies the tunnels of these devices alone (stage 2)
     [RUN_DEVICES]: JSON.stringify(ids),
+    [RUN_ANDROID]: JSON.stringify(
+      Object.entries(devices).flatMap(([project, found]) =>
+        found.map((each) => ({ project, ...each })),
+      ),
+    ),
   }
   env.TURTLE_MOBILECLI_PORT = String(port)
   if (device !== undefined) env[RUN_DEVICE] = device

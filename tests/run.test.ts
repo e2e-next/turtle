@@ -296,10 +296,12 @@ test('the environment: no telemetry, a directory under runs for this run, the ev
     'TURTLE_EVIDENCE',
     'TURTLE_RUN_INFO',
     'TURTLE_DEVICES',
+    'TURTLE_ANDROID_DEVICES',
     'TURTLE_MOBILECLI_PORT',
   ])
   // No Android project here: none
   assert.equal(env.TURTLE_DEVICES, '[]')
+  assert.equal(env.TURTLE_ANDROID_DEVICES, '[]')
   assert.equal(env.MOBILEWRIGHT_DISABLE_TELEMETRY, '1')
   assert.match(basename(env.TURTLE_RUN_DIR!), /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/)
 

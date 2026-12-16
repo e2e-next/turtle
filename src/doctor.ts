@@ -64,8 +64,6 @@ import { keptProxy, namesProxy, PROXY_KEY, trustsCa } from './engine/ios-net.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 import {
-  assertProxyOnOwn,
-  deviceTunnel,
   type Health,
   INSTANCES_SINCE,
   type Instance,
@@ -973,8 +971,7 @@ export async function doctor(
 
 /** Before turtle run starts anything: a device of the run's projects that is not online, that
  *  another tool holds UiAutomation on, whose screen is off or locked, or whose language is not the
- *  one the project's cases are written in, or whose proxy is still on the project's tunnel though
- *  it has an instance of its own (per-device-tunnel), is DEVICE_NOT_READY, which says so. The run
+ *  one the project's cases are written in, is DEVICE_NOT_READY, which says so. The run
  *  would fail on each later, with an error that names none of them: for no device, once
  *  Mobilewright's wait for one is over; for the other tool, after the App's cold start; for the
  *  language, at the first text a case asserts. The screen each case's launch names, and the run
@@ -1113,12 +1110,6 @@ export async function assertDevicesReady(
         )
       }
       await assertScreenReady(adb, serial)
-      const { net } = config.metadata.turtle
-      if (net) {
-        // A tunnel that does not answer: the run's setup says so
-        const own = await deviceTunnel(net, { id, platform: 'android' }).catch(() => net.adminUrl)
-        await assertProxyOnOwn(adb, serial, id, net, own)
-      }
       const { locale } = config.metadata.turtle.projects[each.name] ?? {}
       if (locale === undefined) continue
       // Here as well: adb that fails leaves the run to say so. A language turtle cannot read,

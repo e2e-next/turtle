@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks'
 import { after, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { defineConfig } from '../src/config.ts'
+import type { Adb } from '../src/engine/android.ts'
 import { TurtleError } from '../src/errors.ts'
 import { type Checked, createExpect, type Tier0Failure } from '../src/expect.ts'
 import {
@@ -32,6 +33,7 @@ import {
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
 import { createSession } from '../src/session/state.ts'
+import { FakeProxy } from './support/fake-proxy.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
@@ -717,6 +719,66 @@ test("the run's setup, under turtle run, makes each device's instance the projec
   }
   assert.equal((await tunnel.getConfig()).default_mode, 'replay')
   await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
+})
+
+test("the run's setup, under turtle run, points each Android device's proxy at its own tunnel and resolves with what puts it back; one that fails puts back those before it; a simulator's, and every device's where Playwright runs alone, it leaves (net-no-app-change)", async () => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  const emulator = new FakeProxy({ global: '192.0.2.1:3128' })
+  const phone = new FakeProxy()
+  const adb: Adb = (args) => (args[1] === 'R5CT1234' ? phone : emulator).adb()(args)
+  const config = {
+    configFile: join(project(), 'turtle.config.ts'),
+    projects: [{ use: { platform: 'android' } }],
+    metadata: { turtle: { net: { adminUrl } } },
+  }
+  const portOf = async (id: string) => {
+    const health = await tunnelHealth(await deviceTunnel({ adminUrl }, id))
+    return health.proxy.port
+  }
+  const changed = () => emulator.writes.length + phone.writes.length
+
+  // Playwright alone says nothing of its devices
+  assert.equal(await setup(config, { adb }), undefined)
+  assert.equal(changed(), 0)
+
+  process.env.TURTLE_DEVICES = JSON.stringify(['Pixel_8', 'R5CT1234', 'A-UDID', 'Pixel_8'])
+  process.env.TURTLE_ANDROID_DEVICES = JSON.stringify([
+    { project: 'android-emu', id: 'Pixel_8', serial: 'emulator-5554' },
+    { project: 'phone', id: 'R5CT1234', serial: 'R5CT1234' },
+  ])
+  try {
+    const release = await setup(config, { adb })
+    const port = await portOf('R5CT1234')
+    assert.deepEqual(emulator.state, [`10.0.2.2:${await portOf('Pixel_8')}`, {}])
+    assert.deepEqual(phone.state, [`127.0.0.1:${port}`, { [port]: String(port) }])
+    assert.equal(changed(), 3)
+    await release!()
+    assert.deepEqual(emulator.state, ['192.0.2.1:3128', {}])
+    assert.deepEqual(phone.state, [':0', {}])
+
+    // The second device does not take it: the first is as it was, and the setup's failure is said
+    phone.failing = 'settings put'
+    await assert.rejects(setup(config, { adb }), /device offline/)
+    assert.deepEqual(emulator.state, ['192.0.2.1:3128', {}])
+    phone.failing = undefined
+
+    // Gone as the run ends: the run's end says how to put it back, and fails nothing
+    const gone = await setup(config, { adb })
+    phone.failing = 'settings put'
+    const said: string[] = []
+    const { write } = process.stderr
+    process.stderr.write = ((text: string) => said.push(text) > 0) as typeof write
+    await gone!().finally(() => (process.stderr.write = write))
+    assert.deepEqual(said, [
+      'turtle: the proxy of R5CT1234 is not put back: adb: device offline. ' +
+        'npx turtle device restore --project phone --device R5CT1234 does, once the device answers\n',
+    ])
+    assert.deepEqual(emulator.state, ['192.0.2.1:3128', {}])
+  } finally {
+    delete process.env.TURTLE_DEVICES
+    delete process.env.TURTLE_ANDROID_DEVICES
+    delete process.env.XDG_CONFIG_HOME
+  }
 })
 
 test("the run's setup with Playwright alone, whose devices turtle cannot tell, makes each instance the project's tunnel has opened the project's again and sets it to replay and the session, but one whose device a session of this directory holds (per-device-tunnel)", async () => {
