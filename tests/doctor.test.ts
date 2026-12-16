@@ -2091,7 +2091,7 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
   })
   assert.deepEqual(of(shared, 'agent'), {
     status: 'blocked',
-    detail: `${UDID}: mobilecli's agent on simulator ${OTHER_SIM}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${OTHER_SIM}`,
+    detail: `${UDID}: mobilecli's agent on simulator ${OTHER_SIM}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${OTHER_SIM}, till the agent is put on it again, npx mobilecli agent install --device ${OTHER_SIM} --force`,
     fix: `Put the agent on ${OTHER_SIM} again, npx mobilecli agent install --device ${OTHER_SIM} --force, or shut it down, xcrun simctl shutdown ${OTHER_SIM}; then try again`,
   })
   assert.equal(shared.error?.code, 'DEVICE_NOT_READY')

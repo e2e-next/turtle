@@ -143,7 +143,7 @@ test('where the agent is registered cannot be read, the check goes on as before:
   }
 })
 
-test("an agent of another simulator that runs from this one's directory, a clone's of it, is DEVICE_NOT_READY that names both, with the two ways to end it: mobilecli would take it for this one's (ios-sim-agent-port)", () => {
+test("an agent of another simulator that runs from this one's directory, a clone's of it, is DEVICE_NOT_READY that names both and, in its message too, the one a run's report shows, the command that ends it: mobilecli would take it for this one's (ios-sim-agent-port)", () => {
   const { run } = fakeRun({
     [STATUS]: OK,
     [CONTAINER]: agentIn(UDID),
@@ -156,7 +156,7 @@ test("an agent of another simulator that runs from this one's directory, a clone
   assert.equal(error.code, 'DEVICE_NOT_READY')
   assert.equal(
     error.message,
-    `mobilecli's agent on simulator ${CLONE}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${CLONE}`,
+    `mobilecli's agent on simulator ${CLONE}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${CLONE}, till the agent is put on it again, npx mobilecli agent install --device ${CLONE} --force`,
   )
   assert.equal(
     error.hint,

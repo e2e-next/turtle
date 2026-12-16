@@ -183,8 +183,9 @@ function agentsRunning(run: RunSync): string {
 /** Another simulator's agent running from simulator `id`'s directory, a clone's of it, by what ps
  *  says of the agents, as DEVICE_NOT_READY: mobilecli takes the first process that has `id`'s
  *  directory in its command line or environment for `id`'s agent. It says how to end it, which
- *  turtle does not do itself: another session may be using that simulator. Undefined where none
- *  does (ios-sim-agent-port) */
+ *  turtle does not do itself: another session may be using that simulator; in its message too, as
+ *  a run's report shows a case's failure without its hint. Undefined where none does
+ *  (ios-sim-agent-port) */
 function sharedAgent(ps: string, id: string): TurtleError | undefined {
   const others = ps.split('\n').flatMap((line) => {
     const [, on] = /\sSIMULATOR_UDID=(\S+)/.exec(line) ?? []
@@ -193,15 +194,15 @@ function sharedAgent(ps: string, id: string): TurtleError | undefined {
   })
   if (others.length === 0) return undefined
   const all = others.join(', ')
+  const again = others.map((other) => `${installCommand(other)} --force`)
   const ways = others.map(
-    (other) =>
-      `Put the agent on ${other} again, ${installCommand(other)} --force, or shut it down, ` +
-      `xcrun simctl shutdown ${other}`,
+    (other, i) =>
+      `Put the agent on ${other} again, ${again[i]}, or shut it down, xcrun simctl shutdown ${other}`,
   )
   return new TurtleError(
     'DEVICE_NOT_READY',
     `mobilecli's agent on simulator ${all}, a clone, runs from simulator ${id}'s directory: ` +
-      `what is sent to ${id} can reach ${all}`,
+      `what is sent to ${id} can reach ${all}, till the agent is put on it again, ${again.join(', ')}`,
     { hint: `${ways.join('. ')}; then try again`, data: { device: id, others } },
   )
 }
