@@ -7,8 +7,18 @@
 // and share it, and the last of them to end puts it back. One stopped before it did leaves what the
 // next run or session puts back first, doctor names and device restore puts back. So does a device
 // prepare of before, which set the proxy for good, in proxies.json.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { trustFile } from './ca-trust.ts'
 import { type Adb, reverseOf, route } from './engine/android.ts'
 import { TurtleError } from './errors.ts'
@@ -92,6 +102,49 @@ function heldOn(id: string): Held | undefined {
   }
 }
 
+/** How long one waits for another to be done with a device's proxy, which takes a second */
+const WAIT = 15_000
+
+/** `work` on the device's proxy and its record, with no other turtle at either: one that starts as
+ *  another ends would take for its own the proxy that one is putting back, and lose it. The others
+ *  wait. Who is at it is a link beside the record, made whole or not at all, its target no file but
+ *  the pid and the time; one that stopped before it was done keeps no one waiting. Where turtle can
+ *  write none it goes on without, as it can keep nothing there either */
+async function alone<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const lock = `${heldFile(id)}.lock`
+  const until = Date.now() + WAIT
+  for (;;) {
+    try {
+      mkdirSync(dirname(lock), { recursive: true })
+      symlinkSync(`${process.pid} ${new Date().toISOString()}`, lock)
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return work()
+    }
+    try {
+      const [pid, at] = readlinkSync(lock).split(' ')
+      const by = { pid: Number(pid) }
+      if (by.pid !== process.pid && holderOf({ by, at: at! }) === undefined) unlinkSync(lock)
+    } catch {
+      // Done between the two
+    }
+    if (Date.now() > until) {
+      throw new TurtleError(
+        'DEVICE_NOT_READY',
+        `another turtle has been at device ${id}'s proxy for ${WAIT / 1000} s, and is not done`,
+        { hint: `adb may not answer it: end it, or where none runs remove ${lock}` },
+      )
+    }
+    await sleep(50)
+  }
+  try {
+    return await work()
+  } finally {
+    // rmSync leaves a link to no file where it is
+    unlinkSync(lock)
+  }
+}
+
 const same = (a: Holder, b: Holder) => JSON.stringify(a) === JSON.stringify(b)
 
 /** Who holds the device's proxy now, each as a person reads it: none where it is as its own, or
@@ -105,8 +158,7 @@ export function proxyHolders(id: string): string[] {
  *  the last to set first */
 function leftOn(id: string): { whose: string; places: Places; forget: (at: string) => void }[] {
   const left = []
-  const all = prepared()
-  const change = all[id]
+  const change = prepared()[id]
   if (change?.proxy !== undefined || change?.reverse !== undefined) {
     const places: Places = {}
     for (const [port, { was, set }] of Object.entries(change.reverse ?? {})) {
@@ -114,8 +166,11 @@ function leftOn(id: string): { whose: string; places: Places; forget: (at: strin
     }
     if (change.proxy !== undefined) places[PROXY] = change.proxy
     const forget = (at: string) => {
+      // As the file is now: it is every device's, and another turtle may have written it since
+      const all = prepared()
+      const change = all[id] ?? {}
       if (at === PROXY) delete change.proxy
-      else delete change.reverse![at.slice(REVERSE.length)]
+      else delete change.reverse?.[at.slice(REVERSE.length)]
       if (Object.keys(change.reverse ?? {}).length === 0) delete change.reverse
       if (Object.keys(change).length === 0) delete all[id]
       writePrepared(all)
@@ -145,7 +200,8 @@ export function proxyLeft(id: string): { whose: string; set: string } | undefine
   const [left] = leftOn(id)
   if (left === undefined) return undefined
   const { whose, places } = left
-  return { whose, set: places[PROXY]?.set ?? `adb reverse of ${Object.keys(places).join(', ')}` }
+  const ports = Object.keys(places).map((at) => at.slice(REVERSE.length))
+  return { whose, set: places[PROXY]?.set ?? `adb reverse of port ${ports.join(', ')}` }
 }
 
 const none = (proxy: string) => ['null', ''].includes(proxy)
@@ -174,18 +230,19 @@ async function set(adb: Adb, serial: string, at: string, value: string | null): 
 }
 
 /** Puts back each place that holds what turtle set still, the last set first; one changed since is
- *  the person's, and left. Each is forgotten as it goes: a failure after leaves the rest to do
- *  again */
+ *  the person's, and left, and so is one `inUse`. Each is forgotten as it goes: a failure after
+ *  leaves the rest to do again */
 async function putBack(
   adb: Adb,
   serial: string,
   places: Places,
   forget: (at: string) => void,
+  inUse: (at: string) => Promise<boolean> = async () => false,
 ): Promise<PutBack> {
   const done: PutBack = []
   for (const [at, { was, set: ours }] of Object.entries(places).reverse()) {
     const now = await read(adb, serial, at)
-    if (now === ours) {
+    if (now === ours && !(await inUse(at))) {
       const back = at === PROXY && none(was ?? '') ? ':0' : was
       await set(adb, serial, at, back)
       done.push({ at, was: now, now: back, changed: true })
@@ -208,11 +265,21 @@ export interface Restored {
 }
 
 /** Puts back what is left on the device that no turtle puts back, and forgets it */
-export async function putBackLeft(adb: Adb, { id, serial }: Device): Promise<Restored[]> {
+export const putBackLeft = (adb: Adb, device: Device): Promise<Restored[]> =>
+  alone(device.id, () => backLeft(adb, device))
+
+async function backLeft(adb: Adb, { id, serial }: Device): Promise<Restored[]> {
   const restored: Restored[] = []
   for (const { whose, places, forget } of leftOn(id)) {
     const kept = { ...places }
-    for (const { at, ...each } of await putBack(adb, serial, places, forget)) {
+    // A port prepare forwarded for a proxy the person set: without it the device has no network
+    const inUse = async (at: string) => {
+      if (whose !== 'device prepare' || at === PROXY) return false
+      const { proxy } = await route(adb, serial, { own: Number(kept[at]!.set), lanIps: [] })
+      const port = at.slice(REVERSE.length)
+      return proxy === `127.0.0.1:${port}` || proxy === `localhost:${port}`
+    }
+    for (const { at, ...each } of await putBack(adb, serial, places, forget, inUse)) {
       const port = at === PROXY ? {} : { port: Number(at.slice(REVERSE.length)) }
       restored.push({ ...port, ...each, whose, set: kept[at]!.set })
     }
@@ -238,14 +305,17 @@ function keep(id: string, held: Held): void {
  *  releaseProxy. What one stopped before left there is put back first. A proxy the person set that
  *  reaches the tunnel already is left as it is, and not kept; any other is put back after. One
  *  another turtle holds, at another tunnel, is DEVICE_NOT_READY */
-export async function holdProxy(
+export const holdProxy = (adb: Adb, device: Device, health: Health, by: Holder): Promise<void> =>
+  alone(device.id, () => hold(adb, device, health, by))
+
+async function hold(
   adb: Adb,
   device: Device,
   { proxy: { port, lan_ips: lanIps } }: Health,
   by: Holder,
 ): Promise<void> {
   const { id, serial } = device
-  await putBackLeft(adb, device)
+  await backLeft(adb, device)
   const emulator = serial.startsWith('emulator-')
   const ours = emulator ? `10.0.2.2:${port}` : `127.0.0.1:${port}`
   // adb reverse first: the proxy sends to nowhere without it
@@ -268,7 +338,8 @@ export async function holdProxy(
     throw new TurtleError(
       'DEVICE_NOT_READY',
       `device ${id}'s proxy is held by ${proxyHolders(id).join(', and by ')}, which puts it back ` +
-        `as it ends: it is ${proxy || 'none'} now, not this project's tunnel, at port ${port}`,
+        `as it ends: it is ${proxy || 'none'} now, another project's tunnel or this one's before ` +
+        `it was started again, and the device's own is at port ${port} now`,
       { hint: 'wait for that run to end or close that session, or use another device' },
     )
   }
@@ -283,7 +354,7 @@ export async function holdProxy(
     for (const [at, { set: value }] of Object.entries(places)) await set(adb, serial, at, value)
   } catch (error) {
     // The failure is the one said: a device that does not take this either keeps it, as left
-    await releaseProxy(adb, device, by).catch(() => {})
+    await release(adb, device, by).catch(() => {})
     throw error
   }
 }
@@ -292,20 +363,42 @@ export async function holdProxy(
  *  whose end does that. What was put back, or left as a person changed it since; none where `by`
  *  held nothing or another holds it. A device that does not answer keeps it, as left by one that
  *  stopped */
-export async function releaseProxy(adb: Adb, { id, serial }: Device, by: Holder): Promise<PutBack> {
+export const releaseProxy = async (adb: Adb, device: Device, by: Holder): Promise<PutBack> =>
+  holds(device.id, by) ? alone(device.id, () => release(adb, device, by)) : []
+
+const holds = (id: string, by: Holder) =>
+  heldOn(id)?.holders.some((each) => same(each.by, by)) ?? false
+
+async function release(adb: Adb, { id, serial }: Device, by: Holder): Promise<PutBack> {
   const held = heldOn(id)
-  if (held === undefined || !held.holders.some((each) => same(each.by, by))) return []
+  if (held === undefined || !holds(id, by)) return []
   const { places } = held
   const holders = held.holders.filter((each) => !same(each.by, by) && holderOf(each) !== undefined)
   keep(id, { holders, places })
-  return holders.length > 0 ? [] : putBack(adb, serial, places, forgetting(id, places))
+  if (holders.length > 0) return []
+  passOn(id, places)
+  return putBack(adb, serial, places, forgetting(id, places))
+}
+
+/** A device prepare of before, another project's, run while turtle's proxy was there, set its own
+ *  over it and kept turtle's as what the device had: it is given what the device did have, which
+ *  this record alone knows, and which its restore puts back */
+function passOn(id: string, places: Places): void {
+  const all = prepared()
+  const change = all[id]?.proxy
+  const ours = places[PROXY]
+  if (change === undefined || ours === undefined || change.was !== ours.set) return
+  change.was = ours.was ?? ''
+  writePrepared(all)
 }
 
 /** Hands the hold of the device's proxy from `from` to `to`: session open's process to its
  *  session */
-export function handProxy(id: string, from: Holder, to: Holder): void {
-  const held = heldOn(id)
-  if (held === undefined) return
-  const holders = held.holders.map((each) => (same(each.by, from) ? { ...each, by: to } : each))
-  keep(id, { ...held, holders })
+export async function handProxy(id: string, from: Holder, to: Holder): Promise<void> {
+  if (!holds(id, from)) return
+  await alone(id, async () => {
+    const held = heldOn(id)!
+    const holders = held.holders.map((each) => (same(each.by, from) ? { ...each, by: to } : each))
+    keep(id, { ...held, holders })
+  })
 }

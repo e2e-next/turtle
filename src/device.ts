@@ -331,7 +331,9 @@ async function restore(
     lines.push(
       changed
         ? `adb reverse: port ${port}, ${now === null ? 'forwarded no more' : `forwarded ${to} again`}`
-        : `adb reverse: port ${port} forwarded ${to}, not as ${whose} set it: left as it is`,
+        : String(now) === set
+          ? `adb reverse: port ${port} forwarded ${to} still: the device's proxy goes through it`
+          : `adb reverse: port ${port} forwarded ${to}, not as ${whose} set it: left as it is`,
     )
     reverses.push({
       port,

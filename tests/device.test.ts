@@ -928,10 +928,22 @@ test('what a device prepare of before changed, the proxy and the ports adb rever
   assert.deepEqual(record(), {})
 
   // adb reverse: each port prepare forwarded, put back as it was, nowhere or elsewhere, with the
-  // proxy where prepare changed that too
+  // proxy where prepare changed that too; but where the person's proxy goes through it (review 3.2)
   prepared({ reverse: { [PORT]: { was: null, set: PORT } } })
   const forwarded = { [REVERSE]: `UsbFfs tcp:${PORT} tcp:${PORT}\n` }
-  const removed = await restored(`127.0.0.1:${PORT}`, forwarded)
+  const used = emulator(`127.0.0.1:${PORT}`, forwarded)
+  const { out } = await turtle(project(), used.adb, 'device', 'restore')
+  assert.match(
+    out,
+    new RegExp(`^adb reverse: port ${PORT} forwarded to ${PORT} still: the device's proxy `, 'm'),
+  )
+  assert.equal(
+    used.calls.some((line) => line.includes('--remove')),
+    false,
+  )
+  assert.deepEqual(record(), {})
+  prepared({ reverse: { [PORT]: { was: null, set: PORT } } })
+  const removed = await restored('10.0.2.2:8888', forwarded)
   assert.deepEqual(removed.calls, [`-s ${SERIAL} reverse --remove tcp:${PORT}`])
   assert.deepEqual(removed.data.reverse, [{ port: PORT, was: PORT, now: null, changed: true }])
 

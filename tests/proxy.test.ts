@@ -3,10 +3,20 @@
 // of its proxy and its adb reverse; no tunnel is asked for anything.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
+import type { Adb } from '../src/engine/android.ts'
 import { TurtleError } from '../src/errors.ts'
 import type { Health } from '../src/net.ts'
 import {
@@ -143,7 +153,7 @@ test('a run and a session of one project, or two sessions, hold one proxy: the s
   const first = openSession()
   const second = openSession()
   await holdProxy(phone.adb(), PHONE, health(), ME)
-  handProxy(PHONE.id, ME, first.holder)
+  await handProxy(PHONE.id, ME, first.holder)
   assert.deepEqual(proxyHolders(PHONE.id), [`session ${first.session.id}, open in ${first.cwd}`])
   const set = phone.writes.length
 
@@ -176,7 +186,8 @@ test("a proxy a turtle of another project holds is DEVICE_NOT_READY, which says 
     assert.equal(
       error.message,
       `device R5CT1234's proxy is held by the turtle running now as pid ${process.ppid}, which puts ` +
-        `it back as it ends: it is 127.0.0.1:7000 now, not this project's tunnel, at port ${OWN}`,
+        `it back as it ends: it is 127.0.0.1:7000 now, another project's tunnel or this one's ` +
+        `before it was started again, and the device's own is at port ${OWN} now`,
     )
     assert.match(error.hint!, /wait for that run to end or close that session/)
     return true
@@ -297,4 +308,127 @@ test('a directory turtle cannot write, as in a sandbox, is DEVICE_NOT_READY, and
     return true
   })
   assert.deepEqual(phone.writes, [])
+})
+
+test("a port a device prepare of before forwarded for a person's own proxy stays forwarded while their proxy goes through it, for the whole device or on its network: prepare's record is forgotten, and the device keeps its network (review 3.2)", async () => {
+  const ours = { [OWN]: String(OWN) }
+  for (const theirs of [{ global: `127.0.0.1:${OWN}` }, { network: `localhost:${OWN}` }]) {
+    const phone = new FakeProxy({ ...theirs, reverse: ours })
+    const before = phone.state
+    mkdirSync(dirname(proxiesFile()), { recursive: true })
+    const change = { reverse: { [OWN]: { was: null, set: OWN } } }
+    writeFileSync(proxiesFile(), JSON.stringify({ [PHONE.id]: change }))
+    assert.deepEqual(proxyLeft(PHONE.id), {
+      whose: 'device prepare',
+      set: `adb reverse of port ${OWN}`,
+    })
+
+    await holdProxy(phone.adb(), PHONE, health(), ME)
+    assert.equal(proxyLeft(PHONE.id), undefined)
+    await releaseProxy(phone.adb(), PHONE, ME)
+
+    assert.deepEqual([phone.state, phone.writes], [before, []])
+  }
+})
+
+test("a device prepare of before run while a session holds the proxy kept the session's as what was there: once the session is done it is what the session kept, which goes back (review 3.3)", async () => {
+  const phone = new FakeProxy({ global: '192.0.2.1:3128' })
+  await holdProxy(phone.adb(), PHONE, health(), ME)
+  // Another project's: it sets its own tunnel's, and keeps what it found
+  const theirs = `${LAN}:7000`
+  const another = { another: { proxy: { was: ':0', set: '192.168.1.21:1' } } }
+  const change = { proxy: { was: phone.global, set: theirs } }
+  writeFileSync(proxiesFile(), JSON.stringify({ ...another, [PHONE.id]: change }))
+  phone.global = theirs
+
+  await releaseProxy(phone.adb(), PHONE, ME)
+  assert.deepEqual(phone.state, [theirs, {}])
+  assert.deepEqual(JSON.parse(readFileSync(proxiesFile(), 'utf8')), {
+    ...another,
+    [PHONE.id]: { proxy: { was: '192.0.2.1:3128', set: theirs } },
+  })
+
+  await holdProxy(phone.adb(), PHONE, health(), ME)
+  await releaseProxy(phone.adb(), PHONE, ME)
+  assert.deepEqual(phone.state, ['192.0.2.1:3128', {}])
+  assert.deepEqual(JSON.parse(readFileSync(proxiesFile(), 'utf8')), another)
+})
+
+test("what another device's turtle keeps in proxies.json while this one's is put back stays there", async () => {
+  const prepared = { [PHONE.id]: { proxy: { was: ':0', set: `${LAN}:7000` } } }
+  mkdirSync(dirname(proxiesFile()), { recursive: true })
+  writeFileSync(proxiesFile(), JSON.stringify(prepared))
+  const another = { another: { proxy: { was: ':0', set: `${LAN}:7001` } } }
+  const phone = new FakeProxy({ global: `${LAN}:7000` })
+  const adb: Adb = async (args) => {
+    if (args.includes('put')) {
+      writeFileSync(proxiesFile(), JSON.stringify({ ...prepared, ...another }))
+    }
+    return phone.adb()(args)
+  }
+
+  await putBackLeft(adb, PHONE)
+
+  assert.deepEqual(JSON.parse(readFileSync(proxiesFile(), 'utf8')), another)
+})
+
+test('one that starts as another ends waits till the proxy is back, and then sets its own; two that start at once share it (review 4)', async () => {
+  const phone = new FakeProxy()
+  await holdProxy(phone.adb(), PHONE, health(), OTHER)
+  // The end of the one, held up once it has read the proxy; the start of the other meanwhile
+  let reading!: () => void
+  const read = new Promise<void>((resolve) => (reading = resolve))
+  let go!: () => void
+  const gate = new Promise<void>((resolve) => (go = resolve))
+  const slow: Adb = async (args) => {
+    const answer = await phone.adb()(args)
+    if (args.includes('get')) {
+      reading()
+      await gate
+    }
+    return answer
+  }
+  const ending = releaseProxy(slow, PHONE, OTHER)
+  await read
+  const starting = holdProxy(phone.adb(), PHONE, health(), ME)
+  setTimeout(go, 200)
+  await Promise.all([ending, starting])
+  assert.deepEqual(phone.state, [`127.0.0.1:${OWN}`, { [OWN]: String(OWN) }])
+  assert.deepEqual(
+    record(PHONE.id).holders.map(({ by }: { by: Holder }) => by),
+    [ME],
+  )
+  await releaseProxy(phone.adb(), PHONE, ME)
+  assert.deepEqual(phone.state, [':0', {}])
+
+  await Promise.all([ME, OTHER].map((by) => holdProxy(phone.adb(), PHONE, health(), by)))
+  await releaseProxy(phone.adb(), PHONE, ME)
+  assert.deepEqual(phone.state, [`127.0.0.1:${OWN}`, { [OWN]: String(OWN) }])
+  await releaseProxy(phone.adb(), PHONE, OTHER)
+  assert.deepEqual(phone.state, [':0', {}])
+  assert.deepEqual(readdirSync(dirname(heldFile(PHONE.id))), [])
+})
+
+test('a turtle that was killed while it set the proxy keeps no other waiting', async () => {
+  const phone = new FakeProxy()
+  mkdirSync(dirname(heldFile(PHONE.id)), { recursive: true })
+  const gone = (GONE as { pid: number }).pid
+  symlinkSync(`${gone} ${new Date().toISOString()}`, `${heldFile(PHONE.id)}.lock`)
+
+  await holdProxy(phone.adb(), PHONE, health(), ME)
+  await releaseProxy(phone.adb(), PHONE, ME)
+
+  assert.deepEqual(phone.state, [':0', {}])
+  assert.deepEqual(readdirSync(dirname(heldFile(PHONE.id))), [])
+})
+
+test('a port adb cannot list as the proxy is put back is kept as left, not taken for one a person changed (review 4)', async () => {
+  const phone = new FakeProxy()
+  await holdProxy(phone.adb(), PHONE, health(), ME)
+  phone.failing = 'reverse --list'
+  await assert.rejects(releaseProxy(phone.adb(), PHONE, ME), /device offline/)
+  assert.deepEqual(record(PHONE.id).places, { [`reverse/${OWN}`]: { was: null, set: String(OWN) } })
+  phone.failing = undefined
+  await putBackLeft(phone.adb(), PHONE)
+  assert.deepEqual(phone.state, [':0', {}])
 })

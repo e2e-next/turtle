@@ -883,7 +883,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(intent && { intent }),
   })
   if (setting) handSettings(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
-  handProxy(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
+  await handProxy(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
   appendLine(deps.cwd, {
     ts,
     session: session.id,

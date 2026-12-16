@@ -115,7 +115,8 @@ requests go through tunnel meanwhile.
   that forward the port again or take the proxy away. A run and a session forward it while they
   last.
 - **A turtle before this one** set the proxy for good, with `device prepare`: the next run, session
-  or `device restore` puts back what it was then.
+  or `device restore` puts back what it was then. A port it forwarded for a proxy of your own stays
+  forwarded.
 - **Playwright run without `turtle run`** sets no proxy: turtle does not know which device it
   takes.
 
