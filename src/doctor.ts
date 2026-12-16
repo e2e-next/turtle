@@ -52,7 +52,14 @@ import {
   notInstalled,
   simulatorLanguage,
 } from './engine/ios-app.ts'
-import { agentOn, noSimulator, type SimctlDevice, simctlDevices } from './engine/ios.ts'
+import {
+  agentOn,
+  agentOwner,
+  type AgentStatus,
+  noSimulator,
+  type SimctlDevice,
+  simctlDevices,
+} from './engine/ios.ts'
 import { keptProxy, namesProxy, PROXY_KEY, trustsCa } from './engine/ios-net.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
@@ -478,23 +485,35 @@ async function xcode(run: Exec, found: (all: SimctlDevice[]) => void): Promise<F
 }
 
 /** mobilecli's agent on the simulator, which every call to it goes through. A run and a session
- *  put it there where it is not, which takes a minute or two (ios-driver-errors) */
+ *  put it there where it is not, which takes a minute or two (ios-driver-errors), and again on a
+ *  clone, whose agent is the simulator's it was cloned from; they refuse a simulator whose clone's
+ *  agent runs from its directory (ios-sim-agent-port) */
 async function agent(run: Exec, binary: () => string, udid: string): Promise<Found> {
-  let answers: boolean
-  let said: string
+  let status: AgentStatus
   try {
-    ;({ ok: answers, said } = await agentOn(run, binary(), udid))
+    status = await agentOn(run, binary(), udid)
   } catch (error) {
     // mobilecli that does not run: its own line says why
-    said = (error as Error).message
-    answers = false
+    status = { ok: false, said: (error as Error).message }
   }
-  if (answers) return ok(`${udid}: mobilecli's agent answers`)
-  return degraded(
-    `${udid}: mobilecli's agent does not answer: ${said}. turtle run and session open put it ` +
-      'there first, which takes a minute or two',
-    `npx mobilecli agent install --device ${udid} puts it there now; once there, it stays`,
-  )
+  if (!status.ok) {
+    return degraded(
+      `${udid}: mobilecli's agent does not answer: ${status.said}. turtle run and session open ` +
+        'put it there first, which takes a minute or two',
+      `npx mobilecli agent install --device ${udid} puts it there now; once there, it stays`,
+    )
+  }
+  const { other, shared } = await agentOwner(run, udid, status)
+  if (shared !== undefined) return blocked(`${udid}: ${shared.message}`, shared.hint)
+  if (other !== undefined) {
+    return degraded(
+      `${udid}: a clone, with mobilecli's agent registered in simulator ${other}'s directory: ` +
+        `what is sent to ${other} can reach it. turtle run and session open put the agent on it ` +
+        'again first, which takes a minute or two',
+      `npx mobilecli agent install --device ${udid} --force puts it there now; once there, it stays`,
+    )
+  }
+  return ok(`${udid}: mobilecli's agent answers`)
 }
 
 /** The project's App on the simulator, and its version as its Info.plist says it */

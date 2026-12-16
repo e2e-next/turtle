@@ -5,19 +5,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ensureAgent, type RunSync, simulatorDown, simulatorState } from '../../src/engine/ios.ts'
 import { TurtleError } from '../../src/errors.ts'
+import { AGENT, agentIn, OTHER as ORIGINAL, UDID } from '../support/fake-simulator.ts'
 
-const UDID = '1A2B3C4D-0000-4000-8000-000000000001'
-/** The simulator UDID is a clone of, and one that is a clone of UDID */
-const ORIGINAL = '1A2B3C4D-0000-4000-8000-000000000002'
+/** UDID is a clone of ORIGINAL, and this one a clone of UDID */
 const CLONE = '1A2B3C4D-0000-4000-8000-000000000003'
 const BIN = '/p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64'
 
-const RUNNER = 'com.mobilenext.devicekit-iosUITests.xctrunner'
 const OK = JSON.stringify({
   status: 'ok',
   data: {
     message: 'Agent version 0.0.36 is installed on device',
-    agent: { version: '0.0.36', bundleId: RUNNER },
+    agent: { version: '0.0.36', bundleId: AGENT },
   },
 })
 // What mobilecli says of a booted simulator without the agent, and of one shut down alike
@@ -57,17 +55,13 @@ function fakeRun(given: Record<string, string | string[]>) {
 const STATUS = `mobilecli agent status --device ${UDID}`
 const INSTALL = `mobilecli agent install --device ${UDID}`
 const SIMCTL = 'xcrun simctl list devices --json'
-const CONTAINER = `xcrun simctl get_app_container ${UDID} ${RUNNER}`
+const CONTAINER = `xcrun simctl get_app_container ${UDID} ${AGENT}`
 const PGREP = 'pgrep -f devicekit-iosUITests-Runner'
-
-/** The agent's path as simctl gives it, in a simulator's directory on this Mac */
-const agentIn = (udid: string) =>
-  `/Users/someone/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/2C3D4E5F-0000-4000-8000-000000000001/devicekit-iosUITests-Runner.app\n`
 
 /** A running agent as ps -E writes it, on one line: its command, in the directory of the simulator
  *  it is registered on, and its environment, with the simulator it runs on */
 const running = (on: string, registered = on) =>
-  `${agentIn(registered).trim()}/devicekit-iosUITests-Runner SIMULATOR_DEVICE_NAME=An iPhone ` +
+  `${agentIn(registered)}/devicekit-iosUITests-Runner SIMULATOR_DEVICE_NAME=An iPhone ` +
   `SIMULATOR_UDID=${on} DEVICEKIT_LISTEN_PORT=13102 HOME=/Users/someone/Library/Developer/CoreSimulator/Devices/${registered}/data ` +
   `SIMULATOR_SHARED_RESOURCES_DIRECTORY=/Users/someone/Library/Developer/CoreSimulator/Devices/${on}/data\n`
 
@@ -174,7 +168,7 @@ test("an agent of another simulator that runs from this one's directory, a clone
 test("no other agent in this simulator's directory stops nothing: its own, another's in that one's directory, a process that names no simulator, and processes that cannot be read, as in a sandbox (ios-sim-agent-port)", () => {
   const ps = 'ps -o command= -E -ww -p 501'
   const answers = { [STATUS]: OK, [CONTAINER]: agentIn(UDID), [PGREP]: '501\n' }
-  const nameless = `${agentIn(UDID).trim()}/devicekit-iosUITests-Runner\n`
+  const nameless = `${agentIn(UDID)}/devicekit-iosUITests-Runner\n`
   for (const said of [running(UDID), running(CLONE), nameless, '']) {
     const { run, lines } = fakeRun({ ...answers, [ps]: said })
 

@@ -14,6 +14,10 @@ export const UDID = '1A2B3C4D-0000-4000-8000-000000000001'
 export const OTHER = '1A2B3C4D-0000-4000-8000-000000000002'
 export const APP = 'com.example.app'
 export const GROUP = 'ABCDE12345.com.example.app'
+/** mobilecli's agent, and where it is in a simulator's directory on this Mac */
+export const AGENT = 'com.mobilenext.devicekit-iosUITests.xctrunner'
+export const agentIn = (udid: string) =>
+  `/Users/someone/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/2C3D4E5F-0000-4000-8000-000000000001/devicekit-iosUITests-Runner.app`
 
 export const ENTITLEMENTS = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -157,8 +161,14 @@ export function fakeExec(
     // defaults, through cfprefsd, on a plist by its path
     const forget = /^xcrun simctl spawn \S+ defaults delete (\S+) (\S+)$/.exec(line)
     if (forget !== null) return realExec('plutil', ['-remove', forget[2]!, forget[1]!])
-    // mobilecli's agent, on every simulator (ios-doctor-run-checks)
-    if (/ agent status --device \S+$/.test(line)) return '{ "status": "ok", "data": {} }\n'
+    // mobilecli's agent, on every simulator (ios-doctor-run-checks), each its own, and none
+    // running, which pgrep exits 1 on (ios-sim-agent-port)
+    if (/ agent status --device \S+$/.test(line)) {
+      return `{ "status": "ok", "data": { "agent": { "bundleId": "${AGENT}" } } }\n`
+    }
+    const own = /^xcrun simctl get_app_container (\S+) (\S+)$/.exec(line)
+    if (own?.[2] === AGENT) return `${agentIn(own[1]!)}\n`
+    if (file === 'pgrep') throw new ExecFailed(line, 1, '')
     // launchctl kill, simctl launch and privacy grant write nothing that is read
     if (/^xcrun simctl (spawn|launch|privacy) /.test(line)) return ''
     throw new Error(`no answer for ${line}`)

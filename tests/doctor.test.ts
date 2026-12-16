@@ -41,6 +41,8 @@ import { keptFile } from '../src/settings.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 import {
+  AGENT as RUNNER,
+  agentIn,
   APP,
   fakeExec,
   OTHER as OTHER_SIM,
@@ -2066,6 +2068,33 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
       'turtle run and session open put it there first, which takes a minute or two',
     fix: `npx mobilecli agent install --device ${UDID} puts it there now; once there, it stays`,
   })
+
+  // A clone, whose agent is registered in the directory of the simulator it was cloned from: a run
+  // and a session put it there again (ios-sim-agent-port)
+  const CONTAINER = `xcrun simctl get_app_container ${UDID} ${RUNNER}`
+  const clone = { ...english, [CONTAINER]: `${agentIn(OTHER_SIM)}\n` }
+  assert.deepEqual(of(await examined(clone), 'agent'), {
+    status: 'degraded',
+    detail:
+      `${UDID}: a clone, with mobilecli's agent registered in simulator ${OTHER_SIM}'s directory: ` +
+      `what is sent to ${OTHER_SIM} can reach it. turtle run and session open put the agent on it ` +
+      'again first, which takes a minute or two',
+    fix: `npx mobilecli agent install --device ${UDID} --force puts it there now; once there, it stays`,
+  })
+  // Its own clone's agent running from its directory: nothing may be sent to it, whatever else
+  const PGREP = 'pgrep -f devicekit-iosUITests-Runner'
+  const PS = 'ps -o command= -E -ww -p 501'
+  const shared = await examined({
+    ...clone,
+    [PGREP]: '501\n',
+    [PS]: `${agentIn(UDID)}/devicekit-iosUITests-Runner SIMULATOR_UDID=${OTHER_SIM} DEVICEKIT_LISTEN_PORT=13102\n`,
+  })
+  assert.deepEqual(of(shared, 'agent'), {
+    status: 'blocked',
+    detail: `${UDID}: mobilecli's agent on simulator ${OTHER_SIM}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${OTHER_SIM}`,
+    fix: `Put the agent on ${OTHER_SIM} again, npx mobilecli agent install --device ${OTHER_SIM} --force, or shut it down, xcrun simctl shutdown ${OTHER_SIM}; then try again`,
+  })
+  assert.equal(shared.error?.code, 'DEVICE_NOT_READY')
 
   // mobilecli that does not run: a degraded agent line, and its own line blocked
   const broken = await examine(

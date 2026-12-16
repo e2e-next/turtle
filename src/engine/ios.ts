@@ -18,7 +18,7 @@ export const runSync: RunSync = (file, args) => {
 
 /** What mobilecli's `agent status` says: ok, or what is wrong, in its words; and the bundle id of
  *  the agent on the device. It writes JSON, and exits 1 on anything but ok */
-interface AgentStatus {
+export interface AgentStatus {
   ok: boolean
   said: string
   bundleId?: string
@@ -48,11 +48,7 @@ function statusOf(stdout: string): AgentStatus {
 /** Whether mobilecli's agent answers on the device, as `agent status` says, without waiting on the
  *  call as ensureAgent does (ios-doctor-run-checks). A status other than ok exits 1 and says why
  *  on stderr */
-export async function agentOn(
-  run: Exec,
-  binary: string,
-  id: string,
-): Promise<{ ok: boolean; said: string }> {
+export async function agentOn(run: Exec, binary: string, id: string): Promise<AgentStatus> {
   try {
     return statusOf(await run(binary, ['agent', 'status', '--device', id]))
   } catch (error) {
@@ -160,7 +156,7 @@ const installCommand = (id: string) => `npx mobilecli agent install --device ${i
  *  get_app_container gives for it; undefined for its own directory, and for no path. A simulator
  *  cloned from another keeps that one's registrations, in that one's directory, till each App is
  *  installed on it again (ios-sim-agent-port) */
-export function registeredIn(path: string, id: string): string | undefined {
+function registeredIn(path: string, id: string): string | undefined {
   const [, udid] = /\/CoreSimulator\/Devices\/([^/]+)\//.exec(path) ?? []
   return udid === id ? undefined : udid
 }
@@ -245,6 +241,22 @@ function ownAgent(
   }
   const shared = sharedAgent(agentsRunning(run), id)
   if (shared !== undefined) throw shared
+}
+
+/** What ownAgent looks for, read alone, for doctor, which puts nothing on a device: the other
+ *  simulator in whose directory the agent of simulator `id` is registered, and another's agent
+ *  that runs from `id`'s. What cannot be read is neither (ios-sim-agent-port) */
+export async function agentOwner(
+  run: Exec,
+  id: string,
+  { bundleId }: AgentStatus,
+): Promise<{ other?: string; shared?: TurtleError }> {
+  const read = (file: string, args: string[]) => run(file, args).catch(() => '')
+  const path =
+    bundleId === undefined ? '' : await read('xcrun', ['simctl', 'get_app_container', id, bundleId])
+  const pids = await read('pgrep', AGENTS)
+  const ps = pids.trim() === '' ? '' : await read('ps', psOf(pids))
+  return { other: registeredIn(path, id), shared: sharedAgent(ps, id) }
 }
 
 /** The end of what an install wrote, where it says what went wrong */
