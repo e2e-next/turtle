@@ -86,7 +86,7 @@ turtle does both for Pond's cases: `npx turtle device prepare --project ios-sim`
 
 ## 5. Drive it
 
-turtle's driver, mobilecli, works on a simulator once `npx mobilecli agent install --device <udid>` has put its agent there. Boot one simulator at a time: each one's agent listens on the same port of the Mac.
+turtle's driver, mobilecli, works on a simulator once `npx mobilecli agent install --device <udid>` has put its agent there. Several simulators can be booted at once. One cloned from another needs its own put there, once, with `--force` added to that command, or what is sent to the other can reach it; turtle does that itself.
 
 On an iPhone signed by a free team, mobilecli's own agent cannot be installed, as its bundle id is another team's. Build it from source under your prefix instead:
 

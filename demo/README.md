@@ -23,7 +23,7 @@ From the repository's root, with Node 24, an Android SDK with JDK 17, and an emu
 
 ### On an iOS simulator
 
-On a Mac with Xcode 26.2 and an iPhone 16 simulator, after steps 1 to 3. One simulator booted at a time: two share the port of mobilecli's agent. [`e2e/README.md`](e2e/README.md#pond-for-ios) has each step in more detail.
+On a Mac with Xcode 26.2 and an iPhone 16 simulator, after steps 1 to 3. Several simulators can be booted at once; on one cloned from another, turtle first puts mobilecli's agent there again, once. [`e2e/README.md`](e2e/README.md#pond-for-ios) has each step in more detail.
 
 1. Boot the simulator, and put mobilecli's agent on it, once: `npx mobilecli agent install --device <udid>` in `demo/e2e` (about a minute and a half).
 2. Build and install: `xcodebuild -project demo/ios/Pond.xcodeproj -scheme Pond -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath demo/ios/build build`, then `xcrun simctl install <udid> demo/ios/build/Build/Products/Debug-iphonesimulator/Pond.app`.

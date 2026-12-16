@@ -32,7 +32,7 @@ The rules are the tunnel's: each emulator goes through an instance of it of its 
 
 ## Pond for iOS
 
-Every case of Pond runs on both projects, `android-emu` and `ios-sim`; `ios-sim` runs them on an iPhone 16 simulator, with Pond for iOS built from [`../ios`](../ios/README.md) without a `Local.xcconfig`, as `io.github.e2e-next.pond`. Boot one simulator at a time: mobilecli's agent listens on the same port on each, and a second one booted takes the commands meant for the first.
+Every case of Pond runs on both projects, `android-emu` and `ios-sim`; `ios-sim` runs them on an iPhone 16 simulator, with Pond for iOS built from [`../ios`](../ios/README.md) without a `Local.xcconfig`, as `io.github.e2e-next.pond`. Several simulators can be booted at once. On one cloned from another, `turtle run` first puts mobilecli's agent there again, once; Pond on it is still the other's, its data with it, till you install it there again.
 
 Once:
 

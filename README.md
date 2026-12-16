@@ -68,8 +68,9 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 
 You need Node 22.18 or newer, a device, and a test build of your App that turtle can drive:
 [docs/app-test-build.md](docs/app-test-build.md). The device is an Android emulator or phone that
-adb sees, or an iOS simulator on a Mac with Xcode, booted: one at a time, as two simulators share
-the port of mobilecli's agent. A real iPhone is not supported yet.
+adb sees, or an iOS simulator on a Mac with Xcode, booted. Several simulators can run at once; on
+one cloned from another, turtle first puts mobilecli's agent there again, once. A real iPhone is not
+supported yet.
 
 turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). In your App's repository:
 

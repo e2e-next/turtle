@@ -99,6 +99,25 @@ async function turtle(...argv: string[]): Promise<{ code: number; out: string }>
   return { code: await main(argv, { stdout, stderr }), out }
 }
 
+test('the guide and the READMEs no longer have one simulator booted at a time, for a port each agent was said to share: several run at once, and a clone has the agent put on it again (ios-sim-agent-port)', () => {
+  const simulators = GUIDE.slice(
+    GUIDE.indexOf('### On an iOS simulator'),
+    GUIDE.indexOf('## Testing an App'),
+  )
+  assert.match(simulators, /\*\*Several simulators at once\.\*\*/)
+  assert.match(simulators, /clone/)
+  const READMES = ['README.md', 'demo/README.md', 'demo/ios/README.md', 'demo/e2e/README.md']
+  for (const path of ['assets/SKILL.md', ...READMES]) {
+    const text = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(
+      text,
+      /one simulator(?: booted)? at a time|booted: one at a time|13151/i,
+      path,
+    )
+    assert.match(text, /cloned from another/, path)
+  }
+})
+
 test('each npx turtle line of Commands names a command the CLI has, with options that command takes', async () => {
   const { out: help } = await turtle('--help')
   const commands = [...help.matchAll(/^ {2}([a-z]\S*)/gm)].map(([, name]) => name)
