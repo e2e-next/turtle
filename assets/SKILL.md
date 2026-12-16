@@ -153,11 +153,17 @@ support a real iOS device. What differs from Android, where this guide says no m
   for two to be a double tap. Where the App has a button that does the same, tap that. What only a
   double tap does cannot be driven on iOS: report it under `not checked, or in part`.
   Taps the md spaces out are a `tap()` each, one after the other, and an `act tap` each in a session.
-- **Text that is hidden may be in the tree**: a view the App hides with SwiftUI's
-  `.accessibilityHidden(true)` or `.accessibilityElement(children: .ignore)` keeps its texts in
-  the tree, as StaticText. `getByText` can find a text the user cannot see, and `toBeVisible()` can
-  hold on it: prefer the testID of what the user sees, and where such a text could decide a check,
-  say so in your report.
+- **Visible is not always what the eye sees**: turtle takes as visible a node in the tree with a
+  size, on the screen and within the scroll view or list it is in.
+  - Visible to turtle, seen by no one: a text another view covers, and one `.clipped()` cuts off.
+  - A text at `.opacity(0)`, or one the App hides with `.accessibilityHidden(true)`, is in the
+    tree, and visible, on most pages. In a `ScrollView`, outside a container
+    (`.accessibilityElement(children: .contain)`), it is out of the tree: `getByText` does not find
+    it, and `toBeHidden()` holds.
+  - On the screen, hidden to turtle: the page behind a half-height sheet, which is not in the tree.
+
+  Prefer the testID of what the user sees, and where such a text could decide a check, say so in
+  your report.
 
 ## Testing an App
 

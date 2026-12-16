@@ -165,11 +165,30 @@ identifier. Give each control the same name as its Android id, and one ts runs o
 - **A toggle** is `.isToggle` with `.isSelected` when on, and sets no `accessibilityValue`: the tree
   then reads it as a Switch whose value is 1 or 0, which `toBeChecked` reads.
 - **Icons:** `Image(decorative: "ic_close")`. A plain `Image("ic_close")` is in the tree, labelled
-  with the asset's name, and `.accessibilityHidden(true)` does not take it out.
-- **Hidden text is not hidden.** `.accessibilityHidden(true)`, `.accessibilityElement(children:
-  .ignore)` and UIKit's `accessibilityElementsHidden` all leave a view's texts in the tree turtle
-  reads, where `getByText` finds them though no one sees them. A view that must stay out of it,
-  a card drawn behind another, has no ids, and draws its texts, in a `Canvas` say.
+  with the asset's name, and on most pages `.accessibilityHidden(true)` does not take it out (the
+  next point).
+- **A text that is drawn and must stay out of the tree**, on a card behind another say, has no id
+  and is drawn in a `Canvas`, or is a `UILabel` in a UIKit view with
+  `accessibilityElementsHidden = true`. `.accessibilityHidden(true)` is not enough: the tree is
+  XCUITest's, not the elements VoiceOver reads.
+  - `.accessibilityHidden(true)` and `.opacity(0)` took a text out of the tree only in a
+    `ScrollView`, and there not inside a container, `.accessibilityElement(children: .contain)`,
+    nor in a `LazyVStack`. On a page with no `ScrollView`, in a `NavigationStack` or a `TabView`
+    too, and in a `List`, the text stayed.
+  - `.accessibilityElement(children: .ignore)`, and UIKit's `isAccessibilityElement = false`, left
+    the texts in the tree, in a `ScrollView` too.
+  - A text that is not to be seen at all is out of it with `.hidden()`, or UIKit's `isHidden` or
+    `alpha = 0`.
+- **What turtle takes as visible** is a node in the tree, with a size, on the screen, and within
+  the scroll view or list it is in. So a text scrolled out of sight, one on the page under a pushed
+  one, and one on another tab of a `TabView` is hidden. Where turtle and the eye differ:
+  - a text another view covers is visible to turtle;
+  - so is a text `.clipped()` cuts off: the tree has its whole frame, and nothing of the clip;
+  - so is a text at `.opacity(0)`, or under `.accessibilityHidden(true)`, that stays in the tree
+    (above);
+  - the page behind a half-height sheet, dimmed but seen, is not in the tree, and hidden.
+
+  All this as tried on an iOS 18.3 simulator.
 - A control a case needs with no id is no case turtle writes, as on Android.
 - **Check:** `turtle observe` marks a control with no id `[needs a testID]`.
 

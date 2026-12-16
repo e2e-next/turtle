@@ -407,8 +407,9 @@ extension View {
 }
 
 /// A text of the card's caption. On the top card, a text in the tree with [testTag]. On the card
-/// behind, the same text drawn in a Canvas, which is no element: mobilecli's tree keeps a text that
-/// accessibilityHidden hides, so only drawing it keeps the card behind out of the tree.
+/// behind, the same text drawn in a Canvas, which is no element: on this page, with no
+/// ScrollView, mobilecli's tree keeps a text that accessibilityHidden hides, so only drawing it
+/// keeps the card behind out of the tree.
 private struct CardText: View {
     let text: String
     let style: PondTextStyle
