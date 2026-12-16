@@ -187,7 +187,7 @@ const usage = (message: string) =>
 function check(tool: string, params: Record<string, unknown>): void {
   const { properties, required } = TOOLS.find(({ name }) => name === tool)!.parameters
   for (const key of required) {
-    if (key !== 'sessionId' && params[key] === undefined) throw usage(`${tool} takes ${key}`)
+    if (params[key] === undefined) throw usage(`${tool} takes ${key}`)
   }
   for (const [key, value] of Object.entries(params)) {
     const values = (properties[key] as { enum?: unknown[] } | undefined)?.enum

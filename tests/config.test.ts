@@ -34,7 +34,6 @@ const EVERYTHING: TurtleConfig = {
   projects: [
     {
       ...PROJECT,
-      app: 'build/app-debug.apk',
       launchActivity: '.ui.LoginActivity',
       locale: 'en-US',
     },
@@ -63,7 +62,6 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
         net: { adminUrl: 'http://127.0.0.1:8001', session: 'clean' },
         projects: {
           'android-emu': {
-            app: resolve('build/app-debug.apk'),
             launchActivity: '.ui.LoginActivity',
             locale: 'en-US',
           },
@@ -255,6 +253,13 @@ test('metadata.turtle survives JSON, which is how Playwright hands it to its wor
     const turtle = defineConfig(config).metadata?.turtle
     assert.deepEqual(JSON.parse(JSON.stringify(turtle)), turtle)
   }
+})
+
+test('a project may still say app, which nothing reads: the config loads, and turtle keeps none of it', () => {
+  const config = { projects: [{ ...PROJECT, app: 'build/app-debug.apk', locale: 'en-US' }] }
+  assert.deepEqual(defineConfig(config).metadata?.turtle.projects, {
+    'android-emu': { locale: 'en-US' },
+  })
 })
 
 test('a judge of another mode is told the one there is, and where to copy it from: init leaves the config the project has as it is', () => {

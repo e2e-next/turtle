@@ -465,7 +465,7 @@ test('a TurtleError carries its code, message, hint and data', () => {
   assert.deepEqual(error.data, { ref: 'e12' })
 })
 
-test('the tool table holds the session commands, each requiring only what it declares', () => {
+test('the tool table holds the session commands, each requiring only what it declares, and taking a session that may be left out', () => {
   assert.deepEqual(
     TOOLS.map(({ name }) => name),
     [
@@ -485,7 +485,9 @@ test('the tool table holds the session commands, each requiring only what it dec
   )
   for (const { name, description, parameters } of TOOLS) {
     assert.notEqual(description, '', name)
-    assert.ok(parameters.required.includes('sessionId'), name)
+    const { sessionId } = parameters.properties as { sessionId?: { description: string } }
+    assert.match(sessionId!.description, /may be left out while only one session is open/, name)
+    assert.ok(!parameters.required.includes('sessionId'), name)
     for (const key of parameters.required) {
       assert.ok(Object.hasOwn(parameters.properties, key), `${name}: ${key}`)
     }
@@ -493,7 +495,7 @@ test('the tool table holds the session commands, each requiring only what it dec
   // expect with ai takes no matcher, and a request's matcher a seq in place of its key
   const { required, properties } = TOOLS.find(({ name }) => name === 'expect')!.parameters
   const said = (key: string) => (properties[key] as { description: string }).description
-  assert.deepEqual(required, ['sessionId'])
+  assert.deepEqual(required, [])
   assert.match(said('ai'), /in place of a matcher/)
   assert.match(said('ref'), /or the seq of one request, for status, json, header and query/)
 })

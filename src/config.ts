@@ -16,7 +16,6 @@ export interface ProjectConfig {
   platform: 'android' | 'ios'
   /** A name pattern or an id picks one device of the type */
   device: { type: 'emulator' | 'simulator' | 'real'; name?: RegExp; id?: string }
-  app?: string
   bundleId: string
   /** The activity the App is launched with: a debug build with two LAUNCHER activities needs it */
   launchActivity?: string
@@ -96,7 +95,7 @@ export interface TurtleMetadata {
   snapshots: string
   interrupts?: string
   net: NetConfig
-  projects: Record<string, { app?: string; launchActivity?: string; locale?: string }>
+  projects: Record<string, { launchActivity?: string; locale?: string }>
   /** With every default filled in: none, and expect.ai is JUDGE_UNAVAILABLE */
   judge?: Required<JudgeConfig>
   /** None for 'none', and agent.act is NO_EXECUTOR */
@@ -366,10 +365,9 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
     net: adminPort(config.net ?? false),
     projects: Object.fromEntries(
-      config.projects.map(({ name, app, launchActivity, locale }) => [
+      config.projects.map(({ name, launchActivity, locale }) => [
         name,
         {
-          ...(app !== undefined && { app: resolve(app) }),
           ...(launchActivity !== undefined && { launchActivity }),
           ...(locale !== undefined && { locale }),
         },
