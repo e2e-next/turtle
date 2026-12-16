@@ -441,7 +441,7 @@ test("Several devices says that two devices at once through one tunnel are refus
   assert.match(row, /two devices at once through one tunnel/i)
 })
 
-test("Several devices says each Android device has a tunnel of its own by default, an instance of net.adminUrl's, made the project's again as a run starts and a session opens: where its address is, --base and record start for it, a rule set straight on it, device prepare once each and the refusal of a proxy still on the project's tunnel, net.devices, and a tunnel-use too old to open them; the DEVICE_NOT_READY rows name the refusal (per-device-tunnel)", () => {
+test("Several devices says each Android device has a tunnel of its own by default, an instance of net.adminUrl's, made the project's again as a run starts and a session opens: where its address is, --base and record start for it, a rule set straight on it, device prepare once each, net.devices, and a tunnel-use too old to open them (per-device-tunnel)", () => {
   const bullet = GUIDE.slice(GUIDE.indexOf('- **Several devices**'))
   const text = bullet.slice(0, bullet.indexOf('\n- ')).replace(/\s+/g, ' ')
   assert.match(text, /a tunnel of its own by default, an instance of `net\.adminUrl`'s tunnel/)
@@ -457,18 +457,12 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   // (device-proxy-keep-restore)
   assert.match(text, /`127\.0\.0\.1`\s+through `adb reverse`/)
   assert.match(text, /`npx turtle device restore --device <id>` puts back/)
-  assert.match(text, /still the project's tunnel's port/)
   assert.match(text, /`net\.devices` gives a device a tunnel you start/)
   assert.match(text, /A `tunnel-use` before 3\.3\.0 opens no instances/)
   // ios-net-simulator: a simulator has an instance, its proxy handed to the App at each launch
   assert.match(text, /An iOS simulator has an\s+instance as well, named for its udid/)
   assert.match(text, /hands the\s+App `-TurtleProxy 127\.0\.0\.1:<port>`/)
   assert.match(text, /installs tunnel's CA in the simulator's trust store/)
-  const row =
-    GUIDE.split('\n').find((line) => line.startsWith("| `DEVICE_NOT_READY`: the device's proxy")) ??
-    ''
-  assert.match(row, /still on the project's tunnel's port/)
-  assert.match(row, /`npx turtle device prepare --device <id>`/)
 })
 
 test('the Network paragraph says net is an auto fixture: the scenario applies whether or not the case takes net', () => {

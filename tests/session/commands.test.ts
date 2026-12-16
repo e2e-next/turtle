@@ -18,7 +18,7 @@ import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
-import { after, test } from 'node:test'
+import { after, beforeEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeviceInfo } from '@mobilewright/protocol'
@@ -33,6 +33,7 @@ import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
+import { heldFile, proxyHolders, proxyLeft } from '../../src/proxy.ts'
 import {
   applySettings,
   forgetSettings,
@@ -46,6 +47,7 @@ import { createSession, type Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
 import { avdName, devices, fakeAdb, stateful, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
+import { FakeProxy } from '../support/fake-proxy.ts'
 import { ownTunnelCa } from '../support/tunnel-ca.ts'
 
 const PKG = 'com.example.app'
@@ -122,6 +124,8 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
       stops: 0,
       running: undefined as number | undefined,
     },
+    /** Its proxy, which a session with a tunnel sets: `adb` below has none of what that runs */
+    proxy: new FakeProxy(),
   }
   const adb = fakeAdb({
     devices: devices('emulator-5554 device'),
@@ -137,7 +141,7 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
     '-s emulator-5554 shell wm density': 'Physical density: 420\n',
   })
   const deps = {
-    adb: adb.adb,
+    adb: state.proxy.adb(adb.adb),
     driver: (port?: number): Driver => {
       const driver = new FakeDriver(state.screen)
       driver.devices = state.listed
@@ -372,8 +376,11 @@ setLogSink(() => {})
 ownTunnelCa()
 const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
 after(() => tunnel.stop())
-// What a session keeps of a device and tunnel's CA as it closes: not in the user's own directory
-process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+// What a session keeps of a device, its proxy while it is open and tunnel's CA as it closes: not in
+// the user's own directory, and none of another test's
+beforeEach(() => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+})
 // net in turtle.config.ts with the device's tunnel named in net.devices: tunnel itself, which these
 // tests read as the session's. By default the device has an instance of tunnel's (per-device-tunnel)
 const ON_TUNNEL = { adminUrl: tunnel.adminUrl, devices: { [PIXEL.id]: tunnel.adminUrl } }
@@ -463,6 +470,7 @@ test('session open --intent starts from what the intent says: its scenario appli
   assert.deepEqual(rules, { count: 7 })
   assert.ok(pushed, 'the snapshot was put back')
   assert.deepEqual(whileOpen, [
+    `put global http_proxy 10.0.2.2:${tunnel.proxyPort}`,
     'put global animator_duration_scale 0',
     'put global transition_animation_scale 0',
     'put global window_animation_scale 0',
@@ -487,11 +495,12 @@ test('session open --intent starts from what the intent says: its scenario appli
   )
   assert.equal(openedJson.data.appVersion, null)
   assert.equal(closedJson.data.settingsRestored, true)
-  // Put back the last set first
-  assert.deepEqual(set.slice(3, 6), [
+  // Put back the last set first, the proxy last
+  assert.deepEqual(set.slice(4, 8), [
     'put global window_animation_scale ',
     'put global transition_animation_scale ',
     'put global animator_duration_scale 1.0',
+    'put global http_proxy :0',
   ])
   assert.deepEqual(await tunnel.listRules(), [])
 
@@ -1026,6 +1035,7 @@ test("a session is on its device's own tunnel, where net.devices gives it one: t
 function phoneOfTwo(): Phone {
   const on = phone()
   on.state.listed = [...OTHERS, PIXEL, { ...PIXEL, id: 'Pixel_8_API_35_2' }]
+  const second = new FakeProxy()
   const adb: Adb = (args) => {
     const line = args.join(' ')
     if (line === 'devices') {
@@ -1034,88 +1044,125 @@ function phoneOfTwo(): Phone {
     if (line === '-s emulator-5556 emu avd name') {
       return Promise.resolve(Buffer.from(avdName('Pixel_8_API_35_2')))
     }
-    return on.deps.adb(args.map((arg) => (arg === 'emulator-5556' ? 'emulator-5554' : arg)))
+    if (args[1] !== 'emulator-5556') return on.deps.adb(args)
+    return second.adb((own) => on.adb.adb(['-s', 'emulator-5554', ...own.slice(2)]))(args)
   }
   return { ...on, deps: { ...on.deps, adb } }
 }
 
-test("session open refuses a device whose tunnel is its instance of the project's, and whose proxy is still the project's tunnel's port, as before it had one: its requests would go past what the session reads. DEVICE_NOT_READY, before the App starts, with device prepare for it, and the scenario it applied put back. On its instance's port, or where net.devices names its tunnel, it opens (per-device-tunnel)", async () => {
+/** A session's device has the proxy of its own tunnel, the instance of the project's */
+const instancePort = async () => {
+  const response = await fetch(`${tunnel.adminUrl}/__admin__/instances`)
+  const { instances } = (await response.json()) as {
+    instances: { name: string; proxy: { port: number } }[]
+  }
+  return instances.find(({ name }) => name === PIXEL.id)!.proxy.port
+}
+
+test("session open points the device's proxy at its own tunnel, whatever it was, the project's tunnel's port too, before the App starts, held by the session; close puts it back as it was, and says so; a person's own on that tunnel already is left (net-no-app-change)", async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
-  write(cwd, LIST_SCENARIO)
   const on = phone()
-  const PROXY = '-s emulator-5554 shell settings get global http_proxy'
-  const at = (proxy: string): Phone => ({
-    ...on,
-    deps: {
-      ...on.deps,
-      adb: (args) =>
-        args.join(' ') === PROXY ? Promise.resolve(Buffer.from(`${proxy}\n`)) : on.deps.adb(args),
-    },
-  })
-  const instance = async () => {
-    const { instances } = (await (
-      await fetch(`${tunnel.adminUrl}/__admin__/instances`)
-    ).json()) as {
-      instances: { name: string; admin_url: string; proxy: { port: number } }[]
-    }
-    return instances.find(({ name }) => name === PIXEL.id)!
-  }
-
-  const refused = await json(
-    cwd,
-    at(`10.0.2.2:${tunnel.proxyPort}`),
-    'session',
-    'open',
-    '--case',
-    'DEMO-NET',
-  )
-
-  assert.equal(refused.code, 4)
-  assert.equal(refused.error.code, 'DEVICE_NOT_READY')
-  const { admin_url, proxy } = await instance()
-  assert.equal(
-    refused.error.message,
-    `emulator-5554's proxy is 10.0.2.2:${tunnel.proxyPort}, the project's tunnel's port: its ` +
-      `requests go there, past its own tunnel, ${admin_url}, which turtle reads`,
-  )
-  assert.equal(
-    refused.error.hint,
-    'npx turtle device prepare --device Pixel_8_API_35 points it at its own tunnel',
-  )
-  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
-  const rules = (await (await fetch(`${admin_url}/__admin__/mocks`)).json()) as { mocks: [] }
-  assert.deepEqual(rules.mocks, [])
-
-  const own = await json(cwd, at(`10.0.2.2:${proxy.port}`), 'session', 'open')
-  assert.equal(own.code, 0)
-  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
-  // 127.0.0.1 on the project's port, as set up before it had a tunnel of its own, that adb reverse
-  // forwards to its own: its requests reach its own, and it opens; forwarded nowhere, it is
-  // refused as before (device-proxy-keep-restore)
-  const REVERSE = '-s emulator-5554 reverse --list'
-  const usb = (forward: string): Phone => {
-    const base = at(`127.0.0.1:${tunnel.proxyPort}`)
-    return {
-      ...base,
-      deps: {
-        ...base.deps,
-        adb: (args) =>
-          args.join(' ') === REVERSE ? Promise.resolve(Buffer.from(forward)) : base.deps.adb(args),
-      },
+  const { proxy } = on.state
+  proxy.global = `10.0.2.2:${tunnel.proxyPort}`
+  let launchedWith: string | undefined
+  on.state.broken = (driver) => {
+    const launch = driver.launchApp.bind(driver)
+    driver.launchApp = (...args) => {
+      launchedWith = proxy.global
+      return launch(...args)
     }
   }
-  const forwarded = `UsbFfs tcp:${tunnel.proxyPort} tcp:${proxy.port}\n`
-  const reversed = await json(cwd, usb(forwarded), 'session', 'open')
-  assert.equal(reversed.code, 0, JSON.stringify(reversed.error))
-  assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
-  assert.equal((await json(cwd, usb(''), 'session', 'open')).error?.code, 'DEVICE_NOT_READY')
-  const named = await json(
-    project(ON_TUNNEL),
-    at(`10.0.2.2:${tunnel.proxyPort}`),
-    'session',
-    'open',
+
+  const opened = await json(cwd, on, 'session', 'open')
+  assert.equal(opened.code, 0, JSON.stringify(opened.error))
+  const own = `10.0.2.2:${await instancePort()}`
+  assert.deepEqual([proxy.global, launchedWith], [own, own])
+  const id = opened.data.sessionId
+  assert.deepEqual(proxyHolders(PIXEL.id), [`session ${id}, open in ${cwd}`])
+  const closed = await json(cwd, on, 'session', 'close')
+  assert.equal(closed.data.proxyRestored, true)
+  assert.equal(proxy.global, `10.0.2.2:${tunnel.proxyPort}`)
+  assert.equal(existsSync(heldFile(PIXEL.id)), false)
+
+  await turtle(cwd, on, 'session', 'open')
+  const said = await turtle(cwd, on, 'session', 'close')
+  assert.match(said.out, /^closed [0-9a-f]{6}, put back the device's proxy, and stopped/)
+
+  proxy.global = own
+  const set = proxy.writes.length
+  await turtle(cwd, on, 'session', 'open')
+  assert.equal(existsSync(heldFile(PIXEL.id)), false)
+  const theirs = await json(cwd, on, 'session', 'close')
+  assert.equal('proxyRestored' in theirs.data, false)
+  assert.equal(proxy.writes.length, set)
+})
+
+test('two sessions on one device share its proxy: closing the first leaves it, closing the second puts it back (net-no-app-change)', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  const { proxy } = on.state
+
+  const first = await json(cwd, on, 'session', 'open')
+  const second = await json(cwd, on, 'session', 'open')
+  assert.equal(second.code, 0, JSON.stringify(second.error))
+  const own = `10.0.2.2:${await instancePort()}`
+  const one = await json(cwd, on, 'session', 'close', '-s', first.data.sessionId)
+  assert.equal('proxyRestored' in one.data, false)
+  assert.equal(proxy.global, own)
+  const other = await json(cwd, on, 'session', 'close', '-s', second.data.sessionId)
+  assert.equal(other.data.proxyRestored, true)
+  assert.equal(proxy.global, ':0')
+})
+
+test('session open that fails as the App starts puts the proxy back and keeps nothing; a close whose device went away closes the session, says the proxy is not back, with device restore, and leaves it kept (net-no-app-change)', async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  const { proxy } = on.state
+  on.state.broken = (driver) => {
+    driver.launchApp = () => Promise.reject(new Error('no such App'))
+  }
+  await assert.rejects(json(cwd, on, 'session', 'open'), /no such App/)
+  assert.deepEqual([proxy.global, proxy.writes.length], [':0', 2])
+  assert.equal(existsSync(heldFile(PIXEL.id)), false)
+
+  on.state.broken = undefined
+  const opened = await json(cwd, on, 'session', 'open')
+  proxy.failing = 'settings put global http_proxy'
+  const closed = await json(cwd, on, 'session', 'close')
+  assert.equal(closed.code, 0)
+  assert.deepEqual(
+    [closed.data.proxyRestored, closed.data.proxyError],
+    [false, 'adb: device offline'],
   )
-  assert.equal(named.code, 0)
+  assert.notEqual(sessionFile(cwd, opened.data.sessionId).closedAt, null)
+  assert.equal(proxyLeft(PIXEL.id), 'a run or a session')
+
+  // The next session puts it back first, and its close is as before either
+  proxy.failing = undefined
+  await json(cwd, on, 'session', 'open')
+  proxy.failing = 'settings put global http_proxy'
+  const said = await turtle(cwd, on, 'session', 'close')
+  assert.match(
+    said.out,
+    /, but could not put back the device's proxy: adb: device offline; npx turtle device restore --project android-emu --device Pixel_8_API_35 does, once the device answers/,
+  )
+})
+
+test("a session without a tunnel, none in turtle.config.ts or one that does not answer, leaves the device's proxy as it is (net-no-app-change)", async () => {
+  const gone = await startTunnel({ proxyHost: '127.0.0.1' })
+  await gone.stop()
+  const on = phone()
+  for (const net of [
+    false,
+    { adminUrl: gone.adminUrl },
+    { adminUrl: tunnel.adminUrl, devices: { [PIXEL.id]: gone.adminUrl } },
+  ]) {
+    const cwd = project(net)
+    const opened = await json(cwd, on, 'session', 'open')
+    assert.equal(opened.code, 0, JSON.stringify(opened.error))
+    assert.equal((await json(cwd, on, 'session', 'close')).code, 0)
+  }
+  assert.deepEqual(on.state.proxy.writes, [])
 })
 
 test("session open with no scenario, its tunnel not answering, opens with no network though a session of the directory is open on another device, as there is nothing to compare; a tunnel that refuses the device's instance says why (per-device-tunnel)", async (t) => {
@@ -1335,7 +1382,7 @@ test('session open --case says what it applied; session close says it put it bac
   )
   assert.match(
     closed.out,
-    /^closed [0-9a-f]{6}, put back the rules of its scenario, and stopped the mobilecli server turtle started\n$/,
+    /^closed [0-9a-f]{6}, put back the rules of its scenario, put back the device's proxy, and stopped the mobilecli server turtle started\n$/,
   )
   assert.deepEqual(await tunnel.listRules(), [])
 })
@@ -1362,6 +1409,7 @@ test('session open --case of an md without network: opens as ever, and touches n
   assert.deepEqual((await json(cwd, on, 'session', 'close')).data, {
     sessionId: data.sessionId,
     serverStopped: true,
+    proxyRestored: true,
   })
 })
 

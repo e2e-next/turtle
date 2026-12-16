@@ -8,7 +8,6 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { networkFile } from './case/load.ts'
 import type { NetConfig } from './config.ts'
-import { type Adb, reverseOf } from './engine/android.ts'
 import { PROXY_KEY } from './engine/ios-net.ts'
 import { TurtleError } from './errors.ts'
 import { type Redaction, redaction } from './redact.ts'
@@ -410,47 +409,6 @@ export function tunnelsOf(net: Exclude<NetConfig, false>, devices?: readonly str
         ? [net.adminUrl]
         : devices.map((device) => tunnelFor(net, device))
   return [...new Set(urls)]
-}
-
-/** A device whose tunnel is its instance of the project's, its proxy still on the project's
- *  tunnel's port, as before it had one: its requests go to the project's tunnel, past what turtle
- *  reads. DEVICE_NOT_READY, which device prepare puts right; a proxy wrong otherwise, doctor says.
- *  adb, or a tunnel, that fails here stops nothing: what fails after says so (per-device-tunnel) */
-export async function assertProxyOnOwn(
-  adb: Adb,
-  serial: string,
-  id: string,
-  net: Exclude<NetConfig, false>,
-  adminUrl: string,
-): Promise<void> {
-  if (net.devices?.[id] !== undefined || adminUrl === net.adminUrl) return
-  const [set, project] = await Promise.all([
-    adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']).then(
-      (out) => String(out).trim(),
-      () => '',
-    ),
-    tunnelHealth(net.adminUrl).then(
-      ({ proxy }) => proxy.port,
-      () => undefined,
-    ),
-  ])
-  if (project === undefined) return
-  // The port its requests reach: for 127.0.0.1, the one adb reverse forwards it to, where it does
-  // (device-proxy-keep-restore)
-  const port = Number(set.split(':').at(-1))
-  const forwarded = /^(127\.0\.0\.1|localhost):/.test(set)
-    ? await reverseOf(adb, serial, port)
-    : null
-  if ((forwarded ?? port) !== project) return
-  throw new TurtleError(
-    'DEVICE_NOT_READY',
-    `${serial}'s proxy is ${set}, the project's tunnel's port: its requests go there, past its ` +
-      `own tunnel, ${adminUrl}, which turtle reads`,
-    {
-      hint: `npx turtle device prepare --device ${id} points it at its own tunnel`,
-      data: { device: id, serial, proxy: set, adminUrl },
-    },
-  )
 }
 
 /** A session whose rules on its device's tunnel a sync would take away: open, on the tunnel it

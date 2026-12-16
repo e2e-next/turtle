@@ -76,7 +76,6 @@ import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
 import {
   assertOwnTunnels,
-  assertProxyOnOwn,
   holdsRules,
   CaseNet,
   canonicalKey,
@@ -93,6 +92,7 @@ import {
   deviceTunnel,
   tunnelHealth,
 } from '../net.ts'
+import { handProxy, holdProxy, releaseProxy } from '../proxy.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
@@ -783,10 +783,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const keeping = { id: device.id, by: { pid: process.pid } }
   try {
     serial = device.platform === 'android' ? await serialOf(deps.adb, device.id) : null
-    // A proxy still on the project's tunnel, as before the device had its own: its requests would
-    // go past what the session reads (per-device-tunnel)
-    if (serial !== null && turtle.net && typeof tunnel === 'string') {
-      await assertProxyOnOwn(deps.adb, serial, device.id, turtle.net, tunnel)
+    // Its requests through its own tunnel while the session is open, where it answered: an iOS
+    // simulator's App has it at its launch (net-no-app-change)
+    if (serial !== null && network !== null) {
+      const health = await tunnelHealth(network.adminUrl)
+      await holdProxy(deps.adb, { id: device.id, serial }, health, keeping.by)
     }
     // Before anything starts: on a device in another language, the translation would find the md
     // and the screen disagree at its first step
@@ -848,8 +849,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           ? simulatorTime(settings)
           : null
   } catch (error) {
-    // No session to close: the settings and the rules go back now, each whatever the other does,
-    // and the failure is the one that stopped the session, not one of putting things back (review 4)
+    // No session to close: the settings, the proxy and the rules go back now, each whatever the
+    // others do, and the failure is the one that stopped the session, not one of putting things
+    // back (review 4)
     if (setting && simulator) {
       await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous, keeping).catch(
         () => {},
@@ -857,6 +859,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     } else if (setting) {
       await restoreSettings(deps.adb, serial!, setting.previous, keeping).catch(() => {})
     }
+    await releaseProxy(deps.adb, { id: device.id, serial: serial! }, keeping.by).catch(() => {})
     await net?.restore().catch(() => {})
     throw error
   }
@@ -880,6 +883,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(intent && { intent }),
   })
   if (setting) handSettings(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
+  handProxy(device.id, keeping.by, { session: session.id, cwd: deps.cwd })
   appendLine(deps.cwd, {
     ts,
     session: session.id,
@@ -3038,6 +3042,29 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
       },
     )
   }
+  // Then its proxy, where no other session or run holds it: a device that went away keeps it, which
+  // close says, and doctor (net-no-app-change)
+  let proxyBack = ''
+  let proxyRestored: { proxyRestored: boolean; proxyError?: string } | object = {}
+  if (serial !== null) {
+    await releaseProxy(deps.adb, { id, serial }, kept.by).then(
+      (done) => {
+        if (done.length === 0) return
+        proxyRestored = { proxyRestored: true }
+        proxyBack = done.every(({ changed }) => changed)
+          ? ", put back the device's proxy"
+          : ", left the device's proxy, which was changed since"
+      },
+      (error: unknown) => {
+        const said = error instanceof Error ? error.message : String(error)
+        proxyRestored = { proxyRestored: false, proxyError: said }
+        const restore = `npx turtle device restore --project ${session.project} --device ${id}`
+        proxyBack =
+          `, but could not put back the device's proxy: ${said}; ${restore} does, once the ` +
+          'device answers'
+      },
+    )
+  }
   // What the session showed of the device and tunnel's CA, for doctor and device prepare
   await recordSession(deps.cwd, session)
   // With the tunnel gone, the session stays open, to close once it is back
@@ -3070,15 +3097,22 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
         serverRunning: { pid, hint },
         ...restored,
         ...settingsRestored,
+        ...proxyRestored,
       },
-      text: `closed ${session.id}${putBack}${settingsBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
+      text: `closed ${session.id}${putBack}${settingsBack}${proxyBack}, but the mobilecli server turtle started still runs, pid ${pid}\nhint: ${hint}\n`,
     }
   }
   const serverStopped = server === 'stopped'
   const stopped = serverStopped ? ', and stopped the mobilecli server turtle started' : ''
   return {
-    data: { sessionId: session.id, serverStopped, ...restored, ...settingsRestored },
-    text: `closed ${session.id}${putBack}${settingsBack}${stopped}\n`,
+    data: {
+      sessionId: session.id,
+      serverStopped,
+      ...restored,
+      ...settingsRestored,
+      ...proxyRestored,
+    },
+    text: `closed ${session.id}${putBack}${settingsBack}${proxyBack}${stopped}\n`,
   }
 }
 
