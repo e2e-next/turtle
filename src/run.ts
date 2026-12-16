@@ -70,8 +70,8 @@ export const RUN_DEVICE = 'TURTLE_DEVICE'
 /** --stop-at-failure, for test.case: a flaky case does not run again then (stage 2) */
 export const STOP_AT_FAILURE = 'TURTLE_STOP_AT_FAILURE'
 
-/** -s, for the settings fixture: the session the run is in, a Holder as JSON, whose own settings a
- *  case's go over (run-in-session-own-settings) */
+/** -s, for the settings fixture: the session the run is in, a Holder as JSON, which keeps what its
+ *  cases set, over its own settings (run-in-session-own-settings, settings-mid-case) */
 export const RUN_SESSION = 'TURTLE_RUN_SESSION'
 
 const EVIDENCE = ['all', 'failures']

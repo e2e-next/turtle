@@ -97,7 +97,7 @@ import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
-import { restoreChanged, setInSession } from './settings.ts'
+import { changedIn, restoreChanged, setInSession } from './settings.ts'
 import {
   createSession,
   findSession,
@@ -3019,7 +3019,7 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
   // What it changed since it opened, before what it opened with; with the one not back, the other
   // is left too, all of it kept for doctor and device restore (settings-mid-case)
   const restore =
-    session.changed === undefined
+    changedIn(session, deps.cwd) === undefined
       ? opened
       : async () => {
           session = await restoreChanged(session.id, reach(deps))

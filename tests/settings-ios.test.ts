@@ -23,7 +23,8 @@ import {
   setOnIos,
 } from '../src/settings.ts'
 import type { TurtleError } from '../src/errors.ts'
-import { createSession } from '../src/session/state.ts'
+import { runSettings, setInSession } from '../src/session/settings.ts'
+import { createSession, findSession } from '../src/session/state.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -239,48 +240,60 @@ test('a simulator that cannot be read, one shutting down, is no default it has n
   assert.deepEqual(keptSettings(UDID)?.by, GONE)
 })
 
-test("a run in the session whose timeFormat the simulator has sets its case's over it, and puts back the session's: what is kept stays the session's, whose close puts back what the simulator held before it; a run in another session is refused still (run-in-session-own-settings)", async () => {
+test("a run in the session whose timeFormat the simulator has sets its case's over it, kept by the session, and puts back the session's, whose close puts back what the simulator held before it; a case that names no zone launches the App in the session's; a run in another session is refused still (run-in-session-own-settings, settings-mid-case)", async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
   const sim = simulator({ AppleICUForce12HourTime: '1' })
-  const previous = await applyIosSettings(
-    sim.exec,
-    UDID,
-    { timeFormat: '24h' },
-    { id: UDID, by: ME },
-  )
-  const session = createSession(cwd, {
+  const opened = { timeFormat: '24h', timeZone: 'Asia/Tokyo' }
+  const previous = await applyIosSettings(sim.exec, UDID, opened, { id: UDID, by: ME })
+  const launchEnvironment = { TZ: 'Asia/Tokyo', POND: 'on' }
+  const { id } = createSession(cwd, {
     project: 'ios-sim',
     device: { id: UDID, platform: 'ios', type: 'simulator', serial: null },
-    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    app: {
+      bundleId: 'com.example.app',
+      snapshots: join(cwd, '.turtle', 'snapshots'),
+      launchEnvironment,
+    },
     interrupts: null,
     network: null,
     startedAt: new Date().toISOString(),
-    settings: { applied: { timeFormat: '24h' }, previous },
+    settings: { applied: opened, previous },
   })
-  const by = { session: session.id, cwd }
+  const by = { session: id, cwd }
   handSettings(UDID, ME, by)
   const ofSession = { ...sim.global }
   const kept = keptSettings(UDID)
-  const twelve = { timeFormat: '12h', timeZone: 'Asia/Tokyo' }
-  const run = { id: UDID, by: ME, within: by }
+  const adb = () => assert.fail('no Android here')
+  const on = { id: UDID, platform: 'ios' as const, simulator: true, adb, exec: sim.exec }
+  const saved = () => findSession(cwd, id)
 
   await assert.rejects(
-    applyIosSettings(sim.exec, UDID, twelve, { ...run, within: { ...by, session: 'ffffff' } }),
+    (await runSettings(on, JSON.stringify({ ...by, session: 'ffffff' }))).set({
+      timeFormat: '12h',
+    }),
     (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
   )
-  const held = await applyIosSettings(sim.exec, UDID, twelve, run)
-  const inRun = { ...sim.global }
-  const keptInRun = keptSettings(UDID)
-  await restoreIosSettings(sim.exec, UDID, held, run)
-  const afterRun = { ...sim.global }
-  const keptAfterRun = keptSettings(UDID)
-  await restoreIosSettings(sim.exec, UDID, previous, { id: UDID, by })
+  await setInSession(id, { timeZone: 'UTC' }, { cwd, adb, exec: sim.exec })
+  assert.deepEqual(saved().app.launchEnvironment, { TZ: 'UTC', POND: 'on' })
 
-  assert.deepEqual(inRun, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+  const settings = await runSettings(on, JSON.stringify(by))
+  // The zone the session opened with, not the one turtle settings changed it to since
+  assert.deepEqual(iosLaunchEnvironment(settings.applied), { TZ: 'Asia/Tokyo' })
+  assert.deepEqual(saved().app.launchEnvironment, launchEnvironment)
+  await settings.set({ timeFormat: '12h' })
+  assert.deepEqual(iosLaunchEnvironment(settings.applied), { TZ: 'Asia/Tokyo' })
+  await settings.set({ timeZone: 'Europe/Paris', animations: 'off' })
+  assert.deepEqual(iosLaunchEnvironment(settings.applied), { TZ: 'Europe/Paris' })
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+  assert.deepEqual(keptSettings(UDID)?.by, by)
+  assert.deepEqual(saved().changed?.applied, { timeFormat: '12h', timeZone: 'Europe/Paris' })
+  await settings.restore()
+
   assert.deepEqual(ofSession, { AppleICUForce12HourTime: '0', AppleICUForce24HourTime: '1' })
-  assert.deepEqual(afterRun, ofSession)
-  assert.deepEqual(kept?.by, by)
-  assert.deepEqual([keptInRun, keptAfterRun], [kept, kept])
+  assert.deepEqual(sim.global, ofSession)
+  assert.deepEqual(keptSettings(UDID), kept)
+  assert.deepEqual([saved().changed, saved().app.launchEnvironment], [undefined, launchEnvironment])
+  await restoreIosSettings(sim.exec, UDID, previous, { id: UDID, by })
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
   assert.equal(existsSync(keptFile(UDID)), false)
 })

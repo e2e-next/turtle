@@ -32,8 +32,6 @@ import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 import { appLog as iosAppLog, exec, localeArguments } from './engine/ios-app.ts'
 import {
-  caseSettings,
-  type Holder,
   iosLaunchEnvironment,
   notSetOnIos,
   type Settings,
@@ -43,6 +41,7 @@ import {
 import { type CaseNet, type Net, openNet, proxyArguments } from './net.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
+import { runSettings } from './session/settings.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -424,27 +423,25 @@ const playwright = mobilewright.extend<Fixtures>({
           },
         )
       }
-      // Kept outside the device by this worker till they are back, for doctor and device restore
-      // where the run stops before (doctor-settings-leftover); over those of the session the run is
-      // in, the session's are what is kept (run-in-session-own-settings)
-      const session = process.env[RUN_SESSION]
+      // Kept outside the device till they are back, for doctor and device restore where the run
+      // stops before (doctor-settings-leftover): by this worker, or by the session the run is in,
+      // whose own the case starts from
       const simulator = platform === 'ios' && typeOf(device) === 'simulator'
-      const all = caseSettings({
-        id,
-        platform,
-        simulator,
-        adb,
-        exec,
-        ...(session !== undefined && { within: JSON.parse(session) as Holder }),
-      })
+      const all = await outsideSteps(evidence, () =>
+        runSettings({ id, platform, simulator, adb, exec }, process.env[RUN_SESSION]),
+      )
+      // The App's next launch takes the time zone set last, or the session's
+      const launches = () => {
+        if (simulator) hook.launchEnvironment = iosLaunchEnvironment(all.applied)
+      }
+      launches()
       const set = async (given: Settings) => {
         // Playwright shows what a test writes to stderr with the test
         for (const said of platform === 'ios' ? notSetOnIos(given) : []) {
           console.warn(`turtle: ${said}`)
         }
         await all.set(given)
-        // The App's next launch takes the time zone set last
-        if (simulator) hook.launchEnvironment = iosLaunchEnvironment(all.applied)
+        launches()
       }
       if (settings !== null) await outsideSteps(evidence, () => set(settings as Settings))
       hook.settings = set
