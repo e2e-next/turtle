@@ -938,10 +938,10 @@ export async function doctor(
       }
       // A refusal in its log is this device's where no other device online goes through it
       const alone = aloneOn(net, adminUrl, id, [...online])
-      // How it reaches its tunnel, which the refusal's clients go by: none read, as an emulator's
+      // How it reaches its tunnel, which the refusal's clients go by
       let reached: Route | undefined
       const refusal = async (after?: string) =>
-        alone ? refusalOf(adminUrl, serial, reached?.proxy ?? '', after) : undefined
+        alone ? refusalOf(adminUrl, reached?.via, after) : undefined
       const project = healths.get(net.adminUrl)?.proxy.port
       checks.push(
         await check('proxy', async () => {

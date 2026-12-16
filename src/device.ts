@@ -1,12 +1,13 @@
-// turtle device prepare (spec, CLI): a project's device made ready for tunnel. Its proxy is pointed
-// at tunnel's where it is not already, and tunnel's CA is put in its Downloads, with the steps that
-// install it from Settings, which a person takes. turtle does not drive Settings itself (plan,
-// Rollback, the first thing cut): Android 11 and later may want a screen lock set first, a change
-// to the system, and the one emulator turtle is tried on takes no change to its CA. Android only.
-// A device turtle knows to trust the CA gets none, and no steps (ca-management): a CA is installed
-// once, and a person is not asked for it again. On an iOS simulator (ios-net-simulator) turtle
-// installs the CA itself, with simctl, and sets no proxy: each launch it makes hands the App its
-// tunnel's, -TurtleProxy. A real iPhone's proxy and CA are a person's to set (docs/ca.md).
+// turtle device prepare (spec, CLI): a project's device made ready for tunnel. Tunnel's CA is put in
+// its Downloads, with the steps that install it from Settings, which a person takes. turtle does not
+// drive Settings itself (plan, Rollback, the first thing cut): Android 11 and later may want a
+// screen lock set first, a change to the system, and the one emulator turtle is tried on takes no
+// change to its CA. Android only. A device turtle knows to trust the CA gets none, and no steps
+// (ca-management): a CA is installed once, and a person is not asked for it again. Its proxy a run
+// and a session set as they start and put back as they end (net-no-app-change): prepare says what
+// it is, and changes nothing of it. On an iOS simulator (ios-net-simulator) turtle installs the CA
+// itself, with simctl, and sets no proxy: each launch it makes hands the App its tunnel's,
+// -TurtleProxy. A real iPhone's proxy and CA are a person's to set (docs/ca.md).
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,8 +30,8 @@ import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
-import { prepared, proxyLeft, putBackLeft, writePrepared } from './proxy.ts'
+import { deviceTunnel, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
+import { prepared, proxyHolders, proxyLeft, putBackLeft, writePrepared } from './proxy.ts'
 import {
   forgetSettings,
   holderOf,
@@ -61,20 +62,6 @@ const ANDROID_13 =
   'On Android 13 and later, Security is Security & privacy > More security & privacy; Android ' +
   'may ask for a screen lock first.'
 const INSTALL = [`Install it on the device: ${STEPS}`, ANDROID_13]
-
-/** The proxy that sends a device's traffic through tunnel: an emulator reaches this machine at
- *  10.0.2.2, a phone at the machine's address on the network */
-export function proxyFor(serial: string, { proxy }: Health): string {
-  const host = serial.startsWith('emulator-') ? '10.0.2.2' : proxy.lan_ips[0]
-  if (host === undefined) {
-    throw new TurtleError(
-      'DEVICE_NOT_READY',
-      `this machine has no address on a network for ${serial} to reach tunnel at`,
-      { hint: 'connect this machine to the network the phone is on' },
-    )
-  }
-  return `${host}:${proxy.port}`
-}
 
 /** turtle device prepare|restore [--project p] [--device id], in the directory `cwd` */
 export async function device(
@@ -120,30 +107,8 @@ export async function device(
   const adminUrl = await deviceTunnel(net, { id, platform: 'android' })
   const health = await tunnelHealth(adminUrl)
   const serial = await serialOf(adb, id)
-  const shell = (...command: string[]) => adb(['-s', serial, 'shell', ...command])
-
-  // tunnel's already where doctor would say so: its port, at 10.0.2.2 or this machine's address,
-  // or 127.0.0.1 that adb reverse forwards to it, the proxy for the whole device or its network's.
-  // A 127.0.0.1 one adb forwards no more, as after the cable came out, is forwarded again: the
-  // proxy is left, as the person set it (device-proxy-keep-restore)
   const own = health.proxy.port
-  const projects =
-    adminUrl === net.adminUrl
-      ? undefined
-      : await tunnelHealth(net.adminUrl).then(
-          ({ proxy }) => proxy.port,
-          () => undefined,
-        )
-  const at = await route(adb, serial, { own, project: projects, lanIps: health.proxy.lan_ips })
-  const was = at.global
-  const changed = at.via === 'other'
-  const now = changed ? proxyFor(serial, health) : was
-  const port = Number(at.proxy?.split(':').at(-1))
-  // What it was, kept before it changes, for device restore to put back
-  if (changed) keep(id, { proxy: { was, set: now } })
-  if (at.via === 'reverse-lost') keep(id, { reverse: { port, was: at.reverse ?? null, set: own } })
-  if (changed) await shell('settings', 'put', 'global', 'http_proxy', now)
-  if (at.via === 'reverse-lost') await adb(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${own}`])
+  const at = await route(adb, serial, { own, lanIps: health.proxy.lan_ips })
 
   // What turtle knows of the device and this CA decides: installed once, it is not asked for again
   const fingerprint = health.ca_fingerprint
@@ -157,8 +122,7 @@ export async function device(
     listed.filter(({ platform }) => platform === 'android').map((each) => each.id),
   )
   const refusalSince = (after?: string) =>
-    // Through the proxy it had: the one its refusals were made through, not the one set just now
-    alone ? refusalOf(adminUrl, serial, at.proxy ?? '', after) : Promise.resolve(undefined)
+    alone ? refusalOf(adminUrl, at.via, after) : Promise.resolve(undefined)
   // None where adb reads the CA is not there, which says it all; whenever it was where turtle
   // cannot tell (ca-refusal-unknown-trust)
   const refusal =
@@ -168,28 +132,16 @@ export async function device(
         : undefined
       : await refusalSince(trust.by === 'seen' ? trust.at : undefined)
   const onNetwork = at.where === 'network' ? ', on its network' : ''
-  const forwarded = at.reverse === null ? 'nowhere' : `to port ${at.reverse}`
   const head = [
     `${project.name}: ${serial}`,
-    changed
-      ? `proxy: was ${was}; set to ${now}, tunnel's`
-      : at.via === 'reverse'
-        ? `proxy: ${at.proxy}${onNetwork}, through adb reverse to tunnel's, port ${own}: left as it is`
-        : at.via === 'reverse-lost'
-          ? `proxy: ${at.proxy}${onNetwork}, left as it is; adb reverse forwarded its port ` +
-            `${forwarded}, now to tunnel's, port ${own}`
-          : `proxy: ${at.proxy}, tunnel's already${onNetwork}: left as it is`,
-    ...(changed || at.via === 'reverse-lost'
-      ? [`Put it back: npx turtle device restore --project ${project.name} --device ${id}`]
-      : []),
+    at.via === 'reverse'
+      ? `proxy: ${at.proxy}${onNetwork}, through adb reverse to tunnel's, port ${own}: left as it is`
+      : at.via === 'emulator' || at.via === 'lan'
+        ? `proxy: ${at.proxy}, tunnel's already${onNetwork}: left as it is`
+        : `proxy: ${at.proxy || 'none'}${onNetwork}; a run and a session set tunnel's as they ` +
+          'start, and put it back as they end',
   ]
-  const proxied = {
-    was,
-    now,
-    changed,
-    via: at.via,
-    ...(at.via === 'reverse-lost' && { reverse: { port, was: at.reverse, now: own } }),
-  }
+  const proxied = { was: at.global, now: at.global, changed: false, via: at.via }
   const output = (ca: object, lines: string[]): Output => ({
     data: { project: project.name, serial, proxy: proxied, ca },
     text: `${[...head, ...lines].join('\n')}\n`,
@@ -290,36 +242,6 @@ export async function device(
   )
 }
 
-/** Keeps what prepare is about to change. A proxy still what prepare set before, which reads as
- *  another now that this machine's address or the tunnel's port moved, keeps what it was then, the
- *  person's own; one the person changed since is what it was. A port adb reverse forwards keeps
- *  what it was the first time: a cable out leaves it forwarded nowhere, which is not the person's */
-function keep(
-  id: string,
-  change: {
-    proxy?: { was: string; set: string }
-    reverse?: { port: number; was: number | null; set: number }
-    ca?: string
-  },
-): void {
-  const all = prepared()
-  const before = all[id] ?? {}
-  if (change.proxy) {
-    const ours = before.proxy !== undefined && before.proxy.set === change.proxy.was
-    before.proxy = { was: ours ? before.proxy!.was : change.proxy.was, set: change.proxy.set }
-  }
-  if (change.reverse) {
-    const { port, was, set } = change.reverse
-    const first = before.reverse?.[port]
-    before.reverse = { ...before.reverse, [port]: { was: first ? first.was : was, set } }
-  }
-  if (change.ca !== undefined && !before.cas?.includes(change.ca)) {
-    before.cas = [...(before.cas ?? []), change.ca]
-  }
-  all[id] = before
-  writePrepared(all)
-}
-
 /** The settings a run or a session left on the device, as turtle keeps them, put back by `back`
  *  and forgotten, each place said in `lines`: left where a turtle running now or a session open
  *  holds them, and undefined where none are kept (doctor-settings-leftover) */
@@ -354,9 +276,10 @@ async function settingsBack(
   return done
 }
 
-/** turtle device restore: puts back what device prepare changed on the device, where it is still
- *  what prepare set, and the settings a run or a session left on it, where each place holds what
- *  it set still (doctor-settings-leftover); what the person changed since is left, and said */
+/** turtle device restore: puts back the settings and the proxy a run or a session left on the
+ *  device, and the proxy a device prepare of before set for good, where each place holds what it set
+ *  still (doctor-settings-leftover, net-no-app-change); what the person changed since is left, and
+ *  said, and so is what a turtle running now or a session open holds */
 async function restore(
   project: ReturnType<typeof projectOf>,
   named: string | undefined,
@@ -372,22 +295,27 @@ async function restore(
   const serial = await serialOf(adb, id)
   const left = keptSettings(id)
   const head = `${projectName}: ${serial}`
-  if (proxyLeft(id) === undefined && left === undefined) {
+  const holders = proxyHolders(id)
+  if (proxyLeft(id) === undefined && left === undefined && holders.length === 0) {
     return {
       data: { project: projectName, serial, restored: false },
       text:
-        `${head}\nNothing to put back: device prepare changed nothing on it, and no run or ` +
-        'session left settings on it\n',
+        `${head}\nNothing to put back: no run or session left its proxy or settings on it, nor a ` +
+        'device prepare its proxy\n',
     }
   }
   const lines = [head]
   const settings = await settingsBack(id, lines, (kept) => putBackSettings(adb, serial, kept))
   const proxies = await putBackLeft(adb, { id, serial })
-  // Nothing done where the settings are another's still and prepare changed nothing (review 4)
-  const held = settings !== undefined && 'holder' in settings
-  const restored = proxies.length > 0 || !held
+  // Nothing done where they are another's still (review 4)
+  const restored = proxies.length > 0 || (settings !== undefined && !('holder' in settings))
   const data: Record<string, unknown> = { project: projectName, serial, restored }
   if (settings !== undefined) data.settings = settings
+  if (holders.length > 0) {
+    const holder = holders.join(', and by ')
+    lines.push(`proxy: held by ${holder}, which puts it back as it ends: left as it is`)
+    data.proxy = { holder, changed: false }
+  }
   const reverses: object[] = []
   for (const { port, was, now, changed, whose, set } of proxies) {
     if (port === undefined) {
@@ -472,7 +400,11 @@ async function prepareSimulator(
   }
   const pem = Buffer.from(await (await fetch(`${adminUrl}/ca.pem`)).arrayBuffer())
   // Kept before it changes, for device restore to take out
-  keep(id, { ca: fingerprint })
+  const all = prepared()
+  const cas = all[id]?.cas ?? []
+  if (!cas.includes(fingerprint)) {
+    writePrepared({ ...all, [id]: { ...all[id], cas: [...cas, fingerprint] } })
+  }
   await addCa(run, id, pem)
   if (!(await trustsCa(run, id, fingerprint))) {
     throw new TurtleError(

@@ -246,29 +246,22 @@ test("the device's refusal is one from the clients its requests come from: an em
   await own.decrypt('api.example.test')
   await refuseCertificate(own.proxyPort, 'api.example.test')
 
-  const emulator = await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890')
+  const emulator = await refusalOf(own.adminUrl, 'emulator')
   assert.deepEqual([emulator?.kind, emulator?.host], ['tls_failed', 'api.example.test'])
-  assert.ok(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '127.0.0.1:8890'))
-  assert.equal(await refusalOf(own.adminUrl, 'R5CX10ABCDE', '192.168.1.20:8890'), undefined)
-  // By the proxy in effect: an emulator's through this machine's address comes from that
-  // address, not loopback; a phone's 127.0.0.1 on its network is loopback (device-proxy-keep-restore)
-  assert.equal(await refusalOf(own.adminUrl, 'emulator-5554', '192.168.1.20:8890'), undefined)
-  assert.ok(await refusalOf(own.adminUrl, 'R5CX10ABCDE', 'localhost:8890'))
-  assert.ok(await refusalOf(own.adminUrl, 'emulator-5554', ''))
+  assert.ok(await refusalOf(own.adminUrl, 'reverse'))
+  // An emulator's through this machine's address comes from that address as well
+  assert.equal(await refusalOf(own.adminUrl, 'lan'), undefined)
+  // No proxy now, or one that is not tunnel's: a run's and a session's requests came from loopback,
+  // a phone's too, through adb reverse (net-no-app-change)
+  assert.ok(await refusalOf(own.adminUrl, 'other'))
+  assert.ok(await refusalOf(own.adminUrl, undefined))
   assert.equal(
-    await refusalOf(
-      own.adminUrl,
-      'emulator-5554',
-      '10.0.2.2:8890',
-      new Date(Date.now() + 60_000).toISOString(),
-    ),
+    await refusalOf(own.adminUrl, 'emulator', new Date(Date.now() + 60_000).toISOString()),
     undefined,
   )
-  assert.ok(
-    await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890', '2026-11-30T08:15:00.000Z'),
-  )
+  assert.ok(await refusalOf(own.adminUrl, 'emulator', '2026-11-30T08:15:00.000Z'))
   // An unreachable tunnel says no refusal
-  assert.equal(await refusalOf('http://127.0.0.1:9', 'emulator-5554', '10.0.2.2:8890'), undefined)
+  assert.equal(await refusalOf('http://127.0.0.1:9', 'emulator'), undefined)
 })
 
 test("a handshake the client ended with an alert that is not of the certificate, protocol_version say, is no refusal of tunnel's certificate (third review)", async (t) => {
@@ -277,5 +270,5 @@ test("a handshake the client ended with an alert that is not of the certificate,
   await own.decrypt('api.example.test')
   await refuseCertificate(own.proxyPort, 'api.example.test', 70)
 
-  assert.equal(await refusalOf(own.adminUrl, 'emulator-5554', '10.0.2.2:8890'), undefined)
+  assert.equal(await refusalOf(own.adminUrl, 'emulator'), undefined)
 })

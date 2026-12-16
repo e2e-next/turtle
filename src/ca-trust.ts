@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { NetConfig } from './config.ts'
-import type { Adb } from './engine/android.ts'
+import type { Adb, Route } from './engine/android.ts'
 import { decryptedSince, lastRefusal, type Row, tunnelFor, tunnelHealth } from './net.ts'
 import { listSessions, type Session } from './session/state.ts'
 
@@ -177,7 +177,7 @@ export const BUILD =
   '(docs/app-test-build.md, section 1)'
 
 /** What a refusal on a device whose certificates adb reads tunnel's CA among may be: one from before
- *  the CA went on, which prepare's proxy comes ahead of (review I2), or the App's */
+ *  the CA went on, which a run or a session may come ahead of (review I2), or the App's */
 export const ON_ALREADY =
   'where that was before the CA went on, the next HTTPS tunnel decrypts of it ends this; ' +
   `else ${BUILD}`
@@ -229,27 +229,19 @@ const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/
 
 /** The device's refusal of tunnel's certificate, the last on its tunnel with no HTTPS decrypted
  *  since, after `after` where turtle saw the device decrypt then, through any tunnel (review I1).
- *  Of the clients where the device's requests come from, by `proxy`, the one in effect: this
- *  machine's loopback for 127.0.0.1 through adb reverse, or 10.0.2.2; the network for this
- *  machine's address (review I3) */
+ *  Of the clients where the device's requests come from, by how it reaches the tunnel now: the
+ *  network for this machine's address there (review I3); else this machine's loopback, 10.0.2.2 and
+ *  127.0.0.1 through adb reverse, which a run and a session go through, the proxy of now another or
+ *  none (net-no-app-change) */
 export async function refusalOf(
   adminUrl: string,
-  serial: string,
-  proxy: string,
+  via: Route['via'] | undefined,
   after?: string,
 ): Promise<Row | undefined> {
-  // By the proxy's host: this machine's loopback, or an emulator's way to it, is what tunnel sees
-  // loopback; another, this machine's address say, is not, an emulator's too. None: an emulator's
-  // (device-proxy-keep-restore)
-  const host = /^([^:]+):\d+$/.exec(proxy)?.[1]
-  const loopback =
-    host === undefined
-      ? serial.startsWith('emulator-')
-      : ['127.0.0.1', 'localhost', '10.0.2.2'].includes(host)
   const refusal = await lastRefusal(
     adminUrl,
     // tunnel's '' or none: a client it cannot tell
-    ({ client }) => !client || LOOPBACK.test(client) === loopback,
+    ({ client }) => !client || LOOPBACK.test(client) === (via !== 'lan'),
   )
   if (refusal === undefined || after === undefined || refusal.time === undefined) return refusal
   return Date.parse(refusal.time) > Date.parse(after) ? refusal : undefined
