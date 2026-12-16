@@ -1919,7 +1919,7 @@ test("the turtle Skill the agents find here: ok, each named, where all are this 
   assert.equal(old.fix, 'turtle init --claude')
 })
 
-test("on an iOS simulator, doctor says its own tunnel, with device prepare to make it; its proxy, the -TurtleProxy each launch of turtle's hands the App, ok where the App kept it from one or its build names it, else degraded with docs/app-test-build.md; and whether its trust store has tunnel's CA, degraded with device prepare --project where it has not (ios-net-simulator)", async () => {
+test("on an iOS simulator, doctor says its own tunnel, with device prepare to make it; its proxy, where each launch of turtle's sends the App's requests, ok whether or not the App reads -TurtleProxy, which says what becomes of a process started otherwise: there too where the App kept it from a launch or its build names it, past tunnel where turtle cannot tell; blocked, with what the compiler said, where the library that does it cannot be made; and whether its trust store has tunnel's CA, degraded with device prepare --project where it has not (ios-net-simulator, net-no-app-change)", async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
   const turtle = {
     cases: join(cwd, 'cases'),
@@ -1960,7 +1960,7 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
   }
   const instance = own.instances.find(({ name }) => name === UDID)!.admin_url
   const { proxy, ca_fingerprint } = await tunnelHealth(instance)
-  const hands = `${UDID}: each launch turtle makes hands the App -TurtleProxy 127.0.0.1:${proxy.port}, its tunnel's`
+  const sends = `${UDID}: each launch turtle makes sends the App's requests to 127.0.0.1:${proxy.port}, its tunnel's; a process started otherwise, from its icon or by a link, `
 
   const second = await examine(given)
   assert.deepEqual(its(second, 'tunnel'), {
@@ -1968,10 +1968,11 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
     status: 'ok',
     detail: `${UDID}: ${instance}, its instance of the project's tunnel`,
   })
-  const unread = its(second, 'proxy')!
-  assert.equal(unread.status, 'degraded')
-  assert.ok(unread.detail.startsWith(`${hands}, and turtle cannot tell the App reads it`))
-  assert.match(unread.fix ?? '', /docs\/app-test-build\.md/)
+  assert.deepEqual(its(second, 'proxy'), {
+    name: 'proxy',
+    status: 'ok',
+    detail: `${sends}goes past tunnel, unless the App reads TurtleProxy, which turtle cannot tell (docs/app-test-build.md)`,
+  })
   const untrusted = its(second, 'ca')!
   assert.equal(untrusted.status, 'degraded')
   assert.equal(untrusted.fix, `${prepare} installs it`)
@@ -1989,7 +1990,7 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
   assert.deepEqual(its(await examine(given), 'proxy'), {
     name: 'proxy',
     status: 'ok',
-    detail: `${hands}, which its build names`,
+    detail: `${sends}goes there where the App reads TurtleProxy, which its build names`,
   })
   const plist = join(sim.data, 'Library', 'Preferences', `${APP}.plist`)
   writeFileSync(plist, JSON.stringify({ TurtleProxy: '127.0.0.1:53000' }))
@@ -1999,13 +2000,27 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
   const third = await examine(given)
   assert.equal(
     its(third, 'proxy')?.detail,
-    `${hands}; it kept 127.0.0.1:53000 from one: it reads it`,
+    `${sends}goes to 127.0.0.1:53000, the TurtleProxy the App kept from one`,
   )
   assert.deepEqual(its(third, 'ca'), {
     name: 'ca',
     status: 'ok',
     detail: `${UDID}: tunnel's CA, ${ca_fingerprint.slice(0, 11)}…, is among its trusted roots`,
   })
+
+  // The library that sends them there cannot be made: no launch of turtle's can go there
+  const license = 'You have not agreed to the Xcode license agreements.'
+  const failing: Exec = async (file, args, input) => {
+    if (args.includes('clang')) throw new ExecFailed('xcrun', 69, license)
+    return exec(file, args, input)
+  }
+  rmSync(join(process.env.XDG_CONFIG_HOME!, 'turtle', 'ios'), { recursive: true })
+  const unmade = await examine({ ...given, exec: failing })
+  const blocked = its(unmade, 'proxy')!
+  assert.equal(blocked.status, 'blocked')
+  assert.ok(blocked.detail.endsWith(`cannot be made: ${license}`), blocked.detail)
+  assert.match(blocked.fix ?? '', /^xcrun --sdk iphonesimulator clang --version says/)
+  assert.equal(unmade.error?.code, 'DEVICE_NOT_READY')
 })
 
 test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an Android project; Xcode's simctl, blocked where it does not answer; a simulator not booted or not on this Mac, as simctl lists them, with the command that boots it; on one booted, mobilecli's agent, degraded with the command that puts it there; the App and its version, blocked where it is not installed; and the simulator's own language against the cases', degraded where it is another", async () => {

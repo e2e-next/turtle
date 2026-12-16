@@ -1,9 +1,11 @@
 // turtle doctor (spec, CLI): whether turtle can work here, check by check. Each is ok; degraded,
 // which works with a cost or a gap; or blocked, which does not work; and says what to do about it.
-// doctor changes nothing: it stops no process and touches no setting or certificate. A device that
-// is off is a check that says so, and the checks that need no device go on. turtle run makes three
-// of them before it starts: whether another tool holds UiAutomation on the device, whether its
-// screen is on and unlocked, and whether the device's language is the one the cases are written in.
+// doctor changes nothing: it stops no process and touches no setting or certificate. It only makes
+// what the first run would, the library of an iOS simulator's proxy, in turtle's own directory. A
+// device that is off is a check that says so, and the checks that need no device go on. turtle run
+// makes three of them before it starts: whether another tool holds UiAutomation on the device,
+// whether its screen is on and unlocked, and whether the device's language is the one the cases are
+// written in.
 import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -68,7 +70,6 @@ import {
   INSTANCES_SINCE,
   type Instance,
   instancesOf,
-  PROXY_ARGUMENT,
   type Row,
   tunnelHealth,
   tunnelSessions,
@@ -410,32 +411,40 @@ async function ca(
   )
 }
 
-/** An iOS simulator's proxy (ios-net-simulator): none is set on it, each launch turtle makes hands
- *  the App -TurtleProxy, its tunnel's; whether the App reads it, as far as turtle can tell: the
- *  proxy it kept from such a launch, as docs/app-test-build.md has it, or its build that names it */
+/** An iOS simulator's proxy (ios-net-simulator): none is set on it, each launch turtle makes sends
+ *  the App's requests to its tunnel's, by a library made here where it is not yet, whatever the App
+ *  is (net-no-app-change). A process started otherwise has none of that: it goes there where the App
+ *  reads TurtleProxy, as far as turtle can tell: the proxy it kept from a launch, as
+ *  docs/app-test-build.md has it, or its build that names it */
 async function simulatorProxy(
   run: Exec,
   udid: string,
   bundleId: string | undefined,
   { proxy }: Health,
 ): Promise<Found> {
-  const hands = `${udid}: each launch turtle makes hands the App ${PROXY_ARGUMENT} 127.0.0.1:${proxy.port}, its tunnel's`
-  if (bundleId === undefined) return ok(hands)
-  let names: boolean
+  try {
+    await simulatorLibrary(run)
+  } catch (error) {
+    if (!(error instanceof TurtleError)) throw error
+    return blocked(`${udid}: ${error.message}`, error.hint)
+  }
+  const sends = `${udid}: each launch turtle makes sends the App's requests to 127.0.0.1:${proxy.port}, its tunnel's`
+  if (bundleId === undefined) return ok(sends)
+  const otherwise = `${sends}; a process started otherwise, from its icon or by a link, goes`
   try {
     const kept = await keptProxy(run, udid, bundleId)
-    if (kept !== null) return ok(`${hands}; it kept ${kept} from one: it reads it`)
-    names = await namesProxy(run, udid, bundleId)
+    if (kept !== null) return ok(`${otherwise} to ${kept}, the ${PROXY_KEY} the App kept from one`)
+    if (await namesProxy(run, udid, bundleId)) {
+      return ok(`${otherwise} there where the App reads ${PROXY_KEY}, which its build names`)
+    }
   } catch (error) {
     // An App not installed, or a command on the simulator that failed
     if (!(error instanceof TurtleError)) throw error
     return degraded(`${udid}: ${error.message}`, error.hint ?? 'install the App on the simulator')
   }
-  if (names) return ok(`${hands}, which its build names`)
-  return degraded(
-    `${hands}, and turtle cannot tell the App reads it: it kept none from a launch, and its ` +
-      `build does not name ${PROXY_KEY}. An App that does not sends its requests past tunnel`,
-    "docs/app-test-build.md says what the App's test build does with it",
+  return ok(
+    `${otherwise} past tunnel, unless the App reads ${PROXY_KEY}, which turtle cannot tell ` +
+      '(docs/app-test-build.md)',
   )
 }
 
