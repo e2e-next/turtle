@@ -2,7 +2,7 @@
 // emulator by its AVD name and adb by its serial, so a device is mapped from one to the other. A
 // snapshot is the App's data as run-as reads it, which a debug build allows without root and
 // without the account's credentials (spike-notes §4c).
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -15,6 +15,12 @@ export type Adb = (args: readonly string[]) => Promise<Buffer>
 
 const execFileAsync = promisify(execFile)
 
+/** A call of adb's that failed, with what adb said, or with no adb to run, why not */
+const failed = (args: readonly string[], said: string) =>
+  new TurtleError('DEVICE_NOT_READY', `adb ${args.join(' ')}: ${said}`, {
+    hint: 'adb devices lists the devices adb can reach',
+  })
+
 /** adb on the PATH. A call that fails is DEVICE_NOT_READY, with what adb said */
 export const adb: Adb = async (args) => {
   try {
@@ -22,14 +28,25 @@ export const adb: Adb = async (args) => {
     const output = await execFileAsync('adb', args, { encoding: 'buffer', maxBuffer: Infinity })
     return output.stdout
   } catch (error) {
-    // What adb said, or with no adb to run, why not
     const { stderr, message } = error as { stderr?: Buffer; message: string }
-    const said = String(stderr ?? '').trim() || message
-    throw new TurtleError('DEVICE_NOT_READY', `adb ${args.join(' ')}: ${said}`, {
-      hint: 'adb devices lists the devices adb can reach',
-    })
+    throw failed(args, String(stderr ?? '').trim() || message)
   }
 }
+
+/** adb in a process group of its own, which a Ctrl-C in the terminal does not reach: what puts a
+ *  device back as a run is stopped goes on (net-no-app-change). execFile has no detached */
+export const adbApart: Adb = (args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn('adb', args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const [out, err]: [Buffer[], Buffer[]] = [[], []]
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk))
+    child.stderr.on('data', (chunk: Buffer) => err.push(chunk))
+    child.on('error', ({ message }) => reject(failed(args, message)))
+    child.on('close', (code, signal) => {
+      if (code === 0) return resolve(Buffer.concat(out))
+      reject(failed(args, String(Buffer.concat(err)).trim() || `it ended with ${code ?? signal}`))
+    })
+  })
 
 /** The serials of the devices adb has online */
 export async function onlineSerials(adb: Adb): Promise<string[]> {

@@ -32,6 +32,7 @@ import {
   tunnelHealth,
 } from '../src/net.ts'
 import setup from '../src/net-setup.ts'
+import teardown from '../src/net-teardown.ts'
 import { createSession } from '../src/session/state.ts'
 import { FakeProxy } from './support/fake-proxy.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
@@ -721,7 +722,7 @@ test("the run's setup, under turtle run, makes each device's instance the projec
   await tunnel.setConfig({ default_mode: 'replay', session: 'default' })
 })
 
-test("the run's setup, under turtle run, points each Android device's proxy at its own tunnel and resolves with what puts it back; one that fails puts back those before it; a simulator's, and every device's where Playwright runs alone, it leaves (net-no-app-change)", async () => {
+test("the run's setup, under turtle run, points each Android device's proxy at its own tunnel, and its teardown puts it back, those before one that fails and those a setup still going on sets among them; a simulator's, and every device's where Playwright runs alone, it leaves (net-no-app-change)", async () => {
   process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
   const emulator = new FakeProxy({ global: '192.0.2.1:3128' })
   const phone = new FakeProxy()
@@ -738,7 +739,8 @@ test("the run's setup, under turtle run, points each Android device's proxy at i
   const changed = () => emulator.writes.length + phone.writes.length
 
   // Playwright alone says nothing of its devices
-  assert.equal(await setup(config, { adb }), undefined)
+  await setup(config, { adb })
+  await teardown()
   assert.equal(changed(), 0)
 
   process.env.TURTLE_DEVICES = JSON.stringify(['Pixel_8', 'R5CT1234', 'A-UDID', 'Pixel_8'])
@@ -747,28 +749,47 @@ test("the run's setup, under turtle run, points each Android device's proxy at i
     { project: 'phone', id: 'R5CT1234', serial: 'R5CT1234' },
   ])
   try {
-    const release = await setup(config, { adb })
+    await setup(config, { adb })
     const port = await portOf('R5CT1234')
     assert.deepEqual(emulator.state, [`10.0.2.2:${await portOf('Pixel_8')}`, {}])
     assert.deepEqual(phone.state, [`127.0.0.1:${port}`, { [port]: String(port) }])
     assert.equal(changed(), 3)
-    await release!()
+    await teardown()
     assert.deepEqual(emulator.state, ['192.0.2.1:3128', {}])
     assert.deepEqual(phone.state, [':0', {}])
 
     // The second device does not take it: the first is as it was, and the setup's failure is said
     phone.failing = 'settings put'
     await assert.rejects(setup(config, { adb }), /device offline/)
+    await teardown()
     assert.deepEqual(emulator.state, ['192.0.2.1:3128', {}])
     phone.failing = undefined
 
+    // A Ctrl-C as the first is set: Playwright goes on to the teardown, the setup not done
+    const before = changed()
+    let going: Promise<void> | undefined
+    const caught: Adb = (args) => {
+      if (args.includes('put')) going ??= teardown()
+      return adb(args)
+    }
+    await setup(config, { adb: caught })
+    await going
+    assert.deepEqual(
+      [emulator.state, phone.state],
+      [
+        ['192.0.2.1:3128', {}],
+        [':0', {}],
+      ],
+    )
+    assert.equal(changed(), before + 2)
+
     // Gone as the run ends: the run's end says how to put it back, and fails nothing
-    const gone = await setup(config, { adb })
+    await setup(config, { adb })
     phone.failing = 'settings put'
     const said: string[] = []
     const { write } = process.stderr
     process.stderr.write = ((text: string) => said.push(text) > 0) as typeof write
-    await gone!().finally(() => (process.stderr.write = write))
+    await teardown().finally(() => (process.stderr.write = write))
     assert.deepEqual(said, [
       'turtle: the proxy of R5CT1234 is not put back: adb: device offline. ' +
         'npx turtle device restore --project phone --device R5CT1234 does, once the device answers\n',

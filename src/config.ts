@@ -120,6 +120,9 @@ const CASE_TIMEOUT = 300_000
 /** The globalSetup that connects to the tunnel: the module beside this one, as source or as built */
 const NET_SETUP = join(import.meta.dirname, `net-setup${extname(import.meta.filename)}`)
 
+/** The globalTeardown that puts back what it set on the devices, beside it */
+const NET_TEARDOWN = join(import.meta.dirname, `net-teardown${extname(import.meta.filename)}`)
+
 /** turtle's reporter, in place of Playwright's list: report/reporter, as source or as built */
 const REPORTER: [string] = [
   join(import.meta.dirname, 'report', `reporter${extname(import.meta.filename)}`),
@@ -423,7 +426,7 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     expect: { timeout: timeouts.expect },
     use: { actionTimeout: timeouts.action },
     // Mobilewright's defineConfig runs it after its device pool's (A§6.10)
-    ...(turtle.net !== false && { globalSetup: NET_SETUP }),
+    ...(turtle.net !== false && { globalSetup: NET_SETUP, globalTeardown: NET_TEARDOWN }),
     ...(port !== undefined && { driver: mobilecliDriver(Number(port)) }),
     metadata: { turtle },
     projects: config.projects.map(({ name, platform, device, bundleId }) => ({

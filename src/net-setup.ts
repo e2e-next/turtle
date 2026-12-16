@@ -4,11 +4,11 @@
 // (per-device-tunnel), and each it sets to answer from the recordings of the config's session;
 // the cases do the rest. Playwright run alone, whose devices turtle cannot tell, it does so for
 // every instance the project's tunnel has opened. Under turtle run, each Android device's proxy is
-// pointed at its tunnel as well, and what this resolves with puts it back: Playwright calls it once
-// the workers are done, after a Ctrl-C too (net-no-app-change).
+// pointed at its tunnel as well, and net-teardown puts it back as the run ends, a Ctrl-C among its
+// ends (net-no-app-change).
 import { dirname } from 'node:path'
 import type { NetConfig } from './config.ts'
-import { type Adb, adb as realAdb } from './engine/android.ts'
+import { type Adb, adbApart } from './engine/android.ts'
 import { TurtleError } from './errors.ts'
 import {
   deviceTunnel,
@@ -27,18 +27,58 @@ import { listSessions } from './session/state.ts'
  *  exit code a tunnel out of reach has (A§7.7) */
 export const SETUP_FAILURE = 'TURTLE_SETUP_FAILURE'
 
+/** An Android device of the run */
+type Phone = Device & { project: string }
+
+/** What the setup has of the run's end: the devices whose proxy it set, or is setting; the setup
+ *  itself, which the end waits for where a Ctrl-C caught it; and the end, once it has begun */
+let phones: Phone[] = []
+let setting: Promise<void> | undefined
+let ending: Promise<void> | undefined
+let adb: Adb = adbApart
+
 /** Playwright hands it the config, whose metadata holds turtle's own, and nothing else: `adb` is a
  *  test's */
-export default async function setup(
-  config: {
-    configFile?: string
-    projects?: readonly { use?: { platform?: string } }[]
-    metadata: { turtle: { net: NetConfig } }
-  },
-  { adb = realAdb }: { adb?: Adb } = {},
-): Promise<(() => Promise<void>) | undefined> {
+export default function setup(config: RunConfig, deps: { adb?: Adb } = {}): Promise<void> {
+  ;({ adb = adbApart } = deps)
+  phones = []
+  ending = undefined
+  setting = ready(config)
+  return setting
+}
+
+/** Puts each device's proxy back. A Ctrl-C has it begin at once: Playwright ends its teardown, and
+ *  this with it, at another a second or more later */
+export function release(): Promise<void> {
+  ending ??= (async () => {
+    process.off('SIGINT', release)
+    await setting?.catch(() => {})
+    const by = { pid: process.pid }
+    await Promise.all(
+      phones.map((phone) =>
+        // The run's result is the cases': a device that went away keeps its proxy, for doctor to name
+        releaseProxy(adb, phone, by).catch((error: unknown) => {
+          const restore = `npx turtle device restore --project ${phone.project} --device ${phone.id}`
+          process.stderr.write(
+            `turtle: the proxy of ${phone.id} is not put back: ${(error as Error).message}. ` +
+              `${restore} does, once the device answers\n`,
+          )
+        }),
+      ),
+    )
+  })()
+  return ending
+}
+
+interface RunConfig {
+  configFile?: string
+  projects?: readonly { use?: { platform?: string } }[]
+  metadata: { turtle: { net: NetConfig } }
+}
+
+async function ready(config: RunConfig): Promise<void> {
   const { net } = config.metadata.turtle
-  if (net === false) return undefined
+  if (net === false) return
   const { session } = net
   // Without the devices turtle run found, as when Playwright runs alone, every tunnel the config
   // names is the run's
@@ -49,22 +89,8 @@ export default async function setup(
   const held = listSessions(cwd)
     .filter(holdsRules)
     .map(({ device }) => device.id)
-  // The Android devices of the run, and those whose proxy it holds till it ends
-  const android = JSON.parse(process.env[RUN_ANDROID] ?? '[]') as (Device & { project: string })[]
-  const proxied: typeof android = []
-  const by = { pid: process.pid }
-  const release = async () => {
-    for (const device of proxied) {
-      // The run's result is the cases': a device that went away keeps its proxy, for doctor to name
-      await releaseProxy(adb, device, by).catch((error: unknown) => {
-        const restore = `npx turtle device restore --project ${device.project} --device ${device.id}`
-        process.stderr.write(
-          `turtle: the proxy of ${device.id} is not put back: ${(error as Error).message}. ` +
-            `${restore} does, once the device answers\n`,
-        )
-      })
-    }
-  }
+  const android = JSON.parse(process.env[RUN_ANDROID] ?? '[]') as Phone[]
+  if (android.length > 0) process.once('SIGINT', release)
   try {
     if (run === undefined) {
       for (const adminUrl of tunnelsOf(net)) await prepareTunnel({ adminUrl, session })
@@ -72,7 +98,7 @@ export default async function setup(
       for (const adminUrl of await syncInstances(net.adminUrl, held)) {
         await prepareTunnel({ adminUrl, session })
       }
-      return undefined
+      return
     }
     // adminUrl's, where a device of the run goes through it: none of those turtle run hands over,
     // Android's and iOS simulators', each with an instance, or a project's on a real iOS device
@@ -81,17 +107,18 @@ export default async function setup(
     // Each device's from the project's tunnel as it is now, but where a session of this directory
     // is open on the device: its rules stay as the session left them
     for (const id of run) {
+      // Stopped as it set the last one's
+      if (ending !== undefined) return
       const sync = !held.includes(id)
       const adminUrl = await deviceTunnel(net, id, { sync })
       await prepareTunnel({ adminUrl, session })
-      const device = android.find((each) => each.id === id)
-      if (device === undefined || proxied.includes(device)) continue
-      await holdProxy(adb, device, await tunnelHealth(adminUrl), by)
-      proxied.push(device)
+      const phone = android.find((each) => each.id === id)
+      if (phone === undefined || phones.includes(phone)) continue
+      const health = await tunnelHealth(adminUrl)
+      phones.push(phone)
+      await holdProxy(adb, phone, health, { pid: process.pid })
     }
-    return release
   } catch (error) {
-    await release()
     if (error instanceof TurtleError) {
       const { code, message, hint } = error
       process.env[SETUP_FAILURE] = JSON.stringify({ code, message, hint })

@@ -101,7 +101,10 @@ test('each field lands where Playwright or Mobilewright reads it, and turtle kee
   assert.ok(Array.isArray(globalSetup), String(globalSetup))
   assert.match(String(globalSetup[0]), /device-pool[/\\]setup\.js$/)
   assert.equal(globalSetup[1], fileURLToPath(new URL('../src/net-setup.ts', import.meta.url)))
-  assert.match(String(globalTeardown), /device-pool[/\\]teardown\.js$/)
+  // turtle's, which puts the devices' proxies back, then the device pool's
+  assert.ok(Array.isArray(globalTeardown), String(globalTeardown))
+  assert.equal(globalTeardown[0], fileURLToPath(new URL('../src/net-teardown.ts', import.meta.url)))
+  assert.match(String(globalTeardown[1]), /device-pool[/\\]teardown\.js$/)
 })
 
 test("under turtle run, which gives the port of the run's mobilecli server in TURTLE_MOBILECLI_PORT, Mobilewright's driver is for that server, which its device pool starts and stops with the run; without, there is none, and Mobilewright's own is for 12000", (t) => {
@@ -200,8 +203,9 @@ test('left out: cases, tests and runs, no tunnel, a case timeout for a mobile Ap
     [config.projects?.[0]?.timeout, config.expect?.timeout, config.use?.actionTimeout],
     [300_000, undefined, undefined],
   )
-  // No tunnel to connect to: Mobilewright's setup alone
+  // No tunnel to connect to: Mobilewright's setup and teardown alone
   assert.match(String(config.globalSetup), /^[^,]*device-pool[/\\]setup\.js$/)
+  assert.match(String(config.globalTeardown), /^[^,]*device-pool[/\\]teardown\.js$/)
 })
 
 test("the case timeout is every project's and not the config's, which Mobilewright's fixture takes for the device's RPC timeout", () => {
