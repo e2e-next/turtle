@@ -648,11 +648,33 @@ function leftProxy(serial: string, id: string, restore: string): Found | undefin
   )
 }
 
-/** The device's proxy now, none of which is wrong: a run and a session set tunnel's as they start
- *  and put it back as they end, but for a person's that is tunnel's already. One that a run or a
- *  session holds says whose it is (net-no-app-change) */
+/** The device's proxy now: a run and a session set tunnel's as they start and put it back as they
+ *  end, but for a person's that is tunnel's already. One that a run or a session holds says whose
+ *  it is. Wrong is one of 127.0.0.1 whose port adb forwards nowhere, whoever set it: the device has
+ *  no network (net-no-app-change) */
 function proxy(serial: string, id: string, at: Route, { proxy: { port } }: Health): Found {
   const holders = proxyHolders(id)
+  const held = `held by ${holders.join(', and by ')}, which puts it back as it ends`
+  const on = at.where === 'global' ? 'for the whole device' : 'set on the network it is on'
+  if (at.via === 'reverse-lost') {
+    const theirs = at.proxy!.split(':').at(-1)
+    const forward = `adb -s ${serial} reverse tcp:${theirs} tcp:${theirs}`
+    const lost = 'which adb reverse forwards nowhere, as after the cable was out: the device has no'
+    if (holders.length > 0) {
+      return degraded(
+        `${serial}: ${at.proxy}, ${lost} network, ${held}`,
+        `${forward}, as the next run or session open does`,
+      )
+    }
+    const off =
+      at.where === 'global'
+        ? `adb -s ${serial} shell settings put global http_proxy :0 takes it away`
+        : "set the Wi-Fi network's proxy to None in its Settings"
+    return degraded(
+      `${serial}: ${at.proxy}, ${on}, ${lost} network, but where an App on it answers there`,
+      `${off}; or, for a proxy on this machine, ${forward}`,
+    )
+  }
   const tunnels =
     at.via === 'reverse'
       ? `through adb reverse to tunnel's, port ${port}`
@@ -660,17 +682,10 @@ function proxy(serial: string, id: string, at: Route, { proxy: { port } }: Healt
         ? "tunnel's"
         : undefined
   if (holders.length > 0) {
-    const how =
-      at.via === 'reverse-lost'
-        ? "which adb reverse forwards to tunnel's no more, as after the cable was out, till the " +
-          'next run or session open'
-        : (tunnels ?? `not tunnel's, port ${port}`)
     return ok(
-      `${serial}: ${at.proxy || 'none'}, ${how}, held by ${holders.join(', and by ')}, which ` +
-        'puts it back as it ends',
+      `${serial}: ${at.proxy || 'none'}, ${tunnels ?? `not tunnel's, port ${port}`}, ${held}`,
     )
   }
-  const on = at.where === 'global' ? 'for the whole device' : 'set on the network it is on'
   if (tunnels !== undefined) {
     return ok(
       `${serial}: ${at.proxy}, ${tunnels}, ${on}: a person's, which a run and a session leave as ` +

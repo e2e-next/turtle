@@ -578,7 +578,7 @@ test('networkProxy: the proxy of the network the device takes by default, as dum
   assert.equal(await of('nothing of the kind'), undefined)
 })
 
-test("route: how the device reaches its tunnel, its proxy the global one, else its network's: 10.0.2.2 or this machine's address on the tunnel's port; 127.0.0.1 through adb reverse to it, whatever its port, or reverse-lost on the tunnel's that adb forwards nowhere or elsewhere; else other (device-proxy-keep-restore)", async () => {
+test("route: how the device reaches its tunnel, its proxy the global one, else its network's: 10.0.2.2 or this machine's address on the tunnel's port; 127.0.0.1 through adb reverse to it, whatever its port, or reverse-lost where adb forwards its port nowhere; else other (device-proxy-keep-restore, net-no-app-change)", async () => {
   const dumped = readFileSync(
     new URL('../fixtures/dumpsys-connectivity.txt', import.meta.url),
     'utf8',
@@ -608,7 +608,6 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
     proxy: `127.0.0.1:${OWN}`,
     where: 'global',
     via: 'reverse',
-    reverse: OWN,
   })
   // Set up before the device had a tunnel of its own: the project's port, forwarded to its own
   assert.equal(
@@ -620,19 +619,15 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
     (await of(`127.0.0.1:${PROJECT}`, reversed(`tcp:${PROJECT} tcp:${PROJECT}`))).via,
     'other',
   )
-  assert.equal(
-    (await of(`127.0.0.1:${OWN}`, reversed(`tcp:${OWN} tcp:${PROJECT}`))).reverse,
-    PROJECT,
-  )
+  assert.equal((await of(`127.0.0.1:${OWN}`, reversed(`tcp:${OWN} tcp:${PROJECT}`))).via, 'other')
   assert.deepEqual(await of(`127.0.0.1:${OWN}`), {
     global: `127.0.0.1:${OWN}`,
     proxy: `127.0.0.1:${OWN}`,
     where: 'global',
     via: 'reverse-lost',
-    reverse: null,
   })
   const unlisted = { '-s R58M40ABCDE reverse --list': new Error('adb: error: closed') }
-  assert.equal((await of(`127.0.0.1:${OWN}`, unlisted)).reverse, null)
+  assert.equal((await of('localhost:8888', unlisted)).via, 'reverse-lost')
   // 127.0.0.1 on a port of no tunnel's, another proxy on this machine say: not tunnel's
   assert.equal((await of('127.0.0.1:8888', reversed('tcp:8888 tcp:8888'))).via, 'other')
   // Whatever its port, one adb forwards to the device's tunnel reaches it
@@ -650,7 +645,7 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
       [dumpsys]: network(`127.0.0.1] ${OWN}`),
       ...reversed(`tcp:${OWN} tcp:${OWN}`),
     }),
-    { global: 'null', proxy: `127.0.0.1:${OWN}`, where: 'network', via: 'reverse', reverse: OWN },
+    { global: 'null', proxy: `127.0.0.1:${OWN}`, where: 'network', via: 'reverse' },
   )
   assert.deepEqual(await of(':0', { [dumpsys]: dumped }), {
     global: ':0',

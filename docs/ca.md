@@ -110,6 +110,10 @@ requests go through tunnel meanwhile.
   once the tunnel stops or the cable is out. `turtle doctor`'s `proxy` line says so; `npx turtle
   device restore --device <id>` puts back what it was, and so does the next run or session before
   it sets its own. turtle keeps what it was in `~/.config/turtle/proxy/`, a file a device.
+- **A phone whose cable was out** has its port forwarded no more. A proxy of `127.0.0.1` goes
+  nowhere then, and the phone has no network: `doctor`'s `proxy` line says so, with the commands
+  that forward the port again or take the proxy away. A run and a session forward it while they
+  last.
 - **A turtle before this one** set the proxy for good, with `device prepare`: the next run, session
   or `device restore` puts back what it was then.
 - **Playwright run without `turtle run`** sets no proxy: turtle does not know which device it

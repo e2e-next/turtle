@@ -286,8 +286,9 @@ export async function networkProxy(adb: Adb, serial: string): Promise<string | u
 
 /** How the device reaches its tunnel: through 10.0.2.2, an emulator's way to this machine; through
  *  this machine's address on the network; or through adb reverse, its proxy 127.0.0.1 and the
- *  port forwarded to the tunnel's, whatever port. reverse-lost: a 127.0.0.1 proxy on the tunnel's
- *  port that adb forwards nowhere or elsewhere, as after a cable came out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
+ *  port forwarded to the tunnel's, whatever port. reverse-lost: a 127.0.0.1 proxy whose port adb
+ *  forwards nowhere, as after a cable came out. other: no proxy, or one of no tunnel's
+ *  (device-proxy-keep-restore) */
 export interface Route {
   /** The global http_proxy as Android gives it: null or :0 for none */
   global: string
@@ -296,9 +297,6 @@ export interface Route {
   proxy: string | undefined
   where: 'global' | 'network' | 'none'
   via: 'emulator' | 'lan' | 'reverse' | 'reverse-lost' | 'other'
-  /** For a 127.0.0.1 proxy forwarded to the tunnel's port, or on it: the port of this
-   *  machine adb reverse forwards it to, null for none */
-  reverse?: number | null
 }
 
 const NO_PROXY = ['null', ':0', '']
@@ -323,24 +321,18 @@ export async function route(
   if (lanIps.some((ip) => proxy === `${ip}:${own}`)) return { ...at, via: 'lan' }
   const loop = /^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(proxy ?? '')
   if (loop === null) return { ...at, via: 'other' }
-  const port = Number(loop[1])
-  const reverse = await reverseOf(adb, serial, port)
-  if (reverse === own) return { ...at, via: 'reverse', reverse }
-  if (port !== own) return { ...at, via: 'other' }
-  return { ...at, via: 'reverse-lost', reverse }
+  // No list, no rule turtle can count on
+  const to = await reverseOf(adb, serial, Number(loop[1])).catch(() => null)
+  return { ...at, via: to === own ? 'reverse' : to === null ? 'reverse-lost' : 'other' }
 }
 
-/** The port of this machine adb reverse forwards the device's `port` to; null for none, or a
- *  list adb cannot give. A line of `adb reverse --list` is `<transport> tcp:<device> tcp:<host>` */
+/** The port of this machine adb reverse forwards the device's `port` to; null for none. A line of
+ *  `adb reverse --list` is `<transport> tcp:<device> tcp:<host>` */
 export async function reverseOf(adb: Adb, serial: string, port: number): Promise<number | null> {
-  try {
-    const said = String(await adb(['-s', serial, 'reverse', '--list']))
-    for (const line of said.split('\n')) {
-      const found = /tcp:(\d+)\s+tcp:(\d+)/.exec(line)
-      if (found !== null && Number(found[1]) === port) return Number(found[2])
-    }
-  } catch {
-    // No list: no rule turtle can count on
+  const said = String(await adb(['-s', serial, 'reverse', '--list']))
+  for (const line of said.split('\n')) {
+    const found = /tcp:(\d+)\s+tcp:(\d+)/.exec(line)
+    if (found !== null && Number(found[1]) === port) return Number(found[2])
   }
   return null
 }

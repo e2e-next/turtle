@@ -1167,7 +1167,7 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.match(row(unread, 'proxy').detail, /could not read the one of its network; /)
 })
 
-test("a device whose proxy is 127.0.0.1, for the whole device or on its network, is tunnel's where adb reverse forwards its port to its tunnel's proxy, its own port or the project's, which it had before it had a tunnel of its own; one adb forwards nowhere or elsewhere a run and a session set tunnel's over, and where one holds it, says so (device-proxy-keep-restore, net-no-app-change)", async (t) => {
+test("a device whose proxy is 127.0.0.1, for the whole device or on its network, is tunnel's where adb reverse forwards its port to its tunnel's proxy, its own port or the project's, which it had before it had a tunnel of its own; one adb forwards nowhere leaves the device with no network, and is degraded, held or not (device-proxy-keep-restore, net-no-app-change)", async (t) => {
   const OWN = PIXEL_TUNNEL.proxy.port
   const PROJECT = tunnel.proxyPort
   const dumped = readFileSync(
@@ -1204,28 +1204,47 @@ test("a device whose proxy is 127.0.0.1, for the whole device or on its network,
     /through adb reverse to tunnel's, port \d+, set on the network it is on: a person's/,
   )
 
-  // Forwarded nowhere, as after the cable was out: a session has it, whose requests go nowhere
-  const lost = await examined(`127.0.0.1:${OWN}`, '')
-  assert.deepEqual(
-    [row(lost, 'proxy').status, row(lost, 'proxy').detail],
-    [
-      'ok',
-      `${SERIAL}: 127.0.0.1:${OWN}, for the whole device; a run and a session set tunnel's as ` +
-        'they start, and put it back as they end',
-    ],
+  // Forwarded nowhere, as after the cable was out: no network, whoever set it, whatever its port
+  const forwards = (port: number) => `adb -s ${SERIAL} reverse tcp:${port} tcp:${port}`
+  for (const port of [OWN, 8888]) {
+    const lost = row(await examined(`127.0.0.1:${port}`, ''), 'proxy')
+    assert.deepEqual(
+      [lost.status, lost.detail, lost.fix],
+      [
+        'degraded',
+        `${SERIAL}: 127.0.0.1:${port}, for the whole device, which adb reverse forwards nowhere, ` +
+          'as after the cable was out: the device has no network, but where an App on it answers there',
+        `adb -s ${SERIAL} shell settings put global http_proxy :0 takes it away; or, for a proxy ` +
+          `on this machine, ${forwards(port)}`,
+      ],
+    )
+  }
+  const lostOnWifi = await examined('null', '', {
+    [`-s ${SERIAL} shell dumpsys connectivity`]: dumped
+      .replace('Active default network: 106', 'Active default network: 107')
+      .replace('[10.0.2.2] 8891', `[127.0.0.1] ${OWN}`),
+  })
+  assert.equal(row(lostOnWifi, 'proxy').status, 'degraded')
+  assert.match(
+    row(lostOnWifi, 'proxy').fix!,
+    /^set the Wi-Fi network's proxy to None in its Settings/,
   )
+  // A session holds it: its requests go nowhere
   mkdirSync(dirname(heldFile(PIXEL.id)), { recursive: true })
   const places = { 'global/http_proxy': { was: ':0', set: `127.0.0.1:${OWN}` } }
   const holders = [{ by: { pid: process.ppid }, at: new Date().toISOString() }]
   writeFileSync(heldFile(PIXEL.id), JSON.stringify({ holders, places }))
   t.after(() => rmSync(heldFile(PIXEL.id), { force: true }))
-  const dropped = await examined(`127.0.0.1:${OWN}`, '')
-  assert.match(
-    row(dropped, 'proxy').detail,
-    new RegExp(
-      `^${SERIAL}: 127\\.0\\.0\\.1:${OWN}, which adb reverse forwards to tunnel's no more, as after ` +
-        'the cable was out, till the next run or session open, held by the turtle running now',
-    ),
+  const dropped = row(await examined(`127.0.0.1:${OWN}`, ''), 'proxy')
+  assert.deepEqual(
+    [dropped.status, dropped.detail, dropped.fix],
+    [
+      'degraded',
+      `${SERIAL}: 127.0.0.1:${OWN}, which adb reverse forwards nowhere, as after the cable was ` +
+        `out: the device has no network, held by the turtle running now as pid ${process.ppid}, ` +
+        'which puts it back as it ends',
+      `${forwards(OWN)}, as the next run or session open does`,
+    ],
   )
 })
 
