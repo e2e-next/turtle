@@ -310,19 +310,29 @@ export const putBackSettings = (adb: Adb, serial: string, kept: Kept): Promise<P
     (at, was) => write(adb, serial, at, was),
   )
 
+/** Whom the settings set on a device are kept for: the device by its id, who sets them, and, for a
+ *  run in a session, that session, whose own a case's go over (run-in-session-own-settings) */
+interface Keeping {
+  id: string
+  by: Holder
+  within?: Holder
+}
+
 /** What a run or a session stopped before left on the device put back, as device restore would,
- *  and forgotten, where no turtle holds it now; `held` says who does, which leaves it */
+ *  and forgotten, where no turtle holds it now; `held` says who does, which leaves it, and `over`
+ *  that it is the run's own session, which keeps its own till it closes */
 async function leftBefore(
-  keeping: { id: string; by: Holder } | undefined,
+  keeping: Keeping | undefined,
   back: (kept: Kept) => Promise<PutBack>,
-): Promise<{ held: string | undefined }> {
+): Promise<{ held: string | undefined; over: boolean }> {
   const left = keeping && keptSettings(keeping.id)
   const held = left && holderOf(left)
   if (left && held === undefined) {
     await back(left)
     forgetSettings(keeping!.id, left.by)
   }
-  return { held }
+  const over = held !== undefined && !!keeping?.within && same(left!.by, keeping.within)
+  return { held, over }
 }
 
 /** Two turtles setting one device's settings: the one that ends first puts back what it read, and
@@ -340,21 +350,21 @@ function refuse(id: string, held: string): never {
  *  With `keeping`, kept outside the device as it goes, the device by its id, for the holder to
  *  forget once put back; what a run or a session stopped before left there is put back first, as
  *  device restore would, and the device then read as it was before that one. What another turtle
- *  holds now it refuses, writing nothing (settings-two-turtles-one-device) */
+ *  holds now it refuses, writing nothing (settings-two-turtles-one-device). Over those of the run's
+ *  own session it sets these and keeps none: what is kept stays the session's, and what these held,
+ *  the session's, goes back as the case ends (run-in-session-own-settings) */
 export async function applySettings(
   adb: Adb,
   serial: string,
   settings: Settings,
-  keeping?: { id: string; by: Holder },
+  keeping?: Keeping,
 ): Promise<Previous> {
-  const { held } = await leftBefore(keeping, (left) => putBackSettings(adb, serial, left))
-  if (held !== undefined) refuse(keeping!.id, held)
-  const kept: Kept | undefined = keeping && {
-    by: keeping.by,
-    at: new Date().toISOString(),
-    settings,
-    places: {},
-  }
+  const { held, over } = await leftBefore(keeping, (left) => putBackSettings(adb, serial, left))
+  if (held !== undefined && !over) refuse(keeping!.id, held)
+  const kept: Kept | undefined =
+    keeping && !over
+      ? { by: keeping.by, at: new Date().toISOString(), settings, places: {} }
+      : undefined
   const previous: Previous = {}
   try {
     for (const [at, value] of writes(settings)) {
@@ -442,27 +452,25 @@ export const putBackIosSettings = (run: Exec, udid: string, kept: Kept): Promise
 
 /** Sets the settings that are the simulator's global defaults, each key read first: what they
  *  held, for restoreIosSettings. An App reads them as it starts, so before the launch. With
- *  `keeping`, kept outside the simulator as applySettings keeps Android's, and refused where another
- *  turtle holds them */
+ *  `keeping`, kept outside the simulator as applySettings keeps Android's, refused where another
+ *  turtle holds them, and set over those of the run's own session */
 export async function applyIosSettings(
   run: Exec,
   udid: string,
   settings: Settings,
-  keeping?: { id: string; by: Holder },
+  keeping?: Keeping,
 ): Promise<Previous> {
-  const { held } = await leftBefore(keeping, (left) => putBackIosSettings(run, udid, left))
+  const { held, over } = await leftBefore(keeping, (left) => putBackIosSettings(run, udid, left))
   // Only what stays on the simulator: timeZone is the App's, and iOS has no animations
   const lasting = Object.fromEntries(
     Object.entries(settings).filter(([name]) => 'defaults' in SETTINGS[name]!.ios),
   )
   // A case that sets nothing on the simulator, a timeZone alone, changes nothing another holds
-  if (held !== undefined && Object.keys(lasting).length > 0) refuse(keeping!.id, held)
-  const kept: Kept | undefined = keeping && {
-    by: keeping.by,
-    at: new Date().toISOString(),
-    settings: lasting,
-    places: {},
-  }
+  if (held !== undefined && !over && Object.keys(lasting).length > 0) refuse(keeping!.id, held)
+  const kept: Kept | undefined =
+    keeping && !over
+      ? { by: keeping.by, at: new Date().toISOString(), settings: lasting, places: {} }
+      : undefined
   const previous: Previous = {}
   try {
     for (const [name, value] of Object.entries(lasting)) {

@@ -1535,7 +1535,8 @@ network: scenarios/cart.scenario.json
   `device restore` that puts them back, and the next run or session that sets settings on the
   device puts them back first. One device takes one turtle's settings at a time: a run or a
   session that would set them where a run is running or a session is open that set its own is
-  `DEVICE_NOT_READY`. On an iOS simulator `timeZone` is the App's own, which its launch by
+  `DEVICE_NOT_READY`, but for a run in that session, `-s`, which sets the case's over the session's
+  and puts the session's back. On an iOS simulator `timeZone` is the App's own, which its launch by
   turtle takes, and `animations` is not set, which `run` and `session open` say: iOS has no such
   setting. A setting the person's case changes
   half way, the zone before a cold start say, makes two cases, one for each value. An md you write

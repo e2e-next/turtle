@@ -3492,6 +3492,8 @@ test("turtle run -s runs on the session's device and its project, where it names
 
   const [[args, env]] = launched as [[readonly string[], Readonly<Record<string, string>>]]
   assert.equal(env.TURTLE_DEVICE, 'Pixel_8_API_35')
+  // The session, whose settings the case's go over (run-in-session-own-settings)
+  assert.deepEqual(JSON.parse(env.TURTLE_RUN_SESSION!), { session: data.sessionId, cwd })
   assert.equal(launched[1]![1].TURTLE_DEVICE, 'Pixel_8_API_35')
   assert.deepEqual(args.slice(args.indexOf('--project'), args.indexOf('--project') + 2), [
     '--project',

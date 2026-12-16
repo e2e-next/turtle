@@ -12,6 +12,7 @@ import type { Exec } from '../src/engine/ios-app.ts'
 import { ExecFailed } from '../src/engine/ios-app.ts'
 import {
   applyIosSettings,
+  handSettings,
   iosLaunchEnvironment,
   keptFile,
   keptSettings,
@@ -21,6 +22,7 @@ import {
   setOnIos,
 } from '../src/settings.ts'
 import type { TurtleError } from '../src/errors.ts'
+import { createSession } from '../src/session/state.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -234,4 +236,50 @@ test('a simulator that cannot be read, one shutting down, is no default it has n
     /current state/,
   )
   assert.deepEqual(keptSettings(UDID)?.by, GONE)
+})
+
+test("a run in the session whose timeFormat the simulator has sets its case's over it, and puts back the session's: what is kept stays the session's, whose close puts back what the simulator held before it; a run in another session is refused still (run-in-session-own-settings)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  const previous = await applyIosSettings(
+    sim.exec,
+    UDID,
+    { timeFormat: '24h' },
+    { id: UDID, by: ME },
+  )
+  const session = createSession(cwd, {
+    project: 'ios-sim',
+    device: { id: UDID, platform: 'ios', type: 'simulator', serial: null },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+    settings: { applied: { timeFormat: '24h' }, previous },
+  })
+  const by = { session: session.id, cwd }
+  handSettings(UDID, ME, by)
+  const ofSession = { ...sim.global }
+  const kept = keptSettings(UDID)
+  const twelve = { timeFormat: '12h', timeZone: 'Asia/Tokyo' }
+  const run = { id: UDID, by: ME, within: by }
+
+  await assert.rejects(
+    applyIosSettings(sim.exec, UDID, twelve, { ...run, within: { ...by, session: 'ffffff' } }),
+    (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
+  )
+  const held = await applyIosSettings(sim.exec, UDID, twelve, run)
+  const inRun = { ...sim.global }
+  const keptInRun = keptSettings(UDID)
+  await restoreIosSettings(sim.exec, UDID, held, run)
+  const afterRun = { ...sim.global }
+  const keptAfterRun = keptSettings(UDID)
+  await restoreIosSettings(sim.exec, UDID, previous, { id: UDID, by })
+
+  assert.deepEqual(inRun, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+  assert.deepEqual(ofSession, { AppleICUForce12HourTime: '0', AppleICUForce24HourTime: '1' })
+  assert.deepEqual(afterRun, ofSession)
+  assert.deepEqual(kept?.by, by)
+  assert.deepEqual([keptInRun, keptAfterRun], [kept, kept])
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+  assert.equal(existsSync(keptFile(UDID)), false)
 })

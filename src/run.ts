@@ -16,6 +16,7 @@ import { appendEvent } from './report/events.ts'
 import type { RunError, RunRecord } from './report/reporter.ts'
 import type { Category } from './report/triage.ts'
 import { freePort } from './session/mobilecli.ts'
+import type { Holder } from './settings.ts'
 import { version } from './version.ts'
 
 /** turtle run's options, by the names of its flags */
@@ -68,6 +69,10 @@ export const RUN_DEVICE = 'TURTLE_DEVICE'
 
 /** --stop-at-failure, for test.case: a flaky case does not run again then (stage 2) */
 export const STOP_AT_FAILURE = 'TURTLE_STOP_AT_FAILURE'
+
+/** -s, for the settings fixture: the session the run is in, a Holder as JSON, whose own settings a
+ *  case's go over (run-in-session-own-settings) */
+export const RUN_SESSION = 'TURTLE_RUN_SESSION'
 
 const EVIDENCE = ['all', 'failures']
 
@@ -553,6 +558,9 @@ export async function run(
   }
   env.TURTLE_MOBILECLI_PORT = String(port)
   if (device !== undefined) env[RUN_DEVICE] = device
+  if (options.session !== undefined) {
+    env[RUN_SESSION] = JSON.stringify({ session: options.session, cwd } satisfies Holder)
+  }
   if (toStep !== undefined) env.TURTLE_TO_STEP = toStep
   // Playwright's --retries=0 is the project's: a flaky case's own group would run it again
   if (options['stop-at-failure']) env[STOP_AT_FAILURE] = '1'

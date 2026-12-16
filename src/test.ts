@@ -34,6 +34,7 @@ import { appLog as iosAppLog, exec, localeArguments } from './engine/ios-app.ts'
 import {
   applyIosSettings,
   applySettings,
+  type Holder,
   iosLaunchEnvironment,
   notSetOnIos,
   restoreIosSettings,
@@ -44,7 +45,7 @@ import {
 } from './settings.ts'
 import { type CaseNet, type Net, openNet, proxyArguments } from './net.ts'
 import type { PathInfo } from './report/path.ts'
-import { RUN_DEVICES, type RunInfo, STOP_AT_FAILURE } from './run.ts'
+import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -426,8 +427,14 @@ const playwright = mobilewright.extend<Fixtures>({
         )
       }
       // Kept outside the device by this worker till they are back, for doctor and device restore
-      // where the run stops before (doctor-settings-leftover)
-      const keeping = { id, by: { pid: process.pid } }
+      // where the run stops before (doctor-settings-leftover); over those of the session the run is
+      // in, the session's are what is kept (run-in-session-own-settings)
+      const session = process.env[RUN_SESSION]
+      const keeping = {
+        id,
+        by: { pid: process.pid },
+        ...(session !== undefined && { within: JSON.parse(session) as Holder }),
+      }
       if (platform === 'ios') {
         // Playwright shows what a test writes to stderr with the test
         for (const said of notSetOnIos(settings as Settings)) console.warn(`turtle: ${said}`)

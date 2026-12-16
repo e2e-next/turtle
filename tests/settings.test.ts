@@ -434,3 +434,117 @@ test("a device whose settings another turtle running now holds, settings set on 
   assert.deepEqual(keptSettings('Pixel_9')?.by, theirs)
   assert.deepEqual(keptSettings('Pixel_9')?.settings, { animations: 'off' })
 })
+
+/** A device that holds what is set on it: its settings and its zone */
+function stateful(settings: Record<string, string>, zone: string) {
+  const state = { settings, zone }
+  const adb: Adb = async (args) => {
+    const [program, verb, ...rest] = args.slice(3)
+    if (program === 'getprop') return Buffer.from(`${state.zone}\n`)
+    if (program === 'cmd') state.zone = rest.at(-1)!
+    const key = `${rest[0]}/${rest[1]}`
+    if (verb === 'get') return Buffer.from(`${state.settings[key] ?? 'null'}\n`)
+    if (verb === 'put') state.settings[key] = rest[2]!
+    if (verb === 'delete') delete state.settings[key]
+    return Buffer.from('')
+  }
+  return { adb, state }
+}
+
+/** A session open in a directory of its own that set these settings on the device, as session open
+ *  --case does: what keeps them, and what they held */
+async function sessionWith(adb: Adb, settings: Record<string, string>) {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const previous = await applySettings(adb, 'emulator-5554', settings, { id: 'Pixel_8', by: ME })
+  const session = createSession(cwd, {
+    project: 'android-emu',
+    device: { id: 'Pixel_8', platform: 'android', type: 'emulator', serial: 'emulator-5554' },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+    settings: { applied: settings, previous },
+  })
+  const by = { session: session.id, cwd }
+  handSettings('Pixel_8', ME, by)
+  return { by, previous }
+}
+
+test("a run in the session whose settings the device has sets its case's over them, and puts back the session's: what is kept stays the session's, whose close puts back what the device held before it (run-in-session-own-settings)", async () => {
+  const before = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const { by, previous } = await sessionWith(adb, { timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+  const ofSession = structuredClone(state)
+  const kept = keptSettings('Pixel_8')
+  const run = { id: 'Pixel_8', by: ME, within: by }
+
+  const held = await applySettings(
+    adb,
+    'emulator-5554',
+    { timeFormat: '12h', timeZone: 'Europe/Paris', animations: 'off' },
+    run,
+  )
+  const inRun = structuredClone(state)
+  const keptInRun = keptSettings('Pixel_8')
+  await restoreSettings(adb, 'emulator-5554', held, run)
+  const afterRun = structuredClone(state)
+  const keptAfterRun = keptSettings('Pixel_8')
+  await restoreSettings(adb, 'emulator-5554', previous, { id: 'Pixel_8', by })
+
+  assert.deepEqual([inRun.settings['system/time_12_24'], inRun.zone], ['12', 'Europe/Paris'])
+  assert.equal(inRun.settings['global/animator_duration_scale'], '0')
+  assert.deepEqual(afterRun, ofSession)
+  assert.deepEqual([ofSession.settings['system/time_12_24'], ofSession.zone], ['24', 'Asia/Tokyo'])
+  assert.deepEqual(kept?.by, by)
+  assert.deepEqual([keptInRun, keptAfterRun], [kept, kept])
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+})
+
+test("a run in the session that fails to set its case's settings puts back the session's, and what is kept stays the session's (run-in-session-own-settings)", async () => {
+  const { adb, state } = stateful({ 'global/auto_time_zone': '1' }, 'Europe/London')
+  const { by } = await sessionWith(adb, { timeFormat: '24h' })
+  const ofSession = structuredClone(state)
+  const kept = keptSettings('Pixel_8')
+  // The device takes no zone
+  const refusing: Adb = async (args) => (args.includes('alarm') ? Buffer.from('') : adb(args))
+
+  await assert.rejects(
+    applySettings(
+      refusing,
+      'emulator-5554',
+      { timeFormat: '12h', timeZone: 'Asia/Tokyo' },
+      { id: 'Pixel_8', by: ME, within: by },
+    ),
+    (error: TurtleError) => error.code === 'CONFIG_INVALID',
+  )
+
+  assert.deepEqual(state, ofSession)
+  assert.deepEqual(keptSettings('Pixel_8'), kept)
+})
+
+test("a run in no session, or in another than the one whose settings the device has, is refused still, as one in a session is where another run's are there (run-in-session-own-settings)", async () => {
+  const { adb, state } = stateful({}, 'Europe/London')
+  const { by } = await sessionWith(adb, { timeFormat: '24h' })
+  const ofSession = structuredClone(state)
+  const refused = (within?: typeof by) =>
+    assert.rejects(
+      applySettings(
+        adb,
+        'emulator-5554',
+        { timeFormat: '12h' },
+        { id: 'Pixel_8', by: ME, ...(within && { within }) },
+      ),
+      (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
+    )
+
+  await refused()
+  await refused({ ...by, session: 'ffffff' })
+  // The same id, of another directory's
+  await refused({ ...by, cwd: '/elsewhere' })
+  assert.deepEqual(state, ofSession)
+
+  handSettings('Pixel_8', by, { pid: process.ppid })
+  await refused(by)
+  assert.deepEqual(state, ofSession)
+})
