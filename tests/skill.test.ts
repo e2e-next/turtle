@@ -555,11 +555,12 @@ test("the guide has iter-3's: the gestures in a case and in a session, the layou
   assert.ok(writing.includes('APP-X-I01#2；待确认 Q1'))
 })
 
-test('the guide says of a double tap on iOS that it is USAGE, with no tap sent (ios-double-tap)', () => {
+test('the guide says of a double tap on iOS that it is USAGE, with no tap sent, and that taps the md spaces out are a tap() each (ios-double-tap)', () => {
   const text = section('What turtle is').text.join('\n')
   const [, said] = /^- \*\*No double tap\*\*(.*?)^- \*\*/ms.exec(text) ?? []
 
   assert.match(said ?? '', /`USAGE`/)
+  assert.match(said ?? '', /the md spaces out are a `tap\(\)` each/)
 })
 
 test("Writing intents has the coverage's sections for the people who confirm it, who confirms what, the decisions, the implicit requirements, the sign-off and the changes, with their rules; and its template is a coverage lint takes (coverage-sections)", () => {

@@ -152,6 +152,7 @@ support a real iOS device. What differs from Android, where this guide says no m
   `USAGE`, and no tap is sent: mobilecli makes one gesture at a time, about 0.35 s a tap, too slow
   for two to be a double tap. Where the App has a button that does the same, tap that. What only a
   double tap does cannot be driven on iOS: report it under `not checked, or in part`.
+  Taps the md spaces out are a `tap()` each, one after the other, and an `act tap` each in a session.
 - **Text that is hidden may be in the tree**: a view the App hides with SwiftUI's
   `.accessibilityHidden(true)` or `.accessibilityElement(children: .ignore)` keeps its texts in
   the tree, as StaticText. `getByText` can find a text the user cannot see, and `toBeVisible()` can
