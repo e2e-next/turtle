@@ -1556,7 +1556,7 @@ async function appOnSimulator({
   }
   const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
   const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, { exec, run })
-  return { driver, calls, app, snapshots, sim }
+  return { driver, device, calls, app, snapshots, sim }
 }
 
 const SIMCTL_LIST = ['run', 'xcrun simctl list devices --json']
@@ -1596,6 +1596,68 @@ test("on an iOS simulator, app.launch() launches the App with the target's launc
     [launched, launched],
   )
   assert.deepEqual(envs, [{ SIMCTL_CHILD_TZ: 'Asia/Tokyo' }, { SIMCTL_CHILD_TZ: 'Asia/Tokyo' }])
+})
+
+test('on an iOS simulator, app.launch() launches the App in the time zone a step set last, over the one the target has, whose other environment stays (settings-mid-case)', async () => {
+  const envs: (Record<string, string> | undefined)[] = []
+  const { device, app } = await appOnSimulator({
+    envs,
+    target: { launchEnvironment: { TZ: 'Asia/Tokyo', POND: 'on' } },
+  })
+
+  await app.launch()
+  wrap({ device }).hook.launchEnvironment = { TZ: 'Europe/Paris' }
+  await app.launch()
+
+  assert.deepEqual(envs, [
+    { SIMCTL_CHILD_TZ: 'Asia/Tokyo', SIMCTL_CHILD_POND: 'on' },
+    { SIMCTL_CHILD_TZ: 'Europe/Paris', SIMCTL_CHILD_POND: 'on' },
+  ])
+})
+
+test('device.settings() hands the settings to what the case set up for them, and is logged to the step as the case writes it, a failure with it (settings-mid-case)', async () => {
+  const { device: raw } = await fakeDevice(screenOf(LIKE))
+  const { device, hook } = wrap({ device: raw })
+  const { lines } = logOf(hook)
+  const failure = new TurtleError('DEVICE_NOT_READY', 'another run holds them')
+  const given: object[] = []
+  hook.settings = async (settings) => {
+    given.push(settings)
+    if (given.length > 1) throw failure
+  }
+
+  await device.settings({ timeZone: 'Asia/Tokyo' })
+  await assert.rejects(device.settings({ animations: 'off', timeFormat: '24h' }), failure)
+
+  assert.deepEqual(given, [{ timeZone: 'Asia/Tokyo' }, { animations: 'off', timeFormat: '24h' }])
+  assert.deepEqual(lines(), [
+    ["device.settings({ timeZone: 'Asia/Tokyo' })", undefined],
+    ["device.settings({ animations: 'off', timeFormat: '24h' })", failure],
+  ])
+})
+
+test("device.settings() of a name or a value settings: does not take, of one where no case is set up for it, or of one past the case's timeout, sets nothing: the first two are USAGE (settings-mid-case)", async () => {
+  const { device: raw } = await fakeDevice(screenOf(LIKE))
+  const { device, hook } = wrap({ device: raw })
+
+  await assert.rejects(device.settings({ timeZone: 'Asia/Tokyo' }), (error: TurtleError) => {
+    assert.equal(error.code, 'USAGE')
+    assert.match(error.message, /^device\.settings\(\) works in a case/)
+    return true
+  })
+  let called = 0
+  hook.settings = async () => void (called += 1)
+  await assert.rejects(
+    device.settings({ timeZone: 'Asia/Tokyo', fontScale: '2', timeFormat: '13h' }),
+    (error: TurtleError) =>
+      error.code === 'USAGE' &&
+      error.message ===
+        'device.settings(): no setting fontScale: turtle knows animations, timeFormat, timeZone; timeFormat takes 12h or 24h, not 13h',
+  )
+  const cut = new Error("the case's timeout cut this step short")
+  hook.stop(cut)
+  await assert.rejects(device.settings({ timeZone: 'Asia/Tokyo' }), cut)
+  assert.equal(called, 0)
 })
 
 test("on an iOS simulator, app.launch() takes SpringBoard's alert in front, with the App's process running, for the App in front: the permission's alert it asked for before it was stopped stays up over it, and an interrupt closes it", async () => {

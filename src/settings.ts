@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { trustFile } from './ca-trust.ts'
-import type { Adb } from './engine/android.ts'
+import { type Adb, serialOf } from './engine/android.ts'
 import type { Exec } from './engine/ios-app.ts'
 import { TurtleError } from './errors.ts'
 import { listSessions } from './session/state.ts'
@@ -596,4 +596,69 @@ export function setOnIos(settings: Settings): Settings {
   return Object.fromEntries(
     Object.entries(settings).filter(([name]) => !('none' in SETTINGS[name]!.ios)),
   )
+}
+
+/** The device a case's settings go on, by its id, and what reaches it */
+export interface CaseDevice {
+  id: string
+  platform: 'android' | 'ios'
+  /** On iOS: a simulator, not a real iPhone, which is no simulator's defaults to keep */
+  simulator: boolean
+  adb: Adb
+  exec: Exec
+  /** The session the run is in, as Keeping has it */
+  within?: Holder
+}
+
+/** A case's settings (settings-mid-case): those of its settings: and those its steps set */
+export interface CaseSettings {
+  /** Sets these over the ones set before */
+  set(settings: Settings): Promise<void>
+  /** Those set so far, by name: on an iOS simulator the App launches in their time zone */
+  readonly applied: Settings
+  /** Puts all of them back, as the case ends */
+  restore(): Promise<void>
+}
+
+/** What each place held before any of its holder's settings: what was read first stays, and a place
+ *  read since comes after */
+export const heldFirst = (before: Previous, since: Previous): Previous => ({
+  ...before,
+  ...since,
+  ...before,
+})
+
+/** A case's settings, kept by this process: each place goes back to what it held as the case first
+ *  set it, whether its settings: did or a step */
+export function caseSettings(device: CaseDevice): CaseSettings {
+  const { id, platform, simulator, adb, exec, within } = device
+  const keptFor = { id, by: { pid: process.pid }, ...(within && { within }) }
+  // A real iPhone's are no simulator's defaults: nothing of it is kept
+  const kept = platform === 'android' || simulator ? keptFor : undefined
+  let applied: Settings = {}
+  let previous: Previous = {}
+  let under: Promise<void> = Promise.resolve()
+  const set = async (settings: Settings) => {
+    const more = Object.keys(applied).length > 0
+    const keeping = kept && { ...kept, ...(more && { more }) }
+    const held =
+      platform === 'ios'
+        ? await applyIosSettings(exec, id, settings, keeping)
+        : await applySettings(adb, await serialOf(adb, id), settings, keeping)
+    applied = { ...applied, ...settings }
+    previous = heldFirst(previous, held)
+  }
+  return {
+    set: (settings) => (under = set(settings)),
+    get applied() {
+      return applied
+    },
+    async restore() {
+      // One a step the case's timeout cut short has under way: it ends first, and goes back too
+      await under.catch(() => {})
+      if (Object.keys(applied).length === 0) return
+      if (platform === 'ios') await restoreIosSettings(exec, id, previous, kept)
+      else await restoreSettings(adb, await serialOf(adb, id), previous, kept)
+    },
+  }
 }

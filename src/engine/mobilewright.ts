@@ -18,6 +18,7 @@ import { MobilecliDriver, resolveMobilecliBinary } from '@mobilewright/driver-mo
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
+import { settingsMessage, settingsProblems } from '../settings.ts'
 import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
 import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
@@ -670,11 +671,32 @@ export function wrap({
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {
     screen,
-    device: { info: () => info(device) },
+    device: {
+      info: () => info(device),
+      settings: (settings: Record<string, string>) =>
+        hook.logged(`device.${callCode('settings', [settings])}`, () => setMidCase(hook, settings)),
+    },
     hook,
   }
   wrapped.set(device.driver, { facade, own })
   return facade
+}
+
+/** device.settings(): what the md's settings: would refuse is USAGE here, and so is a device with no
+ *  case on it, whose end would put them back; past the case's timeout, nothing is set any more */
+async function setMidCase(hook: Hook, settings: Record<string, string>): Promise<void> {
+  if (hook.stopped !== undefined) throw hook.stopped
+  const problems = settingsProblems(settings)
+  if (problems.length > 0) {
+    throw new TurtleError('USAGE', `device.settings(): ${problems.map(settingsMessage).join('; ')}`)
+  }
+  if (hook.settings === undefined) {
+    throw new TurtleError(
+      'USAGE',
+      'device.settings() works in a case turtle runs, whose end puts the settings back',
+    )
+  }
+  await hook.settings(settings)
 }
 
 /** Takes the façade off the driver, the methods it replaced as they were, so that the next wrap()
@@ -1232,7 +1254,7 @@ export function wrapApp(
     }
     await iosApp.launch(exec, device.id, bundleId, {
       arguments: target.launchArguments,
-      environment: target.launchEnvironment,
+      environment: { ...target.launchEnvironment, ...hook.launchEnvironment },
     })
     await iosApp.waitInFront(front, bundleId, {
       running: () => iosApp.appRunning(exec, device.id, bundleId),

@@ -10,6 +10,7 @@ import type { Adb } from '../src/engine/android.ts'
 import {
   animationsOff,
   applySettings,
+  caseSettings,
   forgetSettings,
   handSettings,
   holderOf,
@@ -22,7 +23,7 @@ import {
 } from '../src/settings.ts'
 import { TurtleError } from '../src/errors.ts'
 import { createSession, saveSession } from '../src/session/state.ts'
-import { fakeAdb } from './support/fake-adb.ts'
+import { avdName, devices, fakeAdb } from './support/fake-adb.ts'
 
 // What turtle keeps of a device goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -715,4 +716,122 @@ test('restore takes out of what is kept the places it puts back alone: one it wa
   })
   assert.deepEqual(state, ofSession)
   assert.deepEqual(keptSettings('Pixel_8'), kept)
+})
+
+/** A case's settings on `adb`'s device, as the settings fixture makes them, with its command lines */
+function ofCase(adb: Adb) {
+  const table = fakeAdb({
+    devices: devices('emulator-5554 device'),
+    '-s emulator-5554 emu avd name': avdName('Pixel_8'),
+  })
+  const on = recorded((args) => (args.includes('shell') ? adb(args) : table.adb(args)))
+  const settings = caseSettings({
+    id: 'Pixel_8',
+    platform: 'android',
+    simulator: false,
+    adb: on.adb,
+    exec: () => assert.fail('no simulator here'),
+  })
+  return { settings, calls: on.calls }
+}
+
+test("a case's settings: and those its steps set go back together as it ends, each place to what it held before the case, and nothing is kept; those set by steps alone as well (settings-mid-case)", async () => {
+  const before = { 'global/auto_time_zone': '1', 'system/time_12_24': '12' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+
+  const { settings } = ofCase(adb)
+  await settings.set({ timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+  await settings.set({ timeZone: 'Europe/Paris' })
+  await settings.set({ timeFormat: '12h', animations: 'off' })
+  assert.deepEqual([state.zone, state.settings['system/time_12_24']], ['Europe/Paris', '12'])
+  assert.equal(state.settings['global/window_animation_scale'], '0')
+  assert.deepEqual(settings.applied, {
+    timeFormat: '12h',
+    timeZone: 'Europe/Paris',
+    animations: 'off',
+  })
+  await settings.restore()
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+
+  const { settings: byStep } = ofCase(adb)
+  await byStep.set({ timeZone: 'Asia/Tokyo' })
+  assert.deepEqual([state.zone, keptSettings('Pixel_8')?.by], ['Asia/Tokyo', ME])
+  await byStep.restore()
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+})
+
+test('a case that sets nothing reads and writes nothing as it ends; one whose step sets them where another run holds the device is refused, what it set before goes back (settings-mid-case)', async () => {
+  const { adb, state } = stateful({}, 'Europe/London')
+  const none = ofCase(adb)
+  await none.settings.restore()
+  assert.deepEqual(none.calls, [])
+
+  const theirs = { pid: process.ppid }
+  await applySettings(adb, 'emulator-5554', { animations: 'off' }, { id: 'Pixel_8', by: theirs })
+  const held = structuredClone(state)
+  const { settings } = ofCase(adb)
+  await assert.rejects(
+    settings.set({ timeZone: 'Asia/Tokyo' }),
+    (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
+  )
+  await settings.restore()
+  assert.deepEqual([state, keptSettings('Pixel_8')?.by], [held, theirs])
+
+  forgetSettings('Pixel_8', theirs)
+  const taken = ofCase(adb)
+  await taken.settings.set({ timeFormat: '24h' })
+  // Taken over mid-case, as no turtle would: the case puts back its own all the same
+  handSettings('Pixel_8', ME, theirs)
+  await assert.rejects(
+    taken.settings.set({ timeZone: 'Asia/Tokyo' }),
+    (error: TurtleError) => error.code === 'DEVICE_NOT_READY',
+  )
+  await taken.settings.restore()
+  assert.deepEqual(state, held)
+})
+
+test('a case stopped after its steps set more leaves kept what each place held before the case, which putBackSettings puts back; the next case of the same worker puts it back before it sets its own (settings-mid-case)', async () => {
+  const before = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const stopped = async () => {
+    const { settings } = ofCase(adb)
+    await settings.set({ timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+    await settings.set({ timeFormat: '12h', timeZone: 'Europe/Paris' })
+  }
+
+  await stopped()
+  const kept = keptSettings('Pixel_8')!
+  assert.deepEqual(
+    Object.entries(kept.places).map(([at, { was }]) => [at, was]),
+    [
+      ['system/time_12_24', null],
+      ['global/auto_time_zone', '1'],
+      ['zone', 'Europe/London'],
+    ],
+  )
+  await putBackSettings(adb, 'emulator-5554', kept)
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  forgetSettings('Pixel_8', ME)
+
+  await stopped()
+  const { settings } = ofCase(adb)
+  await settings.set({ animations: 'off' })
+  assert.equal(state.zone, 'Europe/London')
+  await settings.restore()
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+})
+
+test('a setting a step has under way as the case ends, its timeout say, is over before it all goes back (settings-mid-case)', async () => {
+  const before = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const { settings } = ofCase(adb)
+
+  const setting = settings.set({ timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+  await settings.restore()
+  await setting
+
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
 })

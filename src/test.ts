@@ -32,13 +32,10 @@ import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 import { appLog as iosAppLog, exec, localeArguments } from './engine/ios-app.ts'
 import {
-  applyIosSettings,
-  applySettings,
+  caseSettings,
   type Holder,
   iosLaunchEnvironment,
   notSetOnIos,
-  restoreIosSettings,
-  restoreSettings,
   type Settings,
   settingsMessage,
   settingsProblems,
@@ -409,14 +406,15 @@ const playwright = mobilewright.extend<Fixtures>({
     },
     { auto: true },
   ],
-  // After the net: torn down before it. On an iOS simulator, the ones that are its global
-  // defaults; its time zone the App's launch takes, and what iOS has none of is said
+  // After the net: torn down before it. Those a step sets with device.settings() as well, whether
+  // the md has settings: or not (settings-mid-case). On an iOS simulator, the ones that are its
+  // global defaults; its time zone the App's launch takes, and what iOS has none of is said
   settings: [
     async ({ device, evidence, net: _net }, use, testInfo) => {
       const { settings } = readCase(process.env.TURTLE_CASES_DIR, caseIdOf(testInfo.annotations))
-      const { id, platform } = wrap({ device }).device.info()
-      if (settings === null) return use()
-      const problems = settingsProblems(settings)
+      const { device: facade, hook } = wrap({ device })
+      const { id, platform } = facade.info()
+      const problems = settings === null ? [] : settingsProblems(settings)
       if (problems.length > 0) {
         throw new TurtleError(
           'CONFIG_INVALID',
@@ -430,30 +428,30 @@ const playwright = mobilewright.extend<Fixtures>({
       // where the run stops before (doctor-settings-leftover); over those of the session the run is
       // in, the session's are what is kept (run-in-session-own-settings)
       const session = process.env[RUN_SESSION]
-      const keeping = {
+      const simulator = platform === 'ios' && typeOf(device) === 'simulator'
+      const all = caseSettings({
         id,
-        by: { pid: process.pid },
+        platform,
+        simulator,
+        adb,
+        exec,
         ...(session !== undefined && { within: JSON.parse(session) as Holder }),
-      }
-      if (platform === 'ios') {
+      })
+      const set = async (given: Settings) => {
         // Playwright shows what a test writes to stderr with the test
-        for (const said of notSetOnIos(settings as Settings)) console.warn(`turtle: ${said}`)
-        // A real iPhone's are no simulator's defaults: nothing of it is kept
-        const kept = typeOf(device) === 'simulator' ? keeping : undefined
-        const previous = await outsideSteps(evidence, () =>
-          applyIosSettings(exec, id, settings as Settings, kept),
-        )
-        await use()
-        await outsideSteps(evidence, () => restoreIosSettings(exec, id, previous, kept))
-        return
+        for (const said of platform === 'ios' ? notSetOnIos(given) : []) {
+          console.warn(`turtle: ${said}`)
+        }
+        await all.set(given)
+        // The App's next launch takes the time zone set last
+        if (simulator) hook.launchEnvironment = iosLaunchEnvironment(all.applied)
       }
-      const serial = await outsideSteps(evidence, () => serialOf(adb, id))
-      const previous = await outsideSteps(evidence, () =>
-        applySettings(adb, serial, settings as Settings, keeping),
-      )
+      if (settings !== null) await outsideSteps(evidence, () => set(settings as Settings))
+      hook.settings = set
       await use()
+      hook.settings = undefined
       // After a failure too, as the rules are
-      await outsideSteps(evidence, () => restoreSettings(adb, serial, previous, keeping))
+      await outsideSteps(evidence, () => all.restore())
     },
     { auto: true },
   ],

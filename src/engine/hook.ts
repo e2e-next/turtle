@@ -92,6 +92,12 @@ export class Hook {
    *  timeout cut the step short, and its body, which Playwright leaves running, would go on
    *  polling the device, or go on to the next step, while the fixtures are torn down */
   stopped: Error | undefined = undefined
+  /** What device.settings() sets them with: the case's, which puts them back. None outside one
+   *  (settings-mid-case) */
+  settings: ((settings: Record<string, string>) => Promise<void>) | undefined = undefined
+  /** On an iOS simulator, what the App's next launch takes besides the target's environment, the
+   *  time zone set last */
+  launchEnvironment: Record<string, string> = {}
   #interrupts: readonly Interrupt[] = []
   readonly #off = new Set<string>()
   readonly #perStep = new Map<string, number>()

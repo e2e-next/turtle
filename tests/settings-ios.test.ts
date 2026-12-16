@@ -12,6 +12,7 @@ import type { Exec } from '../src/engine/ios-app.ts'
 import { ExecFailed } from '../src/engine/ios-app.ts'
 import {
   applyIosSettings,
+  caseSettings,
   handSettings,
   iosLaunchEnvironment,
   keptFile,
@@ -355,4 +356,31 @@ test('with more, a simulator that fails half way has back what this call wrote a
   })
   assert.deepEqual(sim.global, ofCase)
   assert.deepEqual(keptSettings(UDID), kept)
+})
+
+test("a case's settings on a simulator, its settings: and its steps' together: the defaults go back as it ends, the time zone is the App's, in what it applied; a timeZone alone leaves the simulator be (settings-mid-case)", async () => {
+  const sim = simulator({ AppleICUForce12HourTime: '1' })
+  const on = {
+    id: UDID,
+    platform: 'ios' as const,
+    simulator: true,
+    adb: () => assert.fail('no Android here'),
+    exec: sim.exec,
+  }
+
+  const zone = caseSettings(on)
+  await zone.set({ timeZone: 'Asia/Tokyo' })
+  await zone.set({ timeZone: 'Europe/Paris' })
+  assert.deepEqual(iosLaunchEnvironment(zone.applied), { TZ: 'Europe/Paris' })
+  await zone.restore()
+  assert.deepEqual(sim.lines, [])
+
+  const both = caseSettings(on)
+  await both.set({ timeFormat: '24h' })
+  await both.set({ timeFormat: '12h', timeZone: 'Asia/Tokyo' })
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1', AppleICUForce24HourTime: '0' })
+  assert.deepEqual(keptSettings(UDID)?.by, ME)
+  await both.restore()
+  assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+  assert.equal(existsSync(keptFile(UDID)), false)
 })

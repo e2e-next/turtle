@@ -172,6 +172,12 @@ export interface DeviceInfo {
 
 export interface Device {
   info(): DeviceInfo
+  /** Changes device settings in the middle of a case, by the names and values of the md's
+   *  settings:, several at once: `{ timeZone: 'Asia/Tokyo' }`. They go back with those of settings:
+   *  as the case ends, passed or not. The App is left as it is: where it reads one as it starts, a
+   *  launch comes after. On an iOS simulator both timeZone and timeFormat take the App's next
+   *  launch, not one with resume; animations iOS has no setting of (settings-mid-case) */
+  settings(settings: Record<string, string>): Promise<void>
 }
 
 /** The App under test, by the project's bundleId. Snapshots and permissions work on Android, where a
