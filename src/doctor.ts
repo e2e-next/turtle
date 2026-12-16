@@ -672,7 +672,7 @@ function proxy(serial: string, id: string, at: Route, { proxy: { port } }: Healt
         : "set the Wi-Fi network's proxy to None in its Settings"
     return degraded(
       `${serial}: ${at.proxy}, ${on}, ${lost} network, but where an App on it answers there`,
-      `${off}; or, for a proxy on this machine, ${forward}`,
+      `${forward}, for a proxy on this machine; or ${off}`,
     )
   }
   const tunnels =

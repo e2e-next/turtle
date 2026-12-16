@@ -1214,8 +1214,8 @@ test("a device whose proxy is 127.0.0.1, for the whole device or on its network,
         'degraded',
         `${SERIAL}: 127.0.0.1:${port}, for the whole device, which adb reverse forwards nowhere, ` +
           'as after the cable was out: the device has no network, but where an App on it answers there',
-        `adb -s ${SERIAL} shell settings put global http_proxy :0 takes it away; or, for a proxy ` +
-          `on this machine, ${forwards(port)}`,
+        `${forwards(port)}, for a proxy on this machine; or adb -s ${SERIAL} shell settings put ` +
+          'global http_proxy :0 takes it away',
       ],
     )
   }
@@ -1225,9 +1225,10 @@ test("a device whose proxy is 127.0.0.1, for the whole device or on its network,
       .replace('[10.0.2.2] 8891', `[127.0.0.1] ${OWN}`),
   })
   assert.equal(row(lostOnWifi, 'proxy').status, 'degraded')
-  assert.match(
-    row(lostOnWifi, 'proxy').fix!,
-    /^set the Wi-Fi network's proxy to None in its Settings/,
+  assert.equal(
+    row(lostOnWifi, 'proxy').fix,
+    `${forwards(OWN)}, for a proxy on this machine; or set the Wi-Fi network's proxy to None in ` +
+      'its Settings',
   )
   // A session holds it: its requests go nowhere
   mkdirSync(dirname(heldFile(PIXEL.id)), { recursive: true })
