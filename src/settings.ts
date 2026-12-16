@@ -261,7 +261,7 @@ function startOf(pid: number): number | undefined {
  *  them back as it is done, or a session open still. Undefined for one stopped before it put them
  *  back, whose settings are left on the device. A pid the system gave another process since, one
  *  that started after they were set, holds nothing (review 3) */
-export function holderOf({ by, at }: Kept): string | undefined {
+export function holderOf({ by, at }: Pick<Kept, 'by' | 'at'>): string | undefined {
   if ('pid' in by) {
     if (by.pid === process.pid) return undefined
     try {

@@ -257,8 +257,7 @@ test("who holds what is kept: a turtle running now as another pid, or a session 
     startedAt: new Date().toISOString(),
   })
   const now = new Date().toISOString()
-  const by = (holder: object, at = now) =>
-    holderOf({ by: holder as never, at, settings: {}, places: {} })
+  const by = (holder: object, at = now) => holderOf({ by: holder as never, at })
 
   const open = by({ session: session.id, cwd })
   saveSession(cwd, { ...session, closedAt: new Date().toISOString() })

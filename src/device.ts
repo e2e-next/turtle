@@ -7,9 +7,9 @@
 // once, and a person is not asked for it again. On an iOS simulator (ios-net-simulator) turtle
 // installs the CA itself, with simctl, and sets no proxy: each launch it makes hands the App its
 // tunnel's, -TurtleProxy. A real iPhone's proxy and CA are a person's to set (docs/ca.md).
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import {
   aloneOn,
   BUILD,
@@ -19,11 +19,10 @@ import {
   refusalOf,
   refused,
   short,
-  trustFile,
   trustOf,
   untrusted,
 } from './ca-trust.ts'
-import { type Adb, reverseOf, route, serialOf } from './engine/android.ts'
+import { type Adb, route, serialOf } from './engine/android.ts'
 import { exec, type Exec } from './engine/ios-app.ts'
 import { addCa, forgetProxy, keptProxy, removeCa, trustsCa } from './engine/ios-net.ts'
 import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
@@ -31,6 +30,7 @@ import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
 import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
+import { prepared, proxyLeft, putBackLeft, writePrepared } from './proxy.ts'
 import {
   forgetSettings,
   holderOf,
@@ -290,42 +290,6 @@ export async function device(
   )
 }
 
-/** What device prepare changed on a device, by its id, with what it was: the global proxy, and
- *  the port adb reverse forwarded (device-proxy-keep-restore); on an iOS simulator, the fingerprint
- *  of the CA it installed, which it did not trust before (ios-net-simulator) */
-interface Changed {
-  proxy?: { was: string; set: string }
-  /** By the device's port adb reverse forwards */
-  reverse?: Record<string, { was: number | null; set: number }>
-  /** Each CA it installed: tunnel's, as it was then */
-  cas?: string[]
-}
-
-/** The file of what device prepare changed: beside the one of what turtle saw devices decrypt */
-export function proxiesFile(): string {
-  return join(dirname(trustFile()), 'proxies.json')
-}
-
-function kept(): Record<string, Changed> {
-  try {
-    const read = JSON.parse(readFileSync(proxiesFile(), 'utf8')) as unknown
-    return typeof read === 'object' && read !== null && !Array.isArray(read)
-      ? (read as Record<string, Changed>)
-      : {}
-  } catch {
-    return {}
-  }
-}
-
-/** Whole or not at all, as devices.json is written */
-function write(all: Record<string, Changed>): void {
-  const file = proxiesFile()
-  mkdirSync(dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}`
-  writeFileSync(temporary, `${JSON.stringify(all, null, 2)}\n`)
-  renameSync(temporary, file)
-}
-
 /** Keeps what prepare is about to change. A proxy still what prepare set before, which reads as
  *  another now that this machine's address or the tunnel's port moved, keeps what it was then, the
  *  person's own; one the person changed since is what it was. A port adb reverse forwards keeps
@@ -338,7 +302,7 @@ function keep(
     ca?: string
   },
 ): void {
-  const all = kept()
+  const all = prepared()
   const before = all[id] ?? {}
   if (change.proxy) {
     const ours = before.proxy !== undefined && before.proxy.set === change.proxy.was
@@ -353,7 +317,7 @@ function keep(
     before.cas = [...(before.cas ?? []), change.ca]
   }
   all[id] = before
-  write(all)
+  writePrepared(all)
 }
 
 /** The settings a run or a session left on the device, as turtle keeps them, put back by `back`
@@ -406,11 +370,9 @@ async function restore(
   })
   const { id } = deviceOf(listed, project, named)
   const serial = await serialOf(adb, id)
-  const all = kept()
-  const change = all[id]
   const left = keptSettings(id)
   const head = `${projectName}: ${serial}`
-  if (change === undefined && left === undefined) {
+  if (proxyLeft(id) === undefined && left === undefined) {
     return {
       data: { project: projectName, serial, restored: false },
       text:
@@ -420,56 +382,35 @@ async function restore(
   }
   const lines = [head]
   const settings = await settingsBack(id, lines, (kept) => putBackSettings(adb, serial, kept))
+  const proxies = await putBackLeft(adb, { id, serial })
   // Nothing done where the settings are another's still and prepare changed nothing (review 4)
   const held = settings !== undefined && 'holder' in settings
-  const restored = change !== undefined || !held
+  const restored = proxies.length > 0 || !held
   const data: Record<string, unknown> = { project: projectName, serial, restored }
   if (settings !== undefined) data.settings = settings
-  if (change === undefined) return { data, text: `${lines.join('\n')}\n` }
-  // What is put back is forgotten as it goes: a failure after leaves the rest to do again
-  const forget = (piece: () => void) => {
-    piece()
-    const rest = change.proxy !== undefined || Object.keys(change.reverse ?? {}).length > 0
-    if (!rest && change.cas === undefined) delete all[id]
-    write(all)
-  }
-  if (change.proxy !== undefined) {
-    const { was, set } = change.proxy
-    const get = ['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']
-    const now = String(await adb(get)).trim()
-    const back = ['null', ''].includes(was) ? ':0' : was
-    if (now === set) {
-      await adb(['-s', serial, 'shell', 'settings', 'put', 'global', 'http_proxy', back])
-      lines.push(`proxy: ${set}, put back to ${back}`)
-      data.proxy = { was: now, now: back, changed: true }
-    } else {
-      lines.push(`proxy: ${now}, not the ${set} device prepare set: left as it is`)
-      data.proxy = { was: now, now, changed: false }
-    }
-    forget(() => delete change.proxy)
-  }
   const reverses: object[] = []
-  for (const [at, { was, set }] of Object.entries(change.reverse ?? {})) {
-    const port = Number(at)
-    const now = await reverseOf(adb, serial, port)
-    if (now === set) {
-      await adb(
-        was === null
-          ? ['-s', serial, 'reverse', '--remove', `tcp:${port}`]
-          : ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${was}`],
-      )
+  for (const { port, was, now, changed, whose, set } of proxies) {
+    if (port === undefined) {
       lines.push(
-        `adb reverse: port ${port}, ${was === null ? 'forwarded no more' : `forwarded to ${was} again`}`,
+        changed
+          ? `proxy: ${set}, put back to ${now}`
+          : `proxy: ${was}, not the ${set} ${whose} set: left as it is`,
       )
-      reverses.push({ port, was: now, now: was, changed: true })
-    } else {
-      const to = now === null ? 'nowhere' : `to ${now}`
-      lines.push(
-        `adb reverse: port ${port} forwarded ${to}, not as device prepare set it: left as it is`,
-      )
-      reverses.push({ port, was: now, now, changed: false })
+      data.proxy = { was, now, changed }
+      continue
     }
-    forget(() => delete change.reverse![at])
+    const to = now === null ? 'nowhere' : `to ${now}`
+    lines.push(
+      changed
+        ? `adb reverse: port ${port}, ${now === null ? 'forwarded no more' : `forwarded ${to} again`}`
+        : `adb reverse: port ${port} forwarded ${to}, not as ${whose} set it: left as it is`,
+    )
+    reverses.push({
+      port,
+      was: was === null ? null : Number(was),
+      now: now === null ? null : Number(now),
+      changed,
+    })
   }
   if (reverses.length > 0) data.reverse = reverses
   return { data, text: `${lines.join('\n')}\n` }
@@ -566,14 +507,14 @@ async function restoreSimulator(
   const lines = [`${project.name}: ${id}`]
   const data: Record<string, unknown> = { project: project.name, device: id }
   // Each CA taken out is forgotten as it goes: a failure after leaves the rest to do again
-  const all = kept()
+  const all = prepared()
   const cas = all[id]?.cas ?? []
   for (const ca of cas) {
     await removeCa(run, id, ca)
     all[id]!.cas = all[id]!.cas!.filter((each) => each !== ca)
     if (all[id]!.cas!.length === 0) delete all[id]!.cas
     if (Object.keys(all[id]!).length === 0) delete all[id]
-    write(all)
+    writePrepared(all)
     lines.push(`ca: tunnel's CA, ${short(ca)}, which device prepare installed: taken out`)
   }
   data.ca = { removed: cas }
