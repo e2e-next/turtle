@@ -1114,6 +1114,21 @@ test('two sessions on one device share its proxy: closing the first leaves it, c
   assert.equal(proxy.global, ':0')
 })
 
+test("session close goes by the proxy for what it says: a phone's port that adb forwards no more, the cable out since, is not the proxy changed (net-no-app-change)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  await json(cwd, on, 'session', 'open')
+  // As a phone's record has it, its port forwarded nowhere now
+  const held = JSON.parse(readFileSync(heldFile(PIXEL.id), 'utf8')) as { places: object }
+  const places = { 'reverse/8899': { was: null, set: '8899' }, ...held.places }
+  writeFileSync(heldFile(PIXEL.id), JSON.stringify({ ...held, places }))
+
+  const { out } = await turtle(cwd, on, 'session', 'close')
+
+  assert.match(out, /^closed \w+, put back the device's proxy/)
+  assert.equal(on.state.proxy.global, ':0')
+})
+
 test('session open that fails as the App starts puts the proxy back and keeps nothing; a close whose device went away closes the session, says the proxy is not back, with device restore, and leaves it kept (net-no-app-change)', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
   const on = phone()

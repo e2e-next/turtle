@@ -3051,7 +3051,8 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
       (done) => {
         if (done.length === 0) return
         proxyRestored = { proxyRestored: true }
-        proxyBack = done.every(({ changed }) => changed)
+        // The proxy goes back first: the port after it adb may forward no more, the cable out since
+        proxyBack = done[0]!.changed
           ? ", put back the device's proxy"
           : ", left the device's proxy, which was changed since"
       },
