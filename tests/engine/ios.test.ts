@@ -7,8 +7,9 @@ import { ensureAgent, type RunSync, simulatorDown, simulatorState } from '../../
 import { TurtleError } from '../../src/errors.ts'
 
 const UDID = '1A2B3C4D-0000-4000-8000-000000000001'
-/** The simulator UDID is a clone of */
+/** The simulator UDID is a clone of, and one that is a clone of UDID */
 const ORIGINAL = '1A2B3C4D-0000-4000-8000-000000000002'
+const CLONE = '1A2B3C4D-0000-4000-8000-000000000003'
 const BIN = '/p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64'
 
 const RUNNER = 'com.mobilenext.devicekit-iosUITests.xctrunner'
@@ -37,8 +38,10 @@ const listed = (state?: string) =>
   })
 
 /** A run that answers each command line from `answers`, in turn where a line has a list, and
- *  records the lines. The check reads what it wrote alone, not its exit code */
-function fakeRun(answers: Record<string, string | string[]>) {
+ *  records the lines. The check reads what it wrote alone, not its exit code. No agent runs on
+ *  this Mac but where `answers` has pgrep's */
+function fakeRun(given: Record<string, string | string[]>) {
+  const answers: typeof given = { [PGREP]: '', ...given }
   const lines: string[] = []
   const run: RunSync = (file, args) => {
     const line = [file === BIN ? 'mobilecli' : file, ...args].join(' ')
@@ -55,10 +58,18 @@ const STATUS = `mobilecli agent status --device ${UDID}`
 const INSTALL = `mobilecli agent install --device ${UDID}`
 const SIMCTL = 'xcrun simctl list devices --json'
 const CONTAINER = `xcrun simctl get_app_container ${UDID} ${RUNNER}`
+const PGREP = 'pgrep -f devicekit-iosUITests-Runner'
 
 /** The agent's path as simctl gives it, in a simulator's directory on this Mac */
 const agentIn = (udid: string) =>
   `/Users/someone/Library/Developer/CoreSimulator/Devices/${udid}/data/Containers/Bundle/Application/2C3D4E5F-0000-4000-8000-000000000001/devicekit-iosUITests-Runner.app\n`
+
+/** A running agent as ps -E writes it, on one line: its command, in the directory of the simulator
+ *  it is registered on, and its environment, with the simulator it runs on */
+const running = (on: string, registered = on) =>
+  `${agentIn(registered).trim()}/devicekit-iosUITests-Runner SIMULATOR_DEVICE_NAME=An iPhone ` +
+  `SIMULATOR_UDID=${on} DEVICEKIT_LISTEN_PORT=13102 HOME=/Users/someone/Library/Developer/CoreSimulator/Devices/${registered}/data ` +
+  `SIMULATOR_SHARED_RESOURCES_DIRECTORY=/Users/someone/Library/Developer/CoreSimulator/Devices/${on}/data\n`
 
 /** What ensureAgent() throws */
 function refused(run: RunSync, say: (line: string) => void = () => {}): TurtleError {
@@ -77,7 +88,7 @@ test("an agent already on the simulator, its own, is all the check reads: one ag
 
   ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
 
-  assert.deepEqual(lines, [STATUS, CONTAINER])
+  assert.deepEqual(lines, [STATUS, CONTAINER, PGREP])
   assert.deepEqual(said, [])
 })
 
@@ -91,7 +102,7 @@ test("on a simulator cloned from another, whose agent is registered in that one'
 
   ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
 
-  assert.deepEqual(lines, [STATUS, CONTAINER, `${INSTALL} --force`, CONTAINER])
+  assert.deepEqual(lines, [STATUS, CONTAINER, `${INSTALL} --force`, CONTAINER, PGREP])
   assert.deepEqual(said, [
     `turtle: simulator ${UDID} is a clone, with mobilecli's agent registered in simulator ${ORIGINAL}'s directory: ` +
       'putting the agent on it again, which takes a minute or two; once there, it stays',
@@ -134,11 +145,53 @@ test('where the agent is registered cannot be read, the check goes on as before:
 
     ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: assert.fail })
 
-    assert.deepEqual(lines, Object.keys(answers))
+    assert.deepEqual(lines, [...Object.keys(answers), PGREP])
   }
 })
 
-test('a real device with the agent is one agent status: simctl, which knows simulators alone, is not asked (ios-sim-agent-port)', () => {
+test("an agent of another simulator that runs from this one's directory, a clone's of it, is DEVICE_NOT_READY that names both, with the two ways to end it: mobilecli would take it for this one's (ios-sim-agent-port)", () => {
+  const { run } = fakeRun({
+    [STATUS]: OK,
+    [CONTAINER]: agentIn(UDID),
+    [PGREP]: '501\n502\n',
+    'ps -o command= -E -ww -p 501,502': running(UDID) + running(CLONE, UDID),
+  })
+
+  const error = refused(run)
+
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.equal(
+    error.message,
+    `mobilecli's agent on simulator ${CLONE}, a clone, runs from simulator ${UDID}'s directory: what is sent to ${UDID} can reach ${CLONE}`,
+  )
+  assert.equal(
+    error.hint,
+    `Put the agent on ${CLONE} again, npx mobilecli agent install --device ${CLONE} --force, or shut it down, xcrun simctl shutdown ${CLONE}; then try again`,
+  )
+  assert.deepEqual(error.data, { device: UDID, others: [CLONE] })
+})
+
+test("no other agent in this simulator's directory stops nothing: its own, another's in that one's directory, a process that names no simulator, and processes that cannot be read, as in a sandbox (ios-sim-agent-port)", () => {
+  const ps = 'ps -o command= -E -ww -p 501'
+  const answers = { [STATUS]: OK, [CONTAINER]: agentIn(UDID), [PGREP]: '501\n' }
+  const nameless = `${agentIn(UDID).trim()}/devicekit-iosUITests-Runner\n`
+  for (const said of [running(UDID), running(CLONE), nameless, '']) {
+    const { run, lines } = fakeRun({ ...answers, [ps]: said })
+
+    ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: assert.fail })
+
+    assert.equal(lines.at(-1), ps)
+  }
+
+  const { run } = fakeRun(answers)
+  const sandboxed: RunSync = (file, args) => {
+    if (file === 'ps') throw Object.assign(new Error('spawnSync ps EPERM'), { code: 'EPERM' })
+    return run(file, args)
+  }
+  ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run: sandboxed, say: assert.fail })
+})
+
+test('a real device with the agent is one agent status: simctl, which knows simulators alone, is not asked, nor what runs on this Mac (ios-sim-agent-port)', () => {
   const id = '00008101-0000000000000001'
   const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: OK })
 
@@ -158,7 +211,7 @@ test("on a booted simulator without the agent, the check puts it there, saying f
 
   ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
 
-  assert.deepEqual(lines, [STATUS, SIMCTL, INSTALL, STATUS, CONTAINER])
+  assert.deepEqual(lines, [STATUS, SIMCTL, INSTALL, STATUS, CONTAINER, PGREP])
   assert.equal(said.length, 1)
   assert.match(
     said[0]!,

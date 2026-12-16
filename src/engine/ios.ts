@@ -165,36 +165,86 @@ export function registeredIn(path: string, id: string): string | undefined {
   return udid === id ? undefined : udid
 }
 
-/** That the agent on the simulator is its own. mobilecli finds a simulator's agent by that
- *  simulator's directory in the command line of its process, and a clone's runs from the directory
- *  of the simulator it was cloned from: what is sent to that one can reach the clone. On a clone,
- *  puts the agent there again, in its own directory, saying so first (ios-sim-agent-port) */
+/** pgrep's arguments for mobilecli's agents running on this Mac, every simulator's */
+const AGENTS = ['-f', 'devicekit-iosUITests-Runner']
+
+/** ps's arguments for the processes pgrep wrote: each on one line, its command and environment */
+function psOf(pids: string): string[] {
+  return ['-o', 'command=', '-E', '-ww', '-p', pids.trim().split('\n').join(',')]
+}
+
+/** What ps says of the agents running on this Mac: nothing where none runs, or where the processes
+ *  cannot be read, as in a sandbox */
+function agentsRunning(run: RunSync): string {
+  try {
+    const pids = run('pgrep', AGENTS).stdout
+    return pids.trim() === '' ? '' : run('ps', psOf(pids)).stdout
+  } catch {
+    return ''
+  }
+}
+
+/** Another simulator's agent running from simulator `id`'s directory, a clone's of it, by what ps
+ *  says of the agents, as DEVICE_NOT_READY: mobilecli takes the first process that has `id`'s
+ *  directory in its command line or environment for `id`'s agent. It says how to end it, which
+ *  turtle does not do itself: another session may be using that simulator. Undefined where none
+ *  does (ios-sim-agent-port) */
+function sharedAgent(ps: string, id: string): TurtleError | undefined {
+  const others = ps.split('\n').flatMap((line) => {
+    const [, on] = /\sSIMULATOR_UDID=(\S+)/.exec(line) ?? []
+    const taken = line.includes(`/Library/Developer/CoreSimulator/Devices/${id}`)
+    return on !== undefined && on !== id && taken ? [on] : []
+  })
+  if (others.length === 0) return undefined
+  const all = others.join(', ')
+  const ways = others.map(
+    (other) =>
+      `Put the agent on ${other} again, ${installCommand(other)} --force, or shut it down, ` +
+      `xcrun simctl shutdown ${other}`,
+  )
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    `mobilecli's agent on simulator ${all}, a clone, runs from simulator ${id}'s directory: ` +
+      `what is sent to ${id} can reach ${all}`,
+    { hint: `${ways.join('. ')}; then try again`, data: { device: id, others } },
+  )
+}
+
+/** That the agent on the simulator is its own, and no other simulator's is taken for it. mobilecli
+ *  finds a simulator's agent by that simulator's directory in what ps says of its process, and a
+ *  clone's runs from the directory of the simulator it was cloned from: what is sent to that one
+ *  can reach the clone. On a clone, puts the agent there again, in its own directory, saying so
+ *  first; on one whose clone's agent runs now, DEVICE_NOT_READY (ios-sim-agent-port) */
 function ownAgent(
   id: string,
   { bundleId }: AgentStatus,
   { binary, run, say }: { binary: string; run: RunSync; say: (line: string) => void },
 ): void {
-  if (bundleId === undefined) return
-  const path = () => run('xcrun', ['simctl', 'get_app_container', id, bundleId]).stdout
+  const path = () =>
+    bundleId === undefined ? '' : run('xcrun', ['simctl', 'get_app_container', id, bundleId]).stdout
   const other = registeredIn(path(), id)
-  if (other === undefined) return
-  say(
-    `turtle: simulator ${id} is a clone, with mobilecli's agent registered in simulator ${other}'s ` +
-      'directory: putting the agent on it again, which takes a minute or two; once there, it stays',
-  )
-  const install = run(binary, ['agent', 'install', '--device', id, '--force'])
-  const now = path()
-  // No path at all: the install took the agent off, and put none there
-  if (now.trim() !== '' && registeredIn(now, id) === undefined) return
-  throw new TurtleError(
-    'DEVICE_NOT_READY',
-    `mobilecli could not put its agent on simulator ${id} again, which is a clone with the agent ` +
-      `registered in simulator ${other}'s directory`,
-    {
-      hint: `Put it there by hand, which shows what goes wrong: ${installCommand(id)} --force --verbose`,
-      data: { registeredIn: other, install: lastLines(install.stdout) },
-    },
-  )
+  if (other !== undefined) {
+    say(
+      `turtle: simulator ${id} is a clone, with mobilecli's agent registered in simulator ${other}'s ` +
+        'directory: putting the agent on it again, which takes a minute or two; once there, it stays',
+    )
+    const install = run(binary, ['agent', 'install', '--device', id, '--force'])
+    const now = path()
+    // No path at all: the install took the agent off, and put none there
+    if (now.trim() === '' || registeredIn(now, id) !== undefined) {
+      throw new TurtleError(
+        'DEVICE_NOT_READY',
+        `mobilecli could not put its agent on simulator ${id} again, which is a clone with the ` +
+          `agent registered in simulator ${other}'s directory`,
+        {
+          hint: `Put it there by hand, which shows what goes wrong: ${installCommand(id)} --force --verbose`,
+          data: { registeredIn: other, install: lastLines(install.stdout) },
+        },
+      )
+    }
+  }
+  const shared = sharedAgent(agentsRunning(run), id)
+  if (shared !== undefined) throw shared
 }
 
 /** The end of what an install wrote, where it says what went wrong */

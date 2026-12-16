@@ -1780,7 +1780,7 @@ test("on iOS, mobilecliDriver()'s check of mobilecli's agent is turtle's, once a
     const lines: string[] = []
     const run = (file: string, args: string[]) => {
       lines.push([file.endsWith('mobilecli-darwin-arm64') ? 'mobilecli' : file, ...args].join(' '))
-      return { status: 0, stdout: '{"status":"ok"}' }
+      return { status: 0, stdout: file === 'pgrep' ? '' : '{"status":"ok"}' }
     }
     const id = `${process.pid}-agent-once`
     const ios = { id, platform: 'ios', type: 'simulator' }
@@ -1792,7 +1792,10 @@ test("on iOS, mobilecliDriver()'s check of mobilecli's agent is turtle's, once a
     check(mobilecliDriver(50_123, { run }))(ios)
     check(mobilecliDriver(50_123, { run }))(pixel)
 
-    assert.deepEqual(lines, [`mobilecli agent status --device ${id}`])
+    assert.deepEqual(lines, [
+      `mobilecli agent status --device ${id}`,
+      'pgrep -f devicekit-iosUITests-Runner',
+    ])
     assert.deepEqual(android, [pixel])
   } finally {
     proto.ensureAgentInstalled = theirs
