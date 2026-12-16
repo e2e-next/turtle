@@ -578,7 +578,7 @@ test('networkProxy: the proxy of the network the device takes by default, as dum
   assert.equal(await of('nothing of the kind'), undefined)
 })
 
-test("route: how the device reaches its tunnel, its proxy the global one, else its network's: 10.0.2.2 or this machine's address on the tunnel's port; 127.0.0.1 on a port of tunnel's, the device's own or the project's, through adb reverse to its own, or reverse-lost where adb forwards it nowhere or elsewhere; else other (device-proxy-keep-restore)", async () => {
+test("route: how the device reaches its tunnel, its proxy the global one, else its network's: 10.0.2.2 or this machine's address on the tunnel's port; 127.0.0.1 through adb reverse to it, whatever its port, or reverse-lost on the tunnel's that adb forwards nowhere or elsewhere; else other (device-proxy-keep-restore)", async () => {
   const dumped = readFileSync(
     new URL('../fixtures/dumpsys-connectivity.txt', import.meta.url),
     'utf8',
@@ -590,7 +590,7 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
       fakeAdb({ '-s R58M40ABCDE shell settings get global http_proxy': `${global}\n`, ...more })
         .adb,
       'R58M40ABCDE',
-      { own: OWN, project: PROJECT, lanIps: ['192.168.1.20'] },
+      { own: OWN, lanIps: ['192.168.1.20'] },
     )
   const reversed = (...lines: string[]) => ({
     '-s R58M40ABCDE reverse --list': lines.map((line) => `UsbFfs ${line}\n`).join(''),
@@ -616,13 +616,14 @@ test("route: how the device reaches its tunnel, its proxy the global one, else i
       .via,
     'reverse',
   )
-  assert.deepEqual(await of(`127.0.0.1:${PROJECT}`, reversed(`tcp:${PROJECT} tcp:${PROJECT}`)), {
-    global: `127.0.0.1:${PROJECT}`,
-    proxy: `127.0.0.1:${PROJECT}`,
-    where: 'global',
-    via: 'reverse-lost',
-    reverse: PROJECT,
-  })
+  assert.equal(
+    (await of(`127.0.0.1:${PROJECT}`, reversed(`tcp:${PROJECT} tcp:${PROJECT}`))).via,
+    'other',
+  )
+  assert.equal(
+    (await of(`127.0.0.1:${OWN}`, reversed(`tcp:${OWN} tcp:${PROJECT}`))).reverse,
+    PROJECT,
+  )
   assert.deepEqual(await of(`127.0.0.1:${OWN}`), {
     global: `127.0.0.1:${OWN}`,
     proxy: `127.0.0.1:${OWN}`,

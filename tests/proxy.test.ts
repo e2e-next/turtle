@@ -200,7 +200,7 @@ test('what a run or a session that stopped left is put back before the next sets
   for (const holders of [[GONE], [closed.holder], [], [GONE, closed.holder]]) {
     const phone = new FakeProxy({ global: '127.0.0.1:7000', reverse: { 7000: '7000' } })
     leave(PHONE.id, holders, left)
-    assert.equal(proxyLeft(PHONE.id), 'a run or a session')
+    assert.equal(proxyLeft(PHONE.id)?.whose, 'a run or a session')
 
     await holdProxy(phone.adb(), PHONE, health(), ME)
     assert.deepEqual(phone.state, [`127.0.0.1:${OWN}`, { [OWN]: String(OWN) }])
@@ -249,7 +249,7 @@ test('the proxy a device prepare of before set for good is put back as a run sta
   }
   mkdirSync(dirname(proxiesFile()), { recursive: true })
   writeFileSync(proxiesFile(), JSON.stringify(prepared))
-  assert.equal(proxyLeft(PHONE.id), 'device prepare')
+  assert.equal(proxyLeft(PHONE.id)?.whose, 'device prepare')
   const phone = new FakeProxy({
     global: `${LAN}:7000`,
     reverse: { 7001: String(OWN), 7002: String(OWN) },
@@ -268,7 +268,7 @@ test('a device that goes away before its proxy is put back keeps what is left to
   phone.failing = 'settings put'
   await assert.rejects(releaseProxy(phone.adb(), PHONE, ME), /device offline/)
   assert.deepEqual(record(PHONE.id).holders, [])
-  assert.equal(proxyLeft(PHONE.id), 'a run or a session')
+  assert.equal(proxyLeft(PHONE.id)?.whose, 'a run or a session')
   // The proxy back, and the port not yet: that alone is left
   phone.failing = '--remove'
   await assert.rejects(putBackLeft(phone.adb(), PHONE), /device offline/)

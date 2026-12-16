@@ -269,9 +269,8 @@ export async function networkProxy(adb: Adb, serial: string): Promise<string | u
 
 /** How the device reaches its tunnel: through 10.0.2.2, an emulator's way to this machine; through
  *  this machine's address on the network; or through adb reverse, its proxy 127.0.0.1 and the
- *  port forwarded to the tunnel's, whatever port. reverse-lost: a 127.0.0.1 proxy on a port of tunnel's, the
- *  device's own or the project's, that adb forwards nowhere or elsewhere, as after a cable came
- *  out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
+ *  port forwarded to the tunnel's, whatever port. reverse-lost: a 127.0.0.1 proxy on the tunnel's
+ *  port that adb forwards nowhere or elsewhere, as after a cable came out. other: no proxy, or one of no tunnel's (device-proxy-keep-restore) */
 export interface Route {
   /** The global http_proxy as Android gives it: null or :0 for none */
   global: string
@@ -280,20 +279,18 @@ export interface Route {
   proxy: string | undefined
   where: 'global' | 'network' | 'none'
   via: 'emulator' | 'lan' | 'reverse' | 'reverse-lost' | 'other'
-  /** For a 127.0.0.1 proxy forwarded to tunnel's, or on a port of tunnel's: the port of this
+  /** For a 127.0.0.1 proxy forwarded to the tunnel's port, or on it: the port of this
    *  machine adb reverse forwards it to, null for none */
   reverse?: number | null
 }
 
 const NO_PROXY = ['null', ':0', '']
 
-/** The device's route to its tunnel, whose proxy port is `own`; `project`, the port of the
- *  project's tunnel its instance is opened from, which a device set up before it had one still
- *  names */
+/** The device's route to its tunnel, whose proxy port is `own` */
 export async function route(
   adb: Adb,
   serial: string,
-  { own, project, lanIps }: { own: number; project?: number; lanIps: readonly string[] },
+  { own, lanIps }: { own: number; lanIps: readonly string[] },
 ): Promise<Route> {
   const global = String(
     await adb(['-s', serial, 'shell', 'settings', 'get', 'global', 'http_proxy']),
@@ -312,7 +309,7 @@ export async function route(
   const port = Number(loop[1])
   const reverse = await reverseOf(adb, serial, port)
   if (reverse === own) return { ...at, via: 'reverse', reverse }
-  if (port !== own && port !== project) return { ...at, via: 'other' }
+  if (port !== own) return { ...at, via: 'other' }
   return { ...at, via: 'reverse-lost', reverse }
 }
 

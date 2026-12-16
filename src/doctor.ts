@@ -74,6 +74,7 @@ import {
   tunnelSessions,
   tunnelsOf,
 } from './net.ts'
+import { proxyHolders, proxyLeft } from './proxy.ts'
 import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
@@ -634,51 +635,56 @@ async function screen(adb: Adb, serial: string): Promise<Found> {
   return problem === undefined ? ok(`${serial}: on and unlocked`) : blocked(problem, WAKE_UNLOCK)
 }
 
-/** The device's proxy is tunnel's: the emulator's way to this machine, or this machine on the
- *  network, and tunnel's proxy port */
-async function proxy(
-  serial: string,
-  id: string,
-  at: Route,
-  { proxy: tunnel }: Health,
-): Promise<Found> {
-  const on = at.where === 'global' ? 'for the whole device' : 'set on the network it is on'
-  if (at.via === 'emulator' || at.via === 'lan') {
-    return ok(`${serial}: ${at.proxy}, tunnel's proxy, ${on}`)
-  }
-  // 127.0.0.1, adb forwarding its port to tunnel's (device-proxy-keep-restore)
-  if (at.via === 'reverse') {
-    return ok(
-      `${serial}: ${at.proxy}, ${on}, through adb reverse to tunnel's proxy, port ${tunnel.port}`,
-    )
-  }
-  if (at.via === 'reverse-lost') {
-    const to = at.reverse === null ? 'nowhere' : `to port ${at.reverse}`
-    return degraded(
-      `${serial}'s proxy is ${at.proxy}, ${on}, and adb reverse forwards its port ${to}, not to ` +
-        `tunnel's proxy, port ${tunnel.port}`,
-      `npx turtle device prepare --device ${id} forwards it there`,
-    )
-  }
-  const host = serial.startsWith('emulator-') ? '10.0.2.2' : (tunnel.lan_ips[0] ?? '<this host>')
-  const globally = `adb -s ${serial} shell settings put global http_proxy ${host}:${tunnel.port}`
-  const onNetwork =
-    `or in ${serial}'s settings of the Wi-Fi network it is on, Proxy: Manual, ${host} and ` +
-    `port ${tunnel.port}`
-  if (at.where === 'global') {
-    return degraded(
-      `${serial}'s proxy is ${at.proxy}, and tunnel's is port ${tunnel.port}`,
-      globally,
-    )
-  }
-  // None for the whole device: a phone's is set on its Wi-Fi network (iter-3)
+/** A proxy a run or a session that stopped left on the device, or a device prepare of before,
+ *  whatever the tunnel does: stopped, the device has no network, which is when it matters most.
+ *  undefined for none (net-no-app-change) */
+function leftProxy(serial: string, id: string, restore: string): Found | undefined {
+  const left = proxyLeft(id)
+  if (left === undefined) return undefined
   return degraded(
+    `${serial}: ${left.set}, which ${left.whose} set and did not put back: with the tunnel ` +
+      'stopped the device has no network. The next run or session puts it back first',
+    restore,
+  )
+}
+
+/** The device's proxy now, none of which is wrong: a run and a session set tunnel's as they start
+ *  and put it back as they end, but for a person's that is tunnel's already. One that a run or a
+ *  session holds says whose it is (net-no-app-change) */
+function proxy(serial: string, id: string, at: Route, { proxy: { port } }: Health): Found {
+  const holders = proxyHolders(id)
+  const tunnels =
+    at.via === 'reverse'
+      ? `through adb reverse to tunnel's, port ${port}`
+      : at.via === 'emulator' || at.via === 'lan'
+        ? "tunnel's"
+        : undefined
+  if (holders.length > 0) {
+    const how =
+      at.via === 'reverse-lost'
+        ? "which adb reverse forwards to tunnel's no more, as after the cable was out, till the " +
+          'next run or session open'
+        : (tunnels ?? `not tunnel's, port ${port}`)
+    return ok(
+      `${serial}: ${at.proxy || 'none'}, ${how}, held by ${holders.join(', and by ')}, which ` +
+        'puts it back as it ends',
+    )
+  }
+  const on = at.where === 'global' ? 'for the whole device' : 'set on the network it is on'
+  if (tunnels !== undefined) {
+    return ok(
+      `${serial}: ${at.proxy}, ${tunnels}, ${on}: a person's, which a run and a session leave as ` +
+        'it is',
+    )
+  }
+  const now =
     at.proxy === undefined
-      ? `${serial} has no proxy for the whole device, and turtle could not read the one of the network it is on`
+      ? 'none for the whole device, and turtle could not read the one of its network'
       : at.proxy === ''
-        ? `${serial} has no proxy, for the whole device or on its network: its requests go past tunnel`
-        : `${serial}'s network has ${at.proxy} as its proxy, and tunnel's is port ${tunnel.port}`,
-    `${globally}; ${onNetwork}`,
+        ? 'none'
+        : `${at.proxy}, ${on}`
+  return ok(
+    `${serial}: ${now}; a run and a session set tunnel's as they start, and put it back as they end`,
   )
 }
 
@@ -820,6 +826,8 @@ export async function doctor(
       const named = config!.projects.length > 1 ? `--project ${project.name} ` : ''
       const restore = `npx turtle device restore ${named}--device ${id}`
       checks.push(await check('settings', async () => settingsLeft(online, id, restore)))
+      const proxy = leftProxy(online, id, restore)
+      if (proxy !== undefined) checks.push({ name: 'proxy', ...proxy })
       checks.push(await check('screen', () => screen(adb, online)))
     }
     // A simulator has no screen to lock, animations turtle sets, or UiAutomation to share
@@ -908,12 +916,7 @@ export async function doctor(
           const on = simulators.get(id)
           const prepare = `npx turtle device prepare${on ? ` --project ${on.name}` : ''} --device ${id}`
           if (instance === undefined) {
-            return degraded(
-              `${serial} has no tunnel of its own yet`,
-              on
-                ? `${prepare} makes it`
-                : `${prepare} makes it, and points the device's proxy at it`,
-            )
+            return degraded(`${serial} has no tunnel of its own yet`, `${prepare} makes it`)
           }
           if (instance.adminUrl === null) {
             return degraded(`${serial}'s tunnel did not start: ${instance.error}`, `${prepare}`)
@@ -942,14 +945,16 @@ export async function doctor(
       let reached: Route | undefined
       const refusal = async (after?: string) =>
         alone ? refusalOf(adminUrl, reached?.via, after) : undefined
-      const project = healths.get(net.adminUrl)?.proxy.port
-      checks.push(
-        await check('proxy', async () => {
-          const ports = { own: tunnel.proxy.port, project, lanIps: tunnel.proxy.lan_ips }
-          reached = await route(adb, serial, ports)
-          return proxy(serial, id, reached, tunnel)
-        }),
-      )
+      // One left on the device has its line already
+      if (proxyLeft(id) === undefined) {
+        checks.push(
+          await check('proxy', async () => {
+            const ports = { own: tunnel.proxy.port, lanIps: tunnel.proxy.lan_ips }
+            reached = await route(adb, serial, ports)
+            return proxy(serial, id, reached, tunnel)
+          }),
+        )
+      }
       checks.push(await check('ca', () => ca(adb, serial, id, tunnel, refusal)))
     }
   }

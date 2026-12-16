@@ -1135,7 +1135,7 @@ test('session open that fails as the App starts puts the proxy back and keeps no
     [false, 'adb: device offline'],
   )
   assert.notEqual(sessionFile(cwd, opened.data.sessionId).closedAt, null)
-  assert.equal(proxyLeft(PIXEL.id), 'a run or a session')
+  assert.equal(proxyLeft(PIXEL.id)?.whose, 'a run or a session')
 
   // The next session puts it back first, and its close is as before either
   proxy.failing = undefined

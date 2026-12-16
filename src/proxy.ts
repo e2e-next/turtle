@@ -139,8 +139,14 @@ function forgetting(id: string, places: Places): (at: string) => void {
   }
 }
 
-/** Who left a proxy on the device, for doctor: undefined for none */
-export const proxyLeft = (id: string): string | undefined => leftOn(id)[0]?.whose
+/** What is left on the device, for doctor to say: who set it, and the proxy, or the port of adb
+ *  reverse where the proxy is back; undefined for nothing */
+export function proxyLeft(id: string): { whose: string; set: string } | undefined {
+  const [left] = leftOn(id)
+  if (left === undefined) return undefined
+  const { whose, places } = left
+  return { whose, set: places[PROXY]?.set ?? `adb reverse of ${Object.keys(places).join(', ')}` }
+}
 
 const none = (proxy: string) => ['null', ''].includes(proxy)
 

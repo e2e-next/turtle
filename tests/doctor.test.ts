@@ -33,6 +33,7 @@ import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../src/net.ts'
 import { loadConfig } from '../src/load-config.ts'
+import { heldFile, proxiesFile } from '../src/proxy.ts'
 import { type RunInfo, run } from '../src/run.ts'
 import { deviceOf } from '../src/session/ops.ts'
 import type { Running } from '../src/session/mobilecli.ts'
@@ -347,7 +348,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
   assert.match(row(examined, 'uiautomation').detail, /mobilecli's DeviceServer/)
   assert.match(row(examined, 'recordings').detail, /session clean: 1 recording/)
   // The global proxy, which a line says from the one on the network (iter-3)
-  assert.match(row(examined, 'proxy').detail, /, tunnel's proxy, for the whole device$/)
+  assert.match(row(examined, 'proxy').detail, /, tunnel's, for the whole device: a person's/)
   assert.ok(examined.checks.every(({ fix }) => fix === undefined))
   const lines = examined.text.trimEnd().split('\n')
   assert.equal(lines.length, examined.checks.length + 1)
@@ -728,25 +729,82 @@ test("a session the tunnel has no recordings in is degraded: a case's requests g
   assert.match(row(examined, 'recordings').fix ?? '', /clean \(1\)/)
 })
 
-test("a device whose proxy is not tunnel's is degraded, with the command that points it there", async () => {
-  for (const proxy of ['null', ':0', '10.0.2.2:8888']) {
+test("no proxy on the device, or one that is not tunnel's, is ok: a run and a session set tunnel's over it as they start, and put it back as they end (net-no-app-change)", async () => {
+  const detail = async (proxy: string) => {
     const examined = await examine(
       deps(project(), {
         adb: adbOf({ [`-s ${SERIAL} shell settings get global http_proxy`]: `${proxy}\n` }),
       }),
     )
-
-    assert.equal(row(examined, 'proxy').status, 'degraded', proxy)
-    // Its own tunnel's port: its instance's (per-device-tunnel)
-    const globally = `adb -s ${SERIAL} shell settings put global http_proxy 10.0.2.2:${PIXEL_TUNNEL.proxy.port}`
-    // None for the whole device: one on the Wi-Fi network would do as well (iter-3)
-    if (proxy === '10.0.2.2:8888') assert.equal(row(examined, 'proxy').fix, globally)
-    else
-      assert.match(
-        row(examined, 'proxy').fix ?? '',
-        new RegExp(`^${globally}; or in .* Wi-Fi network`),
-      )
+    assert.equal(row(examined, 'proxy').status, 'ok', proxy)
+    return row(examined, 'proxy').detail
   }
+  // The emulator's network says nothing of a proxy here: unread, as the line says
+  const then = "a run and a session set tunnel's as they start, and put it back as they end"
+  const unread = 'none for the whole device, and turtle could not read the one of its network'
+  assert.equal(await detail(':0'), `${SERIAL}: ${unread}; ${then}`)
+  assert.equal(await detail('null'), `${SERIAL}: ${unread}; ${then}`)
+  const theirs = '10.0.2.2:8888'
+  assert.equal(await detail(theirs), `${SERIAL}: ${theirs}, for the whole device; ${then}`)
+})
+
+test('a proxy a run or a session that stopped left on the device, or a device prepare of before, is degraded, with the device restore that puts it back, the tunnel stopped or none in turtle.config.ts as well; one a turtle running now or a session open holds is ok, and says whose it is (net-no-app-change)', async (t) => {
+  const own = `10.0.2.2:${PIXEL_TUNNEL.proxy.port}`
+  t.after(() => {
+    rmSync(heldFile(PIXEL.id), { force: true })
+    rmSync(proxiesFile(), { force: true })
+  })
+  const leave = (by: object) => {
+    mkdirSync(dirname(heldFile(PIXEL.id)), { recursive: true })
+    const holders = [{ by, at: new Date().toISOString() }]
+    const places = { 'global/http_proxy': { was: ':0', set: own } }
+    writeFileSync(heldFile(PIXEL.id), JSON.stringify({ holders, places }))
+  }
+  const proxies = (examined: Examined) => examined.checks.filter(({ name }) => name === 'proxy')
+  const restore = 'npx turtle device restore --device Pixel_8_API_35'
+
+  // A run that was killed
+  leave({ pid: spawnSync(process.execPath, ['-e', '']).pid })
+  const nowhere = `http://127.0.0.1:${CLOSED}`
+  for (const net of [{ adminUrl, session: 'clean' }, { adminUrl: nowhere }, false]) {
+    assert.deepEqual(proxies(await examine(deps(project(net)))), [
+      {
+        name: 'proxy',
+        status: 'degraded',
+        detail:
+          `${SERIAL}: ${own}, which a run or a session set and did not put back: with the ` +
+          'tunnel stopped the device has no network. The next run or session puts it back first',
+        fix: restore,
+      },
+    ])
+  }
+
+  // A turtle running now
+  leave({ pid: process.ppid })
+  const held = row(await examine(deps(project())), 'proxy')
+  const holder = `the turtle running now as pid ${process.ppid}`
+  assert.deepEqual(
+    [held.status, held.detail],
+    ['ok', `${SERIAL}: ${own}, tunnel's, held by ${holder}, which puts it back as it ends`],
+  )
+  // Another project's, at its own tunnel
+  const elsewhere = { [`-s ${SERIAL} shell settings get global http_proxy`]: '10.0.2.2:7000\n' }
+  const another = row(await examine(deps(project(), { adb: adbOf(elsewhere) })), 'proxy')
+  assert.deepEqual(
+    [another.status, another.detail],
+    [
+      'ok',
+      `${SERIAL}: 10.0.2.2:7000, not tunnel's, port ${PIXEL_TUNNEL.proxy.port}, held by ` +
+        `${holder}, which puts it back as it ends`,
+    ],
+  )
+
+  // A device prepare of before
+  rmSync(heldFile(PIXEL.id))
+  writeFileSync(proxiesFile(), JSON.stringify({ [PIXEL.id]: { proxy: { was: ':0', set: own } } }))
+  const [prepared] = proxies(await examine(deps(project())))
+  assert.deepEqual([prepared!.status, prepared!.fix], ['degraded', restore])
+  assert.match(prepared!.detail, /, which device prepare set and did not put back: /)
 })
 
 test("where turtle saw the device decrypt, a refusal of tunnel's certificate since makes the CA degraded: for which host, when, and why it may be; one from before what turtle saw is over; where adb reads tunnel's CA among its certificates the line stays ok and says what the refusal may be; with nothing seen the refusal is what turtle knows, whenever it was, with the CA it saw it decrypt through where it saw another; a refusal on a tunnel another device online goes through, is not the device's (ca-management, tunnel's tls-refusals-in-admin-api, review I1-I3, ca-refusal-unknown-trust)", async (t) => {
@@ -929,17 +987,14 @@ test('two devices of the project, each with a tunnel of its own: every device an
   // The second device's proxy on the first device's tunnel
   const wrong = await examine(deps(project(net), { ...two, adb: both(tunnel.proxyPort) }))
 
-  assert.equal(wrong.verdict, 'degraded')
-  const proxies = wrong.checks.filter((check) => check.name === 'proxy')
-  assert.deepEqual(
-    proxies.map(({ status }) => status),
-    ['ok', 'degraded'],
-  )
+  assert.equal(wrong.verdict, 'ready')
+  const [first, its] = lines('proxy', wrong)
+  assert.match(first!, /, tunnel's, for the whole device: a person's/)
   assert.equal(
-    proxies[1]!.detail,
-    `${OTHER}'s proxy is 10.0.2.2:${tunnel.proxyPort}, and tunnel's is port ${second.proxyPort}`,
+    its,
+    `${OTHER}: 10.0.2.2:${tunnel.proxyPort}, for the whole device; a run and a session set ` +
+      "tunnel's as they start, and put it back as they end",
   )
-  assert.match(proxies[1]!.fix!, new RegExp(`http_proxy 10\\.0\\.2\\.2:${second.proxyPort}`))
 })
 
 test("each device online has a tunnel line of its own: its instance of the project's tunnel, which its proxy and ca are checked against; one that has none yet is degraded, as device prepare makes it. doctor reads the instances, and makes none (per-device-tunnel)", async (t) => {
@@ -976,21 +1031,6 @@ test("each device online has a tunnel line of its own: its instance of the proje
     ),
   )
 
-  // Its proxy still on the project's tunnel's port, as before: its requests go past its own
-  const before_ = await examine(
-    deps(project(), {
-      adb: adbOf({
-        [`-s ${SERIAL} shell settings get global http_proxy`]: `10.0.2.2:${tunnel.proxyPort}\n`,
-      }),
-    }),
-  )
-
-  assert.equal(row(before_, 'proxy').status, 'degraded')
-  assert.equal(
-    row(before_, 'proxy').detail,
-    `${SERIAL}'s proxy is 10.0.2.2:${tunnel.proxyPort}, and tunnel's is port ${PIXEL_TUNNEL.proxy.port}`,
-  )
-
   // A project's tunnel that has opened none for them yet
   const fresh = await startTunnel({ proxyHost: '127.0.0.1' })
   t.after(() => fresh.stop())
@@ -1005,7 +1045,7 @@ test("each device online has a tunnel line of its own: its instance of the proje
     [PIXEL, PIXEL_2].map(({ id }, at) => [
       'degraded',
       `${[SERIAL, OTHER][at]} has no tunnel of its own yet`,
-      `npx turtle device prepare --device ${id} makes it, and points the device's proxy at it`,
+      `npx turtle device prepare --device ${id} makes it`,
     ]),
   )
   // Nothing to check a proxy or a CA against
@@ -1108,18 +1148,26 @@ test("a device with no proxy for the whole device is checked by the proxy of the
   assert.equal(row(wifi, 'proxy').status, 'ok')
   assert.equal(
     row(wifi, 'proxy').detail,
-    `${SERIAL}: 10.0.2.2:${PIXEL_TUNNEL.proxy.port}, tunnel's proxy, set on the network it is on`,
+    `${SERIAL}: 10.0.2.2:${PIXEL_TUNNEL.proxy.port}, tunnel's, set on the network it is on: a ` +
+      "person's, which a run and a session leave as it is",
   )
-  assert.equal(row(elsewhere, 'proxy').status, 'degraded')
-  assert.match(row(elsewhere, 'proxy').detail, /network has 10\.0\.2\.2:9999 as its proxy/)
-  assert.match(row(mobile, 'proxy').detail, /has no proxy, for the whole device or on its network/)
+  const then = "a run and a session set tunnel's as they start, and put it back as they end"
+  for (const [examined, said] of [
+    [elsewhere, '10.0.2.2:9999, set on the network it is on'],
+    [mobile, 'none'],
+  ] as const) {
+    assert.deepEqual(
+      [row(examined, 'proxy').status, row(examined, 'proxy').detail],
+      ['ok', `${SERIAL}: ${said}; ${then}`],
+    )
+  }
   // A dump that says no default network: the network's proxy unread, said so (review)
   const unread = await examined('nothing of the kind')
-  assert.equal(row(unread, 'proxy').status, 'degraded')
-  assert.match(row(unread, 'proxy').detail, /could not read the one of the network it is on$/)
+  assert.equal(row(unread, 'proxy').status, 'ok')
+  assert.match(row(unread, 'proxy').detail, /could not read the one of its network; /)
 })
 
-test("a device whose proxy is 127.0.0.1, for the whole device or on its network, is tunnel's where adb reverse forwards its port to its tunnel's proxy, its own port or the project's, which it had before it had a tunnel of its own; one adb forwards nowhere or elsewhere is degraded, and device prepare forwards it (device-proxy-keep-restore)", async () => {
+test("a device whose proxy is 127.0.0.1, for the whole device or on its network, is tunnel's where adb reverse forwards its port to its tunnel's proxy, its own port or the project's, which it had before it had a tunnel of its own; one adb forwards nowhere or elsewhere a run and a session set tunnel's over, and where one holds it, says so (device-proxy-keep-restore, net-no-app-change)", async (t) => {
   const OWN = PIXEL_TUNNEL.proxy.port
   const PROJECT = tunnel.proxyPort
   const dumped = readFileSync(
@@ -1141,7 +1189,8 @@ test("a device whose proxy is 127.0.0.1, for the whole device or on its network,
   assert.equal(row(own, 'proxy').status, 'ok')
   assert.equal(
     row(own, 'proxy').detail,
-    `${SERIAL}: 127.0.0.1:${OWN}, for the whole device, through adb reverse to tunnel's proxy, port ${OWN}`,
+    `${SERIAL}: 127.0.0.1:${OWN}, through adb reverse to tunnel's, port ${OWN}, for the whole device: ` +
+      "a person's, which a run and a session leave as it is",
   )
   const before = await examined(`127.0.0.1:${PROJECT}`, `UsbFfs tcp:${PROJECT} tcp:${OWN}\n`)
   assert.equal(row(before, 'proxy').status, 'ok')
@@ -1150,20 +1199,34 @@ test("a device whose proxy is 127.0.0.1, for the whole device or on its network,
       .replace('Active default network: 106', 'Active default network: 107')
       .replace('[10.0.2.2] 8891', `[127.0.0.1] ${OWN}`),
   })
-  assert.match(row(onWifi, 'proxy').detail, /set on the network it is on, through adb reverse/)
+  assert.match(
+    row(onWifi, 'proxy').detail,
+    /through adb reverse to tunnel's, port \d+, set on the network it is on: a person's/,
+  )
 
-  for (const [reverse, to] of [
-    ['', 'nowhere'],
-    [`UsbFfs tcp:${PROJECT} tcp:${PROJECT}\n`, `to port ${PROJECT}`],
-  ]) {
-    const lost = await examined(`127.0.0.1:${PROJECT}`, reverse!)
-    assert.equal(row(lost, 'proxy').status, 'degraded')
-    assert.match(row(lost, 'proxy').detail, new RegExp(`forwards its port ${to}, not to tunnel's`))
-    assert.equal(
-      row(lost, 'proxy').fix,
-      'npx turtle device prepare --device Pixel_8_API_35 forwards it there',
-    )
-  }
+  // Forwarded nowhere, as after the cable was out: a session has it, whose requests go nowhere
+  const lost = await examined(`127.0.0.1:${OWN}`, '')
+  assert.deepEqual(
+    [row(lost, 'proxy').status, row(lost, 'proxy').detail],
+    [
+      'ok',
+      `${SERIAL}: 127.0.0.1:${OWN}, for the whole device; a run and a session set tunnel's as ` +
+        'they start, and put it back as they end',
+    ],
+  )
+  mkdirSync(dirname(heldFile(PIXEL.id)), { recursive: true })
+  const places = { 'global/http_proxy': { was: ':0', set: `127.0.0.1:${OWN}` } }
+  const holders = [{ by: { pid: process.ppid }, at: new Date().toISOString() }]
+  writeFileSync(heldFile(PIXEL.id), JSON.stringify({ holders, places }))
+  t.after(() => rmSync(heldFile(PIXEL.id), { force: true }))
+  const dropped = await examined(`127.0.0.1:${OWN}`, '')
+  assert.match(
+    row(dropped, 'proxy').detail,
+    new RegExp(
+      `^${SERIAL}: 127\\.0\\.0\\.1:${OWN}, which adb reverse forwards to tunnel's no more, as after ` +
+        'the cable was out, till the next run or session open, held by the turtle running now',
+    ),
+  )
 })
 
 test("the CA: where adb reads the device's user certificates, tunnel's is among them by its fingerprint; where it cannot, what turtle saw tunnel decrypt says, and with nothing seen turtle cannot tell, which is not that none is installed (ca-management)", async (t) => {
