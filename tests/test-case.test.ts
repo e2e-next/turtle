@@ -22,6 +22,7 @@ import {
   extendedTimeout,
   outsideSteps,
   pathInfo,
+  stopStep,
 } from '../src/test.ts'
 import { fakeDevice, screenOf } from './support/fake-driver.ts'
 
@@ -246,6 +247,21 @@ test("once the hook is stopped, as the case's timeout stops it, step(n) fails wi
   )
   assert.deepEqual(ran, ['1. 点底部导航的 "Home"'])
   assert.equal(hook.resets, 1)
+})
+
+test("a step still under way as its case ended is stopped: by the case's timeout, which its evidence records as well, or as the run is, by a Ctrl-C say, whose proxy may be back before the worker is gone; one that ended by itself is not (net-no-app-change)", async () => {
+  const done = async (status: 'passed' | 'failed' | 'timedOut' | 'interrupted') => {
+    const did: string[] = []
+    const hook = { stop: (error: Error) => did.push(error.message) }
+    const evidence = { cut: async () => void did.push('cut') }
+    await stopStep(status, hook, evidence)
+    return did
+  }
+
+  assert.deepEqual(await done('timedOut'), ["the case's timeout cut this step short", 'cut'])
+  assert.deepEqual(await done('interrupted'), ['the run was stopped as this step ran'])
+  assert.deepEqual(await done('passed'), [])
+  assert.deepEqual(await done('failed'), [])
 })
 
 test('past TURTLE_TO_STEP a step returns without running, and one annotation says where it stopped', async () => {

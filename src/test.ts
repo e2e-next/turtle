@@ -128,7 +128,8 @@ export function caseIdOf(annotations: readonly { type: string; description?: str
 export interface StepContext {
   id: string
   md: ParsedCase
-  /** The hook, which is stopped once the case's timeout has cut it short: no step starts then */
+  /** The hook, which is stopped once the case's timeout or the run's end has cut it short: no step
+   *  starts then */
   hook: { resetStep(): void; stopped?: Error }
   /** TURTLE_TO_STEP, which turtle run sets from --to-step */
   toStep: string | undefined
@@ -182,6 +183,25 @@ export function createStep({
     }
     await (recordStep === undefined ? body() : recordStep(n, body))
   }
+}
+
+/** Ends the step still under way as the case did: its body, which Playwright leaves running, reads
+ *  the device no more */
+export async function stopStep(
+  status: string | undefined,
+  hook: { stop(error: Error): void },
+  evidence: { cut(): Promise<void> } | undefined,
+): Promise<void> {
+  // Recorded here, while the device and the tunnel are still there: the teardown of either would
+  // end the step first, with its own error. It stops reading the device first, which the teardown
+  // needs for Mobilewright's screenshot
+  if (status === 'timedOut') {
+    hook.stop(new Error("the case's timeout cut this step short"))
+    await evidence?.cut()
+  }
+  // As by a Ctrl-C, which has the device's proxy put back at once: what the step did then would go
+  // past the tunnel
+  if (status === 'interrupted') hook.stop(new Error('the run was stopped as this step ran'))
 }
 
 /** The evidence of the case running in this worker, which runs one case at a time */
@@ -540,13 +560,7 @@ const playwright = mobilewright.extend<Fixtures>({
       failed: evidence && ((error, n) => evidence.failed(error, n)),
     })
     await use(step)
-    // A step the case's timeout cut short is recorded here, while the device and the tunnel are
-    // still there: the teardown of either would end the step first, with its own error. Its body
-    // stops reading the device first, which the teardown needs for Mobilewright's screenshot
-    if (testInfo.status === 'timedOut') {
-      hook.stop(new Error("the case's timeout cut this step short"))
-      await evidence?.cut()
-    }
+    await stopStep(testInfo.status, hook, evidence)
   },
   agent,
 })

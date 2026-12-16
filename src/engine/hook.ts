@@ -89,8 +89,9 @@ export class Hook {
    *  screen marked hidden, which its tree does not say (ios-engine-tree). None on Android */
   marks: ((tree: ViewNode[]) => Promise<ViewNode[]>) | undefined = undefined
   /** Why every read fails from now on, one under way as well, and no step starts: the case's
-   *  timeout cut the step short, and its body, which Playwright leaves running, would go on
-   *  polling the device, or go on to the next step, while the fixtures are torn down */
+   *  timeout, or the run as it was stopped, cut the step short, and its body, which Playwright
+   *  leaves running, would go on polling the device, or go on to the next step, while the fixtures
+   *  are torn down */
   stopped: Error | undefined = undefined
   /** What device.settings() sets them with: the case's, which puts them back. None outside one
    *  (settings-mid-case) */
