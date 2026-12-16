@@ -405,12 +405,22 @@ test("the Errors table has the DEVICE_NOT_READY row of a device in another langu
   assert.match(row, /environment and preconditions/)
 })
 
-test("Writing a case md names the settings settings.ts knows, and a setting changed half way is two cases; a case drives one device, and the part of a person's two-device case only the server shows is named as not tested (qa-pilot-issues)", () => {
+test("Writing a case md names the settings settings.ts knows; a step that changes one is a step, with device.settings(), and the same thing looked at under each of two settings is two cases, as a step that looks without starting the App again is Android's alone (settings-mid-case); a case drives one device, and the part of a person's two-device case only the server shows is named as not tested (qa-pilot-issues)", () => {
   for (const name of Object.keys(SETTINGS))
     assert.match(GUIDE, new RegExp(`\`${name}(: |\`)`), name)
   assert.match(GUIDE, /`timeFormat: 12h` or `24h`/)
   assert.match(GUIDE, /`timeZone`, an IANA zone such as\s+`Asia\/Tokyo`/)
-  assert.match(GUIDE, /changes\s+half way, the zone before a cold start say, makes two cases/)
+  const said = GUIDE.replace(/\s+/g, ' ')
+  assert.match(said, /A step that changes a setting, "把时区改成东京，重新启动" say, stays a step/)
+  assert.match(said, /The same thing looked at under each of two settings makes two cases/)
+  assert.match(
+    said,
+    /where the step does not start the App again, `devices:` names Android projects alone/,
+  )
+  // In a session, and in the list of what not to touch
+  assert.match(said, /`npx turtle settings timeZone=Asia\/Tokyo`/)
+  assert.match(said, /where a step changes one, `npx turtle settings` does/)
+  assert.match(said, /after `run -s` the device is back to the settings the session opened with/)
   const bullet = GUIDE.slice(GUIDE.indexOf('- **A case drives one device.**'))
   assert.match(
     bullet.slice(0, bullet.indexOf('\n- ')),

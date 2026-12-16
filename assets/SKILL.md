@@ -295,6 +295,9 @@ what the person has, and whether runnable cases are to be left behind.
      in a case: copy it.
    - `npx turtle observe` again: refs only last until the next observe, and the action changed the
      screen.
+   - `npx turtle settings timeZone=Asia/Tokyo`: a step that changes a device setting. It prints
+     `await device.settings({ timeZone: 'Asia/Tokyo' })`: copy it. The App is left as it is: where the
+     step starts it again, `npx turtle act launch` comes after.
    - `npx turtle expect text e4 "Settings"`: check each thing the step's expectation names. It
      prints the assertion as a line of code: copy it.
    - `npx turtle expect json POST:api.example.com/path '{"field":"value"}'`: check a network
@@ -396,8 +399,8 @@ test.case('SHOP-CART-001', async ({ app, screen, step }) => {
 - The case takes the fixtures it uses: `app`, `screen`, `step`, `interrupts` when it needs it
   (see Interrupts), and `net` when it asserts on the md's network expectations or makes an
   endpoint fail: the md's `network:` scenario applies without it (see Assertions, Network).
-  `device.info()` names the device. `agent` is for a step with no locator to act with (see AI
-  steps below).
+  `device.info()` names the device, and `device.settings()` changes its settings in a step that says
+  so. `agent` is for a step with no locator to act with (see AI steps below).
 - **The whole API a case can use is typed in the package**: `node_modules/turtle-use/dist/engine/types.d.ts`
   (screen, locators, app), `dist/expect.d.ts` (the matchers), `dist/net.d.ts` (`net`) and
   `dist/test.d.ts` (`test.case` and the fixtures). A case gets turtle's façade, not Mobilewright's
@@ -1097,7 +1100,7 @@ npx turtle device restore [--project p] [--device id]
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped; on iOS, simctl says the simulator is not booted | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
 | `DEVICE_NOT_READY`: the device's language is not the project's | 4 | Android's: an iOS simulator is not refused for its language, as turtle launches the App in the project's, and `doctor`'s `locale` line is degraded where the simulator's own differs. The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
 | `DEVICE_NOT_READY`: the device's proxy is the project's tunnel's | 4 | Android's: no proxy is set on an iOS simulator. The device goes through a tunnel of its own, its instance of the project's tunnel, and its proxy is still on the project's tunnel's port, as each device was before it had its own: its requests would go past what turtle reads. `run` and `session open` stop before anything starts; `data` has `device`, `proxy` and `adminUrl`, the device's own tunnel | Report it with the hint, `npx turtle device prepare --device <id>`, which points the device's proxy at its own tunnel: the device is the person's to set up |
-| `DEVICE_NOT_READY`: another turtle's settings are on the device | 4 | A case's or an intent's `settings:` would be set on a device whose settings a run running now or a session still open set, which puts them back as it ends: two at once would each run in the other's, and the one ending last would leave the first one's on the device. The message names that run's pid or that session and its directory; on an iOS simulator, only a `timeFormat` is refused, a `timeZone` being the App's own | Do not close another's session or stop another's run yourself: report the message, and run again when it is done, or on another device |
+| `DEVICE_NOT_READY`: another turtle's settings are on the device | 4 | A case's or an intent's `settings:`, or what a step's `device.settings()` or `npx turtle settings` changes, would be set on a device whose settings a run running now or a session still open set, which puts them back as it ends: two at once would each run in the other's, and the one ending last would leave the first one's on the device. The message names that run's pid or that session and its directory; on an iOS simulator, only a `timeFormat` is refused, a `timeZone` being the App's own | Do not close another's session or stop another's run yourself: report the message, and run again when it is done, or on another device |
 | `DEVICE_NOT_READY`: mobilecli cannot write its state directory | 4 | A sandbox keeps mobilecli out of `~/.mobilecli`: the message says so in `doctor`, `run` and `session open` alike, and `data.error`, which `run` and `session open` keep, says `claim spawn lock: mkdir …: operation not permitted` | Nothing turtle does works there: stop. `npx turtle init --codex` writes the project's `.codex/config.toml`, a permission profile that lets mobilecli write `~/.mobilecli` and reach the device, which Codex reads only in a project it trusts: ask the person to run it there and trust the project, or to run you with that access |
 | `TUNNEL_UNREACHABLE` | 4 | Nothing answers at the tunnel's admin URL the message names, `net.adminUrl`'s of `turtle.config.ts` or the device's own, or what answers is not tunnel's admin port; in a run, tunnel could not reach the App's backend, `502 Could not reach`. A `session close` that cannot put back the rules the session changed: the session stays open, to close once the tunnel answers | The tunnel is the person's: do not start, stop or reconfigure it. Report it under `environment and preconditions` |
 | `UNMATCHED_REQUEST` | 4 | The request a network matcher read had no rule and no recording: tunnel answered it 404 | The scenario or the tunnel's recordings lack that endpoint: report the key under `environment and preconditions`; do not add a rule |
@@ -1485,7 +1488,7 @@ people who confirm it, it does not check. What a session needs to start from, `n
   Android a second UI automation tool takes the device's UiAutomation from turtle.
 - Change the device or its environment: clear the App's data, uninstall or reinstall it, log out,
   change system settings, the proxy or certificates. The settings `settings:` knows are the md's
-  to set.
+  to set, and where a step changes one, `npx turtle settings` does.
 - Commit `.turtle/`, which holds logins, or `runs/`.
 - Wait with `sleep`, `setTimeout` or a loop, in a case or around one; in a session, only where the
   behavior itself names how long.
@@ -1558,16 +1561,26 @@ network: scenarios/cart.scenario.json
   `device restore` that puts them back, and the next run or session that sets settings on the
   device puts them back first. One device takes one turtle's settings at a time: a run or a
   session that would set them where a run is running or a session is open that set its own is
-  `DEVICE_NOT_READY`, but for a run in that session, `-s`, which sets the case's over the session's
-  and puts the session's back. On an iOS simulator `timeZone` is the App's own, which its launch by
-  turtle takes, and `animations` is not set, which `run` and `session open` say: iOS has no such
-  setting. A setting the person's case changes
-  half way, the zone before a cold start say, makes two cases, one for each value. An md you write
+  `DEVICE_NOT_READY`, but for a run in that session, `-s`: its case starts from what the session
+  opened with and sets its own over that, and after `run -s` the device is back to the settings the
+  session opened with, so what `npx turtle settings` changed in the session is set again. On an iOS
+  simulator `timeZone` is the App's own, which its launch by turtle takes, and `animations` is not
+  set, which `run` and `session open` say: iOS has no such setting. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case
   it is written from, as they name it, `QA 用例表第 12 行`; and `reviewed`, empty till the person
   who reviews it writes their name and the date there, `reviewed: 张三 2026-11-27`. No code reads
   `source` or `reviewed`, and none of the three is part of the lock.
+- **A setting changed in the case.** A step that changes a setting, "把时区改成东京，重新启动" say,
+  stays a step, in one case with what comes before and after it: the case does it with
+  `await device.settings({ timeZone: 'Asia/Tokyo' })`, by the names and values of `settings:`, and
+  it goes back with them as the case ends. Write in `settings:` the value the case starts from, so
+  that the step changes it on every device. turtle never starts the App again by itself: where the
+  person's case does, the md says so, and the case has `app.launch()` after it. On Android the
+  device has the setting at once; on an iOS simulator the App takes `timeZone` and `timeFormat` only
+  at its next launch, and not one with `resume`: where the step does not start the App again,
+  `devices:` names Android projects alone. The same thing looked at under each of two settings makes
+  two cases, each with its own `settings:`, neither needing the other.
 - **What the documents leave open** goes under `## 待确认` or `## Open questions`, each question a
   list item, `- Q1 …` (a line that is no list item is not read as one), in a draft: never guess it into a step or an expectation. Once the author answers, write the
   answer into the md and take the question out; `lint` warns of questions left past the draft.
