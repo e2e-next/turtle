@@ -9,7 +9,7 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { lintCoverage } from '../src/case/coverage.ts'
 import { lintCase } from '../src/case/lint.ts'
-import { main } from '../src/cli.ts'
+import { COMMANDS, main } from '../src/cli.ts'
 import { escapeInvisible } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES } from '../src/errors.ts'
 import { SETTINGS } from '../src/settings.ts'
@@ -121,8 +121,7 @@ test('each npx turtle line of Commands names a command the CLI has, with options
   }
 })
 
-test('each command of the CLI has its npx turtle lines in Commands, and they name every option its help names: device and snapshot save --serial among them', async () => {
-  const { out: help } = await turtle('--help')
+test('each command of the CLI has its npx turtle lines in Commands, and they and its help name every option it takes, by its long name or its short one', () => {
   // What Commands says of each command: its npx turtle lines, and the lines under them
   const said = new Map<string, string>()
   let name: string | undefined
@@ -130,18 +129,35 @@ test('each command of the CLI has its npx turtle lines in Commands, and they nam
     name = /^npx turtle ([a-z]+)/.exec(line)?.[1] ?? name
     if (name !== undefined) said.set(name, `${said.get(name) ?? ''}${line}\n`)
   }
-  const rows = [...help.matchAll(/^ {2}([a-z]+) +(.*)$/gm)]
 
-  assert.ok(rows.length > 20, help)
-  for (const [, command = '', summary = ''] of rows) {
+  assert.ok(COMMANDS.length > 20)
+  for (const { name: command, summary, options = {} } of COMMANDS) {
     const lines = said.get(command)
     assert.ok(lines !== undefined, `Commands has no npx turtle ${command} line`)
-    for (const option of new Set(summary.match(/--[a-z][a-z-]*/g))) {
-      // The option itself: --device is not named by --device-name
-      const named = new RegExp(`${option}(?![a-z-])`)
-      assert.match(lines, named, `Commands' ${command} lines do not name ${option}`)
+    for (const [option, { short }] of Object.entries(options)) {
+      // The option itself: --device is not named by --device-name, nor -s by --scope
+      const long = `--${option}(?![a-z-])`
+      const named = new RegExp(
+        short === undefined ? long : `${long}|(?<![\\w-])-${short}(?![\\w-])`,
+      )
+      assert.match(summary, named, `turtle --help's ${command} does not name --${option}`)
+      assert.match(lines, named, `Commands' ${command} lines do not name --${option}`)
     }
   }
+})
+
+test("sync --check's [net-key] warning is explained: what it says, which keys it checks, a tunnel that does not answer, what to do, and that no exit code counts it", () => {
+  const { text } = section('Commands')
+  const from = text.findIndex((line) => line.startsWith('- **`sync --check`**'))
+  const to = text.findIndex((line, i) => i > from && line.startsWith('- **'))
+  const said = text.slice(from, to).join(' ').replace(/\s+/g, ' ')
+
+  assert.match(said, /`net key <key> is in neither the scenario nor the recordings \[net-key\]`/)
+  assert.match(said, /`net\.request`, `net\.wait`, `net\.fault` and `net\.requests\(\{ key \}\)`/)
+  assert.match(said, /a `const` inside the case[^.]* is not checked/)
+  assert.match(said, /no tunnel answering, one warning says the recordings were not checked/)
+  assert.match(said, /`npx turtle requests`/)
+  assert.match(said, /changes no exit code/)
 })
 
 test("the session at work numbers its calls as a session does: session open is the transcript's first line and prints no number, so the first call after it is #2", () => {

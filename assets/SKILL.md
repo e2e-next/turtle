@@ -985,6 +985,14 @@ npx turtle device restore [--project p] [--device id]
   translated; either refuses while a ts it would lock breaks the structure (two cases in one ts, a `step(n)`
   whose n is not a number, a ts that does not parse). An action outside every step is a warning,
   which fails neither: move it into its step all the same, since `--to-step` does not stop it.
+  Another warning, `net key <key> is in neither the scenario nor the recordings [net-key]`, is of a
+  key that no rule of the md's scenario answers and no recording of the tunnel has: it is mistyped,
+  or the App's real backend answers the request. Compare it with the request as
+  `npx turtle requests` prints it in a session, and correct the ts if they differ; otherwise leave
+  it. It checks the keys of `net.request`, `net.wait`, `net.fault` and `net.requests({ key })`
+  written as text in the call or as a `const` at the top of the file; a `const` inside the case, as
+  in the example under Assertions, is not checked. With no tunnel answering, one warning says the
+  recordings were not checked. It changes no exit code.
 - **`--json`** prints one envelope on stdout, a failure included:
   `{ "ok": true, "data": { … }, "warnings": [] }` or
   `{ "ok": false, "error": { "code": "…", "message": "…", "hint": "…", "data": { … } } }`.

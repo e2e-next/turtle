@@ -139,7 +139,7 @@ interface SessionOptions {
   path?: string
 }
 
-const COMMANDS: readonly Command[] = [
+export const COMMANDS: readonly Command[] = [
   {
     name: 'init',
     summary:
