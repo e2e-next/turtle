@@ -28,7 +28,7 @@ import { trustFile } from '../src/ca-trust.ts'
 import { main } from '../src/cli.ts'
 import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
-import { ExecFailed } from '../src/engine/ios-app.ts'
+import { type Exec, ExecFailed } from '../src/engine/ios-app.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../src/net.ts'
@@ -2210,13 +2210,13 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
 })
 
 /** A project with an Android emulator and an iOS simulator, and the cases given, by their md */
-function twoPlatforms(cases: Record<string, string>): string {
+function twoPlatforms(cases: Record<string, string>, net: object | false = false): string {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
-    net: false,
+    net,
     projects: { 'android-emu': {}, 'ios-sim': {} },
   }
   const android = `{ platform: 'android', deviceType: 'emulator', deviceName: /Pixel 8/, bundleId: 'com.example.app', autoAppLaunch: false }`
@@ -2331,6 +2331,53 @@ test("turtle run checks an iOS project's simulator before it starts anything (io
       ),
     (error: TurtleError) => /: a simulator's udid$/.test(error.hint ?? ''),
   )
+})
+
+test("turtle run on an iOS simulator makes the library that sends the App's requests through tunnel before it starts anything, once; one that cannot be made is DEVICE_NOT_READY with what the compiler said; with no net in the config, or on Android alone, none is made (net-no-app-change)", async (t) => {
+  // Where no other test has made it
+  const before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  t.after(() => {
+    process.env.XDG_CONFIG_HOME = before
+  })
+  const cases = { 'APP-001': '---\ntitle: A case\n---\n' }
+  const cwd = twoPlatforms(cases, { adminUrl, session: 'clean' })
+  const clang: string[][] = []
+  let failing = true
+  const { exec: fake } = fakeExec(simulator())
+  const exec: Exec = async (file, args, input) => {
+    if (args.includes('clang')) {
+      clang.push([...args])
+      if (failing) throw new ExecFailed('xcrun', 69, 'You have not agreed to the Xcode license')
+    }
+    return fake(file, args, input)
+  }
+  let launched = 0
+  const launch = () => {
+    launched++
+    return 0
+  }
+  const go = (at: string, project: string) =>
+    run(
+      { all: true, project },
+      { launch, json: false, cwd: at, adb: adbOf(), driver: driverOf([PIXEL, IPHONE]), exec },
+    )
+
+  await go(cwd, 'android-emu')
+  await go(twoPlatforms(cases), 'ios-sim')
+  assert.deepEqual([launched, clang.length], [2, 0])
+  await assert.rejects(go(cwd, 'ios-sim'), (error) => {
+    assert.ok(error instanceof TurtleError, String(error))
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.match(error.message, /cannot be made: You have not agreed to the Xcode license$/)
+    return true
+  })
+  assert.deepEqual([launched, clang.length], [2, 1])
+
+  failing = false
+  await go(cwd, 'ios-sim')
+  await go(cwd, 'ios-sim')
+  assert.deepEqual([launched, clang.length], [4, 2])
 })
 
 test("turtle run checks the devices of the projects its cases run on alone, each project of a case's that has a ts of it, which --case, --tags and --project narrow: a project none of them runs on takes no device, and one offline stops nothing, as for a draft with no ts or another project's own ts (ios-doctor-run-checks)", async () => {

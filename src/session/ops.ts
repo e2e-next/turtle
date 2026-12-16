@@ -51,6 +51,7 @@ import {
   exec as realExec,
   appVersion as iosAppVersion,
   type Exec,
+  type LaunchWith,
   localeArguments,
 } from '../engine/ios-app.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
@@ -85,14 +86,13 @@ import {
   NetRequest,
   NetRequests,
   openNet,
-  PROXY_ARGUMENT,
   ownsInstance,
   restoreRules,
   type Touched,
   deviceTunnel,
   tunnelHealth,
 } from '../net.ts'
-import { handProxy, holdProxy, releaseProxy } from '../proxy.ts'
+import { handProxy, holdProxy, launchThrough, releaseProxy } from '../proxy.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
@@ -713,6 +713,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           if (scenario !== null || !unreachable) throw error
           return null
         })
+  // An iOS simulator's App has its requests go through that tunnel, where it answered, each launch.
+  // Before any rule is set: the library that does it may fail to be made (ios-net-simulator)
+  const simulator = device.platform === 'ios' && device.type === 'simulator'
+  const proxy: LaunchWith =
+    simulator && typeof tunnel === 'string'
+      ? await tunnelHealth(tunnel).then(
+          ({ proxy }) => launchThrough(proxy.port, deps.exec ?? realExec),
+          () => ({}),
+        )
+      : {}
   const net =
     scenario === null
       ? undefined
@@ -752,20 +762,14 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         )
   // On an iOS simulator the App alone launches in the cases' language and the settings' zone, each
   // launch of the session: session.json keeps them (ios-logs-locale-settings)
-  const simulator = device.platform === 'ios' && device.type === 'simulator'
   const { locale: cases } = turtle.projects[project.name] ?? {}
-  const launchEnvironment = simulator && settings !== null ? iosLaunchEnvironment(settings) : {}
-  // And its requests through the simulator's own tunnel, where it answered (ios-net-simulator)
-  const proxy =
-    simulator && typeof tunnel === 'string'
-      ? await tunnelHealth(tunnel).then(
-          ({ proxy }) => [PROXY_ARGUMENT, `127.0.0.1:${proxy.port}`],
-          () => [],
-        )
-      : []
+  const launchEnvironment = {
+    ...(simulator && settings !== null && iosLaunchEnvironment(settings)),
+    ...proxy.environment,
+  }
   const launchArguments = [
     ...(simulator && cases !== undefined ? localeArguments(cases) : []),
-    ...proxy,
+    ...(proxy.arguments ?? []),
   ]
   const app = {
     bundleId: project.use.bundleId,

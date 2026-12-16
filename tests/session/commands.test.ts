@@ -28,11 +28,11 @@ import { main } from '../../src/cli.ts'
 import type { Adb } from '../../src/engine/android.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
-import type { Exec } from '../../src/engine/ios-app.ts'
+import { type Exec, ExecFailed } from '../../src/engine/ios-app.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
-import { tunnelHealth } from '../../src/net.ts'
+import { deviceTunnel, tunnelHealth } from '../../src/net.ts'
 import { heldFile, proxyHolders, proxyLeft } from '../../src/proxy.ts'
 import {
   applySettings,
@@ -2934,22 +2934,22 @@ test("on an iOS simulator, turtle settings sets timeFormat in its global default
   assert.deepEqual(sessionFile(cwd, id).app.launchEnvironment, { TZ: 'Asia/Tokyo' })
 })
 
-test("on an iOS simulator, a session is on the simulator's own instance of the project's tunnel, named for its udid: its scenario goes there, and each launch hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, after its language; the project's tunnel is left as it was, and close puts the instance's rules back (ios-net-simulator)", async () => {
-  const { cwd, ios, state, udid } = iosSimulatorSession([], { adminUrl: tunnel.adminUrl })
-  write(cwd, LIST_SCENARIO)
+test("on an iOS simulator, a session is on the simulator's own instance of the project's tunnel, named for its udid: its scenario goes there, and each launch hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, after its language, and the library that sends its requests there, in its environment beside the case's time zone; the project's tunnel is left as it was, and close puts the instance's rules back (ios-net-simulator, net-no-app-change)", async () => {
+  const { cwd, ios, state, udid } = iosSimulatorSession(['timeZone: Asia/Tokyo'], {
+    adminUrl: tunnel.adminUrl,
+  })
+  const set = join(cwd, 'cases', 'DEMO-SET.md')
+  const network = 'network: scenarios/list-two.scenario.json\nsettings:'
+  write(cwd, {
+    ...LIST_SCENARIO,
+    'cases/DEMO-SET.md': readFileSync(set, 'utf8').replace('settings:', network),
+  })
   const keys = async (url: string) =>
     ((await (await fetch(`${url}/__admin__/mocks`)).json()) as { mocks: { key: string }[] }).mocks
       .map(({ key }) => key)
       .sort()
 
-  const opened = await json(
-    cwd,
-    ios,
-    'session',
-    'open',
-    '--scenario',
-    'scenarios/list-two.scenario.json',
-  )
+  const opened = await json(cwd, ios, 'session', 'open', '--case', 'DEMO-SET')
 
   assert.equal(opened.code, 0, JSON.stringify(opened))
   const own = opened.data.tunnel as string
@@ -2961,21 +2961,67 @@ test("on an iOS simulator, a session is on the simulator's own instance of the p
   const line =
     `xcrun simctl launch ${udid} ${PKG} -AppleLanguages (fr-FR) -AppleLocale fr_FR ` +
     `-TurtleProxy 127.0.0.1:${proxy.port}`
-  assert.deepEqual(
-    state.launches.map(({ line }) => line),
-    [line],
-  )
+  const made = readdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle', 'ios'))
+  assert.equal(made.length, 1)
+  const library = join(process.env.XDG_CONFIG_HOME!, 'turtle', 'ios', made[0]!)
+  const env = {
+    SIMCTL_CHILD_TZ: 'Asia/Tokyo',
+    SIMCTL_CHILD_DYLD_INSERT_LIBRARIES: library,
+    SIMCTL_CHILD_TURTLE_PROXY: `127.0.0.1:${proxy.port}`,
+  }
+  assert.deepEqual(state.launches, [{ line, env }])
   assert.deepEqual(await keys(own), [LIST_TWO])
   assert.deepEqual(await keys(tunnel.adminUrl), [])
 
   // A launch in the session hands it the same
   await json(cwd, ios, 'act', 'launch')
-  assert.deepEqual(
-    state.launches.map(({ line }) => line),
-    [line, line],
-  )
+  assert.deepEqual(state.launches, [
+    { line, env },
+    { line, env },
+  ])
+  // A zone changed in the session takes the place of the case's, and of nothing else
+  await json(cwd, ios, 'settings', 'timeZone=Europe/Paris')
+  await json(cwd, ios, 'act', 'launch')
+  assert.deepEqual(state.launches[2], { line, env: { ...env, SIMCTL_CHILD_TZ: 'Europe/Paris' } })
   assert.equal((await json(cwd, ios, 'session', 'close')).code, 0)
   assert.deepEqual(await keys(own), [])
+})
+
+test('on an iOS simulator, session open whose library cannot be made, as with no Xcode, is DEVICE_NOT_READY with what the compiler said, before a rule is set or the App starts; without a tunnel in the config, none is made (net-no-app-change)', async () => {
+  const said = 'xcrun: error: unable to find utility "clang", not a developer tool or in PATH'
+  const onSimulator = (net?: { adminUrl: string }) => {
+    const on = iosSimulatorSession([], net)
+    const { exec } = on.ios.deps as { exec: Exec }
+    on.ios.deps.exec = async (file, args, input, env) => {
+      if (args.includes('clang')) throw new ExecFailed('xcrun', 72, said)
+      return exec(file, args, input, env)
+    }
+    return on
+  }
+  const { cwd, ios, state, udid } = onSimulator({ adminUrl: tunnel.adminUrl })
+  write(cwd, LIST_SCENARIO)
+
+  const opened = await json(
+    cwd,
+    ios,
+    'session',
+    'open',
+    '--scenario',
+    'scenarios/list-two.scenario.json',
+  )
+
+  assert.equal(opened.error.code, 'DEVICE_NOT_READY')
+  assert.ok(opened.error.message.endsWith(`cannot be made: ${said}`), opened.error.message)
+  assert.deepEqual(state.launches, [])
+  const own = await deviceTunnel(
+    { adminUrl: tunnel.adminUrl },
+    { id: udid, platform: 'ios', type: 'simulator' },
+  )
+  const { mocks } = (await (await fetch(`${own}/__admin__/mocks`)).json()) as { mocks: object[] }
+  assert.deepEqual(mocks, [])
+
+  const plain = onSimulator()
+  assert.equal((await json(plain.cwd, plain.ios, 'session', 'open')).code, 0)
 })
 
 test("on an iOS simulator, a session reads the App's log: logs and --grep, redacted, as on Android (ios-logs-locale-settings)", async () => {

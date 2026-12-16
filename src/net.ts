@@ -513,17 +513,6 @@ export async function assertOwnTunnels(
   }
 }
 
-/** The launch argument that has the App on an iOS simulator send its requests through the
- *  simulator's own tunnel, its instance (deviceTunnel), whose proxy the simulator reaches on this
- *  Mac: -TurtleProxy 127.0.0.1:<port>, which iOS puts in the App's UserDefaults, where the App's
- *  test build reads it (docs/app-test-build.md). None without a tunnel (ios-net-simulator) */
-export async function proxyArguments(net: NetConfig, udid: string): Promise<string[]> {
-  if (net === false) return []
-  const adminUrl = await deviceTunnel(net, { id: udid, platform: 'ios', type: 'simulator' })
-  const { proxy } = await tunnelHealth(adminUrl)
-  return [PROXY_ARGUMENT, `127.0.0.1:${proxy.port}`]
-}
-
 /** The launch argument's name, -TurtleProxy, which the App reads as TurtleProxy */
 export const PROXY_ARGUMENT = `-${PROXY_KEY}`
 

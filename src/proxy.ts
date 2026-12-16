@@ -7,6 +7,8 @@
 // and share it, and the last of them to end puts it back. One stopped before it did leaves what the
 // next run or session puts back first, doctor names and device restore puts back. So does a device
 // prepare of before, which set the proxy for good, in proxies.json.
+// An iOS simulator shares this Mac's network and has no proxy to set: each launch turtle makes of
+// the App takes its tunnel's, in the App's process alone, with nothing left to put back.
 import {
   mkdirSync,
   readFileSync,
@@ -20,9 +22,12 @@ import {
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { trustFile } from './ca-trust.ts'
+import type { NetConfig } from './config.ts'
 import { type Adb, reverseOf, route } from './engine/android.ts'
+import type { Exec, LaunchWith } from './engine/ios-app.ts'
+import { proxyLibrary } from './engine/ios-net.ts'
 import { TurtleError } from './errors.ts'
-import type { Health } from './net.ts'
+import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
 import { type Holder, holderOf, type PutBack } from './settings.ts'
 
 /** Where the proxy is: the global setting */
@@ -404,4 +409,29 @@ export async function handProxy(id: string, from: Holder, to: Holder): Promise<v
     const holders = held.holders.map((each) => (same(each.by, from) ? { ...each, by: to } : each))
     keep(id, { ...held, holders })
   })
+}
+
+/** The library an App on an iOS simulator loads as turtle launches it, made on this Mac where it is
+ *  not yet: beside what turtle keeps of devices */
+export const simulatorLibrary = (run: Exec): Promise<string> =>
+  proxyLibrary(run, join(dirname(trustFile()), 'ios'))
+
+/** What each launch of the App on an iOS simulator takes for its requests to go through the proxy at
+ *  `port` on this Mac, its tunnel's: the library, which sends them there whatever the App is, and
+ *  -TurtleProxy, which iOS puts in the App's UserDefaults, where an App that reads it keeps it for
+ *  a process turtle does not start (docs/app-test-build.md) */
+export async function launchThrough(port: number, run: Exec): Promise<LaunchWith> {
+  const proxy = `127.0.0.1:${port}`
+  return {
+    arguments: [PROXY_ARGUMENT, proxy],
+    environment: { DYLD_INSERT_LIBRARIES: await simulatorLibrary(run), TURTLE_PROXY: proxy },
+  }
+}
+
+/** The same through the simulator's own tunnel, its instance (deviceTunnel); nothing without a
+ *  tunnel (ios-net-simulator) */
+export async function proxyLaunch(net: NetConfig, udid: string, run: Exec): Promise<LaunchWith> {
+  if (net === false) return {}
+  const adminUrl = await deviceTunnel(net, { id: udid, platform: 'ios', type: 'simulator' })
+  return launchThrough((await tunnelHealth(adminUrl)).proxy.port, run)
 }

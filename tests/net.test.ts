@@ -3,11 +3,11 @@
 // matchers; the run's settings. Requests reach the tunnel through its proxy port, for hosts under
 // .test, which never resolve: under replay, nothing leaves this machine.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { after, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
@@ -28,13 +28,14 @@ import {
   tunnelFor,
   assertOwnTunnels,
   deviceTunnel,
-  proxyArguments,
   tunnelHealth,
 } from '../src/net.ts'
+import { proxyLaunch } from '../src/proxy.ts'
 import setup from '../src/net-setup.ts'
 import teardown from '../src/net-teardown.ts'
 import { createSession } from '../src/session/state.ts'
 import { FakeProxy } from './support/fake-proxy.ts'
+import { fakeExec, simulator as fakeSimulator } from './support/fake-simulator.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
 
 setLogSink(() => {})
@@ -474,7 +475,8 @@ test("a case's net on an Android device is on the instance adminUrl's tunnel ope
   await one.restore()
 })
 
-test("an iOS simulator's tunnel is an instance of the project's, named for its udid, as an Android device's; a case's net there is on it, and proxyArguments hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, which the simulator reaches on this Mac. A device turtle run takes, by its id alone, has one too; a real iOS device has none, and no tunnel no argument (ios-net-simulator)", async () => {
+test("an iOS simulator's tunnel is an instance of the project's, named for its udid, as an Android device's; a case's net there is on it, and proxyLaunch has each launch hand the App its proxy, 127.0.0.1 and the instance's proxy port, which the simulator reaches on this Mac: as -TurtleProxy, and as TURTLE_PROXY with the library that sends its requests there. A device turtle run takes, by its id alone, has one too; a real iOS device has none, and no tunnel nothing (ios-net-simulator, net-no-app-change)", async () => {
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
   const udid = '1A2B3C4D-0000-4000-8000-0000000000A1'
   const simulator = { id: udid, platform: 'ios', type: 'simulator' } as const
   const own = await deviceTunnel({ adminUrl }, simulator)
@@ -492,11 +494,21 @@ test("an iOS simulator's tunnel is an instance of the project's, named for its u
   assert.equal(net?.adminUrl, own)
 
   const { proxy } = await tunnelHealth(own)
-  assert.deepEqual(await proxyArguments({ adminUrl }, udid), [
-    '-TurtleProxy',
-    `127.0.0.1:${proxy.port}`,
-  ])
-  assert.deepEqual(await proxyArguments(false, udid), [])
+  const { exec, lines } = fakeExec(fakeSimulator())
+  const launch = await proxyLaunch({ adminUrl }, udid, exec)
+  assert.deepEqual(launch, {
+    arguments: ['-TurtleProxy', `127.0.0.1:${proxy.port}`],
+    environment: {
+      DYLD_INSERT_LIBRARIES: launch.environment!.DYLD_INSERT_LIBRARIES,
+      TURTLE_PROXY: `127.0.0.1:${proxy.port}`,
+    },
+  })
+  const library = launch.environment!.DYLD_INSERT_LIBRARIES!
+  assert.equal(dirname(library), join(process.env.XDG_CONFIG_HOME, 'turtle', 'ios'))
+  assert.equal(readFileSync(library, 'utf8'), 'compiled')
+  assert.deepEqual(await proxyLaunch(false, udid, exec), {})
+  assert.equal(lines.length, 1)
+  delete process.env.XDG_CONFIG_HOME
 
   const iphone = { id: '00008030-001A2B3C4D5E6F70', platform: 'ios', type: 'real' } as const
   assert.equal(await deviceTunnel({ adminUrl }, iphone), adminUrl)

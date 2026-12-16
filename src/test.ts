@@ -30,7 +30,7 @@ import { TurtleError } from './errors.ts'
 import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
-import { appLog as iosAppLog, exec, localeArguments } from './engine/ios-app.ts'
+import { appLog as iosAppLog, exec, type LaunchWith, localeArguments } from './engine/ios-app.ts'
 import {
   iosLaunchEnvironment,
   notSetOnIos,
@@ -38,7 +38,8 @@ import {
   settingsMessage,
   settingsProblems,
 } from './settings.ts'
-import { type CaseNet, type Net, openNet, proxyArguments } from './net.ts'
+import { type CaseNet, type Net, openNet } from './net.ts'
+import { proxyLaunch } from './proxy.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 import { runSettings } from './session/settings.ts'
@@ -265,8 +266,8 @@ export function launchTarget(
   bundleId: string | undefined,
   /** The case's settings: on an iOS simulator, timeZone is the App's TZ */
   settings: Settings | null = null,
-  /** On an iOS simulator, -TurtleProxy to its own tunnel (proxyArguments) */
-  proxy: readonly string[] = [],
+  /** On an iOS simulator, what sends the App's requests through its own tunnel (proxyLaunch) */
+  proxy: LaunchWith = {},
 ): AppTarget {
   if (bundleId === undefined) {
     throw new TurtleError('CONFIG_INVALID', `project ${project} has no bundleId`, {
@@ -275,8 +276,14 @@ export function launchTarget(
   }
   const { launchActivity, locale } = turtle.projects[project] ?? {}
   // On an iOS simulator, the App alone in the cases' language and zone, which Android checks
-  const launchEnvironment = settings === null ? {} : iosLaunchEnvironment(settings)
-  const launchArguments = [...(locale === undefined ? [] : localeArguments(locale)), ...proxy]
+  const launchEnvironment = {
+    ...(settings !== null && iosLaunchEnvironment(settings)),
+    ...proxy.environment,
+  }
+  const launchArguments = [
+    ...(locale === undefined ? [] : localeArguments(locale)),
+    ...(proxy.arguments ?? []),
+  ]
   return {
     bundleId,
     launchActivity,
@@ -286,14 +293,14 @@ export function launchTarget(
   }
 }
 
-/** On an iOS simulator, the launch argument that sends the App's requests through the simulator's
- *  own tunnel; none elsewhere, or without a tunnel (ios-net-simulator) */
+/** On an iOS simulator, what sends the App's requests through the simulator's own tunnel, each
+ *  launch; nothing elsewhere, or without a tunnel (ios-net-simulator) */
 async function simulatorProxy(
   device: Parameters<typeof typeOf>[0],
   net: TurtleMetadata['net'],
-): Promise<string[]> {
+): Promise<LaunchWith> {
   const { id, platform } = wrap({ device }).device.info()
-  return platform === 'ios' && typeOf(device) === 'simulator' ? proxyArguments(net, id) : []
+  return platform === 'ios' && typeOf(device) === 'simulator' ? proxyLaunch(net, id, exec) : {}
 }
 
 /** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no

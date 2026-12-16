@@ -11,6 +11,7 @@ import type { TurtleMetadata } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { CaseEvidence } from '../src/evidence.ts'
 import { none } from '../src/executor.ts'
+import type { Settings } from '../src/settings.ts'
 import {
   agent,
   caseIdOf,
@@ -473,7 +474,7 @@ test("on an iOS simulator the App launches in the project's language, by launch 
   })
 })
 
-test("on an iOS simulator the App launches with -TurtleProxy as well, after its language, which sends its requests through the simulator's own tunnel; with no language, the proxy alone (ios-net-simulator)", () => {
+test("on an iOS simulator the App launches with what sends its requests through the simulator's own tunnel: -TurtleProxy, after its language, and the library and its TURTLE_PROXY in its environment, beside the TZ of the case's settings; with no language and no settings, the proxy's alone (ios-net-simulator, net-no-app-change)", () => {
   const turtle: TurtleMetadata = {
     cases: '/e2e/cases',
     runs: '/e2e/runs',
@@ -481,16 +482,32 @@ test("on an iOS simulator the App launches with -TurtleProxy as well, after its 
     net: { adminUrl: 'http://127.0.0.1:8000' },
     projects: { 'ios-sim': { locale: 'fr-FR' }, 'ios-plain': {} },
   }
-  const proxy = ['-TurtleProxy', '127.0.0.1:53000']
+  const proxy = {
+    arguments: ['-TurtleProxy', '127.0.0.1:53000'],
+    environment: {
+      DYLD_INSERT_LIBRARIES: '/config/turtle/ios/turtle-proxy.dylib',
+      TURTLE_PROXY: '127.0.0.1:53000',
+    },
+  }
+  const target = (project: string, settings: Settings | null) => {
+    const { launchArguments, launchEnvironment } = launchTarget(
+      turtle,
+      project,
+      'com.example.app',
+      settings,
+      proxy,
+    )
+    return { launchArguments, launchEnvironment }
+  }
 
-  assert.deepEqual(
-    launchTarget(turtle, 'ios-sim', 'com.example.app', null, proxy).launchArguments,
-    ['-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR', ...proxy],
-  )
-  assert.deepEqual(
-    launchTarget(turtle, 'ios-plain', 'com.example.app', null, proxy).launchArguments,
-    proxy,
-  )
+  assert.deepEqual(target('ios-sim', { timeZone: 'Asia/Tokyo' }), {
+    launchArguments: ['-AppleLanguages', '(fr-FR)', '-AppleLocale', 'fr_FR', ...proxy.arguments],
+    launchEnvironment: { TZ: 'Asia/Tokyo', ...proxy.environment },
+  })
+  assert.deepEqual(target('ios-plain', null), {
+    launchArguments: proxy.arguments,
+    launchEnvironment: proxy.environment,
+  })
 })
 
 test("pathInfo: path.md's head from what turtle run left for the run, the sync state of each case and TURTLE_RUN_INFO, with the md and the ts from the directory of turtle.config.ts", (t) => {

@@ -74,7 +74,7 @@ import {
   tunnelSessions,
   tunnelsOf,
 } from './net.ts'
-import { proxyHolders, proxyLeft } from './proxy.ts'
+import { proxyHolders, proxyLeft, simulatorLibrary } from './proxy.ts'
 import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
@@ -1108,6 +1108,8 @@ export async function assertDevicesReady(
         if ((await installedOn(run, id, each.use.bundleId).catch(() => true)) === false) {
           throw notInstalled(id, each.use.bundleId)
         }
+        // What each launch takes for the App's requests to go through tunnel: a run has it first
+        if (config.metadata.turtle.net !== false) await simulatorLibrary(run)
       }
       continue
     }

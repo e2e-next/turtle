@@ -169,6 +169,14 @@ export function fakeExec(
     const own = /^xcrun simctl get_app_container (\S+) (\S+)$/.exec(line)
     if (own?.[2] === AGENT) return `${agentIn(own[1]!)}\n`
     if (file === 'pgrep') throw new ExecFailed(line, 1, '')
+    // Xcode's compiler, which makes the library an App loads for its proxy (net-no-app-change):
+    // never in the user's own directory, whose library an App of theirs would load
+    const made = /^xcrun --sdk iphonesimulator clang .* -o (\S+) /.exec(line)?.[1]
+    if (made !== undefined) {
+      if (!made.startsWith(tmpdir())) throw new Error(`set XDG_CONFIG_HOME: ${made}`)
+      writeFileSync(made, 'compiled')
+      return ''
+    }
     // launchctl kill, simctl launch and privacy grant write nothing that is read
     if (/^xcrun simctl (spawn|launch|privacy) /.test(line)) return ''
     throw new Error(`no answer for ${line}`)
