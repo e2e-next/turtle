@@ -251,8 +251,9 @@ export async function agentAct(
       `${code} takes an executor: turtle.config.ts has none${cache === 'stale' ? ", and the replay cache's actions no longer fit the screen" : ', and the replay cache has none of it'}`,
       {
         hint:
-          "executor: { name: 'command', command: [...] } in turtle.config.ts: turtle init --claude " +
-          'or --codex writes one',
+          "executor: { name: 'command', command: [...] } in turtle.config.ts: copy one from turtle's " +
+          'package, assets/templates/ai-claude.txt or ai-codex.txt. turtle init writes one only ' +
+          'into a config it creates',
       },
     )
     step.log({ at, code, ms: ms(), error })

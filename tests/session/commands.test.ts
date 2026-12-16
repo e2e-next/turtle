@@ -3274,6 +3274,9 @@ test('expect --ai with no judge in turtle.config.ts is JUDGE_UNAVAILABLE, as exp
   const { code, error } = await json(cwd, on, 'expect', '--ai', 'Is the like button red?')
 
   assert.deepEqual([code, error.code], [2, 'JUDGE_UNAVAILABLE'])
+  // The way there is: init leaves the config the project has as it is
+  assert.match(error.hint, /copy one from turtle's package, assets\/templates\/ai-claude\.txt/)
+  assert.match(error.hint, /ai-codex\.txt\. turtle init writes one only into a config it creates$/)
 })
 
 /** The project's config with a judge, a node script that answers `verdict` */

@@ -157,10 +157,16 @@ test('expect.ai() with no question in a step whose md expects nothing is USAGE; 
   )
   const none = await stepOf(1, null)
   await inStep(none.step, () =>
-    assert.rejects(
-      expectAi(),
-      (error: unknown) => error instanceof TurtleError && error.code === 'JUDGE_UNAVAILABLE',
-    ),
+    assert.rejects(expectAi(), (error: unknown) => {
+      assert.ok(error instanceof TurtleError)
+      assert.equal(error.code, 'JUDGE_UNAVAILABLE')
+      assert.match(error.hint!, /copy one from turtle's package, assets\/templates\/ai-claude\.txt/)
+      assert.match(
+        error.hint!,
+        /ai-codex\.txt\. turtle init writes one only into a config it creates$/,
+      )
+      return true
+    }),
   )
   await assert.rejects(expectAi('x'), /runs in a step/)
   assert.deepEqual([quiet.logged, none.logged], [[], []])

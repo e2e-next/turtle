@@ -257,6 +257,19 @@ test('metadata.turtle survives JSON, which is how Playwright hands it to its wor
   }
 })
 
+test('a judge of another mode is told the one there is, and where to copy it from: init leaves the config the project has as it is', () => {
+  const config = { judge: { mode: 'api' }, projects: [PROJECT] } as never
+  assert.throws(
+    () => defineConfig(config),
+    (error: unknown) => {
+      const { hint } = error as TurtleError
+      assert.match(hint!, /copy one from turtle's package, assets\/templates\/ai-claude\.txt/)
+      assert.match(hint!, /ai-codex\.txt\. turtle init writes one only into a config it creates$/)
+      return true
+    },
+  )
+})
+
 test('what this version cannot do is CONFIG_INVALID', () => {
   const projects = [PROJECT]
   const cases: [object, RegExp][] = [

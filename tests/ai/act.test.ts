@@ -309,6 +309,9 @@ test('a cached act whose element is gone is stale, and goes live; with no execut
     assert.rejects(agentAct(GOAL), (error: unknown) => {
       assert.ok(failsWith('NO_EXECUTOR')(error))
       assert.match((error as Error).message, /no longer fit the screen/)
+      const { hint } = error as TurtleError
+      assert.match(hint!, /copy one from turtle's package, assets\/templates\/ai-claude\.txt/)
+      assert.match(hint!, /ai-codex\.txt\. turtle init writes one only into a config it creates$/)
       return true
     }),
   )

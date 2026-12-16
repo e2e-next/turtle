@@ -109,8 +109,9 @@ export async function expectAi(question?: string, opts: { scope?: Locator } = {}
       'expect.ai() takes a judge: turtle.config.ts has none',
       {
         hint:
-          "judge: { mode: 'command', command: [...] } in turtle.config.ts: turtle init --claude or " +
-          '--codex writes one',
+          "judge: { mode: 'command', command: [...] } in turtle.config.ts: copy one from turtle's " +
+          'package, assets/templates/ai-claude.txt or ai-codex.txt. turtle init writes one only ' +
+          'into a config it creates',
       },
     )
   }

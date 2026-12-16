@@ -172,7 +172,9 @@ function check(config: TurtleConfig): void {
     if (mode !== 'command') {
       throw invalid(
         `judge mode ${String(mode)} is not in this version of turtle`,
-        "judge: { mode: 'command', command: ['claude', '-p', …] }: turtle init --claude or --codex writes one",
+        "judge: { mode: 'command', command: ['claude', '-p', …] }: copy one from turtle's package, " +
+          'assets/templates/ai-claude.txt or ai-codex.txt. turtle init writes one only into a ' +
+          'config it creates',
       )
     }
     checkCommand('judge', judge.command)
