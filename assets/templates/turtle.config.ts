@@ -10,7 +10,7 @@ export default defineConfig({
   // the session of recordings a run replays. Without net, the App talks to its real backend
   // net: { adminUrl: 'http://127.0.0.1:8000', session: 'default' },
   // Each Android device and iOS simulator has a tunnel of its own, an instance of adminUrl's that
-  // tunnel opens for it: npx turtle device prepare --device <id> readies the device for it. One you
+  // tunnel opens for it; npx turtle device prepare --device <id> puts its CA on the device. One you
   // start yourself goes in the same net, by the device's id as turtle doctor prints it, an
   // emulator's AVD name or a simulator's udid
   //   devices: { Pixel_8_API_35_2: 'http://127.0.0.1:8002' },

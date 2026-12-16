@@ -7,9 +7,9 @@ Pond's own cases, run by the turtle of this repository: `turtle-use` is `file:..
 1. `npm install` here, and `npm ci && npm run build` at the root.
 2. Build and install Pond: `cd ../android && ./gradlew assembleDebug`, then `adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk`.
 3. Start the emulator `Pixel_8_API_35`.
-4. Start the server and the tunnel (below), then `npx turtle device prepare --project android-emu`: it points the emulator's proxy at the tunnel, unless it reaches it already, and puts the tunnel's CA in its Downloads; `npx turtle device restore --project android-emu` puts the proxy back. Install the CA from Settings: Security & privacy > More security & privacy > Encryption & credentials > Install a certificate > CA certificate, then `tunnel-ca.pem` in Downloads. That is once for an emulator: once a case has gone through the tunnel, `device prepare` says there is nothing to install ([`docs/ca.md`](../../docs/ca.md)).
-5. Save the App's data as just installed, at onboarding: start Pond, and once onboarding shows, `npx turtle snapshot save fresh --project android-emu --device emulator-5554`. The cases of onboarding and sign in start from it.
-6. Sign in once as u01 (phone `5550101`, code `246810`) and save the App's data: `npx turtle snapshot save u01 --project android-emu --device emulator-5554`. The other cases start from it.
+4. Start the server and the tunnel (below), then `npx turtle device prepare --project android-emu`: it puts the tunnel's CA in its Downloads. Install it from Settings: Security & privacy > More security & privacy > Encryption & credentials > Install a certificate > CA certificate, then `tunnel-ca.pem` in Downloads. That is once for an emulator: once a case has gone through the tunnel, `device prepare` says there is nothing to install ([`docs/ca.md`](../../docs/ca.md)).
+5. Open a session, `npx turtle session open --project android-emu`: `api.pond.test` is the tunnel's alone, and turtle points the emulator's proxy at the tunnel only while a run or a session lasts. It starts Pond; once onboarding shows, save the App's data as just installed, `npx turtle snapshot save fresh --project android-emu --device emulator-5554`. The cases of onboarding and sign in start from it.
+6. Sign in once as u01 (phone `5550101`, code `246810`) and save the App's data: `npx turtle snapshot save u01 --project android-emu --device emulator-5554`. The other cases start from it. Then `npx turtle session close`, which puts the emulator's proxy back. Using Pond by hand later takes a session as well.
 
 `npx turtle doctor` says what is still missing.
 
@@ -50,7 +50,7 @@ A case has one ts both projects run, as `POND-ONBOARDING-001` has: Pond for iOS 
 
 ## Two devices
 
-Device b is the emulator `Pixel_8_API_35_B`, the project `android-emu-b`. Like device a it goes through an instance of the tunnel of its own, with its own rules, state and request log: `npx turtle device prepare --project android-emu-b` points its proxy there, once. Both instances send to the same server, so what one device writes the other reads.
+Device b is the emulator `Pixel_8_API_35_B`, the project `android-emu-b`. Like device a it goes through an instance of the tunnel of its own, with its own rules, state and request log: a run and a session point its proxy there. It needs the tunnel's CA as well, once: `npx turtle device prepare --project android-emu-b`. Both instances send to the same server, so what one device writes the other reads.
 
 ## Starting from nothing
 

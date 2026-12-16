@@ -282,13 +282,12 @@ export const COMMANDS: readonly Command[] = [
   {
     name: 'device',
     summary:
-      "prepare [--project p] [--device id]: point the device's proxy at its tunnel, unless it " +
-      "reaches it already, through adb reverse too, and put tunnel's CA in its Downloads, to " +
-      'install from Settings, unless turtle knows the device to trust it; on an iOS simulator, ' +
-      "install tunnel's CA as a trusted root, the proxy handed to the App at each launch | " +
-      'restore [--project p] [--device id]: put back the proxy and adb reverse prepare changed, ' +
-      'and the settings a run or a session stopped before it put them back left; on an iOS ' +
-      'simulator, take out the CA it installed and the proxy the App kept',
+      "prepare [--project p] [--device id]: put tunnel's CA in the device's Downloads, to install " +
+      'from Settings, unless turtle knows the device to trust it; on an iOS simulator, install it ' +
+      'as a trusted root. It sets no proxy: a run and a session do, while they last | ' +
+      'restore [--project p] [--device id]: put back the proxy and the settings a run or a ' +
+      'session stopped before it put them back left; on an iOS simulator, take out the CA ' +
+      'prepare installed and the proxy the App kept',
     options: { project: { type: 'string' }, device: { type: 'string' } },
     takesArgs: true,
     run: async (values, { deps, args }) =>

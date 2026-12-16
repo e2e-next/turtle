@@ -30,8 +30,8 @@ That CA is installed on the device as a user certificate.
   ```
 
   `debug-overrides` hold only in a debuggable build, which the snapshots need anyway (section 3).
-- **The system's proxy.** turtle points the device's proxy at tunnel. OkHttp and
-  `HttpURLConnection` follow it; a client that does not, a socket of its own or a stack with its
+- **The system's proxy.** turtle points the device's proxy at tunnel while a run or a session
+  lasts. OkHttp and `HttpURLConnection` follow it; a client that does not, a socket of its own or a stack with its
   own DNS, goes past tunnel, and nothing a case says of the network holds for it.
 - **Check:** `turtle doctor` has a `proxy` and a `ca` line for each device. Under replay, a
   request whose answer is empty in tunnel's log, and not decrypted, is one the App did not let

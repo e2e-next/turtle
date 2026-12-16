@@ -918,13 +918,13 @@ npx turtle snapshot list | save <name> [--project p] [--device id] [--force] | r
     --project picks the App, and its platform, where the config tests it on both. A name that is
     saved already is USAGE: --force saves over it
 npx turtle device prepare [--project p] [--device id]
-    the person's, once a device: its proxy at its tunnel, unless it reaches it already, and tunnel's
-    CA in its Downloads to install from Settings, unless turtle knows the device to trust it. On an
-    iOS simulator it sets no proxy and installs tunnel's CA as a trusted root itself
+    the person's, once a device: tunnel's CA in its Downloads to install from Settings, unless
+    turtle knows the device to trust it; on an iOS simulator it installs the CA as a trusted root
+    itself. It sets no proxy: a run and a session do, while they last
 npx turtle device restore [--project p] [--device id]
-    puts back the proxy and the adb reverse prepare changed, where they are still as it set them,
-    and the settings a run or a session stopped before it put them back left, which doctor names;
-    on an iOS simulator, takes out the CA prepare installed and the proxy the App kept
+    puts back the proxy and the settings a run or a session stopped before it put them back left,
+    which doctor names, where they are still as it set them; on an iOS simulator, takes out the CA
+    prepare installed and the proxy the App kept
 ```
 
 - **`npx turtle`** works everywhere turtle is installed. In a project that has it in
@@ -1037,10 +1037,16 @@ npx turtle device restore [--project p] [--device id]
   URL, `tunnel:`, and `doctor` a `tunnel` line for each device: what you send that device's tunnel
   by hand goes to `npx tunnel --base <url>`, and `npx tunnel record start --base <url>` records
   what that device sends, once the session is open or the run has started: making it the project's
-  again turns its recording off. `npx turtle device prepare --device <id>` points a device's proxy at its
-  own tunnel, once each device; it leaves a proxy that reaches it already, a phone's `127.0.0.1`
-  through `adb reverse` too, whose port it forwards there again where adb no longer does, and
-  `npx turtle device restore --device <id>` puts back what it changed. `net.devices` gives a
+  again turns its recording off. `npx turtle device prepare --device <id>` puts
+  tunnel's CA on a device, once each device. An Android device's proxy is its own tunnel's only
+  while a run or a session lasts: the run sets it as it starts and the session as it opens, an
+  emulator's `10.0.2.2`, a phone's `127.0.0.1` through `adb reverse`, and the last of them to end
+  puts back what was there. After that the App, still open or not, goes to its real backend: to use
+  it by hand through tunnel, to sign in for a snapshot say, open a session first, and close each
+  session you opened. A proxy the person set that reaches the device's own tunnel already stays as
+  it is. A run or a session killed before it put the proxy back leaves the device with no network
+  once the tunnel stops: `doctor`'s `proxy` line says so, the next run or session puts it back
+  first, and `npx turtle device restore --device <id>` puts back what it left. `net.devices` gives a
   device a tunnel you start yourself in place of its instance, by the id `doctor`'s device line
   prints, an emulator's AVD name or a phone's serial, with its own ports and config directory and
   the recordings of the first, `tunnel serve --data-dir`; it signs with the machine's CA, so a
