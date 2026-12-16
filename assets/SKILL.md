@@ -142,8 +142,8 @@ support a real iOS device. What differs from Android, where this guide says no m
   its own. But a simulator cloned from another (`xcrun simctl clone`) starts with that one's, and
   while it runs on the clone, what is sent to the other can land on the clone. The first
   `turtle run` or `session open` on a clone puts the agent on it again, and says so: a minute or
-  two, once. Till then, with that agent running, `run` and `session open` on the other are
-  `DEVICE_NOT_READY`, naming the clone. turtle looks once, as it connects: never start a clone
+  two, once, and it downloads the agent from GitHub. Till then, with that agent running, `run` and
+  `session open` on the other are `DEVICE_NOT_READY`, naming the clone. turtle looks once, as it connects: never start a clone
   under a case or a session on the other. An App on a clone is the other's too, its data with it,
   till it is installed on the clone again.
 - **No BACK**: iOS has no back button. `pressButton('BACK')`, `act press BACK` and `act back` are
