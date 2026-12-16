@@ -304,6 +304,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     // as asked, the element found once (iter-3)
     const { x, y } = positionOf(position ?? { x: 0.5, y: 0.5 })
     const repeat = timesOf(times, interval)
+    if (repeat.times > 1 && ONE_GESTURE.has(this.hook)) throw noDoubleTapOnIos(repeat.times)
     return this.#act('tap', [opts], (raw) =>
       internals(raw)._step('locator.tap()', async () => {
         const { bounds } = await internals(raw).resolveActionable(opts?.timeout)
@@ -653,6 +654,7 @@ export function wrap({
     hook.unit = 'pt'
     hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
     LISTS_CUT.add(hook)
+    ONE_GESTURE.add(hook)
     let statusBar: Promise<Bounds | null> | undefined
     tapUncovered(device.driver, hook, {
       ios: true,
@@ -706,6 +708,18 @@ function noBackOnIos(driver: MobilewrightDriver): void {
     }
     return press(button)
   }
+}
+
+/** tap({ times }) of more than one on iOS, as USAGE, before any tap: XCTest takes one gesture at a
+ *  time and refuses the second while the first is under way, and the first, sent alone, is a single
+ *  tap, which does something else in the App (ios-double-tap) */
+function noDoubleTapOnIos(times: number): TurtleError {
+  return new TurtleError('USAGE', `tap({ times: ${times} }) sends no double tap on iOS`, {
+    hint:
+      "this version's mobilecli makes one gesture at a time, about 0.35 s a tap, too slow for two " +
+      'to be a double tap. Where the App has a button that does the same, tap that; what only a ' +
+      'double tap does is not checked on iOS: report it so. For slow taps, a tap() each',
+  })
 }
 
 /** A position on an element, each share from 0 to 1, or USAGE (iter-3) */
@@ -868,6 +882,10 @@ interface Covers {
 /** The hooks of devices whose lists show what is in them within their frame alone, which the tree
  *  does not cut a node to: iOS's (ios-fixtures-pages) */
 const LISTS_CUT = new WeakSet<Hook>()
+
+/** The hooks of devices that take one gesture at a time, and so no double tap: iOS's
+ *  (ios-double-tap) */
+const ONE_GESTURE = new WeakSet<Hook>()
 
 /** How far from a list's edge a swipe in it starts, and how far past the element it goes */
 const LIST_EDGE = 16

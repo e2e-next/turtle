@@ -646,6 +646,36 @@ test('tap({ times }) sends each tap 100 ms after the one before by default, not 
   assert.ok(performance.now() - started >= 395)
 })
 
+test('on iOS, tap({ times }) of more than one is USAGE that says why, with no tap sent and the screen not read: mobilecli takes one gesture at a time, refuses the second, and the first would be a single tap. times: 1 at a place taps once (ios-double-tap)', async () => {
+  const { device, driver } = await fakeDeviceOn('ios', screenOf(LIKE))
+  const { screen } = wrap({ device })
+
+  for (const opts of [{ times: 2 }, { times: 3, interval: 1000, position: { x: 0.5, y: 0.2 } }]) {
+    const error = await screen
+      .getByText('Button A')
+      .tap(opts)
+      .then(
+        () => assert.fail('it tapped'),
+        (error: unknown) => error,
+      )
+
+    assert.ok(error instanceof TurtleError, `${error}`)
+    assert.equal(error.code, 'USAGE')
+    assert.equal(error.message, `tap({ times: ${opts.times} }) sends no double tap on iOS`)
+    assert.match(error.hint ?? '', /one gesture at a time/)
+    assert.match(error.hint ?? '', /not checked/)
+  }
+  assert.deepEqual(driver.calls, [])
+  assert.equal(driver.reads, 0)
+
+  await screen.getByText('Button A').tap({ times: 1, position: { x: 0.5, y: 0.2 } })
+
+  assert.equal(driver.calls.length, 1)
+  assert.equal(driver.calls[0]![0], 'tap')
+  // A times no platform takes is said as on Android
+  await assert.rejects(screen.getByText('Button A').tap({ times: 1.5 }), /a whole number from 1/)
+})
+
 test("a tap at a place, a tap repeated and an element's swipe with a distance are each a step of Mobilewright's to a runner that reports them, as a plain tap is (iter-3, review 5)", async () => {
   const { device } = await fakeDevice(screenOf(LIKE))
   const titles: string[] = []
