@@ -156,10 +156,10 @@ support a real iOS device. What differs from Android, where this guide says no m
 - **Visible is not always what the eye sees**: turtle takes as visible a node in the tree with a
   size, on the screen and within the scroll view or list it is in.
   - Visible to turtle, seen by no one: a text another view covers, and one `.clipped()` cuts off.
-  - A text at `.opacity(0)`, or one the App hides with `.accessibilityHidden(true)`, is in the
-    tree, and visible, on most pages. In a `ScrollView`, outside a container
-    (`.accessibilityElement(children: .contain)`), it is out of the tree: `getByText` does not find
-    it, and `toBeHidden()` holds.
+  - A text at `.opacity(0)`, or under `.accessibilityHidden(true)`, which is still drawn, is in the
+    tree, and visible to turtle, on most pages. They take it out of the tree in a `ScrollView`,
+    except in a `LazyVStack` or a container (`.accessibilityElement(children: .contain)`) inside
+    it. Where a text is out of the tree, `getByText` does not find it, and `toBeHidden()` holds.
   - On the screen, hidden to turtle: the page behind a half-height sheet, which is not in the tree.
 
   Prefer the testID of what the user sees, and where such a text could decide a check, say so in

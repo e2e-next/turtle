@@ -169,12 +169,14 @@ identifier. Give each control the same name as its Android id, and one ts runs o
   next point).
 - **A text that is drawn and must stay out of the tree**, on a card behind another say, has no id
   and is drawn in a `Canvas`, or is a `UILabel` in a UIKit view with
-  `accessibilityElementsHidden = true`. `.accessibilityHidden(true)` is not enough: the tree is
-  XCUITest's, not the elements VoiceOver reads.
+  `accessibilityElementsHidden = true`. A SwiftUI `Text` hosted in such a view stays in the tree:
+  draw it in a `Canvas`. `.accessibilityHidden(true)` is not enough: the tree is XCUITest's, not
+  the elements VoiceOver reads.
   - `.accessibilityHidden(true)` and `.opacity(0)` took a text out of the tree only in a
-    `ScrollView`, and there not inside a container, `.accessibilityElement(children: .contain)`,
-    nor in a `LazyVStack`. On a page with no `ScrollView`, in a `NavigationStack` or a `TabView`
-    too, and in a `List`, the text stayed.
+    `ScrollView`, and there not in a `LazyVStack` or a container
+    (`.accessibilityElement(children: .contain)`) inside it; a container around the `ScrollView`
+    changed nothing. On a page with no `ScrollView`, in a `NavigationStack` or a `TabView` too, and
+    in a `List`, the text stayed.
   - `.accessibilityElement(children: .ignore)`, and UIKit's `isAccessibilityElement = false`, left
     the texts in the tree, in a `ScrollView` too.
   - A text that is not to be seen at all is out of it with `.hidden()`, or UIKit's `isHidden` or
@@ -184,8 +186,9 @@ identifier. Give each control the same name as its Android id, and one ts runs o
   one, and one on another tab of a `TabView` is hidden. Where turtle and the eye differ:
   - a text another view covers is visible to turtle;
   - so is a text `.clipped()` cuts off: the tree has its whole frame, and nothing of the clip;
-  - so is a text at `.opacity(0)`, or under `.accessibilityHidden(true)`, that stays in the tree
-    (above);
+  - so is a text at `.opacity(0)` that stays in the tree (above);
+  - a text `.accessibilityHidden(true)` takes out of the tree, in a `ScrollView` (above), is drawn,
+    and hidden to turtle: `getByText` does not find it, and `toBeHidden()` holds;
   - the page behind a half-height sheet, dimmed but seen, is not in the tree, and hidden.
 
   All this as tried on an iOS 18.3 simulator.

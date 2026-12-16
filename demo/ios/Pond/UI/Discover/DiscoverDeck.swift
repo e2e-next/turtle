@@ -394,8 +394,8 @@ extension View {
 }
 
 extension View {
-    /// [testTag] on the top card. The card behind sets no id, as an id keeps an element in the tree
-    /// however hidden it is, and is left out of it.
+    /// [testTag] on the top card. The card behind sets no id, to be left out of the tree: on this
+    /// page, with no ScrollView, accessibilityHidden leaves an element with an id in it.
     @ViewBuilder
     fileprivate func cardTag(_ top: Bool, testTag: String) -> some View {
         if top {

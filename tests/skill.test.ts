@@ -563,14 +563,17 @@ test('the guide says of a double tap on iOS that it is USAGE, with no tap sent, 
   assert.match(said ?? '', /the md spaces out are a `tap\(\)` each/)
 })
 
-test('the guide says on iOS which texts turtle takes as visible that no one sees, and that accessibilityHidden and opacity 0 take a text out of the tree in a ScrollView alone (ios-hidden-text-in-tree)', () => {
+test('the guide says on iOS which texts turtle takes as visible that no one sees, and that accessibilityHidden and opacity 0 take a text out of the tree in a ScrollView alone, and not in a LazyVStack or a container inside it (ios-hidden-text-in-tree)', () => {
   const text = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
   const simulator = text.slice(text.indexOf('### On an iOS simulator'))
 
   for (const said of ['`.clipped()`', '`.opacity(0)`', '`.accessibilityHidden(true)`']) {
     assert.ok(simulator.includes(said), said)
   }
-  assert.ok(simulator.includes('In a `ScrollView`, outside a container'))
+  assert.match(
+    simulator,
+    /in a `ScrollView`, except in a `LazyVStack` or a container \(`\.accessibilityElement\(children: \.contain\)`\) inside it/,
+  )
 })
 
 test("Writing intents has the coverage's sections for the people who confirm it, who confirms what, the decisions, the implicit requirements, the sign-off and the changes, with their rules; and its template is a coverage lint takes (coverage-sections)", () => {
