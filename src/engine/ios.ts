@@ -16,20 +16,30 @@ export const runSync: RunSync = (file, args) => {
   return { status, stdout }
 }
 
-/** What mobilecli's `agent status` says: ok, or what is wrong, in its words. It writes JSON, and
- *  exits 1 on anything but ok */
-function agentStatus(run: RunSync, binary: string, id: string): { ok: boolean; said: string } {
+/** What mobilecli's `agent status` says: ok, or what is wrong, in its words; and the bundle id of
+ *  the agent on the device. It writes JSON, and exits 1 on anything but ok */
+interface AgentStatus {
+  ok: boolean
+  said: string
+  bundleId?: string
+}
+
+function agentStatus(run: RunSync, binary: string, id: string): AgentStatus {
   return statusOf(run(binary, ['agent', 'status', '--device', id]).stdout)
 }
 
-function statusOf(stdout: string): { ok: boolean; said: string } {
+function statusOf(stdout: string): AgentStatus {
   try {
     const json = JSON.parse(stdout) as {
       status?: string
       error?: string
-      data?: { message?: string }
+      data?: { message?: string; agent?: { bundleId?: string } }
     }
-    return { ok: json.status === 'ok', said: json.data?.message ?? json.error ?? stdout.trim() }
+    return {
+      ok: json.status === 'ok',
+      said: json.data?.message ?? json.error ?? stdout.trim(),
+      bundleId: json.data?.agent?.bundleId,
+    }
   } catch {
     return { ok: false, said: stdout.trim() }
   }
@@ -146,14 +156,59 @@ export function simulatorDown(
 /** The command that puts mobilecli's agent on a device, as a project runs it */
 const installCommand = (id: string) => `npx mobilecli agent install --device ${id}`
 
+/** The other simulator whose directory holds the agent of simulator `id`, by the path simctl
+ *  get_app_container gives for it; undefined for its own directory, and for no path. A simulator
+ *  cloned from another keeps that one's registrations, in that one's directory, till each App is
+ *  installed on it again (ios-sim-agent-port) */
+export function registeredIn(path: string, id: string): string | undefined {
+  const [, udid] = /\/CoreSimulator\/Devices\/([^/]+)\//.exec(path) ?? []
+  return udid === id ? undefined : udid
+}
+
+/** That the agent on the simulator is its own. mobilecli finds a simulator's agent by that
+ *  simulator's directory in the command line of its process, and a clone's runs from the directory
+ *  of the simulator it was cloned from: what is sent to that one can reach the clone. On a clone,
+ *  puts the agent there again, in its own directory, saying so first (ios-sim-agent-port) */
+function ownAgent(
+  id: string,
+  { bundleId }: AgentStatus,
+  { binary, run, say }: { binary: string; run: RunSync; say: (line: string) => void },
+): void {
+  if (bundleId === undefined) return
+  const path = () => run('xcrun', ['simctl', 'get_app_container', id, bundleId]).stdout
+  const other = registeredIn(path(), id)
+  if (other === undefined) return
+  say(
+    `turtle: simulator ${id} is a clone, with mobilecli's agent registered in simulator ${other}'s ` +
+      'directory: putting the agent on it again, which takes a minute or two; once there, it stays',
+  )
+  const install = run(binary, ['agent', 'install', '--device', id, '--force'])
+  const now = path()
+  // No path at all: the install took the agent off, and put none there
+  if (now.trim() !== '' && registeredIn(now, id) === undefined) return
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `mobilecli could not put its agent on simulator ${id} again, which is a clone with the agent ` +
+      `registered in simulator ${other}'s directory`,
+    {
+      hint: `Put it there by hand, which shows what goes wrong: ${installCommand(id)} --force --verbose`,
+      data: { registeredIn: other, install: lastLines(install.stdout) },
+    },
+  )
+}
+
+/** The end of what an install wrote, where it says what went wrong */
+const lastLines = (stdout: string) => stdout.trim().split('\n').slice(-5).join('\n')
+
 /**
  * That mobilecli's agent is on the iOS device, which every call to it goes through. On a booted
  * simulator without it, puts it there, saying so first, since that takes a minute or two; once
- * there it stays. A simulator that is not booted, and a real device without the agent, which
- * needs a signed build of it, are DEVICE_NOT_READY that say so, as is an agent that would not go
- * on. Mobilewright's own check throws on the exit code of `agent status` before it gets to install
- * the agent, with a stack and no more than "Agent is not installed on the device", which mobilecli
- * says of a simulator that is shut down as well.
+ * there it stays. On a simulator cloned from another, puts the clone's own there (ownAgent). A
+ * simulator that is not booted, and a real device without the agent, which needs a signed build of
+ * it, are DEVICE_NOT_READY that say so, as is an agent that would not go on. Mobilewright's own
+ * check throws on the exit code of `agent status` before it gets to install the agent, with a stack
+ * and no more than "Agent is not installed on the device", which mobilecli says of a simulator that
+ * is shut down as well.
  */
 export function ensureAgent(
   device: { id: string; type: string },
@@ -165,7 +220,10 @@ export function ensureAgent(
 ): void {
   const { id, type } = device
   const before = agentStatus(run, binary, id)
-  if (before.ok) return
+  if (before.ok) {
+    if (type === 'simulator') ownAgent(id, before, { binary, run, say })
+    return
+  }
   if (type !== 'simulator') {
     throw new TurtleError('DEVICE_NOT_READY', `mobilecli's agent is not on device ${id}`, {
       hint: `Put it there: ${installCommand(id)}. A real device takes a build of it signed for that device`,
@@ -180,13 +238,13 @@ export function ensureAgent(
   )
   const install = run(binary, ['agent', 'install', '--device', id])
   const after = agentStatus(run, binary, id)
-  if (after.ok) return
+  if (after.ok) return ownAgent(id, after, { binary, run, say })
   throw new TurtleError(
     'DEVICE_NOT_READY',
     `mobilecli could not put its agent on simulator ${id}`,
     {
       hint: `Put it there by hand, which shows what goes wrong: ${installCommand(id)} --verbose`,
-      data: { error: after.said, install: install.stdout.trim().split('\n').slice(-5).join('\n') },
+      data: { error: after.said, install: lastLines(install.stdout) },
     },
   )
 }
