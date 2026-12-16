@@ -82,7 +82,7 @@ xcrun simctl keychain <udid> add-root-cert ~/.config/tunnel/ca.pem
 xcrun simctl launch <udid> io.github.e2e-next.pond -TurtleProxy 127.0.0.1:8990
 ```
 
-turtle does both for Pond's cases: `npx turtle device prepare --project ios-sim` in `../e2e` installs the CA, and each launch it makes passes the port of the simulator's own instance of the tunnel. `defaults write` through `simctl spawn` does not reach Pond's own defaults, which are in its data container.
+That is for a launch by hand. For Pond's cases turtle does both: `npx turtle device prepare --project ios-sim` in `../e2e` installs the CA, and each launch it makes sends Pond's requests through the simulator's own instance of the tunnel, whether Pond reads `TurtleProxy` or not; it passes that instance's port too, which Pond keeps. `defaults write` through `simctl spawn` does not reach Pond's own defaults, which are in its data container.
 
 ## 5. Drive it
 

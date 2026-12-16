@@ -82,23 +82,34 @@ does not send the App there.
 - **Upload at once, or every few seconds.** In the test build, set the SDK's batch to one event, or
   its flush interval to a few seconds; most SDKs take both as options at their start.
 - **Through tunnel.** The upload's host goes through the system's proxy and trusts tunnel's CA as
-  the App's own requests do (section 1; on iOS, the SDK's `URLSession` takes the proxy of
-  section 5): an SDK that pins its host, or has a client of its own, is
-  one turtle sees only as a CONNECT, and no event of it can be checked.
+  the App's own requests do (section 1; on iOS, the SDK's `URLSession` goes there as the App's
+  does, section 5): an SDK that pins its host, or has a client of its own, is
+  one turtle sees only as a CONNECT, or not at all, and no event of it can be checked.
 - **Check:** in a session, do what makes an event, then `turtle requests --key <the upload's key>`:
   the upload is listed within seconds, a `POST`, and `turtle requests <its seq>` shows the events
   in its body.
 
-## 5. On an iOS simulator, its requests go through the proxy turtle hands it
+## 5. On an iOS simulator, its requests go through tunnel with no code of its own
 
 A simulator shares the Mac's network, and turtle sets no proxy on it, which would be the whole
-Mac's. Each launch turtle makes, `xcrun simctl launch`, hands the App the proxy of the simulator's
-own tunnel as a launch argument, `-TurtleProxy 127.0.0.1:<port>`, which iOS puts in the App's
-`UserDefaults`. The test build reads it and sends its requests through it.
+Mac's. Each launch turtle makes, `xcrun simctl launch`, has the App load a small library as it
+starts (`DYLD_INSERT_LIBRARIES`), which sends the process's `URLSession` requests through the
+simulator's own tunnel: those of the App and of its SDKs, of a default or an ephemeral
+configuration and of `URLSession.shared`, to this Mac's own addresses too. The build has nothing to
+do for it, and nothing is left on the simulator. turtle makes the library once, in a second or two,
+with Xcode's compiler, from `assets/ios/turtle-proxy.m` in its package, and keeps it in
+`~/.config/turtle/ios`.
 
-- **Read it, and keep it.** A launch turtle does not make, a link that starts the App or the system
-  starting it, has no launch argument: the App keeps the last one in its own defaults and goes by
-  that.
+- **What goes past tunnel.** What no such `URLSession` sends: a web page in the App (`WKWebView`),
+  `Data(contentsOf:)`, the downloads of a background configuration, a networking library with
+  sockets of its own. turtle sees none of it, and no rule answers it. A proxy the App sets on a
+  configuration itself stays the App's.
+- **Optional: a process turtle does not start.** One started from the App's icon, by a link or by
+  the system, or running already as `turtle session open --attach` finds it, has no library, and
+  its requests go to their real servers. To have them go through tunnel too, the test build reads
+  the argument each launch of turtle's also hands the App, `-TurtleProxy 127.0.0.1:<port>`, the
+  same proxy, which iOS puts in the App's `UserDefaults`, and keeps it there for a process with no
+  argument:
 
   ```swift
   // The test build alone: the URLSession the App sends its requests with
@@ -117,18 +128,21 @@ own tunnel as a launch argument, `-TurtleProxy 127.0.0.1:<port>`, which iOS puts
   ```
 
   `proxyConfigurations` is iOS 17's; before it, `connectionProxyDictionary` with `HTTPEnable`,
-  `HTTPProxy`, `HTTPPort` and the same three of `HTTPS`. Every `URLSession` of the App needs it,
-  those of its SDKs too, for tunnel to see their requests.
-- **Kept till restore.** The proxy kept outlives turtle: a launch of a person's goes through it,
-  and fails once that tunnel is stopped. `npx turtle device restore --project <the iOS project>`
-  takes it out of the App's defaults.
+  `HTTPProxy`, `HTTPPort` and the same three of `HTTPS`. In such a process each `URLSession` needs
+  it, those of the App's SDKs too, for tunnel to see their requests.
+
+  The proxy kept outlives turtle: a launch of a person's goes through it, and fails once that
+  tunnel is stopped. `npx turtle device restore --project <the iOS project>` takes it out of the
+  App's defaults.
 - **The CA.** `turtle device prepare` installs tunnel's CA in the simulator's trust store, which
   the App trusts as it trusts the system's: nothing to do in the build but no pinning, as in
   section 1. [ca.md](ca.md) has the rest.
-- **Check:** `turtle doctor` has a `proxy` line for each simulator: ok where the App kept the
-  proxy from a launch, or its build names `TurtleProxy`. A Release build may compile so short a
-  name into its code, where turtle cannot find it: the line is degraded then until a launch of
-  turtle's, and a request tunnel decrypted settles it.
+- **Check:** in a session, `turtle requests` lists what the App sends. `turtle doctor` has a `proxy`
+  line for each simulator: where turtle's launches send the App's requests, and whether a process
+  started otherwise goes there, which it does where the App kept the proxy from a launch, or its
+  build names `TurtleProxy`. A Release build may compile so short a name into its code, where
+  turtle cannot find it till a launch of turtle's. Where the library cannot be made, as with no
+  Xcode, the line is blocked, and a run and a session do not start.
 
 ## 6. On an iOS simulator, no pinning, and ATS as it is
 

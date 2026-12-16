@@ -459,9 +459,13 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   assert.match(text, /`npx turtle device restore --device <id>` puts back/)
   assert.match(text, /`net\.devices` gives a device a tunnel you start/)
   assert.match(text, /A `tunnel-use` before 3\.3\.0 opens no instances/)
-  // ios-net-simulator: a simulator has an instance, its proxy handed to the App at each launch
+  // ios-net-simulator: a simulator has an instance; each launch sends the App's requests through it,
+  // with no code of the App's, and a process turtle did not launch goes past it (net-no-app-change)
   assert.match(text, /An iOS simulator has an\s+instance as well, named for its udid/)
-  assert.match(text, /hands the\s+App `-TurtleProxy 127\.0\.0\.1:<port>`/)
+  assert.match(text, /each launch turtle makes sends the App's `URLSession` requests through it/)
+  assert.match(text, /the App needs no code for it/)
+  assert.match(text, /An App turtle did not launch[^.]*`session open --attach`/)
+  assert.doesNotMatch(text, /degraded where turtle cannot tell the App reads it/)
   assert.match(text, /installs tunnel's CA in the simulator's trust store/)
 })
 

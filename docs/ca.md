@@ -183,10 +183,10 @@ HTTPS request, with no relaunch.
 
 - `turtle doctor` has a `ca` line for each simulator: the CA among its trusted roots, or not, with
   `device prepare` to install it.
-- No proxy is set on a simulator, which shares the Mac's network: each launch turtle makes hands
-  the App `-TurtleProxy 127.0.0.1:<port>`, its tunnel's proxy, which the App's test build reads
-  ([app-test-build.md](app-test-build.md), section 5). `doctor`'s `proxy` line says whether the App
-  does, as far as turtle can tell.
+- No proxy is set on a simulator, which shares the Mac's network: each launch turtle makes sends the
+  App's requests through the simulator's tunnel, with no code of the App's
+  ([app-test-build.md](app-test-build.md), section 5). `doctor`'s `proxy` line says where to, and
+  what becomes of a process turtle does not start.
 - `npx turtle device restore --project <the iOS project>` takes out the CA `device prepare`
   installed, and leaves one that was there before it; it also takes the proxy the App kept from
   turtle's launches out of the App's defaults.
