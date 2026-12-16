@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { main } from '../src/cli.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Exec } from '../src/engine/ios-app.ts'
-import { devices, dumpsys, fakeAdb, tarBytes } from './support/fake-adb.ts'
+import { avdName, devices, dumpsys, fakeAdb, tarBytes } from './support/fake-adb.ts'
 import { APP, fakeExec, OTHER, simulator, UDID } from './support/fake-simulator.ts'
 
 const PKG = 'com.example.app'
@@ -208,7 +208,7 @@ test('save --json: the snapshot and the device it came from', async () => {
   })
 })
 
-test('save with more than one device online takes --serial, and without it is USAGE', async () => {
+test('save with more than one device online takes --device, or --serial as before, and without either is USAGE', async () => {
   const { dir, snapshots } = project({ platform: 'android', bundleId: PKG })
   const two = adbWith('emulator-5554', 'emulator-5556')
 
@@ -217,7 +217,7 @@ test('save with more than one device online takes --serial, and without it is US
   assert.equal(refused.code, 2)
   const { error } = JSON.parse(refused.out)
   assert.equal(error.code, 'USAGE')
-  assert.match(error.message, /--serial/)
+  assert.match(error.message, /name one with --device$/)
   assert.deepEqual(error.data, { online: ['emulator-5554', 'emulator-5556'] })
   assert.deepEqual(two.calls, ['devices'])
   assert.equal(existsSync(join(snapshots, 'fresh.tar')), false)
@@ -237,6 +237,48 @@ test('save with more than one device online takes --serial, and without it is US
     `-s emulator-5556 exec-out run-as ${PKG} tar -c -C /data/data/${PKG} .`,
     `-s emulator-5556 shell dumpsys package ${PKG}`,
   ])
+})
+
+test("save --device on Android: the device by mobilecli's id, an emulator's AVD name, or by its adb serial", async () => {
+  const { dir, snapshots } = project({ platform: 'android', bundleId: PKG })
+  const answers = {
+    devices: devices('emulator-5554 device', 'emulator-5556 device'),
+    '-s emulator-5554 emu avd name': avdName('Pixel_A'),
+    '-s emulator-5556 emu avd name': avdName('Pixel_B'),
+    [`-s emulator-5556 exec-out run-as ${PKG} tar -c -C /data/data/${PKG} .`]: tarBytes(),
+    [`-s emulator-5556 shell dumpsys package ${PKG}`]: dumpsys('2.11.0', 1130),
+  }
+  const save = (adb: Adb, name: string, id: string) =>
+    turtle(dir, adb, 'snapshot', 'save', name, '--device', id)
+
+  const byName = await save(fakeAdb(answers).adb, 'by-name', 'Pixel_B')
+  const bySerial = await save(fakeAdb(answers).adb, 'by-serial', 'emulator-5556')
+  const offline = fakeAdb(answers)
+  const none = await save(offline.adb, 'none', 'Pixel_C')
+
+  for (const [name, { code, out, err }] of Object.entries({
+    'by-name': byName,
+    'by-serial': bySerial,
+  })) {
+    assert.deepEqual([code, err], [0, ''])
+    assert.equal(out, `saved ${name} from emulator-5556: ${PKG} 2.11.0 (1130)\n`)
+    assert.ok(existsSync(join(snapshots, `${name}.tar`)))
+  }
+  assert.equal(none.code, 4)
+  assert.match(none.err, /^DEVICE_NOT_READY: adb has no device Pixel_C online/)
+  assert.ok(!offline.calls.some((line) => line.includes('exec-out')), offline.calls.join('\n'))
+})
+
+test('save with --serial and --device both is USAGE, and no device is read', async () => {
+  const { dir } = project({ platform: 'android', bundleId: PKG })
+  const { adb, calls } = adbWith('emulator-5554')
+  const both = ['--serial', 'emulator-5554', '--device', 'emulator-5554']
+
+  const { code, err } = await turtle(dir, adb, 'snapshot', 'save', 'fresh', ...both)
+
+  assert.equal(code, 2)
+  assert.match(err, /^USAGE: --serial and --device both name the device: give --device alone/)
+  assert.deepEqual(calls, [])
 })
 
 test('save over a snapshot of that name is USAGE whose hint says --force, and the snapshot stays', async () => {
@@ -414,8 +456,19 @@ test('save on a config of both platforms takes --project, or --serial for Androi
     '--project',
     'project-1',
   )
+  // Nothing says which platform's id it is
+  const device = await turtle(
+    dir,
+    { adb: adbWith('emulator-5554').adb, exec: booted(sim, UDID).exec },
+    'snapshot',
+    'save',
+    'fresh',
+    '--device',
+    'emulator-5554',
+  )
   const unknown = await turtle(dir, fakeAdb().adb, 'snapshot', 'save', 'fresh', '--project', 'nope')
 
+  assert.deepEqual([device.code, device.err], [neither.code, neither.err])
   assert.equal(neither.code, 2)
   assert.match(
     neither.err,

@@ -265,10 +265,11 @@ const COMMANDS: readonly Command[] = [
   {
     name: 'snapshot',
     summary:
-      "the App's data: save <name> [--project p] [--serial s | --device udid] [--force] | list | " +
+      "the App's data: save <name> [--project p] [--device id] [--force] | list | " +
       'rm <name>; --project the App, and its platform, where the config tests one on Android and ' +
-      'iOS; --serial an Android device by its adb serial, --device an iOS simulator by its udid, ' +
-      'where several are online; --force over one of that name',
+      'iOS; --device the device, where several are online: an emulator by its AVD name, a phone or ' +
+      'an emulator by its adb serial, an iOS simulator by its udid; --serial, the older way, an ' +
+      'Android device by its adb serial; --force over one of that name',
     options: {
       serial: { type: 'string' },
       force: { type: 'boolean' },

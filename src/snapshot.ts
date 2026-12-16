@@ -1,7 +1,7 @@
 // turtle snapshot (A§6.6): the App's data, saved for app.launch({ snapshot }) to put back. The
 // snapshots are .turtle/snapshots in the config's directory, an iOS simulator's in its ios/ (ios-app-
 // snapshot): list and rm read that alone, and save reads the App's data from the one Android device
-// online, or from --serial; or from the one iOS simulator booted, or from --device.
+// online, or the one iOS simulator booted, or from --device.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 // Not through engine/index.ts, which loads Mobilewright: the CLI does not (tests/boundary.test.ts)
@@ -9,6 +9,7 @@ import {
   type Adb,
   onlineSerials,
   saveSnapshot,
+  serialOf,
   type SnapshotMeta,
   snapshotFiles,
 } from './engine/android.ts'
@@ -31,11 +32,13 @@ interface Output {
 
 /** turtle snapshot's options, by the names of its flags */
 export interface SnapshotOptions {
+  /** An Android device's adb serial, from before --device took one */
   serial?: string
   force?: boolean
   /** The project whose App, and so whose platform: where the config has both */
   project?: string
-  /** An iOS simulator's udid, where several are booted */
+  /** The device, where several are online: an Android device's id as mobilecli or as adb has it,
+   *  an iOS simulator's udid */
   device?: string
 }
 
@@ -151,6 +154,13 @@ async function save(
   adb: Adb,
   exec: Exec,
 ): Promise<Output> {
+  if (serial !== undefined && device !== undefined) {
+    throw new TurtleError(
+      'USAGE',
+      '--serial and --device both name the device: give --device alone',
+      { hint: 'turtle --help lists the commands and options' },
+    )
+  }
   const platform = platformOf(config, project, serial)
   // The App is the one the platform's projects, or the project named, test
   const projects = config.projects.filter(
@@ -176,7 +186,7 @@ async function save(
       text: `saved ${name} from ${udid}: ${pkg} ${meta.versionName} (${meta.versionCode})\n`,
     }
   }
-  const at = serial ?? (await onlyDevice(adb))
+  const at = serial ?? (device === undefined ? await onlyDevice(adb) : await serialOf(adb, device))
   const files = snapshotFiles(dir(config), name)
   const meta = await saveSnapshot(adb, at, pkg, files, { force })
   return {
@@ -244,8 +254,8 @@ async function onlyDevice(adb: Adb): Promise<string> {
     })
   }
   if (online.length > 1) {
-    throw new TurtleError('USAGE', `${online.length} devices are online: name one with --serial`, {
-      hint: 'adb devices lists their serials',
+    throw new TurtleError('USAGE', `${online.length} devices are online: name one with --device`, {
+      hint: 'adb devices lists their serials: --device takes one, or an AVD name',
       data: { online },
     })
   }
