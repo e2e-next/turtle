@@ -4,8 +4,9 @@
 //
 // It builds and packs the package, and installs the tarball into a throwaway directory, as a user
 // gets it from npm. There the installed turtle --version has to print this version, the project has to
-// have a tunnel of 3.3 or later of its own, the tunnel-use that comes with turtle, turtle agents the
-// guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
+// have a tunnel of 3.3 or later of its own, the tunnel-use that comes with turtle, the library that
+// gives an App on an iOS simulator its proxy has to be made from the source in the package, on a Mac
+// with Xcode, turtle agents the guide in assets/SKILL.md as it is, turtle init --claude has to start a project, and turtle lint
 // has to find no error in the example case init wrote, which loads the config init wrote, through
 // the installed package; so has init --device-id with an iOS simulator's udid, whose config has to
 // have the project ios-sim alone. Then, in a git repository of an App's, whose root has a
@@ -27,7 +28,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -102,6 +103,8 @@ try {
     )
   }
 
+  simulatorLibrary(project)
+
   const agents = turtle('agents')
   if (agents.status === 0 && agents.stdout === GUIDE) {
     pass('npx turtle agents printed assets/SKILL.md as it is')
@@ -131,6 +134,33 @@ try {
   for (const local of [false, true]) inAppRepository(join(tmp, tarball.filename), local, turtleIn)
 } finally {
   rmSync(tmp, { recursive: true, force: true })
+}
+
+/** The library an App on an iOS simulator loads, made by the installed turtle as a run's first use
+ *  of it does, from the source the package carries: in a directory of the project's, not the
+ *  user's. Elsewhere than on a Mac, that the source is there */
+function simulatorLibrary(project: string): void {
+  const installed = join(project, 'node_modules', 'turtle-use')
+  if (process.platform !== 'darwin') {
+    const source = 'assets/ios/turtle-proxy.m'
+    if (existsSync(join(installed, source))) pass(`the package has ${source}`)
+    else fail(`the package has no ${source}`)
+    return
+  }
+  const at = (file: string) => JSON.stringify(join(installed, 'dist', 'engine', file))
+  const script =
+    `const { proxyLibrary } = await import(${at('ios-net.js')}); ` +
+    `const { exec } = await import(${at('ios-app.js')}); ` +
+    `console.log(await proxyLibrary(exec, ${JSON.stringify(join(project, 'library'))}))`
+  const made = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+  })
+  const library = made.stdout.trim()
+  if (made.status === 0 && existsSync(library)) {
+    pass(`the installed turtle made ${basename(library)} for an App on an iOS simulator`)
+  } else {
+    fail(`the installed turtle made no library for an iOS simulator: ${made.stderr.trim()}`)
+  }
 }
 
 /** turtle init --device-id with an iOS simulator's udid, in a directory of the project that installed

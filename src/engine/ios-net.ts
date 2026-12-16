@@ -3,10 +3,21 @@
 // SHA-256, which tunnel's ca_fingerprint is; and the proxy the App keeps from turtle's launches,
 // TurtleProxy, in its own UserDefaults. Seen on an iPhone 16 simulator, iOS 18.3: a row of the
 // trust store added or deleted counts at the App's next TLS handshake, the simulator running and
-// the App too.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+// the App too. And the library that gives an App the proxy without any code of its own
+// (net-no-app-change), compiled on this Mac.
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { TurtleError } from '../errors.ts'
 import { containerOf, type Exec, ExecFailed } from './ios-app.ts'
 
@@ -132,4 +143,51 @@ export async function namesProxy(run: Exec, udid: string, bundleId: string): Pro
     const file = join(app, name)
     return existsSync(file) && readFileSync(file).includes(PROXY_KEY)
   })
+}
+
+/** The library's source, which comes with turtle */
+const LIBRARY = new URL('../../assets/ios/turtle-proxy.m', import.meta.url)
+
+/** What compiles it for a simulator, of either kind of Mac */
+const COMPILE = [
+  ...['--sdk', 'iphonesimulator', 'clang', '-dynamiclib', '-fobjc-arc'],
+  ...['-arch', 'arm64', '-arch', 'x86_64', '-mios-simulator-version-min=15.0'],
+  ...['-framework', 'Foundation'],
+]
+
+/** The library an App on a simulator loads as turtle launches it, which sends its URLSessions
+ *  through the proxy of TURTLE_PROXY: its path in `dir`, where Xcode's compiler makes it the first
+ *  time, in a second or two, by the hash of its source and of how it is compiled. Where it cannot,
+ *  DEVICE_NOT_READY with what the compiler said: no launch of turtle's can go without it */
+export async function proxyLibrary(run: Exec, dir: string): Promise<string> {
+  const source = fileURLToPath(LIBRARY)
+  const hash = createHash('sha256').update(readFileSync(source)).update(COMPILE.join(' '))
+  const file = join(dir, `turtle-proxy-${hash.digest('hex').slice(0, 12)}.dylib`)
+  if (existsSync(file)) return file
+  let making: string | undefined
+  try {
+    mkdirSync(dir, { recursive: true })
+    // Whole or not at all, for an App that loads it, and another turtle that makes it, meanwhile
+    making = mkdtempSync(join(dir, 'making-'))
+    const made = join(making, 'turtle-proxy.dylib')
+    await run('xcrun', [...COMPILE, '-o', made, source])
+    renameSync(made, file)
+    return file
+  } catch (error) {
+    const said = error instanceof ExecFailed ? error.said : (error as Error).message
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      `the library that sends an App's requests through tunnel on a simulator cannot be made: ${said}`,
+      {
+        hint:
+          'xcrun --sdk iphonesimulator clang --version says whether Xcode has its compiler ready: ' +
+          'open Xcode once, or make it the one xcrun uses, sudo xcode-select -s ' +
+          `/Applications/Xcode.app. turtle keeps the library in ${dir}, which a sandbox may keep ` +
+          'it out of',
+        data: { error: said },
+      },
+    )
+  } finally {
+    if (making !== undefined) rmSync(making, { recursive: true, force: true })
+  }
 }
