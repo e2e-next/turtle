@@ -33,12 +33,18 @@ import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { tunnelHealth } from '../../src/net.ts'
-import { holderOf, keptFile, keptSettings } from '../../src/settings.ts'
+import {
+  applySettings,
+  forgetSettings,
+  holderOf,
+  keptFile,
+  keptSettings,
+} from '../../src/settings.ts'
 import { type Launch, run } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
-import type { Session } from '../../src/session/state.ts'
+import { createSession, type Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
-import { avdName, devices, fakeAdb, tarBytes, topResumed } from '../support/fake-adb.ts'
+import { avdName, devices, fakeAdb, stateful, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
 import { ownTunnelCa } from '../support/tunnel-ca.ts'
 
@@ -599,6 +605,201 @@ test('session open --case on a device whose settings another session open holds 
   )
   assert.equal(after.error, undefined)
   assert.equal(existsSync(keptFile(PIXEL.id)), false)
+})
+
+/** A session on a Pixel 8 that holds what is set on it, its zone Europe/London, set by itself, and
+ *  its hours the language's: opened on a case with `settings`, or on none */
+async function settingsSession(settings?: string[]) {
+  const cwd = project()
+  write(cwd, {
+    'cases/DEMO-SET.md': md('DEMO-SET').replace(
+      '---\n## 步骤',
+      ['settings:', ...(settings ?? []).map((line) => `  ${line}`), '---\n## 步骤'].join('\n'),
+    ),
+  })
+  const before: Record<string, string> = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const plain = phone()
+  const ours = /^(settings|getprop persist\.sys\.timezone|cmd alarm) ?/
+  const on: Phone = {
+    ...plain,
+    deps: {
+      ...plain.deps,
+      adb: async (args) => (ours.test(args.slice(3).join(' ')) ? adb(args) : plain.deps.adb(args)),
+    },
+  }
+  const onCase = settings === undefined ? [] : ['--case', 'DEMO-SET']
+  const { data, error } = await json(cwd, on, 'session', 'open', ...onCase)
+  assert.equal(error, undefined)
+  return { cwd, on, id: data.sessionId as string, state, before }
+}
+
+test('turtle settings changes device settings in a session, echoing the line a case does it with: the device has them at once, session.json and what is kept outside the device say so by the session, and session close puts them back; its line in the transcript has them, and the report (settings-mid-case)', async () => {
+  const { cwd, on, id, state, before } = await settingsSession()
+  const drivers = on.state.drivers.length
+
+  const zone = await turtle(cwd, on, 'settings', 'timeZone=Asia/Tokyo')
+  const both = await json(cwd, on, 'settings', 'timeFormat=24h', 'timeZone=Etc/GMT+8', '-s', id)
+  const inSession = structuredClone(state)
+  const kept = keptSettings(PIXEL.id)
+  const { changed, settings } = sessionFile(cwd, id)
+  await json(cwd, on, 'finding', 'the time follows the zone')
+  const closed = await json(cwd, on, 'session', 'close')
+  const report = readFileSync(
+    (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
+    'utf8',
+  )
+
+  assert.equal(zone.out, "await device.settings({ timeZone: 'Asia/Tokyo' })\n")
+  assert.deepEqual(both.data, {
+    code: "await device.settings({ timeFormat: '24h', timeZone: 'Etc/GMT+8' })",
+    applied: { timeFormat: '24h', timeZone: 'Etc/GMT+8' },
+  })
+  assert.deepEqual(inSession, {
+    settings: { 'global/auto_time_zone': '0', 'system/time_12_24': '24' },
+    zone: 'Etc/GMT+8',
+  })
+  assert.deepEqual(changed, {
+    applied: { timeZone: 'Etc/GMT+8', timeFormat: '24h' },
+    previous: {
+      'global/auto_time_zone': '1',
+      zone: 'Europe/London',
+      'system/time_12_24': null,
+    },
+  })
+  assert.equal(settings, undefined)
+  assert.deepEqual(kept?.by, { session: id, cwd })
+  assert.equal(on.state.drivers.length, drivers, 'it reads no screen')
+  assert.equal(closed.data.settingsRestored, true)
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
+  assert.equal(sessionFile(cwd, id).changed, undefined)
+  assert.deepEqual(
+    transcript(cwd, id).flatMap(({ settings }) => settings ?? []),
+    [
+      {
+        applied: { timeZone: 'Asia/Tokyo' },
+        code: "await device.settings({ timeZone: 'Asia/Tokyo' })",
+      },
+      { applied: both.data.applied, code: both.data.code },
+    ],
+  )
+  assert.match(
+    report,
+    /- #2 \d\d:\d\d:\d\d 设置 `await device\.settings\(\{ timeZone: 'Asia\/Tokyo' \}\)`/,
+  )
+})
+
+test('a session that opened on settings and changed them, one again and one anew, closes with the device as it was before the session; what it opened with stays as it was in session.json till then; a close that cannot put back what it changed says so, and leaves all of it kept (settings-mid-case)', async () => {
+  const { cwd, on, id, state, before } = await settingsSession(['timeFormat: 24h'])
+
+  await json(cwd, on, 'settings', 'timeFormat=12h')
+  await json(cwd, on, 'settings', 'timeZone=Asia/Tokyo')
+  const { settings, changed } = sessionFile(cwd, id)
+  const closed = await turtle(cwd, on, 'session', 'close')
+
+  assert.deepEqual(settings, {
+    applied: { timeFormat: '24h' },
+    previous: { 'system/time_12_24': null },
+  })
+  assert.deepEqual(changed?.previous, {
+    'system/time_12_24': '24',
+    'global/auto_time_zone': '1',
+    zone: 'Europe/London',
+  })
+  assert.match(closed.out, /put back the device settings/)
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile(PIXEL.id)), false)
+
+  const again = await json(cwd, on, 'session', 'open', '--case', 'DEMO-SET')
+  await json(cwd, on, 'settings', 'timeZone=Asia/Tokyo')
+  const offline: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => {
+        if (args.includes('alarm')) throw new Error('adb: gone')
+        return on.deps.adb(args)
+      },
+    },
+  }
+  const notBack = await json(cwd, offline, 'session', 'close')
+
+  assert.deepEqual(
+    [notBack.data.settingsRestored, notBack.data.settingsError],
+    [false, 'adb: gone'],
+  )
+  assert.equal(state.settings['system/time_12_24'], '24')
+  const left = keptSettings(PIXEL.id)!
+  assert.deepEqual(left.by, { session: again.data.sessionId, cwd })
+  assert.deepEqual(Object.keys(left.places), ['system/time_12_24', 'global/auto_time_zone', 'zone'])
+  assert.equal(holderOf(left), undefined)
+  rmSync(keptFile(PIXEL.id))
+})
+
+test("turtle settings of a name or a value settings: does not take, of a word with no =, of one name twice, or of nothing is USAGE, and sets nothing; on a device another run holds it is DEVICE_NOT_READY; an executor's session and a real iPhone's take none (settings-mid-case)", async () => {
+  const { cwd, on, id, state } = await settingsSession()
+  const untouched = structuredClone(state)
+  const said = async (...words: string[]) =>
+    (await json(cwd, on, 'settings', ...words)).error as { code: string; message: string }
+
+  const wrong = [
+    await said('fontScale=2'),
+    await said('timeFormat=13h'),
+    await said('timeZone'),
+    await said('timeZone=Asia/Tokyo', 'timeZone=Europe/Paris'),
+    await said(),
+  ]
+  assert.deepEqual(
+    wrong.map(({ code }) => code),
+    wrong.map(() => 'USAGE'),
+  )
+  assert.deepEqual(
+    wrong.slice(0, 2).map(({ message }) => message),
+    [
+      'settings: no setting fontScale: turtle knows animations, timeFormat, timeZone',
+      'settings: timeFormat takes 12h or 24h, not 13h',
+    ],
+  )
+  assert.deepEqual(state, untouched)
+
+  const theirs = { pid: process.ppid }
+  await applySettings(
+    fakeAdb().adb,
+    'emulator-5554',
+    { animations: 'off' },
+    { id: PIXEL.id, by: theirs },
+  )
+  const held = await said('timeZone=Asia/Tokyo')
+  forgetSettings(PIXEL.id, theirs)
+  assert.equal(held.code, 'DEVICE_NOT_READY')
+  assert.deepEqual([state, sessionFile(cwd, id).changed], [untouched, undefined])
+  await json(cwd, on, 'session', 'close')
+
+  const app = { bundleId: PKG, snapshots: join(cwd, '.turtle', 'snapshots') }
+  const executor = openExecutor(cwd, {
+    project: 'android-emu',
+    device: { id: PIXEL.id, platform: 'android', type: 'emulator', serial: 'emulator-5554' },
+    app,
+    interrupts: null,
+    actions: 5,
+  })
+  const refused = await said('timeZone=Asia/Tokyo', '-s', executor.id)
+  assert.equal(refused.code, 'USAGE')
+  assert.match(refused.message, /^settings is not for an executor's session/)
+  closeExecutor(cwd, executor.id)
+
+  createSession(cwd, {
+    project: 'ios',
+    device: { id: '00008101-000A', platform: 'ios', type: 'real', serial: null },
+    app,
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+  })
+  const iPhone = await said('timeZone=Asia/Tokyo')
+  assert.equal(iPhone.code, 'USAGE')
+  assert.match(iPhone.message, /Android and on an iOS simulator only/)
 })
 
 test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {
@@ -2622,6 +2823,52 @@ test("on an iOS simulator, session open launches the App in the project's langua
   assert.equal(closed.code, 0)
   assert.deepEqual(state.global, { AppleLanguages: '(\n    "en-US"\n)' })
   assert.equal(existsSync(keptFile(udid)), false)
+})
+
+test("on an iOS simulator, turtle settings sets timeFormat in its global defaults and gives the App's next act launch the new time zone, in place of the case's, and says so; what iOS has no setting of it says; session close puts the defaults back (settings-mid-case)", async () => {
+  const { cwd, ios, state, udid } = iosSimulatorSession(['timeZone: Asia/Tokyo'])
+  const opened = await json(cwd, ios, 'session', 'open', '--case', 'DEMO-SET')
+  const id = opened.data.sessionId as string
+  const globals = () => state.lines.filter((line) => line.includes(' defaults ')).length
+  const from = globals()
+
+  const zone = await turtle(cwd, ios, 'settings', 'timeZone=Europe/Paris')
+  const touched = globals() - from
+  const launchEnvironment = sessionFile(cwd, id).app.launchEnvironment
+  await json(cwd, ios, 'act', 'launch')
+  const hours = await json(cwd, ios, 'settings', 'timeFormat=24h', 'animations=off')
+  const global = { ...state.global }
+  const { changed, app } = sessionFile(cwd, id)
+  const animations = await turtle(cwd, ios, 'settings', 'animations=off')
+  const closed = await json(cwd, ios, 'session', 'close')
+
+  assert.equal(
+    zone.out,
+    "await device.settings({ timeZone: 'Europe/Paris' })\n" +
+      'The App takes it at its next launch on an iOS simulator: act launch starts it again\n',
+  )
+  assert.equal(touched, 0)
+  assert.deepEqual(launchEnvironment, { TZ: 'Europe/Paris' })
+  assert.deepEqual(state.launches.at(-1)?.env, { SIMCTL_CHILD_TZ: 'Europe/Paris' })
+  assert.deepEqual(hours.data, {
+    code: "await device.settings({ timeFormat: '24h', animations: 'off' })",
+    applied: { timeFormat: '24h' },
+    notSet: [
+      'animations: off is not set on iOS, which has no setting that turns animations off; XCUITest waits for them to end',
+    ],
+  })
+  assert.deepEqual([global.AppleICUForce24HourTime, global.AppleICUForce12HourTime], ['1', '0'])
+  assert.deepEqual(changed?.applied, { timeZone: 'Europe/Paris', timeFormat: '24h' })
+  assert.deepEqual(app.launchEnvironment, { TZ: 'Europe/Paris' })
+  assert.equal(
+    animations.out,
+    "await device.settings({ animations: 'off' })\n" +
+      'animations: off is not set on iOS, which has no setting that turns animations off; XCUITest waits for them to end\n',
+  )
+  assert.equal(closed.data.settingsRestored, true)
+  assert.deepEqual(state.global, { AppleLanguages: '(\n    "en-US"\n)' })
+  assert.equal(existsSync(keptFile(udid)), false)
+  assert.deepEqual(sessionFile(cwd, id).app.launchEnvironment, { TZ: 'Asia/Tokyo' })
 })
 
 test("on an iOS simulator, a session is on the simulator's own instance of the project's tunnel, named for its udid: its scenario goes there, and each launch hands the App -TurtleProxy, 127.0.0.1 and the instance's proxy port, after its language; the project's tunnel is left as it was, and close puts the instance's rules back (ios-net-simulator)", async () => {

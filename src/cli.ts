@@ -534,6 +534,18 @@ export const COMMANDS: readonly Command[] = [
     },
   },
   {
+    name: 'settings',
+    summary:
+      '[-s S] <name>=<value> …: change device settings, as device.settings() does in a case: ' +
+      'animations=off|on, timeFormat=12h|24h, timeZone=Area/City. session close puts them back',
+    options: { ...SESSION },
+    takesArgs: true,
+    run: async (values, { deps, args }) => {
+      const { session: sessionId } = values as SessionOptions
+      return (await sessionOps()).settings({ sessionId, settings: settingsWords(args) }, deps)
+    },
+  },
+  {
     name: 'screenshot',
     summary: '[-s S] [--scope eN] [-o path]: the screen, or what the ref holds, as a PNG',
     options: { ...SESSION, scope: { type: 'string' }, output: { type: 'string', short: 'o' } },
@@ -685,6 +697,24 @@ function actWords(
     action,
     ...Object.fromEntries(takes.map((name, i) => [name, words[i]])),
   } as Omit<ActParams, 'sessionId' | 'snapshot'>
+}
+
+/** settings' words, each <name>=<value>, as the map settings: is in a md */
+function settingsWords(words: string[]): Record<string, string> {
+  const settings: Record<string, string> = {}
+  for (const word of words) {
+    const [, name, value] = /^([^=]+)=(.*)$/.exec(word) ?? []
+    if (name !== undefined) settings[name] = value!
+  }
+  // A word with no =, or a name a second time, is a name fewer than there are words
+  if (words.length === 0 || Object.keys(settings).length < words.length) {
+    throw new TurtleError(
+      'USAGE',
+      `settings takes <name>=<value>, each name once, not ${words.join(' ') || 'nothing'}`,
+      { hint: USAGE_HINT },
+    )
+  }
+  return settings
 }
 
 /** The options every command takes. None takes a value */

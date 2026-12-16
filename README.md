@@ -170,7 +170,7 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 | For | Commands |
 | --- | --- |
 | Setting up | `init`, `doctor`, `device prepare`, `device restore`, `snapshot` |
-| Working on the device, in a session | `session`, `observe`, `act`, `expect`, `requests`, `logs`, `fault`, `scenario`, `screenshot`, `interrupts` |
+| Working on the device, in a session | `session`, `observe`, `act`, `expect`, `requests`, `logs`, `fault`, `scenario`, `settings`, `screenshot`, `interrupts` |
 | Verifying an intent | `verdict`, `finding`, `note`, `session report` |
 | Cases | `lint`, `sync` |
 | Runs | `run`, `triage`, `monitor`, `quarantine`, `stats` |

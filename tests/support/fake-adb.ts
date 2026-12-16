@@ -90,3 +90,19 @@ export function tarBytes(): Buffer {
   bytes.write('ustar', 257)
   return bytes
 }
+
+/** A device that holds what is set on it: its settings and its zone */
+export function stateful(settings: Record<string, string>, zone: string) {
+  const state = { settings, zone }
+  const adb: Adb = async (args) => {
+    const [program, verb, ...rest] = args.slice(3)
+    if (program === 'getprop') return Buffer.from(`${state.zone}\n`)
+    if (program === 'cmd') state.zone = rest.at(-1)!
+    const key = `${rest[0]}/${rest[1]}`
+    if (verb === 'get') return Buffer.from(`${state.settings[key] ?? 'null'}\n`)
+    if (verb === 'put') state.settings[key] = rest[2]!
+    if (verb === 'delete') delete state.settings[key]
+    return Buffer.from('')
+  }
+  return { adb, state }
+}

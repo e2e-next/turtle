@@ -23,7 +23,7 @@ import {
 } from '../src/settings.ts'
 import { TurtleError } from '../src/errors.ts'
 import { createSession, saveSession } from '../src/session/state.ts'
-import { avdName, devices, fakeAdb } from './support/fake-adb.ts'
+import { avdName, devices, fakeAdb, stateful } from './support/fake-adb.ts'
 
 // What turtle keeps of a device goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -435,22 +435,6 @@ test("a device whose settings another turtle running now holds, settings set on 
   assert.deepEqual(keptSettings('Pixel_9')?.by, theirs)
   assert.deepEqual(keptSettings('Pixel_9')?.settings, { animations: 'off' })
 })
-
-/** A device that holds what is set on it: its settings and its zone */
-function stateful(settings: Record<string, string>, zone: string) {
-  const state = { settings, zone }
-  const adb: Adb = async (args) => {
-    const [program, verb, ...rest] = args.slice(3)
-    if (program === 'getprop') return Buffer.from(`${state.zone}\n`)
-    if (program === 'cmd') state.zone = rest.at(-1)!
-    const key = `${rest[0]}/${rest[1]}`
-    if (verb === 'get') return Buffer.from(`${state.settings[key] ?? 'null'}\n`)
-    if (verb === 'put') state.settings[key] = rest[2]!
-    if (verb === 'delete') delete state.settings[key]
-    return Buffer.from('')
-  }
-  return { adb, state }
-}
 
 /** A session open in a directory of its own that set these settings on the device, as session open
  *  --case does: what keeps them, and what they held */

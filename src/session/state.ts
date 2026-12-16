@@ -65,6 +65,9 @@ export interface Session {
   /** The device settings the intent or the case asked for, and what the keys held before, which
    *  session close puts back (iter-1) */
   settings?: { applied: Settings; previous: Previous }
+  /** Those changed since it opened, by turtle settings, and what each place held before the first
+   *  change: session close puts them back before `settings` (settings-mid-case) */
+  changed?: { applied: Settings; previous: Previous }
   /** The screen's size as the session opened, which each call gives its connection rather than
    *  reading it again, 0.2 s of an iOS simulator's observe (ios-engine-tree): null where the device
    *  could not say. A session.json without it reads it at each call */

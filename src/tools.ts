@@ -236,6 +236,24 @@ export const TOOLS: readonly Tool[] = [
     },
   },
   {
+    name: 'settings',
+    description:
+      "Change device settings in the session, as device.settings() does in a case, and echo that line; session close puts them back. The App is left as it is: an iOS simulator's takes timeZone and timeFormat at its next act launch.",
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId,
+        settings: {
+          type: 'object',
+          description:
+            'Each setting by its name and the value it takes: animations off or on, timeFormat 12h or 24h, timeZone an IANA zone, as Asia/Tokyo',
+        },
+      },
+      required: ['settings'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'screenshot',
     description: 'Take a screenshot of the screen.',
     parameters: {

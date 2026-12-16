@@ -223,6 +223,9 @@ function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[])
       ? `- #${no} 故障 ${code(made)}${mark}`
       : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
   }
+  if (line.op === 'settings' && line.settings) {
+    return `- #${no} 设置 ${code(line.settings.code)}${mark}`
+  }
   if (line.op === 'logs' && line.logs) {
     const { saved, lines, grep, waited } = line.logs
     const what =

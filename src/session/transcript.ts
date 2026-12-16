@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { LocatorSpec } from '../engine/tree.ts'
 import type { ErrorCode } from '../errors.ts'
+import type { Settings } from '../settings.ts'
 import { sessionDir } from './state.ts'
 
 export interface Line {
@@ -64,6 +65,9 @@ export interface Line {
   requests?: { seqs: number[]; saved?: string; path?: string }
   /** A fault's: the key, the kind or clear, and the line of code a case makes it with (iter-1) */
   fault?: { key: string; kind: string; code?: string }
+  /** A settings call's: what it set on the device, and the line of code a case sets it with
+   *  (settings-mid-case) */
+  settings?: { applied: Settings; code: string }
   /** The system's dialog for the App not responding or crashed, on the screen the call read; a
    *  close's, a crash in the App's log (iter-1) */
   app?: 'anr' | 'crash'
@@ -153,6 +157,7 @@ export function appendLine(cwd: string, line: Line): void {
     finding,
     requests,
     fault,
+    settings,
     app,
     log,
     registry,
@@ -183,6 +188,7 @@ export function appendLine(cwd: string, line: Line): void {
     finding,
     requests,
     fault,
+    settings,
     app,
     log,
     registry,

@@ -862,6 +862,10 @@ npx turtle fault [-s S] <METHOD:host/path> clear     its rule back as it was, as
 npx turtle scenario [-s S] <file>                    the session's network on another scenario: the rules the session
                                                     changed go back, the file's are applied and tunnel's state starts
                                                     over, the same file again too; the App is left as it is
+npx turtle settings [-s S] <name>=<value> …          the device's settings in the session, as device.settings()
+                                                    in a case, whose line it prints: animations=off|on,
+                                                    timeFormat=12h|24h, timeZone=Asia/Tokyo; session close
+                                                    puts them back
 npx turtle screenshot [-s S] [--scope eN] [-o path]
 npx turtle verdict [-s S] <n> <holds|fails|unchecked> <reason> [--cite 12,14] [--again | --amend] [--unchecked-part text]
     behavior n of the session's intent; --cite: earlier calls, by the numbers they printed, that are its

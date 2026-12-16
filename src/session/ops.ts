@@ -97,6 +97,7 @@ import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
+import { restoreChanged, setInSession } from './settings.ts'
 import {
   createSession,
   findSession,
@@ -270,6 +271,7 @@ async function call(
     | 'finding'
     | 'requests'
     | 'fault'
+    | 'settings'
     | 'app'
     | 'registry'
     | 'scenario'
@@ -2268,6 +2270,60 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
   )
 }
 
+export interface SettingsParams {
+  sessionId?: string
+  /** By name, as settings: has them */
+  settings?: Settings
+}
+
+/** What a session's settings reach its device with */
+const reach = ({ cwd, adb, exec = realExec }: Deps) => ({ cwd, adb, exec })
+
+/** settings (settings-mid-case): changes device settings in the session, as device.settings() does
+ *  in a case, over those it has, and echoes that line of code; session close puts back what they
+ *  were. The App is left be. It reads no screen */
+export function settings({ sessionId, ...args }: SettingsParams, deps: Deps): Promise<Output> {
+  const more: Pick<Line, 'settings'> = {}
+  return call(
+    deps,
+    sessionId,
+    'settings',
+    args,
+    async ({ id, device: { platform, type } }) => {
+      check('settings', args)
+      const given = args.settings!
+      const problems = settingsProblems(given)
+      if (problems.length > 0) {
+        throw usage(`settings: ${problems.map(settingsMessage).join('; ')}`)
+      }
+      const ios = platform === 'ios'
+      if (ios && type !== 'simulator') {
+        throw usage('settings works on Android and on an iOS simulator only')
+      }
+      await setInSession(id, given, reach(deps))
+      const applied = ios ? setOnIos(given) : given
+      const notSet = ios ? notSetOnIos(given) : []
+      const code = `await device.settings(${literal(given)})`
+      more.settings = { applied, code }
+      const later = ios && Object.keys(applied).length > 0
+      return {
+        data: { code, applied, ...(notSet.length > 0 && { notSet }) },
+        text: [
+          code,
+          ...(later
+            ? [
+                'The App takes it at its next launch on an iOS simulator: act launch starts it again',
+              ]
+            : []),
+          ...notSet,
+          '',
+        ].join('\n'),
+      }
+    },
+    more,
+  )
+}
+
 export interface ScenarioParams {
   sessionId?: string
   file?: string
@@ -2952,7 +3008,7 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
   let settingsBack = ''
   let settingsRestored: { settingsRestored: boolean; settingsError?: string } | object = {}
   const kept = { id, by: { session: session.id, cwd: deps.cwd } }
-  const restore =
+  const opened =
     session.settings === undefined
       ? undefined
       : serial !== null
@@ -2960,6 +3016,15 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
         : platform === 'ios'
           ? () => restoreIosSettings(deps.exec ?? realExec, id, session.settings!.previous, kept)
           : undefined
+  // What it changed since it opened, before what it opened with; with the one not back, the other
+  // is left too, all of it kept for doctor and device restore (settings-mid-case)
+  const restore =
+    session.changed === undefined
+      ? opened
+      : async () => {
+          session = await restoreChanged(session.id, reach(deps))
+          await opened?.()
+        }
   if (restore !== undefined) {
     settingsBack = await restore().then(
       () => {
