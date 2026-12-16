@@ -92,13 +92,16 @@ export async function setInSession(
 }
 
 /** Puts back what the session changed since it opened, and nothing else: the session, as saved
- *  without it. What it opened with stays, on the device and kept */
+ *  without it. What it opened with stays, on the device and kept, but where the session was closed
+ *  before what is kept was set, by a case going on: its close put its own back (review M1) */
 export async function restoreChanged(id: string, { cwd, adb, exec }: Reach): Promise<Session> {
   const session = now(cwd, id)
-  const { device, settings: rest } = session
+  const { device, closedAt, settings: opened } = session
   const changed = changedIn(session, cwd)
   if (changed === undefined) return session
-  const kept = { id: device.id, by: { session: id, cwd }, ...(rest && { rest }) }
+  const by = { session: id, cwd }
+  const since = closedAt !== null && (keptBy(device.id, by)?.at ?? '') > closedAt
+  const kept = { id: device.id, by, ...(opened && !since && { rest: opened }) }
   if (device.platform === 'ios') {
     await restoreIosSettings(exec, device.id, changed.previous, kept)
   } else await restoreSettings(adb, device.serial!, changed.previous, kept)
@@ -145,12 +148,12 @@ export async function runSettings(
     session = await setInSession(id, settings, reach)
   }
   return {
-    set: (settings) => (under = set(settings)),
+    // As caseSettings() does, and so is the wait
+    set: (settings) => (under = under.catch(() => {}).then(() => set(settings))),
     get applied() {
       return appliedIn(session)
     },
     async restore() {
-      // As caseSettings() does
       await under.catch(() => {})
       await restoreChanged(id, reach)
     },

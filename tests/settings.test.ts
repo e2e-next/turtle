@@ -905,3 +905,111 @@ test('a setting a step has under way as the case ends, its timeout say, is over 
   assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
   assert.equal(existsSync(keptFile('Pixel_8')), false)
 })
+
+/** The same adb, each of whose calls takes a while, so that what overlaps does */
+const slow =
+  (adb: Adb): Adb =>
+  async (args) => {
+    await new Promise((done) => setImmediate(done))
+    return adb(args)
+  }
+
+/** The settings of a case in a run alone, and of one in a run in a session open on 24 hours, each on
+ *  a slow device of its own; `stopped` is what puts them back where the run was stopped */
+function eachOwner(adbOf: (adb: Adb) => Adb = (adb) => adb) {
+  const before = { 'global/auto_time_zone': '1' }
+  const alone = stateful({ ...before }, 'Europe/London')
+  const within = stateful({ ...before }, 'Europe/London')
+  let session: { session: string; cwd: string }
+  return [
+    {
+      ...alone,
+      settings: async () => ofCase(slow(adbOf(alone.adb))).settings,
+      stopped: async () => {
+        await putBackSettings(alone.adb, 'emulator-5554', keptSettings('Pixel_8')!)
+        forgetSettings('Pixel_8', ME)
+      },
+    },
+    {
+      ...within,
+      settings: async () => {
+        const { by } = await sessionWith(within.adb, { timeFormat: '24h' })
+        session = by
+        return inRun(slow(adbOf(within.adb)), by)
+      },
+      stopped: () => closeSession(within.adb, session),
+    },
+  ].map((owner) => ({ ...owner, before: { settings: before, zone: 'Europe/London' } }))
+}
+
+test('two device.settings() at once, the first with its await forgotten or both in a Promise.all, are done one after the other: as the case ends, and where it is stopped before, all of it goes back, in a run alone and in a session (settings-mid-case, review C1)', async () => {
+  for (const { settings, state, stopped, before } of eachOwner()) {
+    const forgotten = await settings()
+    const opened = structuredClone(state)
+    void forgotten.set({ animations: 'off', timeZone: 'Europe/Paris' })
+    await forgotten.set({ timeFormat: '12h' })
+    assert.deepEqual([state.zone, state.settings['system/time_12_24']], ['Europe/Paris', '12'])
+    assert.deepEqual(forgotten.applied.timeZone, 'Europe/Paris')
+    await forgotten.restore()
+    assert.deepEqual(state, opened)
+    if (keptSettings('Pixel_8')) await stopped()
+    assert.deepEqual(state, before)
+
+    const both = await settings()
+    await Promise.all([both.set({ timeZone: 'Europe/Paris' }), both.set({ timeFormat: '12h' })])
+    assert.deepEqual(Object.keys(keptSettings('Pixel_8')!.places).sort(), [
+      'global/auto_time_zone',
+      'system/time_12_24',
+      'zone',
+    ])
+    await stopped()
+    assert.deepEqual(state, before)
+    assert.equal(existsSync(keptFile('Pixel_8')), false)
+  }
+})
+
+test('a device.settings() that fails says so to who called it, and the one after it is done all the same (settings-mid-case, review C1)', async () => {
+  // The device takes no Paris
+  const refusing =
+    (adb: Adb): Adb =>
+    async (args) =>
+      args.includes('Europe/Paris') ? Buffer.from('') : adb(args)
+  for (const { settings, state, stopped, before } of eachOwner(refusing)) {
+    const its = await settings()
+    const opened = structuredClone(state)
+    const failed = assert.rejects(
+      its.set({ timeZone: 'Europe/Paris' }),
+      (error: TurtleError) => error.code === 'CONFIG_INVALID',
+    )
+    await its.set({ timeFormat: '12h' })
+    await failed
+    assert.deepEqual([state.zone, state.settings['system/time_12_24']], ['Europe/London', '12'])
+    await its.restore()
+    assert.deepEqual(state, opened)
+    if (keptSettings('Pixel_8')) await stopped()
+    assert.deepEqual(state, before)
+  }
+})
+
+test("a case that sets more after its run's session was closed leaves nothing kept as it ends, the session's own having gone back; those the close could not put back stay kept (settings-mid-case, review M1)", async () => {
+  const before = { 'global/auto_time_zone': '1' }
+  const { adb, state } = stateful({ ...before }, 'Europe/London')
+  const { by } = await sessionWith(adb, { timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+  const settings = await inRun(adb, by)
+  await closeSession(adb, by)
+  await new Promise((later) => setTimeout(later, 2))
+  await settings.set({ timeFormat: '12h', timeZone: 'Europe/Paris' })
+  await settings.restore()
+  assert.deepEqual(state, { settings: before, zone: 'Europe/London' })
+  assert.equal(existsSync(keptFile('Pixel_8')), false)
+
+  const { by: away } = await sessionWith(adb, { timeFormat: '24h', timeZone: 'Asia/Tokyo' })
+  const opened = structuredClone(state)
+  const kept = keptSettings('Pixel_8')
+  const its = await inRun(adb, away)
+  await new Promise((later) => setTimeout(later, 2))
+  saveSession(away.cwd, { ...sessionJson(away), closedAt: new Date().toISOString() })
+  await its.set({ timeFormat: '12h', timeZone: 'Europe/Paris' })
+  await its.restore()
+  assert.deepEqual([state, keptSettings('Pixel_8')], [opened, kept])
+})

@@ -24,7 +24,7 @@ import {
 } from '../src/settings.ts'
 import type { TurtleError } from '../src/errors.ts'
 import { runSettings, setInSession } from '../src/session/settings.ts'
-import { createSession, findSession } from '../src/session/state.ts'
+import { createSession, findSession, saveSession } from '../src/session/state.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -293,8 +293,14 @@ test("a run in the session whose timeFormat the simulator has sets its case's ov
   assert.deepEqual(sim.global, ofSession)
   assert.deepEqual(keptSettings(UDID), kept)
   assert.deepEqual([saved().changed, saved().app.launchEnvironment], [undefined, launchEnvironment])
+  const goingOn = await runSettings(on, JSON.stringify(by))
   await restoreIosSettings(sim.exec, UDID, previous, { id: UDID, by })
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
+  assert.equal(existsSync(keptFile(UDID)), false)
+  // Closed now, with the case going on: a zone is the App's, and nothing is kept of it
+  saveSession(cwd, { ...saved(), closedAt: new Date().toISOString() })
+  await goingOn.set({ timeZone: 'UTC' })
+  await goingOn.restore()
   assert.equal(existsSync(keptFile(UDID)), false)
 })
 

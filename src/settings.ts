@@ -641,7 +641,8 @@ export function caseSettings({ id, platform, simulator, adb, exec }: CaseDevice)
     previous = heldFirst(previous, held)
   }
   return {
-    set: (settings) => (under = set(settings)),
+    // One after the other, whether a step awaits it or not: each goes on from what the last left
+    set: (settings) => (under = under.catch(() => {}).then(() => set(settings))),
     get applied() {
       return applied
     },
