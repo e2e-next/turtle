@@ -27,7 +27,8 @@ after(() => tunnel.stop())
 
 const PHONES = ['PHONEA', 'PHONEB']
 
-/** Each call takes 0.15 s, as a phone's does */
+/** Each call takes 0.15 s, as a phone's does; one of a phone that hangs ends by itself only after
+ *  30 s, once its proxy is set */
 const ADB = `#!/bin/sh
 D="$DEVICES/$2"
 shift 2
@@ -39,12 +40,17 @@ case "$*" in
   "reverse --remove "*) : > "$D/reverse" ;;
   "reverse tcp:"*) echo "UsbFfs $2 $3" > "$D/reverse" ;;
 esac
+if [ -e "$D/hangs" ] && [ "$(cat "$D/proxy")" != :0 ]; then
+  echo $$ >> "$DEVICES/hung"
+  exec sleep 30
+fi
 `
 
 /** The run of one case on both phones, stopped by a Ctrl-C `when` the first phone has its proxy or
  *  the case has started, and by another after each of `again`'s seconds: what the phones and
- *  turtle's records of them hold once it has ended, and what it said */
-async function interrupted(when: 'setting' | 'running', ...again: number[]) {
+ *  turtle's records of them hold once it has ended, what it said, and the calls of adb's it left.
+ *  With `hangs`, the first phone answers no more: from its proxy on, or from the Ctrl-C */
+async function interrupted(when: 'setting' | 'running', again: readonly number[], hangs = false) {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupted-'))
   const proxy = (phone: string) => readFileSync(join(dir, phone, 'proxy'), 'utf8').trim()
   for (const phone of PHONES) {
@@ -52,6 +58,8 @@ async function interrupted(when: 'setting' | 'running', ...again: number[]) {
     writeFileSync(join(dir, phone, 'proxy'), ':0\n')
     writeFileSync(join(dir, phone, 'reverse'), '')
   }
+  const hang = () => hangs && writeFileSync(join(dir, 'PHONEA', 'hangs'), '')
+  if (when === 'setting') hang()
   mkdirSync(join(dir, 'bin'))
   writeFileSync(join(dir, 'bin', 'adb'), ADB, { mode: 0o755 })
   const started = join(dir, 'started')
@@ -110,6 +118,7 @@ test('one', async () => {
     await sleep(5)
   }
   if (when === 'setting') assert.equal(proxy('PHONEB'), ':0')
+  else hang()
   ctrlC()
   for (const seconds of again) {
     await sleep(seconds * 1000)
@@ -117,7 +126,15 @@ test('one', async () => {
   }
   await closed
   const records = join(dir, 'config', 'turtle', 'proxy')
+  const hung = join(dir, 'hung')
   return {
+    hung: (existsSync(hung) ? readFileSync(hung, 'utf8').trim().split('\n') : []).filter((pid) => {
+      try {
+        return process.kill(Number(pid), 0)
+      } catch {
+        return false
+      }
+    }),
     phones: PHONES.map((phone) => [
       proxy(phone),
       readFileSync(join(dir, phone, 'reverse'), 'utf8').trim(),
@@ -135,7 +152,7 @@ for (const [name, when, ...again] of [
   ['as a case runs, and another that ends the teardown Playwright has left', 'running', 1.2],
 ] as const) {
   test(`a Ctrl-C ${name}: every device is as it was, with nothing kept of it (net-no-app-change)`, async () => {
-    const { phones, records, said } = await interrupted(when, ...again)
+    const { phones, records, said } = await interrupted(when, again)
 
     assert.deepEqual(
       phones,
@@ -146,3 +163,32 @@ for (const [name, when, ...again] of [
     assert.doesNotMatch(said, /not put back/)
   })
 }
+
+for (const [name, when, why] of [
+  ["as the setup sets the first device's proxy", 'setting', ''],
+  ['as a case runs', 'running', ': adb -s PHONEA .*: no answer in 10 s'],
+] as const) {
+  test(`a Ctrl-C ${name}, and adb that hangs on it: the run ends by itself, says the device keeps its proxy and how to put it back, keeps its record and leaves no adb; the other device is as it was (net-no-app-change)`, async () => {
+    const { phones, records, said, hung } = await interrupted(when, [], true)
+
+    assert.match(
+      said,
+      new RegExp(
+        `turtle: the proxy of PHONEA is not put back${why}\\. ` +
+          'npx turtle device restore --project phone --device PHONEA does, once the device answers',
+      ),
+    )
+    assert.match(phones[0]![0]!, /^127\.0\.0\.1:/)
+    assert.deepEqual([phones[1], records, hung], [[':0', ''], ['PHONEA.json'], []], said)
+  })
+}
+
+test('a Ctrl-C as a case runs, adb that hangs on it, and another Ctrl-C that ends the run: no adb outlives it, and the record of the device is kept (net-no-app-change)', async () => {
+  const at = performance.now()
+  const { phones, records, hung } = await interrupted('running', [1.5], true)
+
+  assert.deepEqual([phones[1], hung], [[':0', ''], []])
+  // Beside it the lock of the run that is gone, which keeps no other waiting
+  assert.ok(records.includes('PHONEA.json'))
+  assert.ok(performance.now() - at < 10_000)
+})

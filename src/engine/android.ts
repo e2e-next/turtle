@@ -33,18 +33,34 @@ export const adb: Adb = async (args) => {
   }
 }
 
+/** How long adbApart gives a call, which takes well under a second */
+const APART_WAIT = 10_000
+
 /** adb in a process group of its own, which a Ctrl-C in the terminal does not reach: what puts a
- *  device back as a run is stopped goes on (net-no-app-change). execFile has no detached */
+ *  device back as a run is stopped goes on (net-no-app-change). So none but turtle ends a call the
+ *  device never answers. execFile has no detached */
 export const adbApart: Adb = (args) =>
   new Promise((resolve, reject) => {
-    const child = spawn('adb', args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('adb', args, {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: APART_WAIT,
+      killSignal: 'SIGKILL',
+    })
+    // Nor does it outlive turtle, which another Ctrl-C may end before then
+    const stop = () => child.kill('SIGKILL')
+    process.once('exit', stop)
     const [out, err]: [Buffer[], Buffer[]] = [[], []]
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk))
     child.stderr.on('data', (chunk: Buffer) => err.push(chunk))
     child.on('error', ({ message }) => reject(failed(args, message)))
     child.on('close', (code, signal) => {
+      process.off('exit', stop)
       if (code === 0) return resolve(Buffer.concat(out))
-      reject(failed(args, String(Buffer.concat(err)).trim() || `it ended with ${code ?? signal}`))
+      const why = child.killed
+        ? `no answer in ${APART_WAIT / 1000} s`
+        : `it ended with ${code ?? signal}`
+      reject(failed(args, String(Buffer.concat(err)).trim() || why))
     })
   })
 

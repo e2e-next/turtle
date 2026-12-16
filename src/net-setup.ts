@@ -18,7 +18,7 @@ import {
   tunnelHealth,
   tunnelsOf,
 } from './net.ts'
-import { type Device, holdProxy, releaseProxy } from './proxy.ts'
+import { type Device, holdProxy, proxyLeft, releaseProxy, RUN_OR_SESSION } from './proxy.ts'
 import { RUN_ANDROID, RUN_DEVICES } from './run.ts'
 import { listSessions } from './session/state.ts'
 
@@ -55,16 +55,20 @@ export function release(): Promise<void> {
     await setting?.catch(() => {})
     const by = { pid: process.pid }
     await Promise.all(
-      phones.map((phone) =>
+      phones.map(async (phone) => {
+        let why = ''
+        await releaseProxy(adb, phone, by).catch((error: unknown) => {
+          why = `: ${(error as Error).message}`
+        })
+        // One the setup failed on and could not put back is left too, with nothing to release
+        if (why === '' && proxyLeft(phone.id)?.whose !== RUN_OR_SESSION) return
         // The run's result is the cases': a device that went away keeps its proxy, for doctor to name
-        releaseProxy(adb, phone, by).catch((error: unknown) => {
-          const restore = `npx turtle device restore --project ${phone.project} --device ${phone.id}`
-          process.stderr.write(
-            `turtle: the proxy of ${phone.id} is not put back: ${(error as Error).message}. ` +
-              `${restore} does, once the device answers\n`,
-          )
-        }),
-      ),
+        const restore = `npx turtle device restore --project ${phone.project} --device ${phone.id}`
+        process.stderr.write(
+          `turtle: the proxy of ${phone.id} is not put back${why}. ${restore} does, once the ` +
+            'device answers\n',
+        )
+      }),
     )
   })()
   return ending

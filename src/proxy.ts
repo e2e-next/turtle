@@ -153,6 +153,9 @@ export function proxyHolders(id: string): string[] {
   return (heldOn(id)?.holders ?? []).flatMap((each) => holderOf(each) ?? [])
 }
 
+/** Whose what is left is, where it is not a device prepare's of before */
+export const RUN_OR_SESSION = 'a run or a session'
+
 /** What is left on the device that no turtle puts back: a run's or a session's that stopped, or a
  *  device prepare's of before. Each with its places, who set them, and how to forget one put back;
  *  the last to set first */
@@ -180,7 +183,7 @@ function leftOn(id: string): { whose: string; places: Places; forget: (at: strin
   const held = heldOn(id)
   if (held !== undefined && proxyHolders(id).length === 0) {
     const { places } = held
-    left.push({ whose: 'a run or a session', places, forget: forgetting(id, places) })
+    left.push({ whose: RUN_OR_SESSION, places, forget: forgetting(id, places) })
   }
   return left
 }
