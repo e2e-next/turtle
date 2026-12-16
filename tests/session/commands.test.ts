@@ -3359,6 +3359,42 @@ test('expect --ai whose verdict is not holds is AI_ASSERTION_FAILED, exit 1, wit
   assert.deepEqual([code, error.code, error.data.verdict], [1, 'AI_ASSERTION_FAILED', 'fails'])
 })
 
+test('expect --ai says which interrupts it closed before it asked the judge, as observe does', async () => {
+  const { cwd, on, id } = await judging('holds')
+  const ask = ['expect', '--ai', 'Is the like button red?']
+  on.state.afterTap = CONVERSATIONS
+
+  on.state.screen = RATE_US
+  const closed = await json(cwd, on, ...ask)
+  const none = await json(cwd, on, ...ask)
+  on.state.screen = RATE_US
+  const text = await turtle(cwd, on, ...ask)
+
+  assert.deepEqual(closed.data.interrupted, ['rate-us'])
+  assert.deepEqual(transcript(cwd, id).at(1)?.interrupts, ['rate-us'])
+  assert.deepEqual(none.data.interrupted, [])
+  assert.match(text.out, /\nawait expect\.ai\([^\n]*\)\ninterrupted: rate-us\n$/)
+})
+
+test('screenshot --scope says which interrupts it closed, as observe does; a screenshot of the whole screen closes none, and says nothing', async () => {
+  const { cwd, on } = await opened()
+  await json(cwd, on, 'observe')
+  on.state.afterTap = CONVERSATIONS
+  const shot = ['screenshot', '--scope', CART_TAB, '-o', 'a.png']
+
+  on.state.screen = RATE_US
+  const whole = await turtle(cwd, on, 'screenshot', '-o', 'b.png')
+  const wholeJson = await json(cwd, on, 'screenshot', '-o', 'b.png')
+  const closed = await json(cwd, on, ...shot)
+  on.state.screen = RATE_US
+  const text = await turtle(cwd, on, ...shot)
+
+  assert.equal(whole.out, `${join(cwd, 'b.png')}\n`)
+  assert.deepEqual(wholeJson.data.interrupted, [])
+  assert.deepEqual(closed.data.interrupted, ['rate-us'])
+  assert.equal(text.out, `${join(cwd, 'a.png')}\ninterrupted: rate-us\n`)
+})
+
 test('screenshot: the screen, or what a ref holds, to -o or into the session directory', async () => {
   const { cwd, on, id } = await opened()
   await json(cwd, on, 'observe')
@@ -4201,7 +4237,7 @@ test('a key that matches more than one request reads the newest and says which i
   )
   assert.equal(
     one.data.code,
-    `await expect(net.request(${older})).toHaveJson({ phone: '+15550101' }) // seq ${older}: this session's alone; a case names the request by its key`,
+    `await expect(net!.request(${older})).toHaveJson({ phone: '+15550101' }) // seq ${older}: this session's alone; a case names the request by its key`,
   )
   assert.deepEqual([one.data.seqs, one.data.matched], [[older], undefined])
   assert.equal(alone.data.matched, undefined)
@@ -4389,15 +4425,15 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
     'utf8',
   )
 
-  assert.match(report, /故障 `await net\.fault\('GET:api\.example\.test\/items', 'status'/)
+  assert.match(report, /故障 `await net!\.fault\('GET:api\.example\.test\/items', 'status'/)
   assert.match(report, /撤掉 `POST:api\.example\.test\/auth\/phone` 的故障（clear）/)
-  assert.equal(delayed.out, `await net.fault('${PHONE}', 'delay', { ms: 400 })\n`)
+  assert.equal(delayed.out, `await net!.fault('${PHONE}', 'delay', { ms: 400 })\n`)
   assert.ok(slow >= 350, `${slow} ms`)
-  assert.equal(cleared.out, `await net.unfault('${PHONE}')\n`)
+  assert.equal(cleared.out, `await net!.unfault('${PHONE}')\n`)
   assert.deepEqual(phoneCleared, phoneBefore)
   assert.equal(
     down.data.code,
-    `await net.fault('${ITEMS}', 'status', { status: 503, body: { error: 'down' } })`,
+    `await net!.fault('${ITEMS}', 'status', { status: 503, body: { error: 'down' } })`,
   )
   assert.equal(status, 503)
   assert.equal(passed, 200)
@@ -4414,7 +4450,7 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
   assert.deepEqual(phoneAgain, phoneBefore)
   assert.equal(
     transcript(cwd, id).find(({ fault }) => fault?.kind === 'clear')?.fault?.code,
-    `await net.unfault('${PHONE}')`,
+    `await net!.unfault('${PHONE}')`,
   )
 })
 
@@ -4442,14 +4478,14 @@ test('a session checks the requests sent since it opened with the network matche
   assert.deepEqual(
     [body, status, header, query, count].map(({ code, out }) => [code, out]),
     [
-      [0, `await expect(net.request('${PHONE}')).toHaveJson({ phone: '+15550100' })\n`],
-      [0, `await expect(net.request('${PHONE}')).toHaveStatus(200)\n`],
+      [0, `await expect(net!.request('${PHONE}')).toHaveJson({ phone: '+15550100' })\n`],
+      [0, `await expect(net!.request('${PHONE}')).toHaveStatus(200)\n`],
       [
         0,
-        `await expect(net.request('${PHONE}')).toHaveHeader('content-type', 'application/json')\n`,
+        `await expect(net!.request('${PHONE}')).toHaveHeader('content-type', 'application/json')\n`,
       ],
-      [0, `await expect(net.request('${ITEMS}')).toHaveQuery({ tab: 'all' })\n`],
-      [0, `await expect(net.requests({ key: '${PHONE}' })).toHaveLength(1)\n`],
+      [0, `await expect(net!.request('${ITEMS}')).toHaveQuery({ tab: 'all' })\n`],
+      [0, `await expect(net!.requests({ key: '${PHONE}' })).toHaveLength(1)\n`],
     ],
   )
   const lines = transcript(cwd, id).filter(({ op }) => op === 'expect')
@@ -4530,18 +4566,18 @@ test('expect item finds an item of an array in the JSON bodies of the requests a
     [
       [
         0,
-        `await expect(net.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'item_opened', properties: { position: 2 } })\n`,
+        `await expect(net!.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'item_opened', properties: { position: 2 } })\n`,
       ],
       [
         0,
-        `await expect(net.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'list_shown' }, { timeout: 3000 })\n`,
+        `await expect(net!.requests({ key: '${EVENTS}' })).toHaveItem({ event: 'list_shown' }, { timeout: 3000 })\n`,
       ],
     ],
   )
   assert.equal(body.error, undefined)
   assert.equal(
     body.data.code,
-    `await expect(net.request('${EVENTS}')).toHaveJson([{ properties: { tab: 'tab_two' } }])`,
+    `await expect(net!.request('${EVENTS}')).toHaveJson([{ properties: { tab: 'tab_two' } }])`,
   )
   // The request the item was in
   const lines = transcript(cwd, id).filter(({ op }) => op === 'expect')

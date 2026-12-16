@@ -648,8 +648,8 @@ through the `net` fixture, which a session and a run set up alike: `session open
 `turtle run` apply the scenario, and put the rules back afterwards. `net` is an auto fixture: they
 apply the md's scenario whether or not the case takes `net`, and a case takes it only to assert on
 requests or to make an endpoint fail with `net.fault`. `net` is typed `Net | undefined`, undefined
-when `turtle.config.ts` names no tunnel, so a case that uses it writes `net!`, where the lines a
-session prints have `net`:
+when `turtle.config.ts` names no tunnel, so a case that uses it writes `net!`, as the lines a
+session prints do:
 
 ```ts
 import { expect, test } from 'turtle-use'
@@ -1636,8 +1636,7 @@ export const interrupts: Interrupt[] = [
   is closed at once, and the read goes on with the screen behind it. A case has no code for those
   dialogs: no conditional taps, no "if it is there, close it".
 - **A session tells you** when that happened: `interrupted: <name>` under the output of `observe`,
-  `act` or a matcher's `expect`, and `data.interrupted` with `--json`; `expect --ai` and
-  `screenshot --scope` close one without a word, which the session's report has. A run handles
+  `act`, `expect` or `screenshot --scope`, and `data.interrupted` with `--json`. A run handles
   them without a word.
 - **When the case is about one of those dialogs**, turn its entry off for that case, before the
   steps:

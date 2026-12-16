@@ -1648,7 +1648,7 @@ async function expectAi(
       },
     )
   }
-  const { screen } = await device()
+  const { screen, hook } = await device()
   const taskDir = join(sessionDir(deps.cwd, session.id), `ai-${Date.now()}`)
   // The part of the screen the judge is asked about, as a case scopes it (iter-2)
   const scoped = scope && rebuild(screen, scope.locator)
@@ -1665,9 +1665,14 @@ async function expectAi(
     ...(scoped && { scope: scoped }),
   })
   if (judged.verdict !== 'holds') throw aiFailure(judged)
+  const lines = [
+    `${judged.verdict} (${judged.confidence}): ${judged.reason}`,
+    code,
+    ...seen(hook.handled),
+  ]
   return {
-    data: { code, verdict: judged, taskDir },
-    text: `${judged.verdict} (${judged.confidence}): ${judged.reason}\n${code}\n`,
+    data: { code, verdict: judged, taskDir, interrupted: [...hook.handled] },
+    text: `${lines.join('\n')}\n`,
   }
 }
 
@@ -1764,7 +1769,7 @@ async function expectRequest(
         seqs = exchange === null ? [] : [exchange.seq]
         return exchange
       })
-  const on = many ? `net.requests(${literal({ key })})` : `net.request(${literal(target)})`
+  const on = many ? `net!.requests(${literal({ key })})` : `net!.request(${literal(target)})`
   const timeout = timeoutOf(args.timeout)
   values.push(...(timeout === undefined ? [] : [{ timeout }]))
   const code =
@@ -2028,7 +2033,7 @@ export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps)
         deps.cwd,
         args.output ?? join(sessionDir(deps.cwd, session.id), `screenshot-${Date.now()}.png`),
       )
-      const { screen } = await device()
+      const { screen, hook } = await device()
       if (scope === undefined) {
         await screen.screenshot({ path })
       } else {
@@ -2038,7 +2043,10 @@ export function screenshot({ sessionId, ...args }: ScreenshotParams, deps: Deps)
       }
       // Once it is there: an acceptance report shows it as evidence
       more.screenshot = path
-      return { data: { path }, text: `${path}\n` }
+      return {
+        data: { path, interrupted: [...hook.handled] },
+        text: `${[path, ...seen(hook.handled)].join('\n')}\n`,
+      }
     },
     more,
   )
@@ -2230,7 +2238,7 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
         await restoreRules(network.adminUrl, { [spelled]: faults[spelled]! })
         delete faults[spelled]
         saveSession(deps.cwd, { ...now, network: now.network && { ...now.network, faults } })
-        const code = `await net.unfault(${literal(key)})`
+        const code = `await net!.unfault(${literal(key)})`
         more.fault = { key, kind, code }
         return { data: { code, key, cleared: true }, text: `${code}\n` }
       }
@@ -2251,7 +2259,7 @@ export function fault({ sessionId, ...args }: FaultParams, deps: Deps): Promise<
         network: now.network && { ...now.network, touched, faults },
       })
       const given = literal(opts)
-      const code = `await net.fault(${[key, kind].map(literal).join(', ')}${given === '' ? '' : `, ${given}`})`
+      const code = `await net!.fault(${[key, kind].map(literal).join(', ')}${given === '' ? '' : `, ${given}`})`
       more.fault = { key, kind: kind!, code }
       return { data: { code, key, kind }, text: `${code}\n` }
     },
