@@ -113,6 +113,9 @@ export function logHere(binary: string, udid: string, exe: string) {
  *  which keeps it redacted as logs.txt */
 export const phoneLogFile = (dir: string): string => join(dir, 'phone-log.jsonl')
 
+/** And as it came, kept past the session only where logs.txt cannot be written */
+export const keptLogFile = (dir: string): string => join(dir, 'phone-log.kept.jsonl')
+
 /** Its process, as source or as built */
 const PROCESS = join(import.meta.dirname, `phone-log-process${extname(import.meta.filename)}`)
 
@@ -147,6 +150,10 @@ export function readKept(file: string): Kept[] {
 
 /** How long iOS has to write a crash report, once the process is gone */
 const CRASH_WAIT_MS = 3_000
+
+/** What the log says of an iPhone out of reach, its cable out say: session close looks for it */
+const NO_ANSWER = 'the iPhone did not answer'
+export const unanswered = (log: string): boolean => log.includes(` W turtle: ${NO_ANSWER}`)
 
 /** How long phoneAppLog() takes at most, unless told: the iPhone may be slow to answer, or not
  *  answer at all */
@@ -210,11 +217,14 @@ export async function phoneAppLog(
   const window = entries.filter(({ at }) => at >= since)
   const said = window.flatMap(({ time, line }) => (line === undefined ? [] : [{ time, line }]))
   const last = entries.at(-1)
-  // undefined where the iPhone did not say in time
+  // undefined where the iPhone did not say, in time or at all: what was heard is here all the same
   const runs =
     last === undefined ||
     ended.has(last.pid) ||
-    (await by(end, appRunning(reach.run, udid, bundleId)))
+    (await by(
+      end,
+      appRunning(reach.run, udid, bundleId).catch(() => undefined),
+    ))
   const gone = runs === false
   const add = (time: string, what: string, level = 'F') => {
     const second = time.slice(0, 19)
@@ -243,7 +253,10 @@ export async function phoneAppLog(
         await sleep(Math.min(500, crashWait))
       }
     }
-    await by(end, reading())
+    await by(
+      end,
+      reading().catch(() => {}),
+    )
     // Its time is to the second: at the end of it, after what the App said last
     for (const { id, timestamp } of reports) {
       add(`${timestamp}.999`, `${bundleId} crashed: crash report ${id}`)
@@ -259,11 +272,7 @@ export async function phoneAppLog(
     said.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
   }
   if (runs === undefined) {
-    add(
-      last!.time,
-      `the iPhone did not answer, so whether ${bundleId} still runs is not known`,
-      'W',
-    )
+    add(last!.time, `${NO_ANSWER}, so whether ${bundleId} still runs is not known`, 'W')
   }
   const all = said.flatMap(({ line }) => line.split('\n'))
   const kept = Number.isFinite(lines) ? all.slice(-lines) : all

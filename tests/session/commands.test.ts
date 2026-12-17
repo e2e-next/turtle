@@ -31,7 +31,14 @@ import type { RunSync } from '../../src/engine/ios.ts'
 import { type Exec, ExecFailed, iosSnapshotFiles } from '../../src/engine/ios-app.ts'
 import { saveSnapshot as saveOffPhone } from '../../src/engine/ios-device.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
-import { buildOf, type Iphone, iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
+import {
+  buildOf,
+  type Iphone,
+  iphone,
+  NO_PHONE,
+  PHONE as IPHONE,
+  phoneExec,
+} from '../support/fake-iphone.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../../src/net.ts'
@@ -5858,6 +5865,42 @@ test("on a real iPhone, session open has the App's log listened to before its la
   )
   assert.match(readFileSync(join(dir, 'logs.txt'), 'utf8'), /token=\[REDACTED\]\n/)
   assert.equal(existsSync(heard), false)
+})
+
+test("session close keeps what was heard of a real iPhone's App whose cable is out, and says that the iPhone did not answer; where logs.txt cannot be written it leaves what was heard as it came, and says where (R3 of the review)", async () => {
+  for (const unwritable of [false, true]) {
+    const { cwd, real, there } = iphoneSession([])
+    const opened = await json(cwd, real, 'session', 'open')
+    const dir = join(cwd, '.turtle', 'sessions', opened.data.sessionId)
+    const heard = join(dir, 'phone-log.jsonl')
+    const entry = {
+      at: Date.now(),
+      pid: there.pid!,
+      time: '2026-12-17 17:12:15.100',
+      line: '12-17 17:12:15.100 1 1 F Example: Cart.swift:12: Fatal error: no cart',
+    }
+    writeFileSync(heard, `${JSON.stringify(entry)}\n`)
+    if (unwritable) mkdirSync(join(dir, 'logs.txt'))
+    real.deps.exec = async () => {
+      throw NO_PHONE(IPHONE)
+    }
+
+    const logs = await turtle(cwd, real, 'logs')
+    const closed = await turtle(cwd, real, 'session', 'close')
+
+    assert.equal(logs.code, 0, logs.err)
+    assert.match(logs.out, /Fatal error: no cart\n.*the iPhone did not answer/)
+    assert.equal(closed.code, 0, closed.err)
+    // What listens ends by it
+    assert.equal(existsSync(heard), false)
+    if (unwritable) {
+      assert.match(closed.out, /^logs\.txt could not be written: .*phone-log\.kept\.jsonl/m)
+      assert.match(readFileSync(join(dir, 'phone-log.kept.jsonl'), 'utf8'), /no cart/)
+    } else {
+      assert.match(closed.out, /^the iPhone did not answer: logs\.txt has .* till then/m)
+      assert.match(readFileSync(join(dir, 'logs.txt'), 'utf8'), /Fatal error: no cart\n/)
+    }
+  }
 })
 
 test('on a real iPhone, act launch --snapshot and session open --snapshot put a snapshot back with the build the project names in appPath; without one both are USAGE that says to name it (ios-real-device)', async () => {

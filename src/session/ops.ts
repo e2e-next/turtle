@@ -2,7 +2,15 @@
 // There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
 // does its one thing, records itself in the transcript and lets the device go. The device keeps
 // the screen from one call to the next, and refs.json the refs.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -77,7 +85,14 @@ import {
   settingsProblems,
 } from '../settings.ts'
 import { forwardFile } from '../forward.ts'
-import { phoneAppLog, phoneLogFile, readKept, startPhoneLog } from '../phone-log.ts'
+import {
+  keptLogFile,
+  phoneAppLog,
+  phoneLogFile,
+  readKept,
+  startPhoneLog,
+  unanswered,
+} from '../phone-log.ts'
 import { createExpect, type Runner, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -3081,13 +3096,27 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
       session.executor === undefined
         ? await keepLog(session, deps, 'logs.txt', Number.POSITIVE_INFINITY)
         : undefined
-    // What listens to a real iPhone's App ends once it has no file (ios-real-device)
-    rmSync(phoneLogFile(sessionDir(deps.cwd, session.id)), { force: true })
+    // What listens to a real iPhone's App ends once it has no file (ios-real-device). What it heard
+    // goes with it, but for what logs.txt could not take
+    const dir = sessionDir(deps.cwd, session.id)
+    const heard = phoneLogFile(dir)
+    let log: string | undefined
+    if (kept === undefined && readKept(heard).length > 0) {
+      renameSync(heard, keptLogFile(dir))
+      const where = relative(deps.cwd, keptLogFile(dir))
+      log = `logs.txt could not be written: what the App logged is in ${where}, not redacted`
+    } else {
+      rmSync(heard, { force: true })
+      if (kept !== undefined && unanswered(kept.log)) {
+        log = 'the iPhone did not answer: logs.txt has what the App logged till then'
+      }
+    }
     const crash = crashIn(kept?.log, 'en')
-    if (crash === undefined) return output
-    more.app = 'crash'
-    const data = { ...(output.data as object), crash }
-    return { data, text: `${output.text}the App crashed in the session: logs.txt has ${crash}\n` }
+    if (crash !== undefined) more.app = 'crash'
+    if (log === undefined && crash === undefined) return output
+    const data = { ...(output.data as object), ...(crash && { crash }), ...(log && { log }) }
+    const said = [log, crash && `the App crashed in the session: logs.txt has ${crash}`]
+    return { data, text: `${output.text}${said.map((line) => (line ? `${line}\n` : '')).join('')}` }
   }
 }
 

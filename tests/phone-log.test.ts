@@ -27,7 +27,7 @@ import {
   phoneAppLog,
 } from '../src/phone-log.ts'
 import { crashIn, goneIn } from '../src/report/triage.ts'
-import { APP, crashList, iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
+import { APP, crashList, iphone, NO_PHONE, PHONE, phoneExec } from './support/fake-iphone.ts'
 
 const entry = (time: string, message: string, more: object = {}) => ({
   timestamp: `2026-12-17 ${time}+0800`,
@@ -235,6 +235,32 @@ test('phoneAppLog() of an App whose process is gone with no crash report, killed
     await read(stopped, kept(entry('17:12:13.590385', 'a', { pid: 4399 }))),
     `12-17 17:12:13.590 4399 4399 D Example: a\n`,
   )
+})
+
+test('phoneAppLog() of an iPhone out of reach, its cable out say, is what was heard till then, with a last line that says whether the App still runs is not known, and not that it is gone; nor is it where only the crash reports cannot be asked for (R3 of the review)', async () => {
+  const entries = kept(...APPLE, OWN)
+  const app = { udid: PHONE, bundleId: APP, entries }
+  const away = async () => {
+    throw NO_PHONE(PHONE)
+  }
+
+  const log = await phoneAppLog({ run: away, binary: 'mobilecli' }, app, 0)
+
+  assert.match(
+    log,
+    /cart saved\n.* W turtle: the iPhone did not answer, so whether \S+ still runs is not known\n$/,
+  )
+  assert.equal(goneIn(log), undefined)
+
+  // It went away once it had said that the App is gone
+  const { exec } = dying(iphone({ running: false }), [])
+  let asked = 0
+  const half = async (file: string, args: readonly string[]) => {
+    asked += 1
+    return asked > 2 ? away() : exec(file, args)
+  }
+  const last = await phoneAppLog({ run: half, binary: 'mobilecli', crashWait: 0 }, app, 0)
+  assert.match(last, /cart saved\n.* F turtle: \S+ is not running\b.*\n$/)
 })
 
 /** What logs.txt has, undefined for none, of a step in which the App died, each call to the iPhone
