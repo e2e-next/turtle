@@ -9,7 +9,7 @@ import { closeSync, openSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { type Exec, LEVEL, LOG_LINES, UNCAUGHT } from './engine/ios-app.ts'
+import { type Exec, LEVEL, LOG_LINES, localTime, UNCAUGHT } from './engine/ios-app.ts'
 import { appRunning, ended, executableOf } from './engine/ios-device.ts'
 
 /** What is kept of an entry: when this Mac had it, which a time of a step or a session is compared
@@ -175,23 +175,67 @@ async function by<T>(end: number, work: Promise<T>): Promise<T | undefined> {
   }
 }
 
-/** The crash reports iOS wrote of the App since `from`, a time of the phone's clock as a report's
- *  is, to the second. None where mobilecli lists none */
+/** A crash report, and when it was written, ms since the epoch */
+interface Report {
+  id: string
+  at: number
+}
+
+/** A time as mobilecli writes it, of an entry in this Mac's zone, to the second */
+const secondOf = (time: string): number => Date.parse(time.slice(0, 19).replace(' ', 'T'))
+
+/** No two time zones are further apart */
+const ZONES_MS = 26 * 60 * 60 * 1000
+
+/** When each report read so far was written */
+const writtenAt = new Map<string, number>()
+
+/** When a report was written, by its first line, which has the zone. Its name has the time too, by
+ *  the iPhone's clock, whose zone may not be this Mac's: that is gone by where it cannot be read */
+async function whenWritten({ run, binary }: Reach, udid: string, id: string, named: number) {
+  const known = writtenAt.get(id)
+  if (known !== undefined) return known
+  try {
+    const out = await run(binary, ['device', 'crashes', 'get', id, '--device', udid])
+    const { content } = (JSON.parse(out) as { data: { content: string } }).data
+    const { timestamp } = JSON.parse(content.split('\n', 1)[0]!) as { timestamp: string }
+    const at = Date.parse(timestamp)
+    if (Number.isNaN(at)) return named
+    writtenAt.set(id, at)
+    return at
+  } catch {
+    return named
+  }
+}
+
+/** The crash reports iOS wrote of the App since `from`, ms since the epoch, the newest first. None
+ *  where mobilecli lists none */
 async function crashesSince(
-  { run, binary }: Reach,
+  reach: Reach,
   udid: string,
   exe: string,
-  from: string,
-): Promise<{ id: string; timestamp: string }[]> {
+  from: number,
+): Promise<Report[]> {
+  let data: { processName: string; timestamp: string; id: string }[]
   try {
-    const out = await run(binary, ['device', 'crashes', 'list', '--device', udid])
-    const { data = [] } = JSON.parse(out) as {
-      data?: { processName: string; timestamp: string; id: string }[]
-    }
-    return data.filter(({ processName, timestamp }) => processName === exe && timestamp >= from)
+    const out = await reach.run(reach.binary, ['device', 'crashes', 'list', '--device', udid])
+    data = (JSON.parse(out) as { data?: typeof data }).data ?? []
   } catch {
     return []
   }
+  const named = data
+    .filter(({ processName }) => processName === exe)
+    .map(({ id, timestamp }) => ({ id, at: secondOf(timestamp) }))
+    .filter(({ at }) => at >= from - ZONES_MS)
+    .sort((a, b) => b.at - a.at)
+  const reports: Report[] = []
+  for (const { id, at: name } of named) {
+    const at = await whenWritten(reach, udid, id, name)
+    // Nor is any before it
+    if (at < from) break
+    reports.push({ id, at })
+  }
+  return reports
 }
 
 interface Reach {
@@ -236,12 +280,11 @@ export async function phoneAppLog(
   }
   // With another process of the App's since, the one before it may have crashed
   if (last !== undefined && (gone || new Set(window.map(({ pid }) => pid)).size > 1)) {
-    const second = (time: string) => time.slice(0, 19)
-    const due = second(last.time)
-    const from = second((window[0] ?? last).time)
+    const due = secondOf(last.time)
+    const from = secondOf((window[0] ?? last).time)
     const full = Date.now() + crashWait
-    let reports: { id: string; timestamp: string }[] = []
-    const written = () => reports.some(({ timestamp }) => timestamp >= due)
+    let reports: Report[] = []
+    const written = () => reports.some(({ at }) => at >= due)
     // Whether iOS had the time to write it
     let waited = false
     const reading = async () => {
@@ -261,8 +304,8 @@ export async function phoneAppLog(
       reading().catch(() => {}),
     )
     // Its time is to the second: at the end of it, after what the App said last
-    for (const { id, timestamp } of reports) {
-      add(`${timestamp}.999`, `${bundleId} crashed: crash report ${id}`)
+    for (const { id, at } of reports) {
+      add(`${localTime(new Date(at))}.999`, `${bundleId} crashed: crash report ${id}`)
     }
     if (gone && !written()) {
       add(

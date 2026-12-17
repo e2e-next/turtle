@@ -36,7 +36,15 @@ import {
 } from '../src/phone-log.ts'
 import { crashIn, goneIn } from '../src/report/triage.ts'
 import { sessionProcesses } from '../src/session/mobilecli.ts'
-import { APP, crashList, iphone, NO_PHONE, PHONE, phoneExec } from './support/fake-iphone.ts'
+import {
+  APP,
+  crashList,
+  crashReport,
+  iphone,
+  NO_PHONE,
+  PHONE,
+  phoneExec,
+} from './support/fake-iphone.ts'
 
 const entry = (time: string, message: string, more: object = {}) => ({
   timestamp: `2026-12-17 ${time}+0800`,
@@ -95,8 +103,9 @@ async function until(holds: () => boolean, what: string): Promise<void> {
 
 const crashes = (...ids: string[]) => crashList(ids)
 
-/** The iPhone with its App, and mobilecli's list of crash reports, one list a call, the last again */
-function dying(phone: ReturnType<typeof iphone>, lists: string[]) {
+/** The iPhone with its App, and mobilecli's list of crash reports, one list a call, the last again;
+ *  its clock shows `ahead` minutes more than this Mac's, as in another time zone */
+function dying(phone: ReturnType<typeof iphone>, lists: string[], ahead = 0) {
   const faked = phoneExec(phone)
   const asked: string[] = []
   return {
@@ -104,7 +113,8 @@ function dying(phone: ReturnType<typeof iphone>, lists: string[]) {
     asked,
     exec: async (file: string, args: readonly string[]) => {
       if (file !== 'mobilecli') return faked.exec(file, args)
-      asked.push(args.join(' '))
+      asked.push(args.slice(2).join(' '))
+      if (args[2] === 'get') return crashReport(args[3]!, ahead)
       return lists.length > 1 ? lists.shift()! : lists[0]!
     },
   }
@@ -189,7 +199,12 @@ test("phoneAppLog() of an App whose process is gone has a line for the crash rep
 
   const log = await read(phone, kept(...APPLE, OWN, FATAL))
 
-  assert.deepEqual(phone.asked, Array(2).fill(`device crashes list --device ${PHONE}`))
+  assert.deepEqual(phone.asked, [
+    `list --device ${PHONE}`,
+    `get Example-2026-12-17-171200.ips --device ${PHONE}`,
+    `list --device ${PHONE}`,
+    `get Example-2026-12-17-171215.ips --device ${PHONE}`,
+  ])
   assert.equal(
     log.trim().split('\n').at(-1),
     `12-17 17:12:15.999 4321 4321 F turtle: ${APP} crashed: crash report Example-2026-12-17-171215.ips`,
@@ -203,6 +218,24 @@ test("phoneAppLog() of an App whose process is gone has a line for the crash rep
     '崩溃报告 Example-2026-12-17-171215.ips（Example/Cart.swift:12: Fatal error: no cart）',
   )
   assert.equal(goneIn(log), undefined)
+})
+
+test("a crash report is the App's by the moment it was written, whatever time zone the iPhone is in, which its name has the time in: one of now is found, and one of 40 minutes ago is not taken for it; where it cannot be read, its name is gone by (S4 of the review)", async () => {
+  const of = (ahead: number, id: string) =>
+    read(dying(iphone({ running: false }), [crashes(id)], ahead), kept(...APPLE, OWN))
+
+  // In the Mac's time, as the App's own lines are
+  const last =
+    /cart saved\n12-17 17:12:15\.999 4321 4321 F turtle: \S+ crashed: crash report \S+\n$/
+  assert.match(await of(-60, 'Example-2026-12-17-161215.ips'), last)
+  assert.match(await of(60, 'Example-2026-12-17-181215.ips'), last)
+  assert.match(await of(13 * 60, 'Example-2026-12-18-061215.ips'), last)
+  assert.match(await of(60, 'Example-2026-12-17-173200.ips'), /iOS has no crash report of it\n$/)
+
+  const { exec } = dying(iphone({ running: false }), [crashes('Example-2026-12-17-171215.ips')])
+  const unread = async (file: string, args: readonly string[]) =>
+    args[2] === 'get' ? '{ "status": "error" }' : exec(file, args)
+  assert.match(await read({ exec: unread }, kept(...APPLE, OWN)), last)
 })
 
 test('phoneAppLog() of an App that crashed and runs again has the crash too, between the lines of the two processes', async () => {
@@ -316,7 +349,7 @@ test("a step cut short by the case's timeout, whose evidence gets 2 s, has in lo
     evidenceOf({ cut: true, ms: 0 }),
     evidenceOf({ cut: true, ms: 300 }),
     evidenceOf({ cut: true, ms: 300, reports: [REPORT] }),
-    evidenceOf({ cut: true, ms: 500, reports: [REPORT] }),
+    evidenceOf({ cut: true, ms: 400, reports: [REPORT] }),
     evidenceOf({ cut: true, ms: 1500 }),
     evidenceOf({ cut: false, ms: 0 }),
   ])

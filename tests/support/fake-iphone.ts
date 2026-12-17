@@ -165,6 +165,19 @@ export const crashList = (ids: readonly string[]): string =>
     }),
   })
 
+/** What mobilecli device crashes get answers of one of these: the report, whose first line has its
+ *  time with the zone, here `ahead` minutes ahead of this Mac's. NOT recorded from an iPhone: its
+ *  time has the form of the reports macOS writes, whose file name has that time as well */
+export function crashReport(id: string, ahead = 0): string {
+  const [, day, h, m, s] = /-(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)(\d\d)\.ips$/.exec(id)!
+  const east = ahead - new Date(`${day}T${h}:${m}:${s}`).getTimezoneOffset()
+  const two = (n: number) => String(Math.trunc(n)).padStart(2, '0')
+  const zone = `${east < 0 ? '-' : '+'}${two(Math.abs(east) / 60)}${two(Math.abs(east) % 60)}`
+  const header = { app_name: 'Example', timestamp: `${day} ${h}:${m}:${s}.00 ${zone}` }
+  const content = `${JSON.stringify(header)}\n{\n  "pid" : 4321\n}\n`
+  return JSON.stringify({ status: 'ok', data: { id, content } })
+}
+
 export type Iphone = ReturnType<typeof iphone>
 
 /** The next launch's process: an iPhone gives no two the same */
@@ -183,6 +196,7 @@ export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) 
       return realExec(file, args, input)
     }
     if (args.join(' ') === `device crashes list --device ${PHONE}`) return crashList(phone.crashes)
+    if (args.join(' ').startsWith('device crashes get ')) return crashReport(args[3]!)
     if (args.join(' ') === `agent status --device ${PHONE}`) {
       if (phone.agent === undefined) {
         throw new ExecFailed('mobilecli agent status', 1, 'Agent is not installed on the device')

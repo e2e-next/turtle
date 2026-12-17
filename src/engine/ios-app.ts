@@ -273,7 +273,7 @@ async function versionAt(run: Exec, app: string) {
 }
 
 /** A time as this Mac's clock shows it, which is the simulator's: 2026-12-08 14:05:31 */
-function localTime(date: Date): string {
+export function localTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return (
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
