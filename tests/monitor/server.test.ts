@@ -437,7 +437,12 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
   t.after(() => up.close())
 
   assert.match(up.url, /^http:\/\/127\.0\.0\.1:\d+$/)
-  assert.deepEqual(await (await fetch(`${up.url}/api/info`)).json(), { turtle: version, cwd, runs })
+  assert.deepEqual(await (await fetch(`${up.url}/api/info`)).json(), {
+    turtle: version,
+    cwd,
+    runs,
+    explain: false,
+  })
   // A run with no case is of no batch
   assert.deepEqual(await (await fetch(`${up.url}/api/runs`)).json(), [
     {
@@ -494,6 +499,161 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
   await up.close()
   await assert.rejects(fetch(`${up.url}/api/info`))
   assert.ok(!existsSync(join(cwd, '.turtle', 'monitor.json')))
+})
+
+/** A POST with the headers given, Host and Origin those of the monitor's page unless said */
+function post(
+  url: string,
+  path: string,
+  headers: Record<string, string | undefined> = {},
+): Promise<{ status: number; body: string }> {
+  const { host } = new URL(url)
+  const given = { host, origin: url, ...headers }
+  return new Promise((resolve, reject) => {
+    request(
+      `${url}${path}`,
+      {
+        method: 'POST',
+        headers: Object.fromEntries(
+          Object.entries(given).filter(([, value]) => value !== undefined),
+        ),
+      },
+      (response) => {
+        let body = ''
+        response.setEncoding('utf8')
+        response.on('data', (chunk: string) => (body += chunk))
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body }))
+      },
+    )
+      .on('error', reject)
+      .end()
+  })
+}
+
+test("the monitor's two buttons: from its own page alone, for a case of a run it has, it starts turtle explain on a case that failed in a step, and turtle run of a case alone, in the project and on the device the run had, while no run is under way. It says which runs came after, and an explanation as explain.json has it, with whether its process is there", async (t) => {
+  const run = '2026-11-10T08-00-00'
+  const failed = { result: 'failed', failure: { step: 2 } }
+  const { cwd, runs } = project({
+    [`${run}/run.json`]: JSON.stringify({
+      ...(JSON.parse(report(TOTALS, 1)) as object),
+      devices: { 'android-emu': { id: 'emulator-5554', platform: 'android' } },
+      cases: [
+        entry('DEMO-001', failed),
+        entry('DEMO-002'),
+        entry('DEMO-003', { result: 'failed', failure: { step: null } }),
+        entry('DEMO-004', { ...failed, project: 'android-phone', dir: 'DEMO-004/android-phone' }),
+      ],
+    }),
+    '2026-11-10T08-10-00/run.json': report(TOTALS, 0, [entry('DEMO-001')]),
+  })
+  const started: { args: string[]; cwd: string }[] = []
+  const start = (args: string[], at: string) => void started.push({ args, cwd: at })
+  const up = await startMonitor({ cwd, runs, port: 0, kill, explain: true, start })
+  t.after(() => up.close())
+  const info = (await (await fetch(`${up.url}/api/info`)).json()) as { explain: boolean }
+  assert.equal(info.explain, true)
+
+  const explained = await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)
+  assert.equal(explained.status, 202)
+  const { startedAt } = JSON.parse(explained.body) as { startedAt: string }
+  assert.match(startedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  const rerun = await post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
+  assert.equal(rerun.status, 202)
+  // A project the run had no device of runs on the one its config picks
+  assert.equal((await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)).status, 202)
+  assert.deepEqual(started, [
+    { args: ['explain', join(runs, run), '--case', 'DEMO-001/android-emu'], cwd },
+    {
+      args: ['run', '--case', 'DEMO-001', '--project', 'android-emu', '--device', 'emulator-5554'],
+      cwd,
+    },
+    { args: ['run', '--case', 'DEMO-004', '--project', 'android-phone'], cwd },
+  ])
+  started.length = 0
+
+  const port = new URL(up.url).port
+  const refused: [string, Record<string, string | undefined>, number][] = [
+    // Not its own page: another site, none at all, another name of this machine's
+    [`/api/explain/${run}/DEMO-001/android-emu`, { origin: 'http://example.test' }, 403],
+    [`/api/rerun/${run}/DEMO-001/android-emu`, { origin: undefined }, 403],
+    [`/api/rerun/${run}/DEMO-001/android-emu`, { origin: `http://localhost:${port}` }, 403],
+    [
+      `/api/explain/${run}/DEMO-001/android-emu`,
+      { host: 'example.test', origin: 'http://example.test' },
+      403,
+    ],
+    // Nothing the runs have
+    ['/api/explain/2026-11-10T09-00-00/DEMO-001/android-emu', {}, 404],
+    [`/api/rerun/${run}/DEMO-009/android-emu`, {}, 404],
+    [`/api/explain/${run}/..%2F${run}/DEMO-001/android-emu`, {}, 404],
+    [`/api/rerun/${run}/DEMO-001/android-emu/..`, {}, 404],
+    [`/api/explain/${run}`, {}, 404],
+    // A case that did not fail in a step has nothing to explain
+    [`/api/explain/${run}/DEMO-002/android-emu`, {}, 409],
+    [`/api/explain/${run}/DEMO-003/android-emu`, {}, 409],
+    // Any other POST
+    ['/api/info', {}, 405],
+    ['/api/explain', {}, 405],
+    [`/files/${run}/run.json`, {}, 405],
+  ]
+  for (const [path, headers, status] of refused) {
+    const said = `${path} ${JSON.stringify(headers)}`
+    assert.equal((await post(up.url, path, headers)).status, status, said)
+  }
+  assert.deepEqual(started, [])
+
+  // An explanation: none yet; one under way, whose process is there or gone
+  const explanation = async () =>
+    (await fetch(`${up.url}/api/explain/${run}/DEMO-001/android-emu`)).json()
+  assert.equal(await explanation(), null)
+  const file = join(runs, run, 'DEMO-001', 'android-emu', 'explain.json')
+  mkdirSync(dirname(file), { recursive: true })
+  const running = {
+    status: 'running',
+    startedAt: '2026-11-10T09:00:00.000Z',
+    pid: process.pid,
+    prompt: 'explain-v1',
+  }
+  writeFileSync(file, JSON.stringify(running))
+  assert.deepEqual(await explanation(), { ...running, alive: true })
+  // Not started again while it is under way
+  assert.equal((await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)).status, 409)
+  writeFileSync(file, JSON.stringify({ ...running, pid: GONE }))
+  assert.deepEqual(await explanation(), { ...running, pid: GONE, alive: false })
+  assert.equal((await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)).status, 202)
+  assert.equal((await fetch(`${up.url}/api/explain/${run}/DEMO-009/android-emu`)).status, 404)
+
+  // What came of its cases after it
+  assert.deepEqual(await (await fetch(`${up.url}/api/later/${run}`)).json(), {
+    'DEMO-001/android-emu': { run: '2026-11-10T08-10-00', result: 'passed' },
+  })
+  assert.equal((await fetch(`${up.url}/api/later/2026-11-10T09-00-00`)).status, 404)
+
+  // A run under way: no case runs again till it is over
+  started.length = 0
+  mkdirSync(join(runs, '2026-11-10T09-00-00'))
+  appendFileSync(join(runs, '2026-11-10T09-00-00', 'events.jsonl'), lines(STARTED(process.pid)))
+  const busy = await post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
+  assert.equal(busy.status, 409)
+  assert.match(busy.body, /under way/)
+  assert.deepEqual(started, [])
+})
+
+test('a monitor of a directory whose config has no judge starts no explanation', async (t) => {
+  const run = '2026-11-10T08-00-00'
+  const { cwd, runs } = project({
+    [`${run}/run.json`]: report(TOTALS, 1, [
+      entry('DEMO-001', { result: 'failed', failure: { step: 2 } }),
+    ]),
+  })
+  const started: string[][] = []
+  const start = (args: string[]) => void started.push(args)
+  const up = await startMonitor({ cwd, runs, port: 0, kill, start })
+  t.after(() => up.close())
+  const info = (await (await fetch(`${up.url}/api/info`)).json()) as { explain: boolean }
+  assert.equal(info.explain, false)
+  assert.equal((await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)).status, 409)
+  assert.deepEqual(started, [])
 })
 
 test("a step's actions are sent in words, an element by the name names.json beside the config gives it, read anew each time; one that is no JSON is said, and stops nothing", async (t) => {
@@ -747,6 +907,7 @@ test("a port another directory's monitor has is left to it: this one takes anoth
     turtle: version,
     cwd: other.cwd,
     runs: other.runs,
+    explain: false,
   })
 })
 
@@ -798,7 +959,12 @@ test('turtle run gets the address of the directory’s monitor, which is started
 
   const { pid } = JSON.parse(readFileSync(claim, 'utf8')) as { pid: number }
   assert.notEqual(pid, process.pid)
-  assert.deepEqual(await (await fetch(`${url}/api/info`)).json(), { turtle: version, cwd, runs })
+  assert.deepEqual(await (await fetch(`${url}/api/info`)).json(), {
+    turtle: version,
+    cwd,
+    runs,
+    explain: false,
+  })
   assert.equal(await ensureMonitor(cwd), url)
   assert.equal((JSON.parse(readFileSync(claim, 'utf8')) as { pid: number }).pid, pid)
 

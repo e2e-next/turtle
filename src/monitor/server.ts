@@ -1,10 +1,12 @@
 // turtle monitor (run-monitor): a page of the runs of this directory, as they go. A server on this
-// machine alone, which reads the runs' directories and writes nothing in them: the runs, in their
-// batches, and every case of the directory with its last result (history.ts); each run's events as
-// they are added to its events.jsonl; what a step did, in words (said.ts); and the evidence its page
-// links, a step's action.log and screenshot. A directory has one monitor, which
-// .turtle/monitor.json names: a second one is refused, and turtle run starts one, detached, where
-// there is none.
+// machine alone, which reads the runs' directories: the runs, in their batches, and every case of the
+// directory with its last result (history.ts); each run's events as they are added to its
+// events.jsonl; what a step did, in words (said.ts); and the evidence its page links, a step's
+// action.log and screenshot. It writes nothing in them itself: its page's two buttons start, detached,
+// turtle explain on a case that failed, which writes the case's explain.json, and turtle run of one
+// case again, a run of its own (ai-failure-explain). It takes those POSTs from its own page alone,
+// for a case of a run it has. A directory has one monitor, which .turtle/monitor.json names: a second
+// one is refused, and turtle run starts one, detached, where there is none.
 import { spawn } from 'node:child_process'
 import {
   closeSync,
@@ -32,6 +34,7 @@ import type { AddressInfo } from 'node:net'
 import { extname, join, relative, resolve, sep } from 'node:path'
 import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { Explained } from '../ai/explain.ts'
 import { parseCase, readCase } from '../case/load.ts'
 import { TurtleError } from '../errors.ts'
 import type { CaseRecord } from '../evidence.ts'
@@ -45,6 +48,7 @@ import {
   batches,
   batchOf,
   type Indexed,
+  later,
   numbered,
   type Options,
   overview,
@@ -495,7 +499,9 @@ function listen(server: Server, port: number): Promise<number> {
 
 /** Starts the monitor of `cwd`, whose runs are in `runs` and whose mds in `cases`: on `port`, or
  *  one the system gives when it is taken. With idleMs, it stops once no run has been under way
- *  and no page open for as long. A directory that has a monitor already is USAGE */
+ *  and no page open for as long. `explain`: the config has a judge, which explains a failure.
+ *  `start` starts a turtle command for the page's buttons. A directory that has a monitor already
+ *  is USAGE */
 export async function startMonitor({
   cwd,
   runs,
@@ -503,6 +509,8 @@ export async function startMonitor({
   port = PORT,
   idleMs,
   kill = process.kill,
+  explain = false,
+  start = startDetached,
 }: {
   cwd: string
   runs: string
@@ -510,6 +518,8 @@ export async function startMonitor({
   port?: number
   idleMs?: number
   kill?: typeof process.kill
+  explain?: boolean
+  start?: (args: string[], cwd: string) => void
 }): Promise<Monitor> {
   // Read once, as it starts: the page asks this server what it knows to answer, and the page of
   // a newer turtle, put in its place while it runs, would ask it what it does not
@@ -564,6 +574,66 @@ export async function startMonitor({
     return () => clearInterval(timer)
   }
 
+  /** The case of a run the path names, the run then the case's directory in it, as run.json has
+   *  them: undefined for a run the index does not have, or a case it did not run */
+  const caseOf = (segments: string[]) => {
+    const [id, ...dir] = segments
+    if (id === undefined || !index().some((run) => run.id === id)) return undefined
+    const record = readJson<RunRecord>(join(runs, id, 'run.json'))
+    const entry = record?.cases.find((one) => one.dir === dir.join('/'))
+    return entry === undefined ? undefined : { id, record: record!, entry }
+  }
+  /** A case's explain.json, and whether the process of one under way is there */
+  const explanation = (id: string, dir: string) => {
+    const explained = readJson<Explained>(join(runs, id, dir, 'explain.json'))
+    if (explained === undefined) return null
+    const { status, pid } = explained
+    return { ...explained, alive: status === 'running' && pid !== undefined && alive(pid, kill) }
+  }
+  /** What the page's buttons start: 202 once it is started, with when, to the second, as a run's
+   *  directory is named */
+  const started = (response: ServerResponse, args: string[]) => {
+    start(args, cwd)
+    response.writeHead(202, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' })
+    response.end(JSON.stringify({ startedAt: `${new Date().toISOString().slice(0, 19)}Z` }))
+  }
+  const press = (
+    request: IncomingMessage,
+    response: ServerResponse,
+    button: string,
+    segments: string[],
+  ): void => {
+    // A page of another site, or none, has another Origin, or none: what it asks starts nothing
+    if (request.headers.origin !== `http://${request.headers.host}`) {
+      return refuse(response, 403, 'turtle monitor takes this from its own page alone')
+    }
+    const found = caseOf(segments)
+    if (found === undefined) return refuse(response, 404, 'no such case in the runs')
+    const { id, record, entry } = found
+    if (button === 'explain') {
+      if (!explain) return refuse(response, 409, 'turtle.config.ts has no judge to explain with')
+      if (entry.result !== 'failed' || entry.failure === null || entry.failure.step === null) {
+        return refuse(response, 409, `${entry.dir} did not fail in a step: nothing to explain`)
+      }
+      if (explanation(id, entry.dir)?.alive) {
+        return refuse(response, 409, `the explanation of ${entry.dir} is under way already`)
+      }
+      return started(response, ['explain', join(runs, id), '--case', entry.dir])
+    }
+    if (index().some(({ state }) => state === 'running')) {
+      return refuse(response, 409, 'a run is under way here: a case runs again once it is over')
+    }
+    const device = record.devices?.[entry.project]?.id
+    return started(response, [
+      'run',
+      '--case',
+      entry.id,
+      '--project',
+      entry.project,
+      ...(device === undefined ? [] : ['--device', device]),
+    ])
+  }
+
   const handle = (request: IncomingMessage, response: ServerResponse): void => {
     busyAt = Date.now()
     // A page of another site that resolves its name to this machine has another Host
@@ -571,7 +641,6 @@ export async function startMonitor({
     if (host !== `${HOST}:${bound}` && host !== `localhost:${bound}`) {
       return refuse(response, 403, 'turtle monitor answers on this machine alone')
     }
-    if (request.method !== 'GET') return refuse(response, 405, 'turtle monitor only reads')
     const path = new URL(request.url ?? '/', `http://${HOST}`).pathname
     let segments: string[]
     try {
@@ -580,6 +649,13 @@ export async function startMonitor({
       return refuse(response, 400, 'a path turtle monitor cannot read')
     }
     const [first, second, third, fourth] = segments
+    const button = first === 'api' && (second === 'explain' || second === 'rerun')
+    if (request.method === 'POST' && button && segments.length > 2) {
+      return press(request, response, second, segments.slice(2))
+    }
+    if (request.method !== 'GET') {
+      return refuse(response, 405, 'turtle monitor only reads, but for its two buttons')
+    }
     if (segments.length === 0) {
       response.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
@@ -589,7 +665,17 @@ export async function startMonitor({
       return
     }
     if (first === 'api' && second === 'info' && segments.length === 2) {
-      return json(response, { turtle: version, cwd, runs })
+      return json(response, { turtle: version, cwd, runs, explain })
+    }
+    if (first === 'api' && second === 'explain' && segments.length > 2) {
+      const found = caseOf(segments.slice(2))
+      if (found === undefined) return refuse(response, 404, 'no such case in the runs')
+      return json(response, explanation(found.id, found.entry.dir))
+    }
+    if (first === 'api' && second === 'later' && segments.length === 3) {
+      const all = index()
+      if (!all.some((run) => run.id === third)) return refuse(response, 404, `no run ${third}`)
+      return json(response, later(all, third!))
     }
     if (first === 'api' && second === 'runs' && segments.length === 2) {
       return json(response, list())
@@ -709,11 +795,12 @@ export async function monitor(
       hint: 'turtle monitor --idle 30 stops after 30 minutes with no run under way and no page open',
     })
   }
-  const { runs, cases } = (await loadConfig(cwd)).metadata.turtle
+  const { runs, cases, judge } = (await loadConfig(cwd)).metadata.turtle
   const up = await startMonitor({
     cwd,
     runs,
     cases,
+    explain: judge !== undefined,
     ...(idle !== undefined && { idleMs: Number(idle) * 60_000 }),
   })
   err.write(`turtle monitor: ${up.url}\n`)
@@ -728,6 +815,15 @@ export async function monitor(
 
 /** The turtle command, as source or as built */
 const CLI = join(import.meta.dirname, '..', `cli${extname(import.meta.filename)}`)
+
+/** Starts the turtle command with `args` in `cwd`, detached, as the monitor is started below: it
+ *  outlives the monitor, which may stop once idle, and what it says goes nowhere */
+export function startDetached(args: string[], cwd: string): void {
+  const child = spawn(process.execPath, [CLI, ...args], { cwd, detached: true, stdio: 'ignore' })
+  // A node that cannot start says so as an event, which unheard would end the monitor
+  child.once('error', () => {})
+  child.unref()
+}
 
 /** The address of the directory's monitor, which is started where there is none: detached, so that
  *  it outlives the run that started it, and stops by itself once idle. Rejects where none comes up */

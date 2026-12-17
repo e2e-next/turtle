@@ -268,3 +268,34 @@ export function overview(
     (a, b) => a.id.localeCompare(b.id) || (a.project ?? '').localeCompare(b.project ?? ''),
   )
 }
+
+/** What came of a case of a run after it: a later run's result of it, or that one of it alone is
+ *  under way */
+export interface Later {
+  run: string
+  result: Exclude<CaseResult, 'skipped'> | 'running'
+}
+
+/** What came of each case of the run `id` after it, by the case's id/project: the newest later run
+ *  that has a result of it, whatever its batch, or that runs it alone and is under way. A trial,
+ *  a run that did not end and a case skipped are none. Nothing for a run the index does not have */
+export function later(index: readonly Indexed[], id: string): Record<string, Later> {
+  const at = index.findIndex((run) => run.id === id)
+  if (at === -1) return {}
+  const after = index.slice(0, at)
+  const found: Record<string, Later> = {}
+  for (const ran of index[at]!.cases) {
+    for (const run of after) {
+      if (run.state === 'running' && !run.partial && run.batch === `case:${ran.id}`) {
+        found[keyOf(ran)] = { run: run.id, result: 'running' }
+        break
+      }
+      const past = counts(run) ? run.cases.find((one) => keyOf(one) === keyOf(ran)) : undefined
+      if (past !== undefined && past.result !== 'skipped') {
+        found[keyOf(ran)] = { run: run.id, result: past.result }
+        break
+      }
+    }
+  }
+  return found
+}

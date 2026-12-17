@@ -8,6 +8,7 @@ import {
   batches,
   batchOf,
   type Indexed,
+  later,
   numbered,
   overview,
   type Ran,
@@ -294,4 +295,37 @@ test('a case’s history is its last results, and how many runs it has a result 
     Array.from({ length: SHOWN }, (_, i) => i + 4),
   )
   assert.deepEqual([one!.last?.n, one!.last?.result], [SHOWN + 3, 'passed'])
+})
+
+test('what became of each case of a run after it: the newest later run with a result of it, in the same project, whatever its batch, or a run of it alone under way; a trial, a run that did not end and a case skipped are none', () => {
+  const index = indexed(
+    run(
+      '08-00',
+      [
+        ran('DEMO-001', 'failed'),
+        ran('DEMO-002', 'failed'),
+        ran('DEMO-003', 'failed'),
+        ran('DEMO-004', 'failed'),
+      ],
+      QA,
+    ),
+    run('08-10', [ran('DEMO-001', 'failed')]),
+    run('08-20', [ran('DEMO-001')]),
+    run('08-30', [ran('DEMO-002', 'passed', { project: 'android-phone' })]),
+    run('08-40', [ran('DEMO-002')], { ...batchOf(null, [ran('DEMO-002')]), partial: true }),
+    run('08-50', [ran('DEMO-003', 'skipped'), ran('DEMO-004', 'failed')], QA),
+    run('09-00', [], { ...batchOf({ case: 'DEMO-004' }, []), state: 'running' }),
+    run('09-10', [], { ...batchOf({ case: 'DEMO-003' }, []), state: 'aborted' }),
+  )
+
+  assert.deepEqual(later(index, '2026-11-10T08-00-00'), {
+    'DEMO-001/android-emu': { run: '2026-11-10T08-20-00', result: 'passed' },
+    'DEMO-004/android-emu': { run: '2026-11-10T09-00-00', result: 'running' },
+  })
+  assert.deepEqual(later(index, '2026-11-10T08-10-00'), {
+    'DEMO-001/android-emu': { run: '2026-11-10T08-20-00', result: 'passed' },
+  })
+  // The newest has none after it, and a run there is not has none at all
+  assert.deepEqual(later(index, '2026-11-10T08-20-00'), {})
+  assert.deepEqual(later(index, '2026-11-10T07-00-00'), {})
 })
