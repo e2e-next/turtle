@@ -304,6 +304,10 @@ export function ensureAgent(
   }
   const down = before.ok ? undefined : simulatorDown(id, run, { error: before.said })
   if (down !== undefined) throw down
+  // Before anything goes there: an install takes the old agent out of the directory a clone's may
+  // be running from
+  const shared = sharedAgent(agentsRunning(run), id)
+  if (shared !== undefined) throw shared
   say(
     before.ok
       ? `turtle: mobilecli's agent on simulator ${id} is version ${old}, and this mobilecli's is ` +

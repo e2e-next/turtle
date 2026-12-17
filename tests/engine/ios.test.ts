@@ -182,6 +182,31 @@ test("an agent of another simulator that runs from this one's directory, a clone
   assert.deepEqual(error.data, { device: UDID, others: [CLONE] })
 })
 
+test("a clone's agent that runs from this simulator's directory is DEVICE_NOT_READY before anything is put on it or said of that, its own agent another mobilecli's or gone: an install takes the old one out of the directory the clone's runs from (mobilewright-upgrade)", () => {
+  const ps = 'ps -o command= -E -ww -p 502'
+  for (const [status, before] of [
+    [OLD, [STATUS]],
+    [MISSING, [STATUS, SIMCTL]],
+  ] as const) {
+    const { run, lines } = fakeRun({
+      [STATUS]: [status, OK],
+      [SIMCTL]: listed('Booted'),
+      [INSTALL]: 'Agent installed successfully\n',
+      [CONTAINER]: agentIn(UDID),
+      [PGREP]: '502\n',
+      [ps]: running(CLONE, UDID),
+    })
+    const said: string[] = []
+
+    const error = refused(run, (line) => said.push(line))
+
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.deepEqual(error.data, { device: UDID, others: [CLONE] })
+    assert.deepEqual(lines, [...before, PGREP, ps])
+    assert.deepEqual(said, [])
+  }
+})
+
 test("no other agent in this simulator's directory stops nothing: its own, another's in that one's directory, a process that names no simulator, and processes that cannot be read, as in a sandbox (ios-sim-agent-port)", () => {
   const ps = 'ps -o command= -E -ww -p 501'
   const answers = { [STATUS]: OK, [CONTAINER]: agentIn(UDID), [PGREP]: '501\n' }
@@ -231,7 +256,7 @@ test("on a booted simulator without the agent, the check puts it there, saying f
     { binary: BIN, version: VERSION, run, say: (line) => said.push(line) },
   )
 
-  assert.deepEqual(lines, [STATUS, SIMCTL, INSTALL, STATUS, CONTAINER, PGREP])
+  assert.deepEqual(lines, [STATUS, SIMCTL, PGREP, INSTALL, STATUS, CONTAINER, PGREP])
   assert.equal(said.length, 1)
   assert.match(
     said[0]!,
@@ -254,7 +279,7 @@ test("on a simulator with the agent of another mobilecli, the check puts its own
 
   // Not --force, which a clone's takes: without, mobilecli takes the old one off first. On a clone
   // as well, the agent is then in its own directory, and is not put there a second time
-  assert.deepEqual(lines, [STATUS, INSTALL, STATUS, CONTAINER, PGREP])
+  assert.deepEqual(lines, [STATUS, PGREP, INSTALL, STATUS, CONTAINER, PGREP])
   assert.deepEqual(said, [
     `turtle: mobilecli's agent on simulator ${UDID} is version 0.0.36, and this mobilecli's is ${VERSION}: ` +
       'putting that one there, which takes a minute or two; once there, it stays',
