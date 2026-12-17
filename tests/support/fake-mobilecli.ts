@@ -28,10 +28,12 @@ if (args[0] === 'agent') {
 }
 `
 
-/** The executable, in `dir`, and the command lines it was run with so far, with the pid of each */
+/** The executable, in `dir` as in a package of its own, and the command lines it was run with so
+ *  far, with the pid of each */
 export function fakeMobilecli(dir: string) {
   const binary = join(dir, 'mobilecli.cjs')
   writeFileSync(binary, SCRIPT, { mode: 0o755 })
+  writeFileSync(join(dir, 'package.json'), '{ "version": "1.0.27" }\n')
   const log = `${binary}.log`
   return {
     binary,

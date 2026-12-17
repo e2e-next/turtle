@@ -17,11 +17,12 @@ export const runSync: RunSync = (file, args) => {
 }
 
 /** What mobilecli's `agent status` says: ok, or what is wrong, in its words; and the bundle id of
- *  the agent on the device. It writes JSON, and exits 1 on anything but ok */
+ *  the agent on the device, and its version. It writes JSON, and exits 1 on anything but ok */
 export interface AgentStatus {
   ok: boolean
   said: string
   bundleId?: string
+  version?: string
 }
 
 function agentStatus(run: RunSync, binary: string, id: string): AgentStatus {
@@ -33,16 +34,24 @@ function statusOf(stdout: string): AgentStatus {
     const json = JSON.parse(stdout) as {
       status?: string
       error?: string
-      data?: { message?: string; agent?: { bundleId?: string } }
+      data?: { message?: string; agent?: { bundleId?: string; version?: string } }
     }
     return {
       ok: json.status === 'ok',
       said: json.data?.message ?? json.error ?? stdout.trim(),
       bundleId: json.data?.agent?.bundleId,
+      version: json.data?.agent?.version,
     }
   } catch {
     return { ok: false, said: stdout.trim() }
   }
+}
+
+/** The version of the agent on a device where it is another than mobilecli's own, which a mobilecli
+ *  and its agent share; undefined where it is the same, or cannot be read. `agent status` says ok
+ *  of any, one that an older mobilecli put there too (mobilewright-upgrade) */
+export function otherVersion({ version }: AgentStatus, mobilecli: string): string | undefined {
+  return version === mobilecli ? undefined : version
 }
 
 /** Whether mobilecli's agent answers on the device, as `agent status` says, without waiting on the
@@ -266,9 +275,11 @@ const lastLines = (stdout: string) => stdout.trim().split('\n').slice(-5).join('
 /**
  * That mobilecli's agent is on the iOS device, which every call to it goes through. On a booted
  * simulator without it, puts it there, saying so first, since that takes a minute or two; once
- * there it stays. On a simulator cloned from another, puts the clone's own there (ownAgent). A
- * simulator that is not booted, and a real device without the agent, which needs a signed build of
- * it, are DEVICE_NOT_READY that say so, as is an agent that would not go on. Mobilewright's own
+ * there it stays. So on one with the agent of another mobilecli, `version` being this one's: a real
+ * device's is left as it is (mobilewright-upgrade). On a simulator cloned from another, puts the
+ * clone's own there (ownAgent). A simulator that is not booted, and a real device without the
+ * agent, which needs a signed build of it, are DEVICE_NOT_READY that say so, as is an agent that
+ * would not go on. Mobilewright's own
  * check throws on the exit code of `agent status` before it gets to install the agent, with a stack
  * and no more than "Agent is not installed on the device", which mobilecli says of a simulator that
  * is shut down as well.
@@ -277,31 +288,36 @@ export function ensureAgent(
   device: { id: string; type: string },
   {
     binary,
+    version,
     run = runSync,
     say = (line) => process.stderr.write(`${line}\n`),
-  }: { binary: string; run?: RunSync; say?: (line: string) => void },
+  }: { binary: string; version: string; run?: RunSync; say?: (line: string) => void },
 ): void {
   const { id, type } = device
   const before = agentStatus(run, binary, id)
-  if (before.ok) {
-    if (type === 'simulator') ownAgent(id, before, { binary, run, say })
-    return
-  }
+  const old = otherVersion(before, version)
+  if (before.ok && type !== 'simulator') return
+  if (before.ok && old === undefined) return ownAgent(id, before, { binary, run, say })
   if (type !== 'simulator') {
     throw new TurtleError('DEVICE_NOT_READY', `mobilecli's agent is not on device ${id}`, {
       hint: `Put it there: ${installCommand(id)}. A real device takes a build of it signed for that device`,
       data: { error: before.said },
     })
   }
-  const down = simulatorDown(id, run, { error: before.said })
+  const down = before.ok ? undefined : simulatorDown(id, run, { error: before.said })
   if (down !== undefined) throw down
   say(
-    `turtle: putting mobilecli's agent on simulator ${id}, which takes a minute or two; ` +
-      'once there, it stays',
+    before.ok
+      ? `turtle: mobilecli's agent on simulator ${id} is version ${old}, and this mobilecli's is ` +
+          `${version}: putting that one there, which takes a minute or two; once there, it stays`
+      : `turtle: putting mobilecli's agent on simulator ${id}, which takes a minute or two; ` +
+          'once there, it stays',
   )
   const install = run(binary, ['agent', 'install', '--device', id])
   const after = agentStatus(run, binary, id)
-  if (after.ok) return ownAgent(id, after, { binary, run, say })
+  if (after.ok && otherVersion(after, version) === undefined) {
+    return ownAgent(id, after, { binary, run, say })
+  }
   throw new TurtleError(
     'DEVICE_NOT_READY',
     `mobilecli could not put its agent on simulator ${id}`,

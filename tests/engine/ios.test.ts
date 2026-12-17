@@ -1,6 +1,6 @@
 // turtle's check of mobilecli's agent on an iOS device, and of the simulator's state, on a fake of
-// what runs mobilecli and simctl. What they write is as mobilecli 1.0.22 and Xcode 26 wrote it on
-// an iPhone 16 simulator (ios-sim-spike).
+// what runs mobilecli and simctl. What they write is as mobilecli 1.0.22 and 1.0.27, which write it
+// alike, and Xcode 26 wrote it on an iPhone 16 simulator (ios-sim-spike, mobilewright-upgrade).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ensureAgent, type RunSync, simulatorDown, simulatorState } from '../../src/engine/ios.ts'
@@ -11,13 +11,21 @@ import { AGENT, agentIn, OTHER as ORIGINAL, UDID } from '../support/fake-simulat
 const CLONE = '1A2B3C4D-0000-4000-8000-000000000003'
 const BIN = '/p/node_modules/@mobilenext/mobilecli-darwin-arm64/mobilecli-darwin-arm64'
 
-const OK = JSON.stringify({
-  status: 'ok',
-  data: {
-    message: 'Agent version 0.0.36 is installed on device',
-    agent: { version: '0.0.36', bundleId: AGENT },
-  },
-})
+/** mobilecli's version, which is its agent's too */
+const VERSION = '1.0.27'
+
+/** What agent status says of an agent of the version on the device */
+const installed = (version: string) =>
+  JSON.stringify({
+    status: 'ok',
+    data: {
+      message: `Agent version ${version} is installed on device`,
+      agent: { version, bundleId: AGENT },
+    },
+  })
+const OK = installed(VERSION)
+// What mobilecli 1.0.22 put there
+const OLD = installed('0.0.36')
 // What mobilecli says of a booted simulator without the agent, and of one shut down alike
 const MISSING = JSON.stringify({
   status: 'fail',
@@ -68,7 +76,7 @@ const running = (on: string, registered = on) =>
 /** What ensureAgent() throws */
 function refused(run: RunSync, say: (line: string) => void = () => {}): TurtleError {
   try {
-    ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say })
+    ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, version: VERSION, run, say })
   } catch (error) {
     assert.ok(error instanceof TurtleError, String(error))
     return error
@@ -80,7 +88,10 @@ test("an agent already on the simulator, its own, is all the check reads: one ag
   const { run, lines } = fakeRun({ [STATUS]: OK, [CONTAINER]: agentIn(UDID) })
   const said: string[] = []
 
-  ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
+  ensureAgent(
+    { id: UDID, type: 'simulator' },
+    { binary: BIN, version: VERSION, run, say: (line) => said.push(line) },
+  )
 
   assert.deepEqual(lines, [STATUS, CONTAINER, PGREP])
   assert.deepEqual(said, [])
@@ -94,7 +105,10 @@ test("on a simulator cloned from another, whose agent is registered in that one'
   })
   const said: string[] = []
 
-  ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
+  ensureAgent(
+    { id: UDID, type: 'simulator' },
+    { binary: BIN, version: VERSION, run, say: (line) => said.push(line) },
+  )
 
   assert.deepEqual(lines, [STATUS, CONTAINER, `${INSTALL} --force`, CONTAINER, PGREP])
   assert.deepEqual(said, [
@@ -137,7 +151,10 @@ test('where the agent is registered cannot be read, the check goes on as before:
   for (const answers of unread) {
     const { run, lines } = fakeRun(answers)
 
-    ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: assert.fail })
+    ensureAgent(
+      { id: UDID, type: 'simulator' },
+      { binary: BIN, version: VERSION, run, say: assert.fail },
+    )
 
     assert.deepEqual(lines, [...Object.keys(answers), PGREP])
   }
@@ -172,7 +189,10 @@ test("no other agent in this simulator's directory stops nothing: its own, anoth
   for (const said of [running(UDID), running(CLONE), nameless, '']) {
     const { run, lines } = fakeRun({ ...answers, [ps]: said })
 
-    ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: assert.fail })
+    ensureAgent(
+      { id: UDID, type: 'simulator' },
+      { binary: BIN, version: VERSION, run, say: assert.fail },
+    )
 
     assert.equal(lines.at(-1), ps)
   }
@@ -182,14 +202,17 @@ test("no other agent in this simulator's directory stops nothing: its own, anoth
     if (file === 'ps') throw Object.assign(new Error('spawnSync ps EPERM'), { code: 'EPERM' })
     return run(file, args)
   }
-  ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run: sandboxed, say: assert.fail })
+  ensureAgent(
+    { id: UDID, type: 'simulator' },
+    { binary: BIN, version: VERSION, run: sandboxed, say: assert.fail },
+  )
 })
 
 test('a real device with the agent is one agent status: simctl, which knows simulators alone, is not asked, nor what runs on this Mac (ios-sim-agent-port)', () => {
   const id = '00008101-0000000000000001'
   const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: OK })
 
-  ensureAgent({ id, type: 'real' }, { binary: BIN, run, say: assert.fail })
+  ensureAgent({ id, type: 'real' }, { binary: BIN, version: VERSION, run, say: assert.fail })
 
   assert.equal(lines.length, 1)
 })
@@ -203,7 +226,10 @@ test("on a booted simulator without the agent, the check puts it there, saying f
   })
   const said: string[] = []
 
-  ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: (line) => said.push(line) })
+  ensureAgent(
+    { id: UDID, type: 'simulator' },
+    { binary: BIN, version: VERSION, run, say: (line) => said.push(line) },
+  )
 
   assert.deepEqual(lines, [STATUS, SIMCTL, INSTALL, STATUS, CONTAINER, PGREP])
   assert.equal(said.length, 1)
@@ -213,12 +239,68 @@ test("on a booted simulator without the agent, the check puts it there, saying f
   )
 })
 
+test("on a simulator with the agent of another mobilecli, the check puts its own mobilecli's there, saying so first, once, and goes on as with one just put there: agent status says ok of any version, and what this mobilecli sends, that one may not know, a double tap say (mobilewright-upgrade)", () => {
+  const { run, lines } = fakeRun({
+    [STATUS]: [OLD, OK],
+    [INSTALL]: 'Agent installed successfully\n',
+    [CONTAINER]: agentIn(UDID),
+  })
+  const said: string[] = []
+
+  ensureAgent(
+    { id: UDID, type: 'simulator' },
+    { binary: BIN, version: VERSION, run, say: (line) => said.push(line) },
+  )
+
+  // Not --force, which a clone's takes: without, mobilecli takes the old one off first. On a clone
+  // as well, the agent is then in its own directory, and is not put there a second time
+  assert.deepEqual(lines, [STATUS, INSTALL, STATUS, CONTAINER, PGREP])
+  assert.deepEqual(said, [
+    `turtle: mobilecli's agent on simulator ${UDID} is version 0.0.36, and this mobilecli's is ${VERSION}: ` +
+      'putting that one there, which takes a minute or two; once there, it stays',
+  ])
+})
+
+test("the agent of this mobilecli's version that would not go on in place of another's is DEVICE_NOT_READY with the install to run by hand: the old one still there, or none (mobilewright-upgrade)", () => {
+  for (const [after, said] of [
+    [OLD, 'Agent version 0.0.36 is installed on device'],
+    [MISSING, 'Agent is not installed on the device'],
+  ] as const) {
+    const { run } = fakeRun({
+      [STATUS]: [OLD, after],
+      [INSTALL]: 'failed to download agent: no such host\n',
+    })
+
+    const error = refused(run)
+
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.equal(error.message, `mobilecli could not put its agent on simulator ${UDID}`)
+    assert.equal(
+      error.hint,
+      `Put it there by hand, which shows what goes wrong: npx mobilecli agent install --device ${UDID} --verbose`,
+    )
+    assert.deepEqual(error.data, { error: said, install: 'failed to download agent: no such host' })
+  }
+})
+
+test("a real device's agent of another version is left as it is: putting one there takes a build signed for the device (mobilewright-upgrade)", () => {
+  const id = '00008101-0000000000000001'
+  const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: OLD })
+
+  ensureAgent({ id, type: 'real' }, { binary: BIN, version: VERSION, run, say: assert.fail })
+
+  assert.equal(lines.length, 1)
+})
+
 test('a simulator shut down is DEVICE_NOT_READY that says so, with simctl boot to run: not "the agent is not installed", which mobilecli says of it, and no install', () => {
   const { run, lines } = fakeRun({ [STATUS]: MISSING, [SIMCTL]: listed('Shutdown') })
 
   const error = (() => {
     try {
-      ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: () => {} })
+      ensureAgent(
+        { id: UDID, type: 'simulator' },
+        { binary: BIN, version: VERSION, run, say: () => {} },
+      )
     } catch (error) {
       return error
     }
@@ -240,7 +322,11 @@ test('a simulator this Mac does not have is DEVICE_NOT_READY that says so', () =
   })
 
   assert.throws(
-    () => ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: () => {} }),
+    () =>
+      ensureAgent(
+        { id: UDID, type: 'simulator' },
+        { binary: BIN, version: VERSION, run, say: () => {} },
+      ),
     (error: unknown) =>
       error instanceof TurtleError &&
       error.code === 'DEVICE_NOT_READY' &&
@@ -258,7 +344,11 @@ test('an agent that would not go on is DEVICE_NOT_READY with what mobilecli said
   })
 
   assert.throws(
-    () => ensureAgent({ id: UDID, type: 'simulator' }, { binary: BIN, run, say: () => {} }),
+    () =>
+      ensureAgent(
+        { id: UDID, type: 'simulator' },
+        { binary: BIN, version: VERSION, run, say: () => {} },
+      ),
     (error: unknown) =>
       error instanceof TurtleError &&
       error.code === 'DEVICE_NOT_READY' &&
@@ -275,7 +365,7 @@ test('a real device without the agent is DEVICE_NOT_READY with the install to ru
   const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: MISSING })
 
   assert.throws(
-    () => ensureAgent({ id, type: 'real' }, { binary: BIN, run, say: () => {} }),
+    () => ensureAgent({ id, type: 'real' }, { binary: BIN, version: VERSION, run, say: () => {} }),
     (error: unknown) =>
       error instanceof TurtleError &&
       error.code === 'DEVICE_NOT_READY' &&

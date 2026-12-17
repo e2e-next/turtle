@@ -45,6 +45,7 @@ import {
   type ListedDevice,
   listDevices,
   mobilecliBinary,
+  mobilecliVersion,
 } from './engine/mobilewright.ts'
 import {
   appVersion,
@@ -59,6 +60,7 @@ import {
   agentOwner,
   type AgentStatus,
   noSimulator,
+  otherVersion,
   type SimctlDevice,
   simctlDevices,
 } from './engine/ios.ts'
@@ -493,9 +495,10 @@ async function xcode(run: Exec, found: (all: SimctlDevice[]) => void): Promise<F
 }
 
 /** mobilecli's agent on the simulator, which every call to it goes through. A run and a session
- *  put it there where it is not, which takes a minute or two (ios-driver-errors), and again on a
- *  clone, whose agent is the simulator's it was cloned from; they refuse a simulator whose clone's
- *  agent runs from its directory (ios-sim-agent-port) */
+ *  put it there where it is not, which takes a minute or two (ios-driver-errors), or where it is
+ *  another mobilecli's (mobilewright-upgrade), and again on a clone, whose agent is the simulator's
+ *  it was cloned from; they refuse a simulator whose clone's agent runs from its directory
+ *  (ios-sim-agent-port) */
 async function agent(run: Exec, binary: () => string, udid: string): Promise<Found> {
   let status: AgentStatus
   try {
@@ -513,6 +516,15 @@ async function agent(run: Exec, binary: () => string, udid: string): Promise<Fou
   }
   const { other, shared } = await agentOwner(run, udid, status)
   if (shared !== undefined) return blocked(`${udid}: ${shared.message}`, shared.hint)
+  const version = mobilecliVersion(binary())
+  const old = otherVersion(status, version)
+  if (old !== undefined) {
+    return degraded(
+      `${udid}: mobilecli's agent is version ${old}, and this mobilecli's is ${version}. turtle run ` +
+        'and session open put that one there first, which takes a minute or two',
+      `npx mobilecli agent install --device ${udid} puts it there now; once there, it stays`,
+    )
+  }
   if (other !== undefined) {
     return degraded(
       `${udid}: a clone, with mobilecli's agent registered in simulator ${other}'s directory: ` +

@@ -226,7 +226,8 @@ const CASE_TS = "import { test } from 'turtle-use'\ntest.case('APP-001', async (
 
 /** mobilecli as far as doctor runs it: --version */
 const MOBILECLI = join(mkdtempSync(join(tmpdir(), 'turtle-doctor-bin-')), 'mobilecli')
-writeFileSync(MOBILECLI, '#!/bin/sh\necho "mobilecli version 1.0.22"\n', { mode: 0o755 })
+writeFileSync(MOBILECLI, '#!/bin/sh\necho "mobilecli version 1.0.27"\n', { mode: 0o755 })
+writeFileSync(join(dirname(MOBILECLI), 'package.json'), '{ "version": "1.0.27" }\n')
 
 /** A port nothing listens on */
 async function closedPort(): Promise<number> {
@@ -344,7 +345,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
   ])
   assert.match(row(examined, 'device').detail, /android-emu: Pixel_8_API_35, adb's emulator-5554/)
   assert.match(row(examined, 'app').detail, /android-emu: com\.example\.app on emulator-5554/)
-  assert.match(row(examined, 'mobilecli').detail, /mobilecli version 1\.0\.22/)
+  assert.match(row(examined, 'mobilecli').detail, /mobilecli version 1\.0\.27/)
   assert.match(row(examined, 'uiautomation').detail, /mobilecli's DeviceServer/)
   assert.match(row(examined, 'recordings').detail, /session clean: 1 recording/)
   // The global proxy, which a line says from the one on the network (iter-3)
@@ -2138,6 +2139,26 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
     detail:
       `${UDID}: mobilecli's agent does not answer: Agent is not installed on the device. ` +
       'turtle run and session open put it there first, which takes a minute or two',
+    fix: `npx mobilecli agent install --device ${UDID} puts it there now; once there, it stays`,
+  })
+
+  // The agent of another mobilecli, which answers too: a run and a session put their own there
+  // (mobilewright-upgrade)
+  const outdated = await examined({
+    ...english,
+    [AGENT]: JSON.stringify({
+      status: 'ok',
+      data: {
+        message: 'Agent version 0.0.36 is installed on device',
+        agent: { version: '0.0.36', bundleId: RUNNER },
+      },
+    }),
+  })
+  assert.deepEqual(of(outdated, 'agent'), {
+    status: 'degraded',
+    detail:
+      `${UDID}: mobilecli's agent is version 0.0.36, and this mobilecli's is 1.0.27. turtle run ` +
+      'and session open put that one there first, which takes a minute or two',
     fix: `npx mobilecli agent install --device ${UDID} puts it there now; once there, it stays`,
   })
 

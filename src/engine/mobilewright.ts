@@ -2,7 +2,8 @@
 // keeps the code that built it, which describe() returns. Single-element calls are strict: more
 // than one visible match fails at once, where Mobilewright would use the first.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
@@ -1389,6 +1390,13 @@ export function mobilecliBinary(): string {
   return resolveMobilecliBinary()
 }
 
+/** The version of a mobilecli, its agent's on an iOS device too, as the package its executable is
+ *  in has it, which spares a run of it (mobilewright-upgrade) */
+export function mobilecliVersion(binary: string): string {
+  const file = join(dirname(binary), 'package.json')
+  return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version
+}
+
 /** The iOS devices whose agent this process has checked: it does not come and go */
 const agentChecked = new Set<string>()
 
@@ -1426,7 +1434,7 @@ export function mobilecliDriver(
   port?: number,
   {
     agentChecked: checked = false,
-    binary,
+    binary: given,
     run,
     say,
   }: {
@@ -1438,17 +1446,18 @@ export function mobilecliDriver(
 ): Driver {
   const driver = new MobilecliDriver({
     ...(port !== undefined && { url: `ws://localhost:${port}/ws` }),
-    mobilecliPath: binary,
+    mobilecliPath: given,
   })
   const theirs = driver.connect.bind(driver)
   driver.connect = (config) => {
     const { platform, deviceId: id, deviceType: type } = config
     // Both are always there: a run's from its device pool, a session's from its file
     if (platform !== 'ios' || id === undefined || type === undefined) return theirs(config)
-    return connectIos(driver, { ...config, deviceId: id, deviceType: type }, binary, () => {
+    return connectIos(driver, { ...config, deviceId: id, deviceType: type }, given, () => {
       if (checked || agentChecked.has(id)) return
       try {
-        ensureAgent({ id, type }, { binary: binary ?? resolveMobilecliBinary(), run, say })
+        const binary = given ?? mobilecliBinary()
+        ensureAgent({ id, type }, { binary, version: mobilecliVersion(binary), run, say })
       } catch (error) {
         agentCheckFailed?.(error)
         throw error
