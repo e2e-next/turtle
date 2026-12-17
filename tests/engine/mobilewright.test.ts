@@ -1802,7 +1802,7 @@ async function appOnPhone(
   const faked = phoneExec(phone)
   const exec: Exec = async (file, args, input) => {
     const line = [file, ...args].join(' ')
-    if (line.startsWith(DEVICECTL)) calls.push(['exec', line.slice(DEVICECTL.length + 1)])
+    if (DEVICECTL.test(line)) calls.push(['exec', line.replace(DEVICECTL, '')])
     const said = await faked.exec(file, args, input)
     if (!stays && line.includes(' device process launch ')) driver.bringToFront(APP)
     return said

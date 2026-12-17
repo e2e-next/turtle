@@ -87,7 +87,10 @@ async function sourceOf(run: Exec, work: string, version: string, prefix: string
   const source = join(work, 'source')
   mkdirSync(source, { recursive: true })
   try {
-    await run('curl', ['-fsSL', '-o', archive, url])
+    await run('curl', [
+      ...['-fsSL', '--proto', '=https', '--connect-timeout', '30', '--max-time', '600'],
+      ...['-o', archive, url],
+    ])
   } catch (error) {
     if (!(error instanceof ExecFailed)) throw error
     throw new TurtleError(

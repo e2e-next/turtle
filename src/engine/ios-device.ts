@@ -66,14 +66,29 @@ export class DevicectlFailed extends Error {
   }
 }
 
+/** How long a call of devicectl may take, in seconds, which it ends by itself after: a large App is
+ *  minutes to install, and its data to copy, and what only asks the iPhone takes a moment */
+const limitOf = ([, command]: readonly string[]): number =>
+  command === 'install' || command === 'copy' ? 600 : command === 'process' ? 60 : 30
+
 /** devicectl's result, from its JSON. One that fails rejects with DevicectlFailed, and one that
- *  wrote no JSON, as where there is no Xcode, as it is */
+ *  wrote no JSON, as where there is no Xcode, as it is; one that came to its time limit says so */
 export async function devicectl<T>(run: Exec, args: readonly string[]): Promise<T> {
+  const kind = args.slice(0, 3)
+  const limit = limitOf(args)
+  const started = Date.now()
   let stdout: string
   try {
-    stdout = await run('xcrun', ['devicectl', '--quiet', '--json-output', '-', ...args])
+    stdout = await run('xcrun', [
+      ...['devicectl', '--quiet', '--timeout', String(limit), '--json-output', '-'],
+      ...args,
+    ])
   } catch (error) {
     if (!(error instanceof ExecFailed)) throw error
+    if (Date.now() - started >= limit * 1000) {
+      const said = `devicectl ${kind.join(' ')} had not ended in ${limit} s, its time limit`
+      throw new ExecFailed(error.line, error.status, said)
+    }
     let outer: ErrorJson | undefined
     try {
       outer = (JSON.parse(error.stdout) as { error?: ErrorJson }).error

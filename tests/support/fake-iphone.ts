@@ -11,8 +11,8 @@ import { APP } from './fake-simulator.ts'
 
 export { APP }
 export const PHONE = '00008101-000000000000001E'
-/** What each call of devicectl starts with */
-export const DEVICECTL = 'xcrun devicectl --quiet --json-output -'
+/** What each call of devicectl starts with: its time limit, in seconds, is of the call's kind */
+export const DEVICECTL = /^xcrun devicectl --quiet --timeout (\d+) --json-output - /
 
 const BUNDLE =
   'file:///private/var/containers/Bundle/Application/3D4E5F60-0000-4000-8000-000000000001/Example.app/'
@@ -174,6 +174,8 @@ let nextPid = 4322
  *  devicectl's by what comes after DEVICECTL. `answers` stand in for the phone's, by that */
 export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) {
   const lines: string[] = []
+  /** The time limit of each call of devicectl, in seconds, by its first three words */
+  const limits: Record<string, number> = {}
   const exec: Exec = async (file, args, input) => {
     if (file === 'plutil') return realExec(file, args, input)
     if (file === 'tar') {
@@ -188,14 +190,16 @@ export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) 
       return JSON.stringify({ status: 'ok', data: { agent: phone.agent } })
     }
     const whole = [file, ...args].join(' ')
-    if (!whole.startsWith(`${DEVICECTL} `)) throw new Error(`no answer for ${whole}`)
-    const line = whole.slice(DEVICECTL.length + 1)
+    const limit = DEVICECTL.exec(whole)?.[1]
+    if (limit === undefined) throw new Error(`no answer for ${whole}`)
+    const line = whole.replace(DEVICECTL, '')
     lines.push(line)
-    const answer = answers[line] ?? answerOf(phone, args.slice(4))
+    limits[line.split(' ', 3).join(' ')] = Number(limit)
+    const answer = answers[line] ?? answerOf(phone, args.slice(6))
     if (answer instanceof Error) throw answer
     return `${JSON.stringify({ info: { outcome: 'success', version: '699.4' }, result: answer })}\n`
   }
-  return { exec, lines }
+  return { exec, lines, limits }
 }
 
 /** The value of an option among devicectl's arguments */

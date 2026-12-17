@@ -51,7 +51,7 @@ test("prepareAgent() builds the agent from mobilecli's source at its version, un
   const app = join(work, 'build/Build/Products/Debug-iphoneos/devicekit-iosUITests-Runner.app')
   const identity = createHash('sha1').update('the certificate').digest('hex').toUpperCase()
   assert.deepEqual(ran, [
-    `curl -fsSL -o ${join(work, 'mobilecli.tar.gz')} ${URL_}`,
+    `curl -fsSL --proto =https --connect-timeout 30 --max-time 600 -o ${join(work, 'mobilecli.tar.gz')} ${URL_}`,
     `xcodebuild build-for-testing -quiet -project ${project} -scheme devicekit-ios -destination ` +
       `id=${PHONE} -derivedDataPath ${join(work, 'build')} -allowProvisioningUpdates ` +
       `-allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=${TEAM} CODE_SIGN_STYLE=Automatic`,

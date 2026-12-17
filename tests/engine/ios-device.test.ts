@@ -491,7 +491,8 @@ async function savingInAProcess(at: 'copy' | 'tar') {
   const ended = new Promise<NodeJS.Signals | null>((done) =>
     child.once('close', (_code, signal) => done(signal)),
   )
-  await new Promise((done) => child.stdout.once('data', done))
+  // Or it failed, which its stderr says
+  await Promise.race([new Promise((done) => child.stdout.once('data', done)), ended])
   const left = () =>
     [temp, snapshots].flatMap((dir) =>
       (readdirSync(dir, { recursive: true }) as string[]).filter((name) =>
@@ -556,4 +557,33 @@ test("a save whose tar fails, this Mac's disk full say, leaves no half of one (S
   await assert.rejects(saveSnapshot(full, PHONE, APP, files, now), /No space left/)
 
   assert.deepEqual(readdirSync(dirname(files.tar)), [])
+})
+
+test('each call of devicectl has a time limit, long enough for a large App where it installs or copies; one that comes to it says which call, and how long it had (S3 of the review)', async (t) => {
+  const { exec, limits } = phoneExec(iphone())
+  const files = filesOf('logged-in')
+  await saveSnapshot(exec, PHONE, APP, files, now)
+  await restoreSnapshot(exec, PHONE, APP, files, await build())
+  await terminate(exec, PHONE, APP)
+  await launch(exec, PHONE, APP)
+
+  assert.deepEqual(limits, {
+    'device info apps': 30,
+    'device info processes': 30,
+    'device process terminate': 60,
+    'device process launch': 60,
+    'device install app': 600,
+    'device copy from': 600,
+    'device copy to': 600,
+  })
+
+  t.mock.timers.enable({ apis: ['Date'] })
+  const slow = async () => {
+    t.mock.timers.tick(30_000)
+    // What devicectl says of it is NOT recorded
+    throw new ExecFailed('xcrun devicectl', 1, 'Error: abandoned')
+  }
+  const error = await failure(appRunning(slow, PHONE, APP))
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.match(error.message, /: devicectl device info apps had not ended in 30 s, its time limit$/)
 })
