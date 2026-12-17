@@ -2,11 +2,10 @@
 // turtle's own fixtures, on a device whose screen FakeDriver plays, with xcrun and mobilecli faked
 // where this worker starts them, as src/test.ts has them from no one. Its step fails.
 import childProcess, { type ChildProcess } from 'node:child_process'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { appendFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { PassThrough } from 'node:stream'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { Device } from '@mobilewright/core'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { ExecFailed } from '../../src/engine/ios-app.ts'
@@ -49,10 +48,11 @@ function answered(file: string, args: readonly string[]): ChildProcess {
 }
 
 const { spawn } = childProcess
+let listening: ChildProcess | undefined
 const faked = (file: string, args: readonly string[], options: object) => {
   if (file !== 'xcrun' && file !== mobilecliBinary()) return spawn(file, args, options)
   appendFileSync(lines, `${[file === 'xcrun' ? file : 'mobilecli', ...args].join(' ')}\n`)
-  if (args[1] === 'logs') return spawn(listener, args, options)
+  if (args[1] === 'logs') return (listening = spawn(listener, args, options))
   return answered(file === 'xcrun' ? file : 'mobilecli', args)
 }
 childProcess.spawn = faked as typeof spawn
@@ -64,8 +64,8 @@ const onPhone = playwright.extend({
 const body: CaseFunction = async ({ app, step }) => {
   await app.launch()
   await step(1, async () => {
-    // The App logs meanwhile
-    await sleep(300)
+    // The App logs meanwhile: this worker has heard it as this has
+    await once(listening!.stdout!, 'data')
     throw new Error('it is not there')
   })
 }
