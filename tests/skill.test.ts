@@ -592,6 +592,16 @@ test('the guide says of a double tap on iOS that it is USAGE, with no tap sent, 
   assert.match(said ?? '', /the md spaces out are a `tap\(\)` each/)
 })
 
+test("the guide says on iOS that with net an App's WebSocket does not connect, which ones, and that it is turtle's limit: no bug of the App, and what depends on it goes under not checked, or in part (net-no-app-change)", () => {
+  const text = section('What turtle is').text.join('\n')
+  const [, bullet = ''] = /^- \*\*No WebSocket with `net`\*\*(.*?)^- \*\*/ms.exec(text) ?? []
+  const said = bullet.replace(/\s+/g, ' ')
+
+  assert.match(said, /`ws:\/\/`, and `wss:\/\/` to a host tunnel decrypts, fail/)
+  assert.match(said, /turtle's limit and no bug of the App/)
+  assert.match(said, /report it under `not checked, or in part`/)
+})
+
 test('the guide says on iOS which texts turtle takes as visible that no one sees, and that accessibilityHidden and opacity 0 take a text out of the tree in a ScrollView alone, and not in a LazyVStack or a container inside it (ios-hidden-text-in-tree)', () => {
   const text = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
   const simulator = text.slice(text.indexOf('### On an iOS simulator'))

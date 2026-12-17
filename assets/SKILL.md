@@ -156,6 +156,12 @@ support a real iOS device. What differs from Android, where this guide says no m
   for two to be a double tap. Where the App has a button that does the same, tap that. What only a
   double tap does cannot be driven on iOS: report it under `not checked, or in part`.
   Taps the md spaces out are a `tap()` each, one after the other, and an `act tap` each in a session.
+- **No WebSocket with `net`**: where `turtle.config.ts` has `net`, each launch turtle makes sends
+  the App's `URLSessionWebSocketTask` to tunnel too, which carries none on a connection it reads:
+  `ws://`, and `wss://` to a host tunnel decrypts, fail with `NSURLErrorBadServerResponse` (-1011),
+  and `npx turtle requests` lists nothing of them. `wss://` to a host it does not decrypt connects.
+  This is turtle's limit and no bug of the App: do not report it as one. What depends on such a
+  socket cannot be checked here: report it under `not checked, or in part`.
 - **Visible is not always what the eye sees**: turtle takes as visible a node in the tree with a
   size, on the screen and within the scroll view or list it is in.
   - Visible to turtle, seen by no one: a text another view covers, and one `.clipped()` cuts off.
