@@ -3,6 +3,7 @@
 // than one visible match fails at once, where Mobilewright would use the first.
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -1396,6 +1397,28 @@ export function mobilecliVersion(binary: string): string {
   const file = join(dirname(binary), 'package.json')
   return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version
 }
+
+/** Gives mobilecli a directory of its version's for its daemon, under ~/.mobilecli, where it keeps
+ *  its socket and its lock: a Mac has one daemon for each directory, and a mobilecli that finds
+ *  another version's there stops it and starts its own, so that two turtles on two versions would
+ *  stop each other's with every call (mobilewright-upgrade). In the environment, where every
+ *  mobilecli takes it from that this process starts: Mobilewright's device pool and driver, a
+ *  session's server, turtle's own calls, and a run's workers. One the user set stays, but for an
+ *  empty one, which mobilecli takes for none */
+function setDaemonHome(): void {
+  if (process.env.MOBILECLI_HOME) return
+  let version: string
+  try {
+    version = mobilecliVersion(resolveMobilecliBinary())
+  } catch {
+    // No mobilecli here for anything to start, as doctor says
+    return
+  }
+  process.env.MOBILECLI_HOME = join(homedir(), '.mobilecli', version)
+}
+
+// As the engine loads, before anything starts a mobilecli
+setDaemonHome()
 
 /** The iOS devices whose agent this process has checked: it does not come and go */
 const agentChecked = new Set<string>()

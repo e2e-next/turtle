@@ -2,6 +2,7 @@
 // trees back. Where Mobilewright does the work, the façade is held to what the same call does
 // without it: the same driver calls, and no more reads of the device.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1926,6 +1927,67 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
   assert.match(heard[0].message, new RegExp(`^simulator ${id} is not booted: Shutdown$`))
   const [server] = ran()
   assert.equal(alive(server!.pid, process.kill), false)
+})
+
+test("mobilecli keeps its daemon in a directory of its version's under ~/.mobilecli, so that two turtles on two versions of it do not restart each other's: the same for the server a run's device pool starts, a session's, and turtle's own calls, and in the processes turtle starts; a MOBILECLI_HOME the user set stays (mobilewright-upgrade)", async () => {
+  const home = mkdtempSync(join(tmpdir(), 'turtle-home-'))
+  const { binary, ran } = fakeMobilecli(home)
+  const src = (file: string) => JSON.stringify(new URL(`../../src/${file}`, import.meta.url).href)
+  const ports = [await freePort(), await freePort()]
+  // A process of its own: the engine sets it as it loads
+  const script = `
+    const { mobilecliDriver } = await import(${src('engine/mobilewright.ts')})
+    const { ensureServer, stopServer } = await import(${src('session/mobilecli.ts')})
+    const { execFileSync } = await import('node:child_process')
+    const binary = ${JSON.stringify(binary)}
+    // As a run's device pool starts the server, on the driver of the config
+    const pool = mobilecliDriver(${ports[0]}, { binary })
+    await pool.prepare()
+    await pool.dispose()
+    const dir = ${JSON.stringify(join(home, 'project', '.turtle'))}
+    const { mkdirSync, readFileSync } = await import('node:fs')
+    mkdirSync(dir, { recursive: true })
+    await ensureServer(dir, binary)
+    process.kill(JSON.parse(readFileSync(dir + '/mobilecli.json', 'utf8')).pid)
+    // turtle's own call, the check of the agent, in a process turtle started: a run's worker
+    execFileSync(process.execPath, ['--input-type=module', '-e',
+      'await import(' + JSON.stringify(${src('engine/mobilewright.ts')}) + ');' +
+      'const { runSync } = await import(' + JSON.stringify(${src('engine/ios.ts')}) + ');' +
+      'runSync(' + JSON.stringify(binary) + ', ["agent", "status"])'])
+    console.log(process.env.MOBILECLI_HOME ?? '')
+  `
+  const told = (given?: string) => {
+    const { MOBILECLI_HOME: _, ...env } = process.env
+    const { stdout, stderr, status } = spawnSync(
+      process.execPath,
+      ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script],
+      {
+        encoding: 'utf8',
+        env: { ...env, HOME: home, ...(given !== undefined && { MOBILECLI_HOME: given }) },
+      },
+    )
+    assert.equal(status, 0, stderr)
+    return stdout.trim()
+  }
+
+  // Set to nothing, mobilecli takes it for not set
+  for (const [given, kept] of [
+    [undefined, join(home, '.mobilecli', '1.0.27')],
+    ['', join(home, '.mobilecli', '1.0.27')],
+    [join(home, 'mine'), join(home, 'mine')],
+  ]) {
+    const before = ran().length
+    assert.equal(told(given), kept)
+    const calls = ran().slice(before)
+    assert.deepEqual(
+      calls.map(({ args, home }) => [args[0], home]),
+      [
+        ['server', kept],
+        ['server', kept],
+        ['agent', kept],
+      ],
+    )
+  }
 })
 
 test("mobilecli saying the App is not on the device, as it stops or starts it, is DEVICE_NOT_READY that names the App and the device, and says to install it, not mobilecli's RpcError (ios-driver-errors)", () => {

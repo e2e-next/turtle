@@ -9,7 +9,8 @@ const { createHash } = require('node:crypto')
 const { appendFileSync } = require('node:fs')
 const { createServer } = require('node:http')
 const args = process.argv.slice(2)
-appendFileSync(__filename + '.log', JSON.stringify({ pid: process.pid, args }) + '\\n')
+const home = process.env.MOBILECLI_HOME
+appendFileSync(__filename + '.log', JSON.stringify({ pid: process.pid, args, home }) + '\\n')
 if (args[0] === 'agent') {
   console.log('{"status":"ok"}')
 } else {
@@ -29,7 +30,7 @@ if (args[0] === 'agent') {
 `
 
 /** The executable, in `dir` as in a package of its own, and the command lines it was run with so
- *  far, with the pid of each */
+ *  far, with the pid of each and the directory it was to keep its daemon in */
 export function fakeMobilecli(dir: string) {
   const binary = join(dir, 'mobilecli.cjs')
   writeFileSync(binary, SCRIPT, { mode: 0o755 })
@@ -37,7 +38,7 @@ export function fakeMobilecli(dir: string) {
   const log = `${binary}.log`
   return {
     binary,
-    ran: (): { pid: number; args: string[] }[] =>
+    ran: (): { pid: number; args: string[]; home?: string }[] =>
       existsSync(log)
         ? readFileSync(log, 'utf8')
             .trim()
