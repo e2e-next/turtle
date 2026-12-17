@@ -2251,6 +2251,9 @@
 
       // ---- the two buttons: run a case again, and the AI's explanation of a failure ----
 
+      /** Where a command a button started wrote what it said, the monitor's log of it */
+      const logAt = (log) => (cwd ? `${cwd}/${log}` : log)
+
       /** A case's address in the monitor's API: the run, then its directory in it */
       const caseApi = (one) => [run.id, ...one.dir.split('/')].map(enc).join('/')
 
@@ -2316,7 +2319,7 @@
           .then(async (response) => {
             if (response.status === 409) return say('有运行在进行中，等它跑完再重跑')
             if (!response.ok) return say(`没能重跑：${(await response.text()).trim()}`)
-            const { startedAt } = await response.json()
+            const { startedAt, log } = await response.json()
             say('已开始，等新的运行出现…', true)
             // The runs come every second: the new one is the first of this case alone since then
             const deadline = Date.now() + 30_000
@@ -2328,7 +2331,7 @@
                 rerunAsked = null
                 location.hash = runHref(found.id, one)
               } else if (Date.now() > deadline) {
-                say('30 秒内没看到新的运行：去命令行看看')
+                say(`30 秒内没看到新的运行：turtle run 说了什么，看 ${logAt(log)}`)
               } else setTimeout(look, 500)
             }
             look()
@@ -2380,7 +2383,7 @@
             else if (waiting && Date.now() - waiting.at > 30_000) {
               Object.assign(explainShown, {
                 waiting: null,
-                said: '30 秒内没开始分析：去命令行跑 turtle explain 看看',
+                said: `30 秒内没开始分析：turtle explain 说了什么，看 ${logAt(waiting.log ?? '')}`,
               })
             }
             const going =
@@ -2403,7 +2406,11 @@
         fetch(`/api/explain/${caseApi(one)}`, { method: 'POST' })
           .then(async (response) => {
             if (explainShown.key !== key) return
-            if (response.ok) return loadExplain(one)
+            if (response.ok) {
+              const { log } = await response.json()
+              if (explainShown.waiting) explainShown.waiting.log = log
+              return loadExplain(one)
+            }
             const said = (await response.text()).trim()
             Object.assign(explainShown, { waiting: null, said: `没能开始分析：${said}` })
             drawExplain(one)

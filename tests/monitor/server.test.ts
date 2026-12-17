@@ -28,6 +28,7 @@ import {
   monitor,
   runningMonitor,
   runsIndex,
+  startDetached,
   startMonitor,
 } from '../../src/monitor/server.ts'
 import type { RunEvent } from '../../src/report/events.ts'
@@ -547,7 +548,10 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
     '2026-11-10T08-10-00/run.json': report(TOTALS, 0, [entry('DEMO-001')]),
   })
   const started: { args: string[]; cwd: string }[] = []
-  const start = (args: string[], at: string) => void started.push({ args, cwd: at })
+  const start = (args: string[], at: string) => {
+    started.push({ args, cwd: at })
+    return join(at, '.turtle', `${args[0]}.log`)
+  }
   const up = await startMonitor({ cwd, runs, port: 0, kill, explain: true, start })
   t.after(() => up.close())
   const info = (await (await fetch(`${up.url}/api/info`)).json()) as { explain: boolean }
@@ -555,10 +559,13 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
 
   const explained = await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)
   assert.equal(explained.status, 202)
-  const { startedAt } = JSON.parse(explained.body) as { startedAt: string }
+  const { startedAt, log } = JSON.parse(explained.body) as { startedAt: string; log: string }
   assert.match(startedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
+  // Where what it says goes, from the directory: the page names it, should nothing come
+  assert.equal(log, join('.turtle', 'explain.log'))
   const rerun = await post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
   assert.equal(rerun.status, 202)
+  assert.equal((JSON.parse(rerun.body) as { log: string }).log, join('.turtle', 'run.log'))
   // Another at once, before the run started has a directory: it would run beside the first
   const again = await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)
   assert.equal(again.status, 409)
@@ -649,12 +656,40 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   assert.deepEqual(started, [])
 })
 
+test('what the monitor starts for its page says what it says in a log of its kind in .turtle/, which the next one of that kind writes over: a command that fails before it writes anything leaves why there', async () => {
+  const { cwd } = project()
+  /** The log once it has the line, 10 s at most */
+  const said = async (line: RegExp) => {
+    let text = ''
+    for (let waited = 0; waited < 10_000 && !line.test(text); waited += 50) {
+      await sleep(50)
+      text = existsSync(log) ? readFileSync(log, 'utf8') : ''
+    }
+    return text
+  }
+  const log = startDetached(['explain', '--case', 'DEMO-001/android-emu'], cwd)
+  assert.equal(log, join(cwd, '.turtle', 'explain.log'))
+  assert.match(
+    await said(/^USAGE: /m),
+    /^USAGE: turtle explain takes a run directory, or --last, and --case/m,
+  )
+
+  writeFileSync(log, 'an older one\n')
+  startDetached(['explain', '--last'], cwd)
+  const again = await said(/^USAGE: /m)
+  assert.match(again, /^USAGE: turtle explain takes a run directory, or --last, and --case/m)
+  assert.doesNotMatch(again, /an older one/)
+})
+
 test('a run of a case again that has not got to its directory stops another for 30 s at most: one that never started stands in no one’s way after', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   const run = '2026-11-10T08-00-00'
   const { cwd, runs } = project({ [`${run}/run.json`]: report(TOTALS, 0, [entry('DEMO-001')]) })
   const started: string[][] = []
-  const start = (args: string[]) => void started.push(args)
+  const start = (args: string[]) => {
+    started.push(args)
+    return join(cwd, '.turtle', `${args[0]}.log`)
+  }
   const up = await startMonitor({ cwd, runs, port: 0, kill, start })
   t.after(() => up.close())
   const rerun = () => post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
@@ -676,7 +711,10 @@ test('a monitor of a directory whose config has no judge starts no explanation',
     ]),
   })
   const started: string[][] = []
-  const start = (args: string[]) => void started.push(args)
+  const start = (args: string[]) => {
+    started.push(args)
+    return join(cwd, '.turtle', `${args[0]}.log`)
+  }
   const up = await startMonitor({ cwd, runs, port: 0, kill, start })
   t.after(() => up.close())
   const info = (await (await fetch(`${up.url}/api/info`)).json()) as { explain: boolean }

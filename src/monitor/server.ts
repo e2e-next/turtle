@@ -503,8 +503,8 @@ function listen(server: Server, port: number): Promise<number> {
 /** Starts the monitor of `cwd`, whose runs are in `runs` and whose mds in `cases`: on `port`, or
  *  one the system gives when it is taken. With idleMs, it stops once no run has been under way
  *  and no page open for as long. `explain`: the config has a judge, which explains a failure.
- *  `start` starts a turtle command for the page's buttons. A directory that has a monitor already
- *  is USAGE */
+ *  `start` starts a turtle command for the page's buttons, and returns the file its output goes
+ *  to. A directory that has a monitor already is USAGE */
 export async function startMonitor({
   cwd,
   runs,
@@ -522,7 +522,7 @@ export async function startMonitor({
   idleMs?: number
   kill?: typeof process.kill
   explain?: boolean
-  start?: (args: string[], cwd: string) => void
+  start?: (args: string[], cwd: string) => string
 }): Promise<Monitor> {
   // Read once, as it starts: the page asks this server what it knows to answer, and the page of
   // a newer turtle, put in its place while it runs, would ask it what it does not
@@ -594,13 +594,13 @@ export async function startMonitor({
     return { ...explained, alive: status === 'running' && pid !== undefined && alive(pid, kill) }
   }
   /** What the page's buttons start: 202 once it is started, with when, to the second, as a run's
-   *  directory is named. Returns that */
+   *  directory is named, and the file its output goes to, from the directory. Returns when */
   const started = (response: ServerResponse, args: string[]): string => {
     // Before it starts: the run's directory is named by a time no earlier
     const startedAt = `${new Date().toISOString().slice(0, 19)}Z`
-    start(args, cwd)
+    const log = relative(cwd, start(args, cwd))
     response.writeHead(202, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' })
-    response.end(JSON.stringify({ startedAt }))
+    response.end(JSON.stringify({ startedAt, log }))
     return startedAt
   }
   /** The run of a case again started last, till the index has a run that started since: before
@@ -833,12 +833,26 @@ export async function monitor(
 const CLI = join(import.meta.dirname, '..', `cli${extname(import.meta.filename)}`)
 
 /** Starts the turtle command with `args` in `cwd`, detached, as the monitor is started below: it
- *  outlives the monitor, which may stop once idle, and what it says goes nowhere */
-export function startDetached(args: string[], cwd: string): void {
-  const child = spawn(process.execPath, [CLI, ...args], { cwd, detached: true, stdio: 'ignore' })
-  // A node that cannot start says so as an event, which unheard would end the monitor
-  child.once('error', () => {})
-  child.unref()
+ *  outlives the monitor, which may stop once idle. What it says goes to .turtle/<command>.log,
+ *  which the next one of the command writes over: where it fails before it writes anything else,
+ *  that says why. Returns the log's path */
+export function startDetached(args: string[], cwd: string): string {
+  mkdirSync(join(cwd, '.turtle'), { recursive: true })
+  const log = join(cwd, '.turtle', `${args[0]}.log`)
+  const fd = openSync(log, 'w')
+  try {
+    const child = spawn(process.execPath, [CLI, ...args], {
+      cwd,
+      detached: true,
+      stdio: ['ignore', fd, fd],
+    })
+    // A node that cannot start says so as an event, which unheard would end the monitor
+    child.once('error', () => {})
+    child.unref()
+  } finally {
+    closeSync(fd)
+  }
+  return log
 }
 
 /** The address of the directory's monitor, which is started where there is none: detached, so that
