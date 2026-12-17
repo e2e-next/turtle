@@ -1151,8 +1151,8 @@ function nodeSaid(node: ViewNode): string {
 }
 
 /** How mobilecli says the device opened nothing for a URL: on an iOS simulator, with simctl's exit
- *  status, 194 for a scheme no App takes; on Android, with what am start said, since 1.0.27, which
- *  said nothing before (mobilewright-upgrade) */
+ *  status, 194 for a scheme no App takes; on Android, with what am start said, since 1.0.27 also
+ *  where am exits 0 on it, which was silent before (mobilewright-upgrade) */
 const UNOPENED = /^failed to open URL on device \S+: /
 
 /** A deep link the device opened nothing for, as USAGE with what mobilecli said */

@@ -1401,7 +1401,7 @@ test('app.deeplink() of a URL the device opens nothing for is USAGE, with the UR
   assert.equal(await app.deeplink('example://list').catch((error: unknown) => error), other)
 })
 
-test('app.deeplink() of a URL no App takes is USAGE on Android too, whose mobilecli says since 1.0.27 what am start did where it was silent before (mobilewright-upgrade)', async () => {
+test('app.deeplink() of a URL no App takes is USAGE on Android too, whose mobilecli says since 1.0.27 what am start said where am exits 0 on it as well (mobilewright-upgrade)', async () => {
   const { driver, app } = await appOn('android')
   const said =
     'failed to open URL on device emulator-5554: failed to open URL nosuch://list: Activity not ' +
