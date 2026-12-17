@@ -2987,6 +2987,38 @@ test("on an iOS simulator, a session is on the simulator's own instance of the p
   assert.deepEqual(await keys(own), [])
 })
 
+test("on an iOS simulator, act launch makes the library again where it is gone since the session opened, someone having cleared turtle's directory: the App would start without it, its requests past tunnel; where it cannot be made, DEVICE_NOT_READY with what the compiler said, the App left as it is (net-no-app-change)", async () => {
+  const { cwd, on, ios, state } = iosSimulatorSession([], { adminUrl: tunnel.adminUrl })
+  const { exec } = ios.deps as { exec: Exec }
+  const said = 'xcrun: error: unable to find utility "clang", not a developer tool or in PATH'
+  let xcode = true
+  ios.deps.exec = async (file, args, input, env) => {
+    if (!xcode && args.includes('clang')) throw new ExecFailed('xcrun', 72, said)
+    return exec(file, args, input, env)
+  }
+  const opened = await json(cwd, ios, 'session', 'open')
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  const library = state.launches[0]!.env!.SIMCTL_CHILD_DYLD_INSERT_LIBRARIES!
+  const dir = dirname(library)
+
+  rmSync(dir, { recursive: true })
+  assert.equal((await json(cwd, ios, 'act', 'launch')).code, 0)
+  assert.equal(existsSync(library), true)
+  assert.deepEqual(state.launches[1], state.launches[0])
+
+  rmSync(dir, { recursive: true })
+  xcode = false
+  const stops = () =>
+    on.state.drivers.flatMap(({ calls }) => calls).filter(([call]) => call === 'terminateApp')
+  const before = stops().length
+  const refused = await json(cwd, ios, 'act', 'launch')
+  assert.equal(refused.error.code, 'DEVICE_NOT_READY')
+  assert.ok(refused.error.message.endsWith(`cannot be made: ${said}`), refused.error.message)
+  assert.equal(state.launches.length, 2)
+  assert.equal(stops().length, before)
+  assert.equal((await json(cwd, ios, 'session', 'close')).code, 0)
+})
+
 test('on an iOS simulator, session open whose library cannot be made, as with no Xcode, is DEVICE_NOT_READY with what the compiler said, before a rule is set or the App starts; without a tunnel in the config, none is made (net-no-app-change)', async () => {
   const said = 'xcrun: error: unable to find utility "clang", not a developer tool or in PATH'
   const onSimulator = (net?: { adminUrl: string }) => {

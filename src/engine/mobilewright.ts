@@ -23,6 +23,7 @@ import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
 import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
 import * as iosApp from './ios-app.ts'
+import { withLibrary } from './ios-net.ts'
 import { allFull, androidPermissions, iosServices } from './permissions.ts'
 import {
   drawnOver,
@@ -1238,6 +1239,8 @@ export function wrapApp(
     if (opts.snapshot !== undefined && !existsSync(iosFiles(opts.snapshot).tar)) {
       throw noSnapshot(snapshots, opts.snapshot, 'ios')
     }
+    // Before the App is stopped: where the library cannot be made, it is left as it is
+    const environment = await withLibrary(exec, target.launchEnvironment)
     // mobilecli's agent first: one that starts after the App sends it to the background, which
     // Mobilewright's own launch reads the front for as well
     await device.getForegroundApp().catch(() => {})
@@ -1254,7 +1257,7 @@ export function wrapApp(
     }
     await iosApp.launch(exec, device.id, bundleId, {
       arguments: target.launchArguments,
-      environment: { ...target.launchEnvironment, ...hook.launchEnvironment },
+      environment: { ...environment, ...hook.launchEnvironment },
     })
     await iosApp.waitInFront(front, bundleId, {
       running: () => iosApp.appRunning(exec, device.id, bundleId),

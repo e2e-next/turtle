@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TurtleError } from '../errors.ts'
 import { containerOf, type Exec, ExecFailed } from './ios-app.ts'
@@ -190,4 +190,16 @@ export async function proxyLibrary(run: Exec, dir: string): Promise<string> {
   } finally {
     if (making !== undefined) rmSync(making, { recursive: true, force: true })
   }
+}
+
+/** The environment a launch starts the App with, its library made again where it is gone, as with
+ *  turtle's directory cleared while a session is open: iOS starts an App whose library is not there
+ *  all the same, and its requests go past tunnel without a word */
+export async function withLibrary(
+  run: Exec,
+  environment: Record<string, string> | undefined,
+): Promise<Record<string, string> | undefined> {
+  const library = environment?.DYLD_INSERT_LIBRARIES
+  if (library === undefined || existsSync(library)) return environment
+  return { ...environment, DYLD_INSERT_LIBRARIES: await proxyLibrary(run, dirname(library)) }
 }
