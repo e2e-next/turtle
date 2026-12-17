@@ -276,10 +276,10 @@ function iosCrashIn(lines: readonly string[], lang: Lang): string | undefined {
     : `${signal}（${said ?? '没有说原因'}）`
 }
 
-/** Whether phoneAppLog() of a real iPhone says the App's process is gone with no crash report: one
- *  killed, by the system or a person */
-export const goneIn = (logs: string | undefined): boolean =>
-  / F turtle: \S+ is not running, /.test(logs ?? '')
+/** What phoneAppLog() of a real iPhone says of an App whose process is gone with no crash report:
+ *  one killed, by the system or a person, or one whose report turtle had no time to wait for */
+export const goneIn = (logs: string | undefined): string | undefined =>
+  / F turtle: \S+ (is not running\b.*)/.exec(logs ?? '')?.[1]
 
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
  *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of. Said in
@@ -871,13 +871,25 @@ export function triage(
           'APP_CRASHED',
         )
   }
-  if (goneIn(evidence.logs)) {
+  const gone = goneIn(evidence.logs)
+  if (gone !== undefined) {
+    const why = gone.includes('did not wait')
+      ? L(
+          lang,
+          "the case's time ran out before iOS wrote a crash report, so whether it crashed is not known",
+          '用例的时间到了，没有等 iOS 写崩溃报告，是不是崩溃不知道',
+        )
+      : L(
+          lang,
+          'iOS left no crash report of it: the system or a person may have ended it',
+          'iOS 没有留下它的崩溃报告：可能是被系统或人结束的',
+        )
     return verdict(
       'app',
       L(
         lang,
-        "The App's process is gone, and iOS left no crash report of it: the system or a person may have ended it. Its last lines are in logs.txt",
-        'App 的进程没了，iOS 没有留下它的崩溃报告：可能是被系统或人结束的。它最后的日志在 logs.txt',
+        `The App's process is gone, and ${why}. Its last lines are in logs.txt`,
+        `App 的进程没了，${why}。它最后的日志在 logs.txt`,
       ),
     )
   }

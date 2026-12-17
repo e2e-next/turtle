@@ -353,6 +353,12 @@ test("on a real iPhone, the App's process gone is the App's failure, its log's l
   assert.deepEqual([gone.category, gone.code], ['app', undefined])
   assert.match(gone.reason, /^App 的进程没了，iOS 没有留下它的崩溃报告.*logs\.txt$/)
 
+  // A case whose time was up, which did not wait for a report: not that there is none
+  const cut = lines(`${by} is not running: turtle did not wait for a crash report of it`)
+  const early = triage(behind, stepDir({ logs: cut }), 'ios')
+  assert.equal(early.category, 'app')
+  assert.match(early.reason, /^App 的进程没了，用例的时间到了，没有等 iOS 写崩溃报告.*logs\.txt$/)
+
   const unplugged = { ...behind, code: 'DEVICE_NOT_READY' as const }
   assert.equal(category(triage(unplugged, stepDir({ logs: killed }), 'ios')), 'environment')
 })

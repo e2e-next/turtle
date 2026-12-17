@@ -13,8 +13,10 @@ import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { type TestContext, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { parseCase } from '../src/case/load.ts'
 import { ExecFailed } from '../src/engine/ios-app.ts'
 import { terminate } from '../src/engine/ios-device.ts'
+import { CaseEvidence, type StepSources } from '../src/evidence.ts'
 import {
   follow,
   type Kept,
@@ -191,7 +193,7 @@ test("phoneAppLog() of an App whose process is gone has a line for the crash rep
     crashIn(log, 'zh'),
     '崩溃报告 Example-2026-12-17-171215.ips（Example/Cart.swift:12: Fatal error: no cart）',
   )
-  assert.equal(goneIn(log), false)
+  assert.equal(goneIn(log), undefined)
 })
 
 test('phoneAppLog() of an App that crashed and runs again has the crash too, between the lines of the two processes', async () => {
@@ -221,7 +223,8 @@ test('phoneAppLog() of an App whose process is gone with no crash report, killed
       log,
       `12-17 17:12:13.590 4321 4321 F turtle: ${APP} is not running, and iOS has no crash report of it\n`,
     )
-    assert.deepEqual([crashIn(log, 'zh'), goneIn(log)], [undefined, true])
+    assert.equal(crashIn(log, 'zh'), undefined)
+    assert.match(goneIn(log) ?? '', /^is not running, /)
   }
   assert.equal(await read(refusing, []), '')
 
@@ -232,6 +235,74 @@ test('phoneAppLog() of an App whose process is gone with no crash report, killed
     await read(stopped, kept(entry('17:12:13.590385', 'a', { pid: 4399 }))),
     `12-17 17:12:13.590 4399 4399 D Example: a\n`,
   )
+})
+
+/** What logs.txt has, undefined for none, of a step in which the App died, each call to the iPhone
+ *  taking `ms`: one that failed by itself, or that the case's timeout cut short */
+async function evidenceOf(
+  { cut, ms, reports = [] }: { cut: boolean; ms: number; reports?: string[] },
+  running = false,
+): Promise<string | undefined> {
+  const phone = dying(iphone({ running }), [crashes(...reports)])
+  const exec = async (file: string, args: readonly string[]) => {
+    await sleep(ms)
+    return phone.exec(file, args)
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-cut-'))
+  const md = parseCase('---\nid: APP-001\ntitle: A\n---\n\n## Steps\n\n1. Open the App\n')
+  const evidence = new CaseEvidence({ dir, id: 'APP-001', project: 'p', md })
+  const entries = kept(...APPLE, OWN)
+  const sources: StepSources = {
+    hook: { dumps: 0, dumpMs: 0, firstTree: null, lastTree: null } as StepSources['hook'],
+    screenshot: async () => Buffer.from(''),
+    logs: (_since, within) =>
+      phoneAppLog(
+        { run: exec, binary: 'mobilecli' },
+        { udid: PHONE, bundleId: APP, entries, exe: 'Example' },
+        0,
+        undefined,
+        within,
+      ),
+  }
+  if (cut) {
+    void evidence.step(1, sources, () => new Promise(() => {}))
+    await sleep(5)
+    await evidence.cut()
+  } else {
+    await evidence.step(1, sources, () => Promise.reject(new Error('tap failed'))).catch(() => {})
+  }
+  const file = join(dir, 'step-1', 'logs.txt')
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+}
+
+test("a step cut short by the case's timeout, whose evidence gets 2 s, has in logs.txt what was heard of the App, and that it is gone, however slow the iPhone is: a crash report listed by then is in it, and one that is not was not waited for, which is not that iOS has none (R2 of the review)", async () => {
+  const REPORT = 'Example-2026-12-17-171215.ips'
+  const [killed, slow, crashed, slower, silent, failed] = await Promise.all([
+    evidenceOf({ cut: true, ms: 0 }),
+    evidenceOf({ cut: true, ms: 300 }),
+    evidenceOf({ cut: true, ms: 300, reports: [REPORT] }),
+    evidenceOf({ cut: true, ms: 500, reports: [REPORT] }),
+    evidenceOf({ cut: true, ms: 1500 }),
+    evidenceOf({ cut: false, ms: 0 }),
+  ])
+
+  for (const log of [killed, slow]) {
+    assert.match(
+      log ?? 'no logs.txt',
+      /cart saved\n.* F turtle: \S+ is not running: turtle did not wait/,
+    )
+    assert.match(goneIn(log) ?? '', /did not wait/)
+    assert.equal(crashIn(log, 'zh'), undefined)
+  }
+  for (const log of [crashed, slower]) {
+    assert.match(log ?? 'no logs.txt', /cart saved\n/)
+    assert.match(crashIn(log, 'en') ?? '', /^crash report Example-/)
+  }
+  // It took too long to say whether the App runs
+  assert.match(silent ?? 'no logs.txt', /cart saved\n.* W turtle: the iPhone did not answer/)
+  assert.equal(goneIn(silent), undefined)
+  // With the time for it, it was waited for
+  assert.match(failed ?? 'no logs.txt', /is not running, and iOS has no crash report of it\n$/)
 })
 
 /** follow() on a clock of the test's own: the seconds of each start of mobilecli by it, and the

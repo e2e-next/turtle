@@ -76,8 +76,9 @@ export interface StepSources {
   hook: Pick<Hook, 'dumps' | 'dumpMs' | 'firstTree' | 'lastTree'>
   /** The exchanges since the step started: none without a tunnel */
   net?: () => Promise<Exchange[]>
-  /** The App's log since `since`, ms since the epoch */
-  logs: (since: number) => Promise<string>
+  /** The App's log since `since`, ms since the epoch; in `within` ms, where it is given, with what
+   *  there is by then */
+  logs: (since: number, within?: number) => Promise<string>
   /** What redacts the App's log by the names tunnel redacts as well: none without a tunnel, which
    *  leaves turtle's own */
   redactor?: () => Promise<Redaction>
@@ -169,6 +170,8 @@ const CUT = "cut short by the case's timeout"
 /** How long a step cut short waits for each thing it gathers: its fixtures are torn down in the time
  *  of the case's timeout, which a tunnel or a device that hangs would use up */
 const CUT_WAIT = 2_000
+/** And the App's log, which says what it has by then: before the rest of it is left out */
+const CUT_LOG = 1_700
 
 /** What `promise` resolves with in `ms`: undefined for one that fails, or takes longer */
 function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
@@ -474,7 +477,7 @@ export class CaseEvidence {
     if (after !== null) writeFileSync(join(dir, 'tree.after.txt'), text([after]))
     const [exchanges, raw, redact, shot, inFront] = await Promise.all([
       gathered(net?.()),
-      gathered(logs(step.startedAt)),
+      gathered(logs(step.startedAt, cut ? CUT_LOG : undefined)),
       gathered(redactor?.() ?? Promise.resolve(redaction())),
       shoot ? gathered(screenshot()) : undefined,
       front ? gathered(foreground?.()) : undefined,

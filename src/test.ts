@@ -326,14 +326,14 @@ function phoneWay(
 
 /** What this worker heard of the App on a real iPhone, from the first case on it to the last, by the
  *  device: iOS keeps none of it to read later (ios-real-device) */
-const heard = new Map<string, readonly Kept[]>()
+const heard = new Map<string, { entries: readonly Kept[]; exe: string }>()
 
 /** Listens to it, where the case is on a real iPhone */
 async function listenTo(device: Parameters<typeof typeOf>[0], bundleId: string | undefined) {
   const { id, platform } = wrap({ device }).device.info()
   if (platform !== 'ios' || typeOf(device) !== 'real' || heard.has(id)) return
   const exe = await executableOf(exec, id, bundleId!)
-  heard.set(id, logHere(mobilecliBinary(), id, exe).entries)
+  heard.set(id, { entries: logHere(mobilecliBinary(), id, exe).entries, exe })
 }
 
 /** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no
@@ -530,16 +530,18 @@ const playwright = mobilewright.extend<Fixtures>({
     const sources: StepSources = {
       hook,
       ...(net && { net: () => net.stepExchanges() }),
-      logs: async (since) => {
+      logs: async (since, within) => {
         const { platform, id } = wrap({ device }).device.info()
         if (platform !== 'ios') return appLog(adb, await serialOf(adb, id), bundleId!, since)
-        const entries = heard.get(id)
-        return entries === undefined
+        const own = heard.get(id)
+        return own === undefined
           ? iosAppLog(exec, id, bundleId!, since)
           : phoneAppLog(
               { run: exec, binary: mobilecliBinary() },
-              { udid: id, bundleId: bundleId!, entries },
+              { udid: id, bundleId: bundleId!, ...own },
               since,
+              undefined,
+              within,
             )
       },
       ...(net && { redactor: () => net.redaction() }),

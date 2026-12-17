@@ -148,29 +148,39 @@ export function readKept(file: string): Kept[] {
 /** How long iOS has to write a crash report, once the process is gone */
 const CRASH_WAIT_MS = 3_000
 
+/** How long phoneAppLog() takes at most, unless told: the iPhone may be slow to answer, or not
+ *  answer at all */
+const READ_MS = 15_000
+
+/** What `work` gives by `end`, ms since the epoch: undefined where it takes longer */
+async function by<T>(end: number, work: Promise<T>): Promise<T | undefined> {
+  const timer = new AbortController()
+  const late = sleep(Math.max(0, end - Date.now()), undefined, { signal: timer.signal })
+  // Aborted, with the work done first
+  late.catch(() => {})
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    timer.abort()
+  }
+}
+
 /** The crash reports iOS wrote of the App since `from`, a time of the phone's clock as a report's
- *  is, to the second. With `due`, one is waited for that is no older than that. None where mobilecli
- *  lists none */
+ *  is, to the second. None where mobilecli lists none */
 async function crashesSince(
-  { run, binary, crashWait = CRASH_WAIT_MS }: Reach,
+  { run, binary }: Reach,
   udid: string,
-  bundleId: string,
+  exe: string,
   from: string,
-  due?: string,
 ): Promise<{ id: string; timestamp: string }[]> {
-  const end = Date.now() + crashWait
-  for (;;) {
-    const found = await (async () => {
-      const exe = await executableOf(run, udid, bundleId)
-      const out = await run(binary, ['device', 'crashes', 'list', '--device', udid])
-      const { data = [] } = JSON.parse(out) as {
-        data?: { processName: string; timestamp: string; id: string }[]
-      }
-      return data.filter(({ processName, timestamp }) => processName === exe && timestamp >= from)
-    })().catch(() => [])
-    if (due === undefined || found.some(({ timestamp }) => timestamp >= due)) return found
-    if (Date.now() >= end) return found
-    await sleep(Math.min(500, crashWait))
+  try {
+    const out = await run(binary, ['device', 'crashes', 'list', '--device', udid])
+    const { data = [] } = JSON.parse(out) as {
+      data?: { processName: string; timestamp: string; id: string }[]
+    }
+    return data.filter(({ processName, timestamp }) => processName === exe && timestamp >= from)
+  } catch {
+    return []
   }
 }
 
@@ -184,35 +194,76 @@ interface Reach {
 /** The App's lines since `since`, ms since the epoch by this Mac's clock, the last `lines` of them,
  *  as appLog() of a simulator gives them. The App that died is in them: a line for each crash report
  *  iOS wrote of it since, and one that says its process is gone where there is none. A process that
- *  turtle stopped in this process of its own did not die */
+ *  turtle stopped in this process of its own did not die. It takes `within` ms at most: what was
+ *  heard is in this process already, then whether the App runs is asked, then for a crash report,
+ *  and what has not come by then is said not to have. `exe` is the name of the App's process, asked
+ *  for where it is not given */
 export async function phoneAppLog(
-  reach: Reach,
-  { udid, bundleId, entries }: { udid: string; bundleId: string; entries: readonly Kept[] },
+  { crashWait = CRASH_WAIT_MS, ...reach }: Reach,
+  app: { udid: string; bundleId: string; entries: readonly Kept[]; exe?: string },
   since: number,
   lines = LOG_LINES,
+  within = READ_MS,
 ): Promise<string> {
+  const { udid, bundleId, entries } = app
+  const end = Date.now() + within
   const window = entries.filter(({ at }) => at >= since)
   const said = window.flatMap(({ time, line }) => (line === undefined ? [] : [{ time, line }]))
   const last = entries.at(-1)
-  const gone =
-    last !== undefined && !ended.has(last.pid) && !(await appRunning(reach.run, udid, bundleId))
+  // undefined where the iPhone did not say in time
+  const runs =
+    last === undefined ||
+    ended.has(last.pid) ||
+    (await by(end, appRunning(reach.run, udid, bundleId)))
+  const gone = runs === false
+  const add = (time: string, what: string, level = 'F') => {
+    const second = time.slice(0, 19)
+    const pid = (entries.findLast((each) => each.time.slice(0, 19) <= second) ?? last!).pid
+    said.push({ time, line: `${time.slice(5)} ${pid} ${pid} ${level} turtle: ${what}` })
+  }
   // With another process of the App's since, the one before it may have crashed
   if (last !== undefined && (gone || new Set(window.map(({ pid }) => pid)).size > 1)) {
     const second = (time: string) => time.slice(0, 19)
-    const due = gone ? second(last.time) : undefined
+    const due = second(last.time)
     const from = second((window[0] ?? last).time)
-    const reports = await crashesSince(reach, udid, bundleId, from, due)
-    const add = (time: string, what: string) => {
-      const pid = (entries.findLast((each) => second(each.time) <= second(time)) ?? last).pid
-      const line = `${time.slice(5)} ${pid} ${pid} F turtle: ${bundleId} ${what}`
-      said.push({ time, line })
+    const full = Date.now() + crashWait
+    let reports: { id: string; timestamp: string }[] = []
+    const written = () => reports.some(({ timestamp }) => timestamp >= due)
+    // Whether iOS had the time to write it
+    let waited = false
+    const reading = async () => {
+      const exe = app.exe ?? (await executableOf(reach.run, udid, bundleId))
+      while (Date.now() < end) {
+        reports = await crashesSince(reach, udid, exe, from)
+        if (!gone || written()) return
+        if (Date.now() >= full) {
+          waited = true
+          return
+        }
+        await sleep(Math.min(500, crashWait))
+      }
     }
+    await by(end, reading())
     // Its time is to the second: at the end of it, after what the App said last
-    for (const { id, timestamp } of reports) add(`${timestamp}.999`, `crashed: crash report ${id}`)
-    if (gone && !reports.some(({ timestamp }) => timestamp >= due!)) {
-      add(last.time, 'is not running, and iOS has no crash report of it')
+    for (const { id, timestamp } of reports) {
+      add(`${timestamp}.999`, `${bundleId} crashed: crash report ${id}`)
+    }
+    if (gone && !written()) {
+      add(
+        last.time,
+        waited
+          ? `${bundleId} is not running, and iOS has no crash report of it`
+          : `${bundleId} is not running: turtle did not wait for a crash report of it`,
+      )
     }
     said.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
+  }
+  if (runs === undefined) {
+    add(
+      last!.time,
+      `the iPhone did not answer, so whether ${bundleId} still runs is not known`,
+      'W',
+    )
   }
   const all = said.flatMap(({ line }) => line.split('\n'))
   const kept = Number.isFinite(lines) ? all.slice(-lines) : all
