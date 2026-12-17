@@ -3107,7 +3107,7 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
       log = `logs.txt could not be written: what the App logged is in ${where}, not redacted`
     } else {
       rmSync(heard, { force: true })
-      if (kept !== undefined && unanswered(kept.log)) {
+      if (unanswered(kept?.log)) {
         log = 'the iPhone did not answer: logs.txt has what the App logged till then'
       }
     }

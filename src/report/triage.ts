@@ -24,6 +24,7 @@ import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
 import { L, type Lang, languageOf } from '../lang.ts'
 import { loadConfig } from '../load-config.ts'
+import { unanswered } from '../phone-log.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import { writeOutputs } from './outputs.ts'
 import { count, shown, traceMd } from './trace.ts'
@@ -742,6 +743,31 @@ export function triage(
     )
   }
 
+  // Nor one that is gone, whatever failed with it: the device said so, and a call on an App gone ends
+  // as one on a device that fails does, or on an App that hangs (ios-real-device)
+  const gone = goneIn(evidence.logs)
+  if (gone !== undefined) {
+    const why = gone.includes('did not wait')
+      ? L(
+          lang,
+          "the case's time ran out before iOS wrote a crash report, so whether it crashed is not known",
+          '用例的时间到了，没有等 iOS 写崩溃报告，是不是崩溃不知道',
+        )
+      : L(
+          lang,
+          'iOS left no crash report of it: the system or a person may have ended it',
+          'iOS 没有留下它的崩溃报告：可能是被系统或人结束的',
+        )
+    return verdict(
+      'app',
+      L(
+        lang,
+        `The App's process is gone, and ${why}. Its last lines are in logs.txt`,
+        `App 的进程没了，${why}。它最后的日志在 logs.txt`,
+      ),
+    )
+  }
+
   const error = firstLine(message)
   // The environment
   if (code !== null && ENVIRONMENT.has(code)) {
@@ -751,6 +777,19 @@ export function triage(
       `失败码是 ${code}（run.json），属于环境：${error}`,
     )
     return verdict('environment', reason, null, code)
+  }
+  // The iPhone out of reach, its cable out say, with what was heard of the App till then
+  if (code === 'APP_NOT_RESPONDING' && unanswered(evidence.logs)) {
+    return verdict(
+      'environment',
+      L(
+        lang,
+        `The device's agent timed out, and logs.txt says the iPhone did not answer either: the device may be offline. APP_NOT_RESPONDING (run.json): ${error}`,
+        `设备上的代理超时了，logs.txt 说 iPhone 也没有应答，设备可能掉线了：${error}（run.json）`,
+      ),
+      null,
+      'DEVICE_NOT_READY',
+    )
   }
   // On iOS, a call the device's agent took and did not answer in time, waiting on the App
   // (ios-engine-tree)
@@ -870,28 +909,6 @@ export function triage(
           null,
           'APP_CRASHED',
         )
-  }
-  const gone = goneIn(evidence.logs)
-  if (gone !== undefined) {
-    const why = gone.includes('did not wait')
-      ? L(
-          lang,
-          "the case's time ran out before iOS wrote a crash report, so whether it crashed is not known",
-          '用例的时间到了，没有等 iOS 写崩溃报告，是不是崩溃不知道',
-        )
-      : L(
-          lang,
-          'iOS left no crash report of it: the system or a person may have ended it',
-          'iOS 没有留下它的崩溃报告：可能是被系统或人结束的',
-        )
-    return verdict(
-      'app',
-      L(
-        lang,
-        `The App's process is gone, and ${why}. Its last lines are in logs.txt`,
-        `App 的进程没了，${why}。它最后的日志在 logs.txt`,
-      ),
-    )
   }
   // With a dialog up, the device may say its package is in front, a permission prompt's in the
   // App's task: the rules for dialogs decide

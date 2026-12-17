@@ -338,7 +338,7 @@ test('a failure code of the environment is the environment, by run.json', () => 
   assert.equal(plain.code, undefined)
 })
 
-test("on a real iPhone, the App's process gone is the App's failure, its log's last line says: with a crash report APP_CRASHED, whatever failed with it; with none, killed, the reason says so and not that the App went to the background; what the device or tunnel failed at comes first (ios-real-device)", () => {
+test("on a real iPhone, the App's process gone is the App's failure, its log's last line says: with a crash report APP_CRASHED, whatever failed with it; with none, killed, the reason says so and not that the App went to the background, nor that the device failed or the App hangs, which an App gone has a call end with as well (ios-real-device, S2 of the review)", () => {
   const behind = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.apple.springboard' }
   const lines = (last: string) => `12-17 17:12:14.100 42 42 I Example: cart saved\n${last}\n`
   const by = '12-17 17:12:15.999 42 42 F turtle: com.example.app'
@@ -348,19 +348,64 @@ test("on a real iPhone, the App's process gone is the App's failure, its log's l
   const crash = triage(behind, stepDir({ logs: crashed }), 'ios')
   assert.deepEqual([crash.category, crash.code], ['app', 'APP_CRASHED'])
   assert.match(crash.reason, /崩溃报告 Example-2026-12-17-171215\.ips/)
+  const english = (logs: string) => triageIn(behind, stepDir({ logs }), 'ios', 'en').reason
+  assert.match(
+    english(crashed),
+    /^The App crashed: logs\.txt has crash report Example-2026-12-17-171215\.ips/,
+  )
 
   const gone = triage(behind, stepDir({ logs: killed }), 'ios')
   assert.deepEqual([gone.category, gone.code], ['app', undefined])
   assert.match(gone.reason, /^App 的进程没了，iOS 没有留下它的崩溃报告.*logs\.txt$/)
+  assert.match(
+    english(killed),
+    /^The App's process is gone, and iOS left no crash report of it: .*logs\.txt$/,
+  )
 
   // A case whose time was up, which did not wait for a report: not that there is none
   const cut = lines(`${by} is not running: turtle did not wait for a crash report of it`)
   const early = triage(behind, stepDir({ logs: cut }), 'ios')
   assert.equal(early.category, 'app')
   assert.match(early.reason, /^App 的进程没了，用例的时间到了，没有等 iOS 写崩溃报告.*logs\.txt$/)
+  assert.match(
+    english(cut),
+    /^The App's process is gone, and the case's time ran out before iOS wrote a crash report, .*logs\.txt$/,
+  )
 
-  const unplugged = { ...behind, code: 'DEVICE_NOT_READY' as const }
-  assert.equal(category(triage(unplugged, stepDir({ logs: killed }), 'ios')), 'environment')
+  const late = 'com.example.app did not come to the foreground in 30 s: com.apple.springboard was'
+  for (const [code, message] of [
+    ['DEVICE_NOT_READY', late],
+    ['APP_NOT_RESPONDING', "mobilecli's agent took the call and did not answer in time"],
+    [null, 'RPC call "device.dump" timed out'],
+    [null, 'launchApp: timed out waiting for "com.example.app" to be in foreground'],
+  ] as const) {
+    const said = triage({ ...behind, code, message }, stepDir({ logs: killed }), 'ios')
+    assert.deepEqual([said.category, said.code], ['app', undefined], message)
+    assert.match(said.reason, /^App 的进程没了/)
+  }
+})
+
+test('on a real iPhone whose log says that it did not answer, its cable out say, a call the agent did not answer is the device, not an App that hangs, though logs.txt has what was heard till then (S2 and R3 of the review)', () => {
+  const logs =
+    '12-17 17:12:14.100 42 42 I Example: cart saved\n12-17 17:12:14.100 42 42 W turtle: the iPhone did not answer, so whether com.example.app still runs is not known\n'
+  const message = "mobilecli's agent took the call and did not answer in time"
+  const said = triage(
+    { ...MISMATCH, code: 'APP_NOT_RESPONDING', message },
+    stepDir({ logs }),
+    'ios',
+  )
+  assert.deepEqual([said.category, said.code], ['environment', 'DEVICE_NOT_READY'])
+  assert.match(said.reason, /iPhone 也没有应答/)
+  const english = triageIn(
+    { ...MISMATCH, code: 'APP_NOT_RESPONDING', message },
+    stepDir({ logs }),
+    'ios',
+    'en',
+  ).reason
+  assert.equal(
+    english,
+    `The device's agent timed out, and logs.txt says the iPhone did not answer either: the device may be offline. APP_NOT_RESPONDING (run.json): ${message}`,
+  )
 })
 
 test('a request\'s "md 期望" is the one item of the network expectations naming its method and path, a * of the key any one part; none where no item or several do, or the request is named by its seq (triage-net-expect-text)', () => {

@@ -155,7 +155,8 @@ const CRASH_WAIT_MS = 3_000
 
 /** What the log says of an iPhone out of reach, its cable out say: session close looks for it */
 const NO_ANSWER = 'the iPhone did not answer'
-export const unanswered = (log: string): boolean => log.includes(` W turtle: ${NO_ANSWER}`)
+export const unanswered = (log: string | undefined): boolean =>
+  log?.includes(` W turtle: ${NO_ANSWER}`) ?? false
 
 /** How long phoneAppLog() takes at most, unless told: the iPhone may be slow to answer, or not
  *  answer at all */
