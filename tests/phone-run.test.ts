@@ -1,0 +1,110 @@
+// What turtle run gives a case on a real iPhone by src/test.ts's fixtures (ios-real-device): the
+// App's log, its way to tunnel and its hours. Playwright itself runs the case of
+// tests/support/phone-case.ts, with no iPhone.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { setLogSink, startTunnel } from 'tunnel-use'
+import { APP, PHONE } from './support/fake-iphone.ts'
+import { ownTunnelCa } from './support/tunnel-ca.ts'
+
+setLogSink(() => {})
+ownTunnelCa()
+const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+after(() => tunnel.stop())
+
+const MD = `---
+id: DEMO-RUN
+title: A case that fails
+settings:
+  timeFormat: 12h
+---
+## 步骤
+1. 点 "Alpha" 这一行
+`
+
+/** The App's line as mobilecli device logs writes one, now */
+const LISTENER = `#!${process.execPath}
+const { writeFileSync } = require('node:fs')
+process.on('SIGINT', () => { writeFileSync(process.env.PHONE_RUN_LINES + '.ended', 'SIGINT'); process.exit() })
+const say = () => {
+  const now = new Date()
+  const two = (n) => String(n).padStart(2, '0')
+  const day = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-')
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(':')
+  console.log(JSON.stringify({
+    timestamp: day + ' ' + time + '.100000+0800', message: 'cart saved', level: 'Default',
+    subsystem: '${APP}', category: 'cart', pid: 4321, process: 'Example',
+  }))
+}
+say()
+setInterval(say, 20)
+`
+
+test("a case turtle run has on a real iPhone: the App's log is listened to before its launch, and what was heard is in the logs.txt of the step that fails; its launch has the address of the way to tunnel, and the hours of the md's settings; the worker's end ends what listens (S5 and S11 of the review)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-phone-run-'))
+  const [cases, runs, lines, listener] = ['cases', 'run', 'lines', 'mobilecli.cjs'].map((name) =>
+    join(dir, name),
+  ) as [string, string, string, string]
+  mkdirSync(cases)
+  writeFileSync(join(cases, 'DEMO-RUN.md'), MD)
+  writeFileSync(listener, LISTENER, { mode: 0o755 })
+  const turtle = {
+    cases,
+    runs,
+    snapshots: join(dir, 'snapshots'),
+    net: { adminUrl: tunnel.adminUrl, session: 'default' },
+    projects: { 'ios-real': { locale: 'fr-FR' } },
+  }
+  const use = { platform: 'ios', deviceType: 'real', deviceId: PHONE, bundleId: APP }
+  const config = join(dir, 'playwright.config.mjs')
+  writeFileSync(
+    config,
+    `export default ${JSON.stringify({
+      testDir: fileURLToPath(new URL('support', import.meta.url)),
+      testMatch: 'phone-case.ts',
+      outputDir: join(dir, 'results'),
+      reporter: 'line',
+      metadata: { turtle },
+      projects: [{ name: 'ios-real', use }],
+    })}\n`,
+  )
+
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(import.meta.resolve('@playwright/test/cli')), 'test', '--config', config],
+    {
+      cwd: dir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: join(dir, 'config'),
+        TURTLE_CASES_DIR: cases,
+        TURTLE_RUN_DIR: runs,
+        PHONE_RUN_LINES: lines,
+        PHONE_RUN_LISTENER: listener,
+      },
+    },
+  )
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (said += text))
+  await once(child, 'close')
+
+  assert.match(said, /it is not there/)
+  const ran = readFileSync(lines, 'utf8').trim().split('\n')
+  const at = (what: RegExp) => ran.findIndex((line) => what.test(line))
+  const launched = at(/ device process launch /)
+  const listening = at(/^mobilecli device logs --device \S+ --filter process=Example$/)
+  assert.ok(listening !== -1 && listening < launched, ran.join('\n'))
+  assert.match(ran[launched]!, / -TurtleProxy ::1:\d+( |$)/)
+  assert.match(ran[launched]!, / -AppleLocale fr_FR@hours=h12( |$)/)
+  const logs = join(runs, 'DEMO-RUN', 'ios-real', 'step-1', 'logs.txt')
+  assert.ok(existsSync(logs), said)
+  assert.match(readFileSync(logs, 'utf8'), / I com\.example\.app:cart: cart saved$/m)
+  assert.equal(existsSync(`${lines}.ended`), true)
+})

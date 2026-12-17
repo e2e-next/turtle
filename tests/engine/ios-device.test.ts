@@ -11,6 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -586,4 +587,29 @@ test('each call of devicectl has a time limit, long enough for a large App where
   const error = await failure(appRunning(slow, PHONE, APP))
   assert.equal(error.code, 'DEVICE_NOT_READY')
   assert.match(error.message, /: devicectl device info apps had not ended in 30 s, its time limit$/)
+})
+
+test("saveSnapshot() waits 11 s before the copy unless told: iOS's cfprefsd writes what an App put in its UserDefaults within 10 s (S11 of the review)", async (t) => {
+  const { exec, lines } = phoneExec(iphone())
+  const copied = () => lines.some((line) => line.startsWith('device copy from '))
+  const settled = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done))
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // The engine's import of it as well
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.timers.reset()
+    syncBuiltinESMExports()
+  })
+  const saved = saveSnapshot(exec, PHONE, APP, filesOf('logged-in'))
+  await settled()
+
+  t.mock.timers.tick(10_999)
+  await settled()
+  assert.equal(copied(), false)
+  t.mock.timers.tick(1)
+  await settled()
+  assert.equal(copied(), true)
+  await saved
 })

@@ -374,7 +374,8 @@ type Fixtures = Omit<CaseFixtures, 'screen' | 'device' | 'net'> & {
   settings: void
 }
 
-const playwright = mobilewright.extend<Fixtures>({
+/** Playwright with them, which a test of their own puts a fake device under */
+export const playwright = mobilewright.extend<Fixtures>({
   // The first of turtle's own: set up before the others, so torn down after them, when the rules
   // are back and Mobilewright's screen fixture has taken its screenshot of a failure
   evidence: [
