@@ -2436,6 +2436,15 @@ test("a real iPhone's doctor: devicectl, the iPhone on its cable with Developer 
     assert.match(found.fix ?? '', fix)
   }
 
+  // Nothing of the iPhone's, or in no form turtle knows: neither stops it, and neither looks fine
+  for (const until of ['', 'soon']) {
+    const unread = await examined((p) => (p.until = { [AGENT]: until, [APP]: until }))
+    for (const name of ['agent', 'app']) {
+      assert.equal(row(unread, name).status, 'ok')
+      assert.match(row(unread, name).detail, /; turtle could not read till when it is signed$/)
+    }
+  }
+
   const away = await examined(() => {}, { listed: [] })
   assert.deepEqual(row(away, 'device'), {
     name: 'device',

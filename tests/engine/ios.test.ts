@@ -3,7 +3,15 @@
 // alike, and Xcode 26 wrote it on an iPhone 16 simulator (ios-sim-spike, mobilewright-upgrade).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ensureAgent, type RunSync, simulatorDown, simulatorState } from '../../src/engine/ios.ts'
+import { ExecFailed } from '../../src/engine/ios-app.ts'
+import {
+  agentOn,
+  ensureAgent,
+  phoneAgent,
+  type RunSync,
+  simulatorDown,
+  simulatorState,
+} from '../../src/engine/ios.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { AGENT, agentIn, OTHER as ORIGINAL, UDID } from '../support/fake-simulator.ts'
 
@@ -409,6 +417,28 @@ test('a real device without the agent is DEVICE_NOT_READY with turtle device pre
       ),
   )
   assert.equal(lines.length, 1)
+})
+
+test('phoneAgent() says that the agent is not there where mobilecli says so; of any other failure it gives its words, as signing the agent anew helps none of them (S8 of the review)', async () => {
+  const id = '00008101-0000000000000001'
+  const of = async (message: string) => {
+    const stdout = JSON.stringify({ status: 'fail', data: { message } })
+    const exec = async () => {
+      throw new ExecFailed('mobilecli', 1, stdout, stdout)
+    }
+    return phoneAgent(id, await agentOn(exec, BIN, id), VERSION)!
+  }
+
+  const missing = await of('Agent is not installed on the device')
+  assert.equal(missing.message, `mobilecli's agent is not on device ${id}`)
+  assert.match(missing.hint ?? '', /^npx turtle device prepare /)
+  const other = await of('failed to get device: usbmuxd: connection refused')
+  assert.equal(
+    other.message,
+    `mobilecli could not say whether its agent is on device ${id}: failed to get device: usbmuxd: connection refused`,
+  )
+  assert.match(other.hint ?? '', /on its cable and unlocked/)
+  assert.doesNotMatch(other.hint ?? '', /device prepare/)
 })
 
 test("simulatorState() is the simulator's state as simctl lists it; simulatorDown() is nothing for one booted, and says what to do once it is for one that is not", () => {

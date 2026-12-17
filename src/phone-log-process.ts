@@ -16,6 +16,13 @@ if (existsSync(file)) {
   const stop = follow(binary, udid, exe, (kept) =>
     appendFileSync(open, `${JSON.stringify(kept)}\n`),
   )
+  // A person's kill, as doctor says to, else leaves mobilecli on its own
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      stop()
+      process.exit()
+    })
+  }
   setInterval(() => {
     if (existsSync(file) && stillOwned(file)) return
     stop()

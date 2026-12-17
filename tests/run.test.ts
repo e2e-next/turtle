@@ -1089,7 +1089,12 @@ test("a real iPhone's App is run.json's as well, as devicectl lists it; it has n
     "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n",
   )
   const driver = new FakeDriver()
-  driver.devices = [{ id: PHONE, name: 'iPhone', platform: 'ios', type: 'real', state: 'online' }]
+  driver.devices = [
+    {
+      ...{ id: PHONE, name: "Ada's iPhone", model: 'iPhone14,3' },
+      ...{ platform: 'ios', type: 'real', state: 'online' },
+    },
+  ]
   const handed: Record<string, string>[] = []
   const launch: Launch = (_args, env) => {
     handed.push(env)
@@ -1108,9 +1113,12 @@ test("a real iPhone's App is run.json's as well, as devicectl lists it; it has n
   )
 
   assert.equal(handed.length, 1)
-  assert.deepEqual((JSON.parse(handed[0]!.TURTLE_RUN_INFO!) as RunInfo).apps, {
+  const info = JSON.parse(handed[0]!.TURTLE_RUN_INFO!) as RunInfo
+  assert.deepEqual(info.apps, {
     'ios-real': { versionName: '2.11.0', versionCode: '1130' },
   })
+  // For run.json and trace.md: not its own name, often its owner's (S6 of the review)
+  assert.deepEqual(info.devices, { [PHONE]: 'iPhone14,3' })
   assert.deepEqual(JSON.parse(handed[0]!.TURTLE_DEVICES!), [])
 })
 

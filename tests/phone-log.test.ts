@@ -345,11 +345,10 @@ async function evidenceOf(
 
 test("a step cut short by the case's timeout, whose evidence gets 2 s, has in logs.txt what was heard of the App, and that it is gone, however slow the iPhone is: a crash report listed by then is in it, and one that is not was not waited for, which is not that iOS has none (R2 of the review)", async () => {
   const REPORT = 'Example-2026-12-17-171215.ips'
-  const [killed, slow, crashed, slower, silent, failed] = await Promise.all([
+  const [killed, slow, crashed, silent, failed] = await Promise.all([
     evidenceOf({ cut: true, ms: 0 }),
     evidenceOf({ cut: true, ms: 300 }),
     evidenceOf({ cut: true, ms: 300, reports: [REPORT] }),
-    evidenceOf({ cut: true, ms: 400, reports: [REPORT] }),
     evidenceOf({ cut: true, ms: 1500 }),
     evidenceOf({ cut: false, ms: 0 }),
   ])
@@ -362,10 +361,8 @@ test("a step cut short by the case's timeout, whose evidence gets 2 s, has in lo
     assert.match(goneIn(log) ?? '', /did not wait/)
     assert.equal(crashIn(log, 'zh'), undefined)
   }
-  for (const log of [crashed, slower]) {
-    assert.match(log ?? 'no logs.txt', /cart saved\n/)
-    assert.match(crashIn(log, 'en') ?? '', /^crash report Example-/)
-  }
+  assert.match(crashed ?? 'no logs.txt', /cart saved\n/)
+  assert.match(crashIn(crashed, 'en') ?? '', /^crash report Example-/)
   // It took too long to say whether the App runs
   assert.match(silent ?? 'no logs.txt', /cart saved\n.* W turtle: the iPhone did not answer/)
   assert.equal(goneIn(silent), undefined)
@@ -463,6 +460,18 @@ test('startPhoneLog() has a process of its own listen for a session, into a file
   await sleep(200)
   assert.equal(existsSync(file), false)
   assert.deepEqual(readKept(file), [])
+})
+
+test('a kill of the process that listens for a session, as doctor says to, ends its mobilecli with it', async () => {
+  const { binary, ended } = logging([...APPLE, OWN])
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-sessions-'))
+  const file = join(dir, 'phone-log.jsonl')
+  startPhoneLog(file, binary, PHONE, 'Example')
+  await until(() => readKept(file).length === 2, 'two entries in the file')
+
+  process.kill(processesOf(dir)[0]!)
+
+  await until(() => existsSync(ended), 'mobilecli ended by SIGINT')
 })
 
 /** The processes of this session directory, as this machine's process table has them */

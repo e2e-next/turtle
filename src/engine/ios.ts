@@ -61,7 +61,7 @@ export async function agentOn(run: Exec, binary: string, id: string): Promise<Ag
     return statusOf(await run(binary, ['agent', 'status', '--device', id]))
   } catch (error) {
     if (!(error instanceof ExecFailed)) throw error
-    return { ok: false, said: error.said }
+    return { ...statusOf(error.stdout || error.said), ok: false }
   }
 }
 
@@ -280,6 +280,18 @@ export function phoneAgent(
 ): TurtleError | undefined {
   const old = otherVersion(status, version)
   if (status.ok && old === undefined) return undefined
+  if (!status.ok && !status.said.includes('not installed')) {
+    return new TurtleError(
+      'DEVICE_NOT_READY',
+      `mobilecli could not say whether its agent is on device ${id}: ${status.said || 'it said nothing'}`,
+      {
+        hint:
+          'Is the iPhone on its cable and unlocked, and does it trust this Mac? ' +
+          `npx mobilecli agent status --device ${id} asks again`,
+        data: { error: status.said },
+      },
+    )
+  }
   return new TurtleError(
     'DEVICE_NOT_READY',
     status.ok

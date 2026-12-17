@@ -1428,6 +1428,11 @@ export interface ListedDevice {
   osVersion?: string
 }
 
+/** The name a report has of a device. A real iPhone's is its model, as its own is often its owner's:
+ *  none where mobilecli does not say the model (ios-real-device) */
+export const reportedName = ({ platform, type, name, model }: ListedDevice): string | undefined =>
+  platform === 'ios' && type === 'real' ? model : name
+
 /** What a session connects to: its type spares Mobilewright a listing of the devices to find it */
 export type DeviceSpec = Pick<ListedDevice, 'id' | 'platform' | 'type'>
 

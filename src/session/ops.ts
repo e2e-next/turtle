@@ -42,6 +42,7 @@ import {
   type Driver,
   type ListedDevice,
   listDevices,
+  reportedName,
   literal,
   mobilecliBinary,
   theMobilecli,
@@ -615,6 +616,9 @@ export function devicesOf(listed: ListedDevice[], { use }: Project): DeviceSpec[
     .map(({ id, platform, type }) => ({ id, platform, type }))
 }
 
+/** A device listed as an error's data has it */
+const reported = (device: ListedDevice) => ({ ...device, name: reportedName(device) })
+
 /** The first device online that the project's device describes, as Mobilewright picks one; or
  *  the one of them `id` names, mobilecli's id, which --device gives (device-selection) */
 export function deviceOf(listed: ListedDevice[], project: Project, id?: string): DeviceSpec {
@@ -633,7 +637,7 @@ export function deviceOf(listed: ListedDevice[], project: Project, id?: string):
           (project.use.platform === 'ios'
             ? `${project.use.deviceType === 'real' ? "an iPhone's" : "a simulator's"} udid`
             : "an emulator's AVD name, a phone's serial"),
-        data: { device: id, devices: listed },
+        data: { device: id, devices: listed.map(reported) },
       },
     )
   }
@@ -651,7 +655,7 @@ export function deviceOf(listed: ListedDevice[], project: Project, id?: string):
           ? 'Put it on its cable and unlock it, and trust this Mac where it asks: xcrun devicectl ' +
             'list devices says connected of one that is'
           : 'mobilecli devices lists the devices online: start the one the project names',
-        data: { devices: listed },
+        data: { devices: listed.map(reported) },
       },
     )
   }
@@ -761,7 +765,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const listed = await listDevices(project.use.platform, deps.driver?.())
   const device = deviceOf(listed, project, params.device)
   // Its name and system, for the report: a simulator's udid says nothing to a person (ios-ai-triage)
-  const { name, osVersion } = listed.find(({ id }) => id === device.id) ?? {}
+  const found = listed.find(({ id }) => id === device.id)
+  const [name, osVersion] = [found && reportedName(found), found?.osVersion]
   const simulator = device.platform === 'ios' && device.type === 'simulator'
   const { locale: cases } = turtle.projects[project.name] ?? {}
   const phone = device.platform === 'ios' && !simulator

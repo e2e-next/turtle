@@ -5741,7 +5741,10 @@ function iphoneSession(
   })
   const on = phone()
   on.state.listed = [
-    { id: IPHONE, name: 'iPhone', platform: 'ios', type: 'real', state: 'online' } as DeviceInfo,
+    {
+      ...{ id: IPHONE, name: "Ada's iPhone", model: 'iPhone14,3' },
+      ...{ platform: 'ios', type: 'real', state: 'online' },
+    } as DeviceInfo,
   ]
   // The iPhone's address on its tunnel: this Mac's there, the one a forward listens at, is ::1
   const details = { connectionProperties: { tunnelIPAddress: '::9' } }
@@ -5901,6 +5904,18 @@ test("session close keeps what was heard of a real iPhone's App whose cable is o
       assert.match(readFileSync(join(dir, 'logs.txt'), 'utf8'), /Fatal error: no cart\n/)
     }
   }
+})
+
+test("a real iPhone's own name, its owner's often, is in nothing a session keeps or says: its model is (S6 of the review)", async () => {
+  const { cwd, real } = iphoneSession([])
+  const opened = await json(cwd, real, 'session', 'open')
+  const file = join(cwd, '.turtle', 'sessions', opened.data.sessionId, 'session.json')
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).device.name, 'iPhone14,3')
+
+  const { error } = await json(cwd, real, 'session', 'open', '--device', 'another')
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.equal(error.data.devices[0].name, 'iPhone14,3')
+  assert.doesNotMatch(JSON.stringify([opened, error]), /Ada/)
 })
 
 test('on a real iPhone, act launch --snapshot and session open --snapshot put a snapshot back with the build the project names in appPath; without one both are USAGE that says to name it (ios-real-device)', async () => {

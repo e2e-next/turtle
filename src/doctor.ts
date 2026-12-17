@@ -44,6 +44,7 @@ import {
   type Driver,
   type ListedDevice,
   listDevices,
+  reportedName,
   mobilecliBinary,
   mobilecliVersion,
   theMobilecli,
@@ -615,7 +616,7 @@ const SOON_MS = 2 * 24 * 60 * 60 * 1000
 
 /** What is signed for a real iPhone, by when its profile runs out, `renew` being what signs it anew */
 function signed(line: string, until: Date | undefined, renew: string): Found {
-  if (until === undefined) return ok(line)
+  if (until === undefined) return ok(`${line}; turtle could not read till when it is signed`)
   const left = until.getTime() - Date.now()
   if (left <= 0) {
     return blocked(`${line}, signed till ${dayOf(until)}: iOS starts it no more`, renew)
@@ -638,7 +639,9 @@ async function phonesAgent(
   const missing = phoneAgent(udid, status, version)
   if (missing !== undefined) return blocked(missing.message, renew)
   const until =
-    status.bundleId === undefined ? undefined : await expiryOf(run, udid, status.bundleId)
+    status.bundleId === undefined
+      ? undefined
+      : await expiryOf(run, udid, status.bundleId).catch(() => undefined)
   return signed(`${udid}: mobilecli's agent ${version}`, until, renew)
 }
 
@@ -659,7 +662,7 @@ async function phonesApp(
       "install a build signed for development, as Xcode's Debug configuration makes",
     )
   }
-  const until = await expiryOf(run, udid, use.bundleId)
+  const until = await expiryOf(run, udid, use.bundleId).catch(() => undefined)
   const found = signed(line, until, 'build it again, which signs it anew, and install it')
   if (appPath !== undefined) return found
   const without =
@@ -1232,7 +1235,10 @@ export async function assertDevicesReady(
   const online = async (each: Project) => {
     const { platform, deviceType } = each.use
     const listed = await list(platform === 'ios' ? 'ios' : 'android')
-    for (const { id, name } of listed) if (name) names[id] = name
+    for (const each of listed) {
+      const name = reportedName(each)
+      if (name) names[each.id] = name
+    }
     // A simulator that is not booted, or not on this Mac: simctl says which. One it cannot list
     // leaves mobilecli's word
     if (platform === 'ios' && deviceType === 'simulator' && devicesOf(listed, each).length === 0) {
