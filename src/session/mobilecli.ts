@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { TurtleError } from '../errors.ts'
+import { sessionGoesOn } from './state.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -204,12 +205,16 @@ export interface Running {
 /** How a mobilecli server's command line names its port */
 const SERVER_COMMAND = /mobilecli\S*\s+server\s+start\b.*\s--listen[= ]\S*:(\d+)/
 
-/** The mobilecli servers running on this machine, from ps, and the directory of each, from lsof
- *  on macOS and /proc on Linux. null where ps cannot read the processes, as in a sandbox */
-export async function runningServers(): Promise<Running[] | null> {
+/** This machine's processes, each with the pid of the one that started it, while that runs: null
+ *  where ps cannot read them, as in a sandbox */
+async function processes(): Promise<
+  { pid: number; parent: number | null; command: string }[] | null
+> {
   let table: string
   try {
-    table = (await execFileAsync('ps', ['-axo', 'pid=,ppid=,command='])).stdout
+    // Whole lines, however long: what a process of a session's is for is at the end of its own
+    const args = ['-axww', '-o', 'pid=,ppid=,command=']
+    table = (await execFileAsync('ps', args, { maxBuffer: 64 * 1024 * 1024 })).stdout
   } catch {
     return null
   }
@@ -218,10 +223,51 @@ export async function runningServers(): Promise<Running[] | null> {
     return pid === undefined ? [] : [{ pid: Number(pid), ppid: Number(ppid), command: command! }]
   })
   const pids = new Set(rows.map(({ pid }) => pid))
-  const servers = rows.flatMap(({ pid, ppid, command }) => {
+  // Its parent gone, init or launchd, pid 1, has it
+  return rows.map(({ pid, ppid, command }) => ({
+    pid,
+    parent: ppid > 1 && pids.has(ppid) ? ppid : null,
+    command,
+  }))
+}
+
+/** What listens to the log of an App on a real iPhone, or forwards its way to tunnel: a process of
+ *  a session's own, with the session's directory, or mobilecli itself (ios-real-device) */
+export interface SessionProcess {
+  pid: number
+  what: 'phone-log' | 'forward' | 'mobilecli'
+  dir: string | null
+  /** Whether something will end it: its session, open, or the call or process that started it */
+  owned: boolean
+}
+
+const SESSION_PROCESS =
+  /(phone-log|forward)-process\.[jt]s (.+)\/(?:phone-log\.jsonl|forward\.json) /
+const LOGS_COMMAND = /mobilecli\S*\s+device\s+logs\b/
+
+/** Those of this machine, whatever project's: null where ps cannot read them */
+export async function sessionProcesses(): Promise<SessionProcess[] | null> {
+  const rows = await processes()
+  return (
+    rows?.flatMap(({ pid, parent, command }): SessionProcess[] => {
+      const [, what, dir] = SESSION_PROCESS.exec(command) ?? []
+      if (dir !== undefined) {
+        const owned = parent !== null || sessionGoesOn(dir)
+        return [{ pid, what: what as 'phone-log' | 'forward', dir, owned }]
+      }
+      if (!LOGS_COMMAND.test(command)) return []
+      return [{ pid, what: 'mobilecli', dir: null, owned: parent !== null }]
+    }) ?? null
+  )
+}
+
+/** The mobilecli servers running on this machine, from ps, and the directory of each, from lsof
+ *  on macOS and /proc on Linux. null where ps cannot read the processes, as in a sandbox */
+export async function runningServers(): Promise<Running[] | null> {
+  const rows = await processes()
+  if (rows === null) return null
+  const servers = rows.flatMap(({ pid, parent, command }) => {
     const [, port] = SERVER_COMMAND.exec(command) ?? []
-    // Its parent gone, init or launchd, pid 1, has it
-    const parent = ppid > 1 && pids.has(ppid) ? ppid : null
     return port === undefined ? [] : [{ pid, port: Number(port), parent }]
   })
   const cwds = await directories(servers.map(({ pid }) => pid))

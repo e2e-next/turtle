@@ -2,8 +2,16 @@
 // turtle.config.ts holds session.json, what each call needs to reach the device, and refs.json,
 // the refs of the last observe. The device keeps the rest of the state itself.
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { DeviceTime } from '../engine/android.ts'
 import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
 import type { Suggestion } from '../engine/tree.ts'
@@ -121,6 +129,38 @@ const sessionFile = (cwd: string, id: string) => join(sessionDir(cwd, id), 'sess
 
 export function saveSession(cwd: string, session: Session): void {
   writeFileSync(sessionFile(cwd, session.id), `${JSON.stringify(session, null, 2)}\n`)
+}
+
+/** How long session close takes at most with a session's files, once it has closed it */
+const CLOSE_MS = 60_000
+
+/** Whether the directory is of a session open, or that session close may still be at */
+export function sessionGoesOn(dir: string): boolean {
+  const file = join(dir, 'session.json')
+  if (!existsSync(file)) return false
+  try {
+    const { closedAt } = JSON.parse(readFileSync(file, 'utf8')) as Session
+    return closedAt === null || Date.now() - Date.parse(closedAt) < CLOSE_MS
+  } catch {
+    // Read as a call writes it
+    return true
+  }
+}
+
+/** In a process that a session has of its own, as it writes `file` in the session's directory:
+ *  whether it is still someone's, the session's or, with none yet, that of the call which opens it.
+ *  That call started it with a channel to it, which is there as long as the call is, whatever ends
+ *  it. Where it is no one's, its file goes, and the directory with the last one: no command would
+ *  find them */
+export function stillOwned(file: string): boolean {
+  if (process.connected || sessionGoesOn(dirname(file))) return true
+  rmSync(file, { force: true })
+  try {
+    rmdirSync(dirname(file))
+  } catch {
+    // Something else is in it
+  }
+  return false
 }
 
 /** An id no session has yet: short, since an agent types it after every -s */

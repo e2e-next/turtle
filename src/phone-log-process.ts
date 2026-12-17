@@ -1,10 +1,12 @@
 // What listens to the log of a session's App on a real iPhone (src/phone-log.ts), started by
 // startPhoneLog() as node phone-log-process <file> <mobilecli> <udid> <executable>: it adds what it
-// keeps to the file, and ends, mobilecli with it, once the file is gone, as session close has it.
+// keeps to the file, and ends, mobilecli with it, once the file is gone, as session close has it, or
+// it is no one's any more.
 import { appendFileSync, existsSync, openSync } from 'node:fs'
 import { follow } from './phone-log.ts'
+import { stillOwned } from './session/state.ts'
 
-/** How often it looks whether the file is still there */
+/** How often it looks whether the file is still there, and someone's */
 const LOOK_MS = 500
 
 const [file, binary, udid, exe] = process.argv.slice(2) as [string, string, string, string]
@@ -15,7 +17,7 @@ if (existsSync(file)) {
     appendFileSync(open, `${JSON.stringify(kept)}\n`),
   )
   setInterval(() => {
-    if (existsSync(file)) return
+    if (existsSync(file) && stillOwned(file)) return
     stop()
     process.exit()
   }, LOOK_MS)

@@ -120,14 +120,16 @@ export const keptLogFile = (dir: string): string => join(dir, 'phone-log.kept.js
 const PROCESS = join(import.meta.dirname, `phone-log-process${extname(import.meta.filename)}`)
 
 /** Has a process of its own listen into `file`, detached, which ends by itself once the file is
- *  gone */
+ *  gone, or once this process has ended with no session made, by the channel to it */
 export function startPhoneLog(file: string, binary: string, udid: string, exe: string): void {
   // Made here, so that a session closed at once has one to take away
   closeSync(openSync(file, 'a', 0o600))
-  spawn(process.execPath, [PROCESS, file, binary, udid, exe], {
+  const child = spawn(process.execPath, [PROCESS, file, binary, udid, exe], {
     detached: true,
-    stdio: 'ignore',
-  }).unref()
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  })
+  child.unref()
+  child.channel?.unref()
 }
 
 /** What the file has so far: nothing without one */

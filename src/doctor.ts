@@ -90,7 +90,14 @@ import {
   tunnelsOf,
 } from './net.ts'
 import { proxyHolders, proxyLeft, simulatorLibrary } from './proxy.ts'
-import { type Running, runningServers, serverState, startedIn } from './session/mobilecli.ts'
+import {
+  type Running,
+  runningServers,
+  type SessionProcess,
+  serverState,
+  sessionProcesses,
+  startedIn,
+} from './session/mobilecli.ts'
 import { deviceOf, devicesOf } from './session/ops.ts'
 import { listSessions } from './session/state.ts'
 import { animationsOff, holderOf, keptSettings, SCALES } from './settings.ts'
@@ -129,6 +136,8 @@ export interface DoctorDeps {
   legacyPort?: number
   /** The mobilecli servers on this machine, as its process table has them, unless a test fakes it */
   servers?: () => Promise<Running[] | null>
+  /** What listens to real iPhones' Apps on it for a session, or forwards, unless a test fakes it */
+  sessionProcesses?: () => Promise<SessionProcess[] | null>
   /** Where the user's skills are, the home directory unless a test gives another (iter-1) */
   home?: string
   /** What runs simctl and the commands on an iOS simulator's files: the real one unless a test
@@ -272,6 +281,27 @@ async function servers(cwd: string, read: () => Promise<Running[] | null>): Prom
   return degraded(
     detail,
     `kill ${unowned.join(' ')}, from outside any sandbox, once sure no other tool uses ${unowned.length === 1 ? 'it' : 'them'}: no session or run of turtle's will stop ${unowned.length === 1 ? 'it' : 'them'}`,
+  )
+}
+
+/** What still listens to the log of an App on a real iPhone, or forwards its way to tunnel, with no
+ *  session open to end it: each ends by itself within a second of that, but for one that cannot, its
+ *  listener killed say (ios-real-device) */
+async function listeners(read: () => Promise<SessionProcess[] | null>): Promise<Found> {
+  const left = (await read())?.filter(({ owned }) => !owned)
+  if (left === undefined) return ok("cannot read this machine's processes here, as in a sandbox")
+  if (left.length === 0) return ok("nothing listens to an iPhone's App with no session or run open")
+  const what = {
+    'phone-log': "listens to the App's log",
+    forward: 'forwards to tunnel',
+    mobilecli: "reads an App's log for no one",
+  }
+  const said = left.map((each) => {
+    return `pid ${each.pid} ${what[each.what]}${each.dir === null ? '' : `, of ${each.dir}, not open`}`
+  })
+  return degraded(
+    said.join('; '),
+    `kill ${left.map(({ pid }) => pid).join(' ')}, from outside any sandbox: no session or run of turtle's will stop ${left.length === 1 ? 'it' : 'them'}`,
   )
 }
 
@@ -982,7 +1012,12 @@ export async function doctor(
         checks.push(await check('locale', () => simulatorLocale(run, udid, project.name, locale)))
       }
     }
-    if (phones.length > 0) checks.push(await check('devicectl', () => devicectl(run)))
+    if (phones.length > 0) {
+      checks.push(await check('devicectl', () => devicectl(run)))
+      checks.push(
+        await check('listeners', () => listeners(deps.sessionProcesses ?? sessionProcesses)),
+      )
+    }
     for (const udid of phones) {
       checks.push(await check('iphone', () => iphone(run, udid)))
       checks.push(

@@ -275,6 +275,7 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     legacyPort: CLOSED,
     // No mobilecli server runs, as this machine's own processes have nothing to do with the test
     servers: async () => [],
+    sessionProcesses: async () => [],
     home: homeWithGuide(),
     ...more,
   }
@@ -2304,6 +2305,33 @@ const REAL: DeviceInfo = {
   type: 'real',
   state: 'online',
 }
+
+test("with a project on a real iPhone, doctor names what still listens to an App's log, or forwards to tunnel, for a session that is not open, and the kill that ends it; one of a session open, or of a call that opens one now, is no one's to end (R4 of the review)", async () => {
+  const left = [
+    { pid: 101, what: 'phone-log', dir: '/cases/.turtle/sessions/aaa111', owned: true },
+    { pid: 202, what: 'phone-log', dir: '/cases/.turtle/sessions/bbb222', owned: false },
+    { pid: 303, what: 'forward', dir: '/cases/.turtle/sessions/bbb222', owned: false },
+    { pid: 404, what: 'mobilecli', dir: null, owned: false },
+  ] as const
+  const looked = async (found: readonly (typeof left)[number][] | null, cwd = phoneProject()) =>
+    examine(
+      deps(cwd, {
+        driver: driverOf([REAL]),
+        exec: phoneOn(iphone()),
+        sessionProcesses: async () => found && [...found],
+      }),
+    )
+
+  const { status, detail, fix } = row(await looked(left), 'listeners')
+  assert.equal(status, 'degraded')
+  assert.match(detail, /pid 202 .*bbb222.*pid 303 .*bbb222.*pid 404 /)
+  assert.doesNotMatch(detail, /101/)
+  assert.match(fix ?? '', /^kill 202 303 404\b/)
+
+  assert.equal(row(await looked(left.slice(0, 1)), 'listeners').status, 'ok')
+  assert.equal(row(await looked(null), 'listeners').status, 'ok')
+})
+
 const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
 
 /** phoneExec(), with simctl and devicectl --version as doctor asks them */

@@ -6,8 +6,16 @@
 // reports, which is as internal/cli/device_crashes.go and internal/devices/common.go of mobilecli
 // write it.
 import assert from 'node:assert/strict'
-import childProcess, { type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import childProcess, { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
@@ -27,6 +35,7 @@ import {
   phoneAppLog,
 } from '../src/phone-log.ts'
 import { crashIn, goneIn } from '../src/report/triage.ts'
+import { sessionProcesses } from '../src/session/mobilecli.ts'
 import { APP, crashList, iphone, NO_PHONE, PHONE, phoneExec } from './support/fake-iphone.ts'
 
 const entry = (time: string, message: string, more: object = {}) => ({
@@ -421,4 +430,75 @@ test('startPhoneLog() has a process of its own listen for a session, into a file
   await sleep(200)
   assert.equal(existsSync(file), false)
   assert.deepEqual(readKept(file), [])
+})
+
+/** The processes of this session directory, as this machine's process table has them */
+const processesOf = (dir: string) =>
+  spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter((line) => /(phone-log|forward)-process\./.test(line) && line.includes(dir))
+    .map((line) => Number.parseInt(line, 10))
+
+/** A session open, as far as its two processes go: a process of its own that starts them, for a
+ *  session with no session.json yet, and then goes on, or ends by itself */
+async function opening(goesOn: boolean) {
+  const { binary, ended } = logging([...APPLE, OWN])
+  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-sessions-')), 'abc123')
+  mkdirSync(dir)
+  const src = (name: string) => JSON.stringify(new URL(`../src/${name}`, import.meta.url).href)
+  const file = JSON.stringify(join(dir, 'phone-log.jsonl'))
+  const script = `
+    import { startPhoneLog } from ${src('phone-log.ts')}
+    import { ensureForward } from ${src('forward.ts')}
+    startPhoneLog(${file}, ${JSON.stringify(binary)}, '${PHONE}', 'Example')
+    await ensureForward(${JSON.stringify(join(dir, 'forward.json'))}, '::1', 9)
+    console.log('started')
+    ${goesOn ? 'setInterval(() => {}, 1000)' : ''}`
+  const opener = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const gone = new Promise<void>((done) => opener.once('close', () => done()))
+  if (!goesOn) writeFileSync(join(dir, 'session.json'), '{ "closedAt": null }')
+  await new Promise((done) => opener.stdout.once('data', done))
+  await until(() => readKept(join(dir, 'phone-log.jsonl')).length === 2, 'two entries in the file')
+  return { dir, opener, gone, ended }
+}
+
+test("a session open that is killed before it has made its session leaves neither the process that listens to the App's log nor the forward, nor what they had written: they end by themselves, as no command could end them (R4 of the review)", async () => {
+  const { dir, opener, gone, ended } = await opening(true)
+  assert.equal(processesOf(dir).length, 2)
+
+  opener.kill('SIGKILL')
+  await gone
+
+  await until(() => processesOf(dir).length === 0, 'the two processes ended')
+  assert.equal(existsSync(ended), true)
+  assert.equal(existsSync(dir), false)
+})
+
+test('a session opened has the two processes go on once the call that opened it has ended, and till it is closed; closed a minute ago, by a close that was killed say, they end (R4 of the review)', async () => {
+  const { dir, gone } = await opening(false)
+  // It ends with them running: they hold it no more than it holds them
+  await gone
+  await sleep(1200)
+  assert.equal(processesOf(dir).length, 2)
+  const there = (await sessionProcesses())!.filter((each) => each.dir === dir)
+  assert.deepEqual(there.map(({ what, owned }) => [what, owned]).sort(), [
+    ['forward', true],
+    ['phone-log', true],
+  ])
+
+  const closed = (ago: number) =>
+    writeFileSync(
+      join(dir, 'session.json'),
+      JSON.stringify({ closedAt: new Date(Date.now() - ago).toISOString() }),
+    )
+  // Close reads what was heard once it has closed the session
+  closed(1_000)
+  await sleep(1200)
+  assert.equal(processesOf(dir).length, 2)
+  closed(61_000)
+  await until(() => processesOf(dir).length === 0, 'the two processes ended')
+  assert.equal(existsSync(join(dir, 'phone-log.jsonl')), false)
+  assert.equal(existsSync(join(dir, 'session.json')), true)
 })

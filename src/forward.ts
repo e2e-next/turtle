@@ -102,7 +102,8 @@ export async function ensureForward(file: string, host: string, to: number): Pro
     child.once('error', (error) => resolve({ error: error.message }))
     child.once('exit', (code) => resolve({ error: `it ended with ${code}` }))
   })
-  if (child.connected) child.disconnect()
+  // It stays, for the process to see this one end, and does not keep this one
+  child.channel?.unref()
   if (said.port === undefined) throw notListening(host, said.error ?? '')
   return `${host}:${said.port}`
 }
