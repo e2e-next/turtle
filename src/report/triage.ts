@@ -399,9 +399,16 @@ function dialogsIn({ roots }: Screen, platform: Platform = 'android'): Dialog[] 
   return dialogs
 }
 
-/** What tells a dialog from another */
-const signature = ({ node, texts, buttons }: Dialog) =>
-  JSON.stringify([node.identifier, texts.map(words), buttons.map(({ text }) => text)])
+/** What tells a dialog from another: not its digits, which a live counter changes from one read
+ *  to the next, so that a floating window the step started with is the same as it ends */
+const signature = ({ node, texts, buttons }: Dialog) => {
+  const digitless = (text: string | undefined) => text?.replace(/\d+/g, '#')
+  return JSON.stringify([
+    node.identifier,
+    texts.map((text) => digitless(words(text))),
+    buttons.map(({ text }) => digitless(text)),
+  ])
+}
 
 /** The system's dialog for an App that is not responding or keeps stopping, AOSP's
  *  AppNotRespondingDialog and AppErrorDialog: by the aerr_ ids of their buttons, which no language

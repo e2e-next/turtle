@@ -748,6 +748,34 @@ test("a dialog that is on the screen as the step ends and was not as it started 
   })
 })
 
+test("a floating window whose numbers change, an App's live counter, is the one the step started with, not a dialog that came up in it: digits do not tell one dialog from another", () => {
+  /** A floating counter, its own window, as a debug build of an App may keep over every page */
+  const counter = (requests: number, uptime: number) => [
+    'framelayout id=dev_counter clickable (300,200,170,220)',
+    `  textview "Requests ${requests}" (305,205,160,42)`,
+    `  textview "Uptime ${uptime}s" (305,247,160,42)`,
+  ]
+  const failure = notFound("getByTestId('tab_delta')")
+  const ticked = triage(
+    failure,
+    stepDir({
+      before: [...STATUS_BAR, ...HOME, ...counter(14, 92)],
+      after: [...STATUS_BAR, ...HOME, ...counter(15, 121)],
+    }),
+  )
+  assert.doesNotMatch(ticked.reason, /开始时没有/)
+  assert.equal(ticked.patch?.includes('dev-counter') ?? false, false)
+  // One that was not there as the step started came up in it, whatever its numbers
+  const came = triage(
+    failure,
+    stepDir({
+      before: [...STATUS_BAR, ...HOME],
+      after: [...STATUS_BAR, ...HOME, ...counter(15, 121)],
+    }),
+  )
+  assert.match(came.reason, /开始时没有.*"Requests 15"/)
+})
+
 test('a dialog without ids is found by its window, which floats or holds a sheet under its scrim: the registry finds it by its title, and taps the button that turns it down by its role and name', () => {
   const system = triage(
     notFound("getByTestId('tab_delta')"),
