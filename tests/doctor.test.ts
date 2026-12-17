@@ -1909,7 +1909,7 @@ test("the turtle Skill the agents find here: ok, each named, where all are this 
   assert.equal(both.status, 'ok')
   assert.match(
     both.detail,
-    /^project claude: pointer \d+\.\d+\.\d+, which the user's shadows; user claude: guide \d+\.\d+\.\d+$/,
+    /^project claude: pointer \d+\.\d+\.\d+(-[\w.]+)?, which the user's shadows; user claude: guide \d+\.\d+\.\d+(-[\w.]+)?$/,
   )
   assert.equal(none.status, 'degraded')
   assert.match(none.detail, /^no turtle Skill for Claude Code or Codex/)

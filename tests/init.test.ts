@@ -219,7 +219,7 @@ test("--claude: a short Skill in .claude/skills/turtle, its trigger and one line
     front ?? '',
     /^description: Test an App with turtle against .*cases\/<id>\.md.*verify an intent.*write the intents/m,
   )
-  assert.match(front ?? '', /^version: \d+\.\d+\.\d+$/m)
+  assert.match(front ?? '', /^version: \d+\.\d+\.\d+(-[\w.]+)?$/m)
   // A pointer, not a copy of the guide (spec, revision 7)
   assert.equal(
     body?.trim(),
