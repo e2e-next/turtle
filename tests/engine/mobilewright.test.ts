@@ -15,7 +15,7 @@ import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
-import { type Exec, iosSnapshotFiles } from '../../src/engine/ios-app.ts'
+import { type Exec, iosSnapshotFiles, localeArguments } from '../../src/engine/ios-app.ts'
 import { saveSnapshot as saveOffPhone } from '../../src/engine/ios-device.ts'
 import {
   type AppTarget,
@@ -1878,6 +1878,24 @@ test("on a real iPhone, each app.launch() asks anew for what sends the App's req
   calls.length = 0
   await assert.rejects(app.launch(), { message: 'no way' })
   assert.deepEqual(calls, [])
+})
+
+test('on a real iPhone, app.launch() launches the App with the hours a step set last, in its AppleLocale (ios-real-device)', async () => {
+  const { calls, app, device } = await appOnPhone(iphone(), {
+    target: { launchArguments: localeArguments('fr') },
+  })
+  const { hook } = wrap({ device })
+
+  await app.launch()
+  hook.timeFormat = '24h'
+  await app.launch()
+  hook.timeFormat = '12h'
+  await app.launch()
+
+  assert.deepEqual(
+    done(calls).flatMap((line) => / -AppleLocale (\S+)/.exec(String(line))?.[1] ?? []),
+    ['fr', 'fr@hours=h23', 'fr@hours=h12'],
+  )
 })
 
 test("on a real iPhone, app.launch() takes SpringBoard's alert in front, with the App's process running, for the App in front, as on a simulator (ios-real-device)", async () => {

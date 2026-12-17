@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { Exec } from '../src/engine/ios-app.ts'
-import { ExecFailed } from '../src/engine/ios-app.ts'
+import { ExecFailed, localeArguments, withHours } from '../src/engine/ios-app.ts'
 import {
   applyIosSettings,
   caseSettings,
@@ -404,32 +404,51 @@ test("a case's settings on a simulator, its settings: and its steps' together: t
   assert.equal(existsSync(keptFile(UDID)), false)
 })
 
-test("on a real iPhone a case sets the zone, the App's own, and nothing runs; timeFormat, the whole phone's, is USAGE that says where a person sets it, in a run and in a run in a session (ios-real-device)", async () => {
+test("on a real iPhone a case sets the zone and the hours, the App's own, which its launch takes, and nothing runs and nothing is kept; timeFormat in a project with no locale is USAGE that says to give it one, in a run and in a run in a session (ios-real-device)", async () => {
   const udid = '00008101-000000000000001E'
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
-  const { id } = createSession(cwd, {
-    project: 'ios-real',
-    device: { id: udid, platform: 'ios', type: 'real', serial: null },
-    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
-    interrupts: null,
-    network: null,
-    startedAt: new Date().toISOString(),
-  })
   const adb = () => assert.fail('no Android here')
   const exec = () => assert.fail('it ran a command')
   const on = { id: udid, platform: 'ios' as const, simulator: false, adb, exec }
+  const open = (launchArguments?: string[]) =>
+    createSession(cwd, {
+      project: 'ios-real',
+      device: { id: udid, platform: 'ios', type: 'real', serial: null },
+      app: {
+        bundleId: 'com.example.app',
+        snapshots: join(cwd, '.turtle', 'snapshots'),
+        ...(launchArguments && { launchArguments }),
+      },
+      interrupts: null,
+      network: null,
+      startedAt: new Date().toISOString(),
+    }).id
+  const french = localeArguments('fr')
+  const id = open(french)
 
   for (const within of [undefined, JSON.stringify({ session: id, cwd })]) {
-    const settings = await runSettings(on, within)
-    await settings.set({ animations: 'off', timeZone: 'Asia/Tokyo' })
+    const settings = await runSettings({ ...on, locale: 'fr' }, within)
+    await settings.set({ animations: 'off', timeFormat: '24h', timeZone: 'Asia/Tokyo' })
     assert.deepEqual(iosLaunchEnvironment(settings.applied), { TZ: 'Asia/Tokyo' })
+    assert.equal(settings.applied.timeFormat, '24h')
+    if (within !== undefined) {
+      assert.deepEqual(findSession(cwd, id).app.launchArguments, withHours(french, '24h'))
+    }
+    await settings.restore()
+    assert.equal(existsSync(keptFile(udid)), false)
+  }
+  assert.deepEqual(findSession(cwd, id).app.launchArguments, french)
+
+  const plain = open()
+  for (const within of [undefined, JSON.stringify({ session: plain, cwd })]) {
+    const settings = await runSettings(on, within)
+    await settings.set({ timeZone: 'Asia/Tokyo' })
     await assert.rejects(settings.set({ timeFormat: '24h' }), (error: TurtleError) => {
       assert.equal(error.code, 'USAGE')
-      assert.match(error.message, /^timeFormat cannot be set on a real iPhone/)
-      assert.match(error.hint ?? '', /Settings > General > Date & Time/)
+      assert.match(error.message, /^timeFormat on a real iPhone takes a project with a locale/)
+      assert.match(error.hint ?? '', /locale/)
       return true
     })
     await settings.restore()
-    assert.equal(existsSync(keptFile(udid)), false)
   }
 })

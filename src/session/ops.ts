@@ -53,6 +53,7 @@ import {
   type Exec,
   type LaunchWith,
   localeArguments,
+  withHours,
 } from '../engine/ios-app.ts'
 import { appVersion as phoneAppVersion } from '../engine/ios-device.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
@@ -65,8 +66,8 @@ import {
   applySettings,
   handSettings,
   iosLaunchEnvironment,
+  needLocale,
   notSetOnIos,
-  refuseOnPhone,
   restoreIosSettings,
   restoreSettings,
   setOnIos,
@@ -721,7 +722,9 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   // Its name and system, for the report: a simulator's udid says nothing to a person (ios-ai-triage)
   const { name, osVersion } = listed.find(({ id }) => id === device.id) ?? {}
   const simulator = device.platform === 'ios' && device.type === 'simulator'
-  if (device.platform === 'ios' && !simulator && settings !== null) refuseOnPhone(settings)
+  const { locale: cases } = turtle.projects[project.name] ?? {}
+  const phone = device.platform === 'ios' && !simulator
+  if (phone && settings !== null) needLocale(settings, cases !== undefined)
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
   if (ownsInstance(device)) await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
@@ -790,13 +793,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   // On iOS the App alone launches in the cases' language and the settings' zone, each launch of the
   // session: session.json keeps them (ios-logs-locale-settings)
   const ios = device.platform === 'ios'
-  const { locale: cases } = turtle.projects[project.name] ?? {}
+  const language = ios && cases !== undefined ? localeArguments(cases) : []
   const launchEnvironment = {
     ...(ios && settings !== null && iosLaunchEnvironment(settings)),
     ...proxy.environment,
   }
   const launchArguments = [
-    ...(ios && cases !== undefined ? localeArguments(cases) : []),
+    ...(phone ? withHours(language, settings?.timeFormat) : language),
     ...(proxy.arguments ?? []),
   ]
   const app = {
@@ -848,7 +851,10 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         previous: await applySettings(deps.adb, serial, settings, keeping),
       }
     } else if (settings !== null && ios) {
-      const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings, keeping)
+      // A real iPhone's are all in the App's launch
+      const previous = phone
+        ? {}
+        : await applyIosSettings(deps.exec ?? realExec, device.id, settings, keeping)
       // What iOS has none of is said on a line of its own
       setting = { applied: setOnIos(settings), previous }
     }

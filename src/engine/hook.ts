@@ -96,9 +96,11 @@ export class Hook {
   /** What device.settings() sets them with: the case's, which puts them back. None outside one
    *  (settings-mid-case) */
   settings: ((settings: Record<string, string>) => Promise<void>) | undefined = undefined
-  /** On an iOS simulator, what the App's next launch takes besides the target's environment, the
+  /** On iOS, what the App's next launch takes besides the target's environment, the
    *  time zone set last */
   launchEnvironment: Record<string, string> = {}
+  /** On a real iPhone, the hours the App's next launch takes, 24h or 12h: the timeFormat set last */
+  timeFormat: string | undefined = undefined
   #interrupts: readonly Interrupt[] = []
   readonly #off = new Set<string>()
   readonly #perStep = new Map<string, number>()

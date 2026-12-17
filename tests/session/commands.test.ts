@@ -749,7 +749,7 @@ test('a session that opened on settings and changed them, one again and one anew
   rmSync(keptFile(PIXEL.id))
 })
 
-test("turtle settings of a name or a value settings: does not take, of a word with no =, of one name twice, or of nothing is USAGE, and sets nothing; on a device another run holds it is DEVICE_NOT_READY; an executor's session takes none, and a real iPhone's no timeFormat (settings-mid-case, ios-real-device)", async () => {
+test("turtle settings of a name or a value settings: does not take, of a word with no =, of one name twice, or of nothing is USAGE, and sets nothing; on a device another run holds it is DEVICE_NOT_READY; an executor's session takes none, and a real iPhone's in a project with no locale no timeFormat (settings-mid-case, ios-real-device)", async () => {
   const { cwd, on, id, state } = await settingsSession()
   const untouched = structuredClone(state)
   const said = async (...words: string[]) =>
@@ -811,7 +811,7 @@ test("turtle settings of a name or a value settings: does not take, of a word wi
   })
   const iPhone = await said('timeZone=Asia/Tokyo', 'timeFormat=24h')
   assert.equal(iPhone.code, 'USAGE')
-  assert.match(iPhone.message, /^timeFormat cannot be set on a real iPhone/)
+  assert.match(iPhone.message, /^timeFormat on a real iPhone takes a project with a locale/)
 })
 
 test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {
@@ -5703,7 +5703,11 @@ test('review M2: header, query and requests that do not hold fail as in a case; 
 
 /** A session's project on a real iPhone, with the project's locale and the case DEMO-SET with
  *  `settings`: the devicectl lines run, and the fake iPhone (ios-real-device) */
-function iphoneSession(settings: string[], net: { adminUrl: string } | false = false) {
+function iphoneSession(
+  settings: string[],
+  net: { adminUrl: string } | false = false,
+  named: { locale?: string } = { locale: 'fr-FR' },
+) {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
     cases: join(cwd, 'cases'),
@@ -5711,7 +5715,7 @@ function iphoneSession(settings: string[], net: { adminUrl: string } | false = f
     snapshots: join(cwd, '.turtle', 'snapshots'),
     interrupts: REGISTRY,
     net,
-    projects: { 'ios-real': { locale: 'fr-FR' } },
+    projects: { 'ios-real': named },
   }
   const use = `{ platform: 'ios', deviceType: 'real', deviceId: '${IPHONE}', bundleId: '${PKG}', autoAppLaunch: false }`
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
@@ -5777,18 +5781,23 @@ test("on a real iPhone, session open launches the App with devicectl, in the pro
   assert.notEqual(closed.data.settingsRestored, false)
 })
 
-test("on a real iPhone, a case's timeFormat is USAGE that says where a person sets it, before the session reaches the phone (ios-real-device)", async () => {
-  const { cwd, real, lines, on } = iphoneSession(['timeFormat: 24h', 'timeZone: Asia/Tokyo'])
+test("on a real iPhone, a case's timeFormat is the App's own, by the hours of its launch's AppleLocale, and turtle settings changes it for the next launch; in a project with no locale it is USAGE before the session reaches the phone (ios-real-device)", async () => {
+  const { cwd, real, launches } = iphoneSession(['timeFormat: 24h'])
+  const launched = (hours: string) =>
+    `device process launch --device ${IPHONE} -- ${PKG} -AppleLanguages (fr-FR) -AppleLocale fr_FR@hours=${hours}`
 
-  const { code, error } = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  const opened = await turtle(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, opened.err)
+  assert.match(opened.out, /^settings: timeFormat 24h, the case's$/m)
+  assert.equal((await turtle(cwd, real, 'settings', 'timeFormat=12h')).code, 0)
+  assert.equal((await turtle(cwd, real, 'act', 'launch')).code, 0)
+  assert.deepEqual(launches(), [launched('h23'), launched('h12')])
 
+  const plain = iphoneSession(['timeFormat: 24h'], false, {})
+  const { code, error } = await json(plain.cwd, plain.real, 'session', 'open', '--case', 'DEMO-SET')
   assert.deepEqual([code, error.code], [2, 'USAGE'])
-  assert.equal(
-    error.message,
-    "timeFormat cannot be set on a real iPhone: it is the whole phone's, which no command sets",
-  )
-  assert.match(error.hint, /Settings > General > Date & Time/)
-  assert.deepEqual([lines, on.state.server.ensured], [[], []])
+  assert.match(error.message, /^timeFormat on a real iPhone takes a project with a locale/)
+  assert.deepEqual([plain.lines, plain.on.state.server.ensured], [[], []])
 })
 
 test("on a real iPhone, each launch of a session hands the App -TurtleProxy, this Mac's address on the iPhone's cable and a port there that goes to the project's tunnel, the same one for the whole session; session close, or an open that fails, leaves no process of it; with no tunnel there is none (ios-real-device)", async () => {

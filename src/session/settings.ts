@@ -4,7 +4,7 @@
 // starts from what the session opened with and leaves that, as session close starts by putting it
 // back.
 import type { Adb } from '../engine/android.ts'
-import type { Exec } from '../engine/ios-app.ts'
+import { type Exec, withHours } from '../engine/ios-app.ts'
 import { TurtleError } from '../errors.ts'
 import {
   applyIosSettings,
@@ -16,8 +16,8 @@ import {
   type Holder,
   iosLaunchEnvironment,
   keptBy,
+  needLocale,
   type Previous,
-  refuseOnPhone,
   restoreIosSettings,
   restoreSettings,
   setOnIos,
@@ -50,18 +50,29 @@ export function changedIn(session: Session, cwd: string): Session['changed'] {
   return { applied: changed?.applied ?? {}, previous: heldFirst(changed?.previous ?? {}, lost) }
 }
 
-/** The session with its App's next launch on iOS in the zone it is set to now: TZ alone, as
- *  the environment has others' names too */
+/** The session with its App's next launch on iOS in the zone it is set to now, TZ alone, as the
+ *  environment has others' names too, and on a real iPhone with the hours it is set to */
 function launchIn(session: Session): Session {
   if (session.device.platform !== 'ios') return session
   const { TZ: _, ...others } = session.app.launchEnvironment ?? {}
   const launchEnvironment = { ...others, ...iosLaunchEnvironment(appliedIn(session)) }
   const none = Object.keys(launchEnvironment).length === 0
+  const { launchArguments } = session.app
   return {
     ...session,
-    app: { ...session.app, launchEnvironment: none ? undefined : launchEnvironment },
+    app: {
+      ...session.app,
+      launchEnvironment: none ? undefined : launchEnvironment,
+      ...(isPhone(session) &&
+        launchArguments && {
+          launchArguments: withHours(launchArguments, appliedIn(session).timeFormat),
+        }),
+    },
   }
 }
+
+/** On a real iPhone, whose settings are all the App's own, at its launch (ios-real-device) */
+const isPhone = ({ device }: Session) => device.platform === 'ios' && device.type !== 'simulator'
 
 /** The settings the session's device has now: those it opened with, and those changed since */
 const appliedIn = ({ settings, changed }: Session): Settings => ({
@@ -79,11 +90,14 @@ export async function setInSession(
   const { device } = session
   const before = changedIn(session, cwd)
   const ios = device.platform === 'ios'
-  if (ios && device.type !== 'simulator') refuseOnPhone(settings)
+  const phone = isPhone(session)
+  if (phone) needLocale(settings, session.app.launchArguments?.includes('-AppleLocale') === true)
   const keeping = { id: device.id, by: { session: id, cwd }, more: true as const }
-  const held = ios
-    ? await applyIosSettings(exec, device.id, settings, keeping)
-    : await applySettings(adb, device.serial!, settings, keeping)
+  const held = phone
+    ? {}
+    : ios
+      ? await applyIosSettings(exec, device.id, settings, keeping)
+      : await applySettings(adb, device.serial!, settings, keeping)
   const changed = {
     applied: { ...before?.applied, ...(ios ? setOnIos(settings) : settings) },
     previous: heldFirst(before?.previous ?? {}, held),

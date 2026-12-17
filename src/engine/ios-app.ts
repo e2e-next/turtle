@@ -552,6 +552,19 @@ export function localeArguments(locale: string): string[] {
   return ['-AppleLanguages', `(${locale})`, '-AppleLocale', appleLocale]
 }
 
+/** The App's launch arguments with its clock in the hours of timeFormat, 24h or 12h, and with the
+ *  locale's own for undefined (ios-real-device): no command sets a real iPhone's 24-Hour Time, and
+ *  there the keyword of AppleLocale gives the App alone its hours, where -AppleICUForce24HourTime
+ *  does nothing. The App's Locale.current has the keyword in its identifier. Arguments with no
+ *  AppleLocale have no place for it, and stay as they are */
+export function withHours(launchArguments: string[], timeFormat: string | undefined): string[] {
+  const at = launchArguments.indexOf('-AppleLocale') + 1
+  if (at === 0) return launchArguments
+  const locale = launchArguments[at]!.replace(/@hours=h\d+$/, '')
+  const hours = { '24h': '@hours=h23', '12h': '@hours=h12' }[timeFormat ?? ''] ?? ''
+  return launchArguments.with(at, `${locale}${hours}`)
+}
+
 /** The simulator's own first language, as its global AppleLanguages lists them, which its system's
  *  alerts are in: '' where it has none */
 export async function simulatorLanguage(run: Exec, udid: string): Promise<string> {

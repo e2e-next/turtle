@@ -1269,6 +1269,9 @@ export function wrapApp(
   const files = (name: string) => android.snapshotFiles(snapshots, name)
   const iosFiles = (name: string) => iosApp.iosSnapshotFiles(snapshots, name)
   const front = frontOf(device)
+  /** With the hours a case set last; a session's arguments have its own in them */
+  const inHours = (given: string[]) =>
+    hook.timeFormat === undefined ? given : iosApp.withHours(given, hook.timeFormat)
   /** On iOS turtle launches the App itself, with the launch arguments Mobilewright's launch does not
    *  take, and waits for it in front */
   const launchOnIos = async (opts: { snapshot?: string; resume?: boolean }) => {
@@ -1292,7 +1295,7 @@ export function wrapApp(
       for (const warning of warnings) console.warn(warning)
     }
     await its.launch(exec, device.id, bundleId, {
-      arguments: [...(target.launchArguments ?? []), ...through],
+      arguments: [...inHours(target.launchArguments ?? []), ...through],
       environment: { ...environment, ...hook.launchEnvironment },
     })
     await iosApp.waitInFront(front, bundleId, {

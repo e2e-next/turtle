@@ -474,12 +474,17 @@ const playwright = mobilewright.extend<Fixtures>({
       // stops before (doctor-settings-leftover): by this worker, or by the session the run is in,
       // whose own the case starts from
       const simulator = platform === 'ios' && typeOf(device) === 'simulator'
+      const { turtle } = testInfo.config.metadata
+      const { locale } = turtle.projects[testInfo.project.name] ?? {}
       const all = await outsideSteps(evidence, () =>
-        runSettings({ id, platform, simulator, adb, exec }, process.env[RUN_SESSION]),
+        runSettings({ id, platform, simulator, locale, adb, exec }, process.env[RUN_SESSION]),
       )
-      // The App's next launch takes the time zone set last, or the session's
+      // The App's next launch takes the time zone set last, or the session's, and on a real iPhone
+      // the hours as well
       const launches = () => {
-        if (platform === 'ios') hook.launchEnvironment = iosLaunchEnvironment(all.applied)
+        if (platform !== 'ios') return
+        hook.launchEnvironment = iosLaunchEnvironment(all.applied)
+        if (!simulator) hook.timeFormat = all.applied.timeFormat
       }
       launches()
       const set = async (given: Settings) => {

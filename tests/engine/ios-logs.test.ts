@@ -9,6 +9,7 @@ import {
   type Exec,
   launch,
   localeArguments,
+  withHours,
   simulatorLanguage,
 } from '../../src/engine/ios-app.ts'
 import { crashIn } from '../../src/report/triage.ts'
@@ -208,6 +209,20 @@ test("localeArguments() are the launch arguments that put the App alone in a lan
     '-AppleLocale',
     'zh-Hant',
   ])
+})
+
+test("withHours() gives the App's clock its hours by the keyword of AppleLocale, in place of one it has, whatever the locale's region and script; undefined takes it away; arguments with no AppleLocale stay as they are (ios-real-device)", () => {
+  const english = localeArguments('en')
+  const at = (locale: string) => ['-AppleLanguages', '(en)', '-AppleLocale', locale]
+
+  assert.deepEqual(withHours(english, '24h'), at('en@hours=h23'))
+  assert.deepEqual(withHours(english, '12h'), at('en@hours=h12'))
+  assert.deepEqual(withHours(withHours(english, '24h'), '12h'), at('en@hours=h12'))
+  assert.deepEqual(withHours(withHours(english, '24h'), undefined), english)
+  assert.equal(withHours(localeArguments('zh-Hans-CN'), '24h')[3], 'zh-Hans_CN@hours=h23')
+  const more = [...english, '-TurtleProxy', 'fd00::2:50001']
+  assert.deepEqual(withHours(more, '24h'), [...at('en@hours=h23'), '-TurtleProxy', 'fd00::2:50001'])
+  assert.deepEqual(withHours(['-TurtleProxy', 'x'], '24h'), ['-TurtleProxy', 'x'])
 })
 
 test("simulatorLanguage() is the simulator's own first language, as its global AppleLanguages lists them; '' where it has none", async () => {

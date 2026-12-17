@@ -57,7 +57,8 @@ export const SETTINGS: Record<string, Setting> = {
   timeFormat: {
     values: ['12h', '24h'],
     android: (value) => [['system/time_12_24', value === '12h' ? '12' : '24']],
-    // The one forced, the other not, which a simulator in another language may have
+    // The one forced, the other not, which a simulator in another language may have. A real iPhone's
+    // App has it from its launch arguments instead (withHours)
     ios: {
       defaults: (value) =>
         value === '24h'
@@ -565,19 +566,18 @@ export async function restoreIosSettings(
   })
 }
 
-/** A setting a real iPhone has for all of it, which no command writes there, as USAGE that says
- *  where a person sets it (ios-real-device) */
-export function refuseOnPhone(settings: Settings): void {
-  const [name] = Object.keys(lastingOnIos(settings))
-  if (name === undefined) return
+/** On a real iPhone timeFormat is the App's own, in the locale its launch takes (withHours), as no
+ *  command sets the phone's: without a locale to put it in, USAGE, before anything is set
+ *  (ios-real-device) */
+export function needLocale(settings: Settings, locale: boolean): void {
+  if (locale || settings.timeFormat === undefined) return
   throw new TurtleError(
     'USAGE',
-    `${name} cannot be set on a real iPhone: it is the whole phone's, which no command sets`,
+    'timeFormat on a real iPhone takes a project with a locale: the App has its hours from the ' +
+      'locale turtle launches it in',
     {
-      hint:
-        'Set it by hand in Settings > General > Date & Time on the iPhone, 24-Hour Time, and ' +
-        `leave ${name} out; or run this on an iOS simulator`,
-      data: { setting: name },
+      hint: "Give the project in turtle.config.ts the locale its cases are in, locale: 'en-US' say",
+      data: { setting: 'timeFormat' },
     },
   )
 }
@@ -616,6 +616,8 @@ export interface CaseDevice {
   platform: 'android' | 'ios'
   /** On iOS: a simulator, not a real iPhone, which is no simulator's defaults to keep */
   simulator: boolean
+  /** The project's, which timeFormat takes on a real iPhone */
+  locale?: string
   adb: Adb
   exec: Exec
 }
@@ -641,15 +643,21 @@ export const heldFirst = (before: Previous, since: Previous): Previous => ({
 
 /** A case's settings, kept by this process: each place goes back to what it held as the case first
  *  set it, whether its settings: did or a step */
-export function caseSettings({ id, platform, simulator, adb, exec }: CaseDevice): CaseSettings {
+export function caseSettings(device: CaseDevice): CaseSettings {
+  const { id, platform, simulator, locale, adb, exec } = device
   const by = { pid: process.pid }
-  // A real iPhone's are no simulator's defaults: nothing of it is kept
-  const kept = platform === 'android' || simulator ? { id, by } : undefined
+  // A real iPhone's are all the App's own, at its launch: nothing is set on it, and nothing kept
+  const phone = platform === 'ios' && !simulator
+  const kept = phone ? undefined : { id, by }
   let applied: Settings = {}
   let previous: Previous = {}
   let under: Promise<void> = Promise.resolve()
   const set = async (settings: Settings) => {
-    if (platform === 'ios' && !simulator) refuseOnPhone(settings)
+    if (phone) {
+      needLocale(settings, locale !== undefined)
+      applied = { ...applied, ...settings }
+      return
+    }
     const more = Object.keys(applied).length > 0
     const keeping = kept && { ...kept, ...(more && { more }) }
     const held =
