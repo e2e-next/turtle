@@ -9,7 +9,6 @@ import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
-import { MobilecliDriver } from '@mobilewright/driver-mobilecli'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
@@ -31,6 +30,7 @@ import {
 } from '../../src/engine/mobilewright.ts'
 import type { Locator, ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
+import { alive, freePort } from '../../src/session/mobilecli.ts'
 import {
   avdName,
   devices,
@@ -42,6 +42,7 @@ import {
   topResumed,
 } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, fakeDeviceOn, node, screenOf } from '../support/fake-driver.ts'
+import { fakeMobilecli } from '../support/fake-mobilecli.ts'
 import { APP, fakeExec, simulator, UDID } from '../support/fake-simulator.ts'
 
 /** wrap() with an adb that has no device online, as on a machine with none, and an iOS agent that
@@ -1832,40 +1833,75 @@ test("mobilecliDriver() is Mobilewright's driver for the mobilecli server on the
   assert.equal(url(mobilecliDriver()), 'ws://localhost:12000/ws')
 })
 
-test("on iOS, mobilecliDriver()'s check of mobilecli's agent is turtle's, once a process for each device, and none at all where the caller checked it, a session's call after the open: on Android it is Mobilewright's own (ios-driver-errors)", () => {
-  type Check = { ensureAgentInstalled(device: object): void }
-  const proto = MobilecliDriver.prototype as unknown as Check
-  const theirs = proto.ensureAgentInstalled
-  const android: object[] = []
-  proto.ensureAgentInstalled = (device) => void android.push(device)
-  try {
-    const lines: string[] = []
-    const run = (file: string, args: string[]) => {
-      lines.push([file.endsWith('mobilecli-darwin-arm64') ? 'mobilecli' : file, ...args].join(' '))
-      return { status: 0, stdout: file === 'pgrep' ? '' : '{"status":"ok"}' }
-    }
-    const id = `${process.pid}-agent-once`
-    const ios = { id, platform: 'ios', type: 'simulator' }
-    const pixel = { id: 'Pixel_8_API_35', platform: 'android', type: 'emulator' }
-
-    const check = (driver: Driver) => (driver as unknown as Check).ensureAgentInstalled
-    check(mobilecliDriver(50_123, { run, agentChecked: true }))(ios)
-    check(mobilecliDriver(50_123, { run }))(ios)
-    check(mobilecliDriver(50_123, { run }))(ios)
-    check(mobilecliDriver(50_123, { run }))(pixel)
-
-    assert.deepEqual(lines, [
-      `mobilecli agent status --device ${id}`,
-      'pgrep -f devicekit-iosUITests-Runner',
-    ])
-    assert.deepEqual(android, [pixel])
-  } finally {
-    proto.ensureAgentInstalled = theirs
+test("on iOS, mobilecliDriver()'s check of mobilecli's agent as it connects is turtle's, once a process for each device, and none at all where the caller checked it, a session's call after the open: on Android it is Mobilewright's own (ios-driver-errors, mobilewright-upgrade)", async () => {
+  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const port = await freePort()
+  const lines: string[] = []
+  const run = (file: string, args: string[]) => {
+    lines.push([file === binary ? 'mobilecli' : file, ...args].join(' '))
+    return { status: 0, stdout: file === 'pgrep' ? '' : '{"status":"ok"}' }
   }
+  const id = `${process.pid}-agent-once`
+  const ios = { deviceId: id, platform: 'ios', deviceType: 'simulator' } as const
+  const pixel = {
+    deviceId: 'Pixel_8_API_35',
+    platform: 'android',
+    deviceType: 'emulator',
+  } as const
+  // The first starts the server, which the others find there
+  const first = mobilecliDriver(port, { binary, run, agentChecked: true })
+  assert.deepEqual(await first.connect(ios), { deviceId: id, platform: 'ios' })
+  try {
+    assert.deepEqual(lines, [])
+    for (const config of [ios, ios, pixel]) {
+      const driver = mobilecliDriver(port, { binary, run })
+      const { deviceId, platform, deviceType } = config
+      assert.deepEqual(await driver.connect(config), { deviceId, platform })
+      // What a run reads the device's type off (deviceType())
+      const { session } = driver as unknown as { session: { deviceType: string } }
+      assert.equal(session.deviceType, deviceType)
+      await driver.disconnect()
+    }
+  } finally {
+    await first.disconnect()
+  }
+  assert.deepEqual(lines, [
+    `mobilecli agent status --device ${id}`,
+    'pgrep -f devicekit-iosUITests-Runner',
+  ])
+  assert.deepEqual(
+    ran().map(({ args }) => args.join(' ')),
+    [
+      `server start --listen localhost:${port}`,
+      // Mobilewright's own, which turtle's does not go through
+      'agent status --device Pixel_8_API_35',
+    ],
+  )
 })
 
-test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage)", () => {
+test('on iOS, the mobilecli server a connection starts, finding none, stops with it, and one it finds there runs on (mobilewright-upgrade)', async () => {
+  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const port = await freePort()
+  const ios = { deviceId: 'sim', platform: 'ios', deviceType: 'simulator' } as const
+  const connected = async () => {
+    const driver = mobilecliDriver(port, { binary, agentChecked: true })
+    await driver.connect(ios)
+    return driver
+  }
+
+  const first = await connected()
+  const [server] = ran()
+  await (await connected()).disconnect()
+  assert.equal(alive(server!.pid, process.kill), true)
+  await first.disconnect()
+
+  assert.equal(alive(server!.pid, process.kill), false)
+  assert.equal(ran().length, 1)
+})
+
+test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage); and the server the connection started stops (mobilewright-upgrade)", async () => {
   const id = `${process.pid}-agent-down`
+  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
   const run = (file: string) =>
     file === 'xcrun'
       ? {
@@ -1874,12 +1910,11 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
         }
       : { status: 1, stdout: '{"status":"error","error":"Agent is not installed on the device"}' }
   const heard: unknown[] = []
-  const check = (driver: Driver) =>
-    (driver as unknown as { ensureAgentInstalled(device: object): void }).ensureAgentInstalled
+  const driver = mobilecliDriver(await freePort(), { binary, run })
   onAgentCheckFailure((error) => heard.push(error))
   try {
-    assert.throws(
-      () => check(mobilecliDriver(50_123, { run }))({ id, platform: 'ios', type: 'simulator' }),
+    await assert.rejects(
+      driver.connect({ deviceId: id, platform: 'ios', deviceType: 'simulator' }),
       (error: unknown) => error instanceof TurtleError && error.code === 'DEVICE_NOT_READY',
     )
   } finally {
@@ -1889,6 +1924,8 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
   assert.ok(heard[0] instanceof TurtleError)
   assert.equal(heard[0].code, 'DEVICE_NOT_READY')
   assert.match(heard[0].message, new RegExp(`^simulator ${id} is not booted: Shutdown$`))
+  const [server] = ran()
+  assert.equal(alive(server!.pid, process.kill), false)
 })
 
 test("mobilecli saying the App is not on the device, as it stops or starts it, is DEVICE_NOT_READY that names the App and the device, and says to install it, not mobilecli's RpcError (ios-driver-errors)", () => {

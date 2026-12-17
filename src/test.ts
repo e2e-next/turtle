@@ -4,7 +4,7 @@
 // evidence in the run's directory.
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import type { Device as MwDevice, Screen as MwScreen } from '@mobilewright/core'
+import type { App as MwApp, Device as MwDevice, Screen as MwScreen } from '@mobilewright/core'
 import { agentAct } from './ai/act.ts'
 import { type AiStep, inStep } from './ai/step.ts'
 import { recordCase } from './ca-trust.ts'
@@ -386,6 +386,8 @@ const playwright = mobilewright.extend<Fixtures>({
   screen: async ({ screen: _mobilewright, device }, use) => {
     await use(wrap({ device }).screen as unknown as MwScreen)
   },
+  // In place of Mobilewright's app, whose type it has besides: a case gets the façade's alone, as
+  // test.case declares
   app: async ({ device, bundleId }, use, testInfo) => {
     const { turtle } = testInfo.config.metadata
     // The case's settings, which the settings fixture checks: on an iOS simulator its time zone is
@@ -399,7 +401,7 @@ const playwright = mobilewright.extend<Fixtures>({
       right ? (settings as Settings) : null,
       await simulatorProxy(device, turtle.net),
     )
-    await use(wrapApp(device, target))
+    await use(wrapApp(device, target) as App & MwApp)
   },
   interrupts: [
     async ({ device, evidence }, use, testInfo) => {

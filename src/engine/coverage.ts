@@ -35,6 +35,8 @@ export type LocatorNotExposed =
   // Mobilewright's wiring into Playwright's steps and expect
   | '_stepFn'
   | 'expectTimeout'
+  // Mobilewright's expect reads a state with it; the façade's isEnabled() and the rest read theirs
+  | '_resolveState'
 
 export type ScreenNotExposed =
   // Dialogs are interrupts, which the hook handles on every read
@@ -49,6 +51,9 @@ export type ScreenNotExposed =
   | 'gesture'
   // pressButton('BACK') is the one way back
   | 'goBack'
+  // Whether the keyboard shows, and hiding it: a case goes by what the App shows
+  // (mobilewright-upgrade)
+  | 'keyboard'
   // Raw platform type names, as on Locator
   | 'getByType'
   // WebView locators are not portable (A§6.1)

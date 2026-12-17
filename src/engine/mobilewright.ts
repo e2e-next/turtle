@@ -14,8 +14,14 @@ import {
   type LocatorStrategy,
   type Screen as MwScreen,
 } from '@mobilewright/core'
-import { MobilecliDriver, resolveMobilecliBinary } from '@mobilewright/driver-mobilecli'
-import type { MobilewrightDriver } from '@mobilewright/protocol'
+import {
+  ensureMobilecliReachable,
+  MobilecliDriver,
+  resolveMobilecliBinary,
+  RpcClient,
+  type ServerHandle,
+} from '@mobilewright/driver-mobilecli'
+import type { ConnectionConfig, MobilewrightDriver, Session } from '@mobilewright/protocol'
 import { connectDevice, terminateAppIfRunning } from 'mobilewright'
 import { TurtleError } from '../errors.ts'
 import { settingsMessage, settingsProblems } from '../settings.ts'
@@ -1396,37 +1402,91 @@ export function onAgentCheckFailure(listener: ((error: unknown) => void) | undef
   agentCheckFailed = listener
 }
 
+/** What Mobilewright's driver keeps of its connection, private in its types, plain fields at run
+ *  time: its server's address, the session every call goes through, and the server it started, which
+ *  its disconnect() stops */
+interface Connected {
+  serverUrl: string
+  session: {
+    deviceId: string
+    deviceName: string
+    platform: string
+    deviceType: string
+    rpc: RpcClient
+  } | null
+  ownedServerProcess?: ServerHandle
+}
+
 /** Mobilewright's driver for the mobilecli server on the port of localhost; with none, on its
  *  default, 12000. One that finds no server there starts one, and stops it once done with it. On
  *  iOS, turtle's check of mobilecli's agent stands in for Mobilewright's (ios-driver-errors), once
  *  in a process, and not at all with `agentChecked`: a session's calls, each a process of its own,
- *  after the open that checked it, which spares each of them half a second */
+ *  after the open that checked it, which spares each of them half a second. `binary` is for tests */
 export function mobilecliDriver(
   port?: number,
   {
     agentChecked: checked = false,
+    binary,
     run,
     say,
-  }: { agentChecked?: boolean; run?: RunSync; say?: (line: string) => void } = {},
+  }: {
+    agentChecked?: boolean
+    binary?: string
+    run?: RunSync
+    say?: (line: string) => void
+  } = {},
 ): Driver {
-  const driver = new MobilecliDriver(port === undefined ? {} : { url: `ws://localhost:${port}/ws` })
-  // Private in its types, a plain method at run time, which connect() calls on the instance
-  const own = driver as unknown as {
-    ensureAgentInstalled(device: { id: string; platform: string; type: string }): void
-  }
-  const theirs = own.ensureAgentInstalled.bind(driver)
-  own.ensureAgentInstalled = (device) => {
-    if (device.platform !== 'ios') return theirs(device)
-    if (checked || agentChecked.has(device.id)) return
-    try {
-      ensureAgent(device, { binary: resolveMobilecliBinary(), run, say })
-    } catch (error) {
-      agentCheckFailed?.(error)
-      throw error
-    }
-    agentChecked.add(device.id)
+  const driver = new MobilecliDriver({
+    ...(port !== undefined && { url: `ws://localhost:${port}/ws` }),
+    mobilecliPath: binary,
+  })
+  const theirs = driver.connect.bind(driver)
+  driver.connect = (config) => {
+    const { platform, deviceId: id, deviceType: type } = config
+    // Both are always there: a run's from its device pool, a session's from its file
+    if (platform !== 'ios' || id === undefined || type === undefined) return theirs(config)
+    return connectIos(driver, { ...config, deviceId: id, deviceType: type }, binary, () => {
+      if (checked || agentChecked.has(id)) return
+      try {
+        ensureAgent({ id, type }, { binary: binary ?? resolveMobilecliBinary(), run, say })
+      } catch (error) {
+        agentCheckFailed?.(error)
+        throw error
+      }
+      agentChecked.add(id)
+    })
   }
   return driver
+}
+
+/** What Mobilewright's driver does as it connects, for a device whose id and type are known, with
+ *  `checkAgent` for its check of mobilecli's agent: a function of its module's since 1.1.0, which
+ *  nothing outside can stand in for (mobilewright-upgrade). The check comes before the connection
+ *  to the server, where Mobilewright has it after: one that fails leaves none open */
+async function connectIos(
+  driver: MobilecliDriver,
+  config: ConnectionConfig & Required<Pick<ConnectionConfig, 'deviceId' | 'deviceType'>>,
+  binary: string | undefined,
+  checkAgent: () => void,
+): Promise<Session> {
+  const { platform, deviceId, deviceType, timeout } = config
+  const own = driver as unknown as Connected
+  const { serverProcess } = await ensureMobilecliReachable(own.serverUrl, {
+    autoStart: true,
+    binaryPath: binary,
+  })
+  try {
+    checkAgent()
+    const rpc = new RpcClient(own.serverUrl, timeout)
+    await rpc.connect()
+    own.session = { deviceId, deviceName: '', platform, deviceType, rpc }
+  } catch (error) {
+    await serverProcess?.kill()
+    throw error
+  }
+  // One found running is not this connection's to stop, and what prepare() started is kept
+  if (serverProcess !== undefined) own.ownedServerProcess = serverProcess
+  return { deviceId, platform }
 }
 
 /** A session's connection to its device: one per CLI call */
