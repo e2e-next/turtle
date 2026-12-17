@@ -680,7 +680,13 @@ export async function restoreSnapshot(
         ...['--source', dir, '--destination', '.', '--remove-existing-content', 'true'],
       ])
     } catch (error) {
-      throw failed(error, `devicectl could not put the data of ${bundleId} on device ${udid}`)
+      throw failed(
+        error,
+        `devicectl could not put the data of ${bundleId} on device ${udid}, where it may be half ` +
+          'replaced now',
+        'Before anything else, launch the App with the snapshot again, the iPhone on its cable and ' +
+          'unlocked: that puts the whole of it back',
+      )
     }
   })
   const warnings: string[] = []

@@ -294,6 +294,8 @@ Sections 4 and 7 hold here as on a simulator. The rest is another way, as tried 
   the alert, which is in the iPhone's language.
 - **Logs**, as in section 9, but the iPhone keeps none to read later: turtle listens from the
   session's or the run's start. Till the session closes, what it heard is in the session's directory
-  as it came, for its user alone to read; `logs.txt` has it redacted.
+  as it came, for its user alone to read; `logs.txt` has it redacted. Where `logs.txt` cannot be
+  written, `turtle session close` leaves what was heard as it came and says where: delete it once you
+  have read it, as turtle does not.
 - **Check:** `turtle doctor` has an `iphone`, an `agent` and an `app` line for it; `turtle requests`
   in a session lists the App's requests.

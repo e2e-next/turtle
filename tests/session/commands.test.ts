@@ -5897,7 +5897,10 @@ test("session close keeps what was heard of a real iPhone's App whose cable is o
     // What listens ends by it
     assert.equal(existsSync(heard), false)
     if (unwritable) {
-      assert.match(closed.out, /^logs\.txt could not be written: .*phone-log\.kept\.jsonl/m)
+      assert.match(
+        closed.out,
+        /^logs\.txt could not be written: .*phone-log\.kept\.jsonl, not redacted: delete it/m,
+      )
       assert.match(readFileSync(join(dir, 'phone-log.kept.jsonl'), 'utf8'), /no cart/)
     } else {
       assert.match(closed.out, /^the iPhone did not answer: logs\.txt has .* till then/m)

@@ -294,6 +294,24 @@ test("restoreSnapshot() of a build the iPhone does not take is DEVICE_NOT_READY 
   assert.equal(readFileSync(join(phone.data, 'Documents', 'token.txt'), 'utf8'), 'logged-out')
 })
 
+test('restoreSnapshot() whose copy onto the iPhone fails says that the data there may be half replaced, and that launching the App with the snapshot again puts it right', async () => {
+  const files = filesOf('logged-in')
+  const { exec } = phoneExec(iphone())
+  await saveSnapshot(exec, PHONE, APP, files, now)
+  const cut: typeof exec = async (file, args, input) => {
+    // What devicectl says of it is NOT recorded
+    if (args.includes('to')) throw new ExecFailed('xcrun devicectl', 1, 'Error: abandoned')
+    return exec(file, args, input)
+  }
+
+  const error = await failure(restoreSnapshot(cut, PHONE, APP, files, await build()))
+
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.match(error.message, /^devicectl could not put .* may be half replaced now: Error: aband/)
+  assert.match(error.hint ?? '', /launch the App with the snapshot again/)
+  assert.match(error.hint ?? '', /on its cable and unlocked/)
+})
+
 test('buildAt() is the build appPath names, read on this Mac alone: none named is USAGE, and no .app there, one for a simulator, or another App, CONFIG_INVALID, each with what to give', async () => {
   const path = buildOf({ versionName: '2.12.0', versionCode: '1200' })
   assert.deepEqual(await build(path), { path, versionName: '2.12.0', versionCode: '1200' })

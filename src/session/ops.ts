@@ -3109,7 +3109,9 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
     if (kept === undefined && readKept(heard).length > 0) {
       renameSync(heard, keptLogFile(dir))
       const where = relative(deps.cwd, keptLogFile(dir))
-      log = `logs.txt could not be written: what the App logged is in ${where}, not redacted`
+      log =
+        `logs.txt could not be written: what the App logged is in ${where}, not redacted: delete ` +
+        'it once you have read it, as turtle does not'
     } else {
       rmSync(heard, { force: true })
       if (unanswered(kept?.log)) {

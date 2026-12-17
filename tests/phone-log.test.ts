@@ -518,6 +518,20 @@ test("a session open that is killed before it has made its session leaves neithe
   assert.equal(existsSync(dir), false)
 })
 
+test('a session.json read as a call writes it, empty or half there, is that of a session that goes on: its two processes stay, and what was heard', async () => {
+  const { dir, gone } = await opening(false)
+  await gone
+  for (const half of ['', '{ "closedAt": nu']) {
+    writeFileSync(join(dir, 'session.json'), half)
+    await sleep(1200)
+    assert.equal(processesOf(dir).length, 2, `with ${JSON.stringify(half)}`)
+    assert.equal(readKept(join(dir, 'phone-log.jsonl')).length, 2)
+  }
+
+  writeFileSync(join(dir, 'session.json'), '{ "closedAt": "2026-12-17T09:00:00.000Z" }')
+  await until(() => processesOf(dir).length === 0, 'the two processes ended')
+})
+
 test('a session opened has the two processes go on once the call that opened it has ended, and till it is closed; closed a minute ago, by a close that was killed say, they end (R4 of the review)', async () => {
   const { dir, gone } = await opening(false)
   // It ends with them running: they hold it no more than it holds them
