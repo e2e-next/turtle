@@ -46,7 +46,14 @@ import {
 } from '../support/fake-adb.ts'
 import { FakeDriver, fakeDevice, fakeDeviceOn, node, screenOf } from '../support/fake-driver.ts'
 import { fakeMobilecli } from '../support/fake-mobilecli.ts'
-import { DEVICECTL, type Iphone, iphone, PHONE, phoneExec } from '../support/fake-iphone.ts'
+import {
+  buildOf,
+  DEVICECTL,
+  type Iphone,
+  iphone,
+  PHONE,
+  phoneExec,
+} from '../support/fake-iphone.ts'
 import { APP, fakeExec, simulator, UDID } from '../support/fake-simulator.ts'
 
 /** wrap() with an adb that has no device online, as on a machine with none, and an iOS agent that
@@ -1908,7 +1915,8 @@ test("on a real iPhone, app.launch() takes SpringBoard's alert in front, with th
 })
 
 test('on a real iPhone, app.launch({ snapshot }) puts back with the App stopped what was saved, then launches it; one there is none of, and one saved on Android, are USAGE with the App left as it is; app.snapshot() goes to the phone (ios-real-device)', async () => {
-  const { calls, app, snapshots, phone } = await appOnPhone()
+  const appPath = buildOf()
+  const { calls, app, snapshots, phone } = await appOnPhone(iphone(), { target: { appPath } })
   const files = iosSnapshotFiles(snapshots, 'logged-in')
   await saveOffPhone(phoneExec(phone).exec, PHONE, APP, files, { settle: 0 })
   writeFileSync(join(phone.data, 'Documents', 'token.txt'), 'logged-out')
@@ -1916,8 +1924,9 @@ test('on a real iPhone, app.launch({ snapshot }) puts back with the App stopped 
   await app.launch({ snapshot: 'logged-in' })
 
   assert.equal(readFileSync(join(phone.data, 'Documents', 'token.txt'), 'utf8'), 'logged-in')
-  const [front, stop, put, start, ...rest] = done(calls)
+  const [front, stop, install, put, start, ...rest] = done(calls)
   assert.deepEqual([front, stop, start, rest], ['front', PHONE_STOP, PHONE_LAUNCH, ['front']])
+  assert.equal(install, `device install app --device ${PHONE} ${appPath}`)
   assert.match(String(put), /^device copy to /)
 
   calls.length = 0
@@ -1928,6 +1937,16 @@ test('on a real iPhone, app.launch({ snapshot }) puts back with the App stopped 
     message: 'snapshot other was saved on Android, and is not put back on iOS',
   })
   assert.deepEqual(calls, [])
+
+  // Without the App's build, or with one that is not it, the App is left running as it is
+  for (const [target, code] of [
+    [{}, 'USAGE'],
+    [{ appPath: buildOf({ platform: 'iPhoneSimulator' }) }, 'CONFIG_INVALID'],
+  ] as const) {
+    const without = await appOnPhone(phone, { target: { ...target, snapshots } })
+    await assert.rejects(without.app.launch({ snapshot: 'logged-in' }), { code })
+    assert.deepEqual(done(without.calls), [])
+  }
 
   const released = await appOnPhone(iphone({ accessible: false }))
   await assert.rejects(released.app.snapshot('fresh'), {

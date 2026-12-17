@@ -1,7 +1,7 @@
 // A real iPhone as turtle reaches one, through Xcode's devicectl (ios-real-device): one App
 // installed, its data container a temporary directory, its process there or not. The answers are
 // the JSON devicectl 699.4 wrote for an iPhone with iOS 27.2.1, the fields turtle does not read
-// left out, the ids and the names made up. tar is the Mac's own.
+// left out, the ids and the names made up. tar and plutil are the Mac's own.
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,6 +67,58 @@ export const NO_PHONE = (udid: string) =>
     description: `The specified device was not found. (Name: ${udid})`,
   })
 
+/** And of a build with no signature: why is in the error nested deepest, and the ones over it are
+ *  general and in the iPhone's own language */
+export const NOT_INSTALLED = devicectlFailed({
+  domain: CORE,
+  code: 3002,
+  description: 'Failed to install the app on the device.',
+  under: {
+    domain: 'IXUserPresentableErrorDomain',
+    code: 14,
+    description: '无法安装“Example”',
+    reason: '无法安装此App，因为无法验证其完整性。',
+    under: {
+      domain: 'MIInstallerErrorDomain',
+      code: 13,
+      description:
+        'Failed to verify code signature of /var/installd/Library/Caches/' +
+        'com.apple.mobile.installd.staging/temp.AbCdEf/extracted/Payload/Example.app : ' +
+        '0xe800801c (No code signature found.)',
+    },
+  },
+})
+
+/** A build of the App on this Mac, an .app of version 2.11.0 (1130) for an iPhone unless told
+ *  otherwise, which appPath names */
+export function buildOf({
+  id = APP,
+  platform = 'iPhoneOS',
+  versionName = '2.11.0',
+  versionCode = '1130',
+} = {}): string {
+  const app = join(mkdtempSync(join(tmpdir(), 'turtle-build-')), 'Example.app')
+  mkdirSync(app)
+  const strings = {
+    CFBundleIdentifier: id,
+    CFBundleShortVersionString: versionName,
+    CFBundleVersion: versionCode,
+  }
+  writeFileSync(
+    join(app, 'Info.plist'),
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<plist version="1.0"><dict>',
+      ...Object.entries(strings).map(
+        ([key, value]) => `<key>${key}</key><string>${value}</string>`,
+      ),
+      `<key>CFBundleSupportedPlatforms</key><array><string>${platform}</string></array>`,
+      '</dict></plist>',
+    ].join('\n'),
+  )
+  return app
+}
+
 /** The iPhone with the App on it, signed in, at version 2.11.0 (1130), and running unless told
  *  otherwise */
 export function iphone({ running = true, accessible = true, installed = true } = {}) {
@@ -85,6 +137,7 @@ export type Iphone = ReturnType<typeof iphone>
 export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) {
   const lines: string[] = []
   const exec: Exec = async (file, args, input) => {
+    if (file === 'plutil') return realExec(file, args, input)
     if (file === 'tar') {
       lines.push(`tar ${args[0]}`)
       return realExec(file, args, input)
@@ -121,6 +174,9 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
       }
       return { apps: there ? [app] : [] }
     }
+    // Over the one there: its data stays
+    case 'device install app':
+      return { installedApplications: [{ bundleID: APP }] }
     case 'device info processes': {
       const all = [
         // An extension of the App's, which is not the App

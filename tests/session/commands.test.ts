@@ -28,9 +28,10 @@ import { main } from '../../src/cli.ts'
 import type { Adb } from '../../src/engine/android.ts'
 import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
-import { type Exec, ExecFailed } from '../../src/engine/ios-app.ts'
+import { type Exec, ExecFailed, iosSnapshotFiles } from '../../src/engine/ios-app.ts'
+import { saveSnapshot as saveOffPhone } from '../../src/engine/ios-device.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
-import { iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
+import { buildOf, iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../../src/net.ts'
@@ -5706,7 +5707,7 @@ test('review M2: header, query and requests that do not hold fail as in a case; 
 function iphoneSession(
   settings: string[],
   net: { adminUrl: string } | false = false,
-  named: { locale?: string } = { locale: 'fr-FR' },
+  named: { locale?: string; appPath?: string } = { locale: 'fr-FR' },
 ) {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
@@ -5779,6 +5780,31 @@ test("on a real iPhone, session open launches the App with devicectl, in the pro
   const closed = await json(cwd, real, 'session', 'close')
   assert.equal(closed.code, 0)
   assert.notEqual(closed.data.settingsRestored, false)
+})
+
+test('on a real iPhone, act launch --snapshot and session open --snapshot put a snapshot back with the build the project names in appPath; without one both are USAGE that says to name it (ios-real-device)', async () => {
+  const appPath = buildOf({ id: PKG })
+  for (const named of [{ appPath }, {}]) {
+    const { cwd, real, lines } = iphoneSession(['timeZone: Asia/Tokyo'], false, named)
+    const files = iosSnapshotFiles(join(cwd, '.turtle', 'snapshots'), 'logged-in')
+    await saveOffPhone(real.deps.exec!, IPHONE, PKG, files, { settle: 0 })
+    const installs = () => lines.filter((line) => line.startsWith('device install app '))
+    const { data } = await json(cwd, real, 'session', 'open')
+
+    const launched = await json(cwd, real, 'act', 'launch', '--snapshot', 'logged-in')
+    await json(cwd, real, 'session', 'close', '-s', data.id)
+    const opened = await json(cwd, real, 'session', 'open', '--snapshot', 'logged-in')
+
+    if ('appPath' in named) {
+      assert.deepEqual([launched.code, opened.code], [0, 0])
+      const install = `device install app --device ${IPHONE} ${appPath}`
+      assert.deepEqual(installs(), [install, install])
+    } else {
+      assert.deepEqual([launched.error.code, opened.error.code], ['USAGE', 'USAGE'])
+      assert.match(launched.error.hint, /appPath/)
+      assert.deepEqual(installs(), [])
+    }
+  }
 })
 
 test("on a real iPhone, a case's timeFormat is the App's own, by the hours of its launch's AppleLocale, and turtle settings changes it for the next launch; in a project with no locale it is USAGE before the session reaches the phone (ios-real-device)", async () => {

@@ -248,7 +248,7 @@ export async function waitInFront(
 }
 
 /** A key of a plist, as text: '' where it has none */
-async function plistValue(run: Exec, plist: string, key: string): Promise<string> {
+export async function plistValue(run: Exec, plist: string, key: string): Promise<string> {
   return (await run('plutil', ['-extract', key, 'raw', '-o', '-', plist]).catch(() => '')).trim()
 }
 

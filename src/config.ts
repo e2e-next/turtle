@@ -19,6 +19,10 @@ export interface ProjectConfig {
   bundleId: string
   /** The activity the App is launched with: a debug build with two LAUNCHER activities needs it */
   launchActivity?: string
+  /** The App's .app on this Mac, signed for the iPhone, relative to the config file. A real iPhone
+   *  alone reads it, to put a snapshot back (ios-real-device): turtle installs it over the App
+   *  there. On Android and on an iOS simulator it does nothing */
+  appPath?: string
   /** The UI language the project's cases are written in, a BCP 47 tag as 'en' or 'en-US': the
    *  text they assert is that language's. Where it is given, the device's has to be it */
   locale?: string
@@ -95,7 +99,7 @@ export interface TurtleMetadata {
   snapshots: string
   interrupts?: string
   net: NetConfig
-  projects: Record<string, { launchActivity?: string; locale?: string }>
+  projects: Record<string, { launchActivity?: string; appPath?: string; locale?: string }>
   /** With every default filled in: none, and expect.ai is JUDGE_UNAVAILABLE */
   judge?: Required<JudgeConfig>
   /** None for 'none', and agent.act is NO_EXECUTOR */
@@ -368,10 +372,11 @@ export function defineConfig(config: TurtleConfig): PlaywrightTestConfig {
     ...(config.interrupts !== undefined && { interrupts: resolve(config.interrupts) }),
     net: adminPort(config.net ?? false),
     projects: Object.fromEntries(
-      config.projects.map(({ name, launchActivity, locale }) => [
+      config.projects.map(({ name, launchActivity, appPath, locale }) => [
         name,
         {
           ...(launchActivity !== undefined && { launchActivity }),
+          ...(appPath !== undefined && { appPath: resolve(appPath) }),
           ...(locale !== undefined && { locale }),
         },
       ]),

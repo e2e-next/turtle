@@ -451,6 +451,21 @@ test("the App is the project's bundleId, launched with the project's launchActiv
   assert.throws(() => launchTarget(turtle, 'android-emu', undefined), failsWith('CONFIG_INVALID'))
 })
 
+test("a run's App has the build its project names in appPath, which a snapshot is put back with on a real iPhone (ios-real-device)", () => {
+  const turtle: TurtleMetadata = {
+    cases: '/e2e/cases',
+    runs: '/e2e/runs',
+    snapshots: '/e2e/.turtle/snapshots',
+    net: false,
+    projects: { 'ios-real': { appPath: '/e2e/build/Example.app' } },
+  }
+
+  assert.equal(
+    launchTarget(turtle, 'ios-real', 'com.example.app').appPath,
+    '/e2e/build/Example.app',
+  )
+})
+
 test("on an iOS simulator the App launches in the project's language, by launch arguments, and in the time zone of the case's settings, by its TZ: the simulator stays as it is (ios-logs-locale-settings)", () => {
   const turtle: TurtleMetadata = {
     cases: '/e2e/cases',

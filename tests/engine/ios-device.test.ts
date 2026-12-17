@@ -23,6 +23,7 @@ import {
 import {
   appRunning,
   appVersion,
+  buildAt,
   connectedPhones,
   launch,
   restoreSnapshot,
@@ -32,9 +33,11 @@ import {
 import { TurtleError } from '../../src/errors.ts'
 import {
   APP,
+  buildOf,
   type DevicectlError,
   devicectlFailed,
   iphone,
+  NOT_INSTALLED,
   PHONE,
   phoneExec,
 } from '../support/fake-iphone.ts'
@@ -42,6 +45,8 @@ import { fakeExec, UDID, withKeychain } from '../support/fake-simulator.ts'
 
 const filesOf = (name: string) =>
   iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), name)
+/** The build of the App appPath names, as turtle reads it */
+const build = (path: string = buildOf()) => buildAt(phoneExec(iphone()).exec, path, APP)
 /** No wait for cfprefsd, which the fake phone has none of */
 const now = { settle: 0 }
 
@@ -192,7 +197,7 @@ test("saveSnapshot() saves the App's data container as a simulator's snapshot is
 
   writeFileSync(join(phone.data, 'Documents', 'token.txt'), 'logged-out')
   writeFileSync(join(phone.data, 'Documents', 'later.txt'), 'later')
-  assert.deepEqual(await restoreSnapshot(exec, PHONE, APP, files), [])
+  assert.deepEqual(await restoreSnapshot(exec, PHONE, APP, files, await build()), [])
 
   assert.deepEqual(readdirSync(join(phone.data, 'Documents')), ['token.txt'])
   assert.equal(readFileSync(join(phone.data, 'Documents', 'token.txt'), 'utf8'), 'logged-in')
@@ -233,14 +238,80 @@ test("the data of a build not signed for development is out of this Mac's reach,
 
   for (const call of [
     () => saveSnapshot(exec, PHONE, APP, files, { ...now, force: true }),
-    () => restoreSnapshot(exec, PHONE, APP, files),
+    async () => restoreSnapshot(exec, PHONE, APP, files, await build()),
   ]) {
     const error = await failure(call())
     assert.equal(error.code, 'DEVICE_NOT_READY')
     assert.match(error.message, /cannot be reached from this Mac$/)
     assert.match(error.hint ?? '', /signed for development/)
   }
-  assert.ok(!lines.some((line) => line.startsWith('device copy ')), lines.join('\n'))
+  assert.ok(!lines.some((line) => /^device (copy|install) /.test(line)), lines.join('\n'))
+})
+
+test('restoreSnapshot() installs the build appPath names over the App first, as iOS gives the App the UserDefaults it had whatever its files say, until a build is installed; it uninstalls nothing, and says where the iPhone had another version', async () => {
+  const files = filesOf('logged-in')
+  const { exec, lines } = phoneExec(iphone())
+  await saveSnapshot(exec, PHONE, APP, files, now)
+  const same = await build()
+
+  lines.length = 0
+  assert.deepEqual(await restoreSnapshot(exec, PHONE, APP, files, same), [])
+  const changes = lines.filter((line) => /^device (install|uninstall|copy) /.test(line))
+  assert.equal(changes.length, 2)
+  assert.equal(changes[0], `device install app --device ${PHONE} ${same.path}`)
+  assert.match(changes[1]!, /^device copy to /)
+
+  const newer = await build(buildOf({ versionName: '2.12.0', versionCode: '1200' }))
+  assert.deepEqual(await restoreSnapshot(exec, PHONE, APP, files, newer), [
+    `the iPhone had ${APP} 2.11.0 (1130), and appPath's 2.12.0 (1200) is installed over it`,
+    `snapshot logged-in was saved from ${APP} 2.11.0 (1130), and the iPhone has 2.12.0 (1200)`,
+  ])
+})
+
+test("restoreSnapshot() of a build the iPhone does not take is DEVICE_NOT_READY with why, which the error devicectl nests deepest says, and the App's data stays as it was", async () => {
+  const phone = iphone()
+  const files = filesOf('logged-in')
+  await saveSnapshot(phoneExec(phone).exec, PHONE, APP, files, now)
+  writeFileSync(join(phone.data, 'Documents', 'token.txt'), 'logged-out')
+  const refused = await build()
+  const { exec } = phoneExec(phone, {
+    [`device install app --device ${PHONE} ${refused.path}`]: NOT_INSTALLED,
+  })
+
+  const error = await failure(restoreSnapshot(exec, PHONE, APP, files, refused))
+
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.match(error.message, /^devicectl could not install .*Example\.app on device /)
+  assert.match(error.message, /\(No code signature found\.\)/)
+  assert.match(error.hint ?? '', /signed for this iPhone/)
+  assert.equal(readFileSync(join(phone.data, 'Documents', 'token.txt'), 'utf8'), 'logged-out')
+})
+
+test('buildAt() is the build appPath names, read on this Mac alone: none named is USAGE, and no .app there, one for a simulator, or another App, CONFIG_INVALID, each with what to give', async () => {
+  const path = buildOf({ versionName: '2.12.0', versionCode: '1200' })
+  assert.deepEqual(await build(path), { path, versionName: '2.12.0', versionCode: '1200' })
+
+  const exec = phoneExec(iphone()).exec
+  const cases: [string | undefined, string, RegExp][] = [
+    [undefined, 'USAGE', /^putting a snapshot back on a real iPhone takes the App's build/],
+    ['/nowhere/Example.app', 'CONFIG_INVALID', /^appPath has no App: \/nowhere\/Example\.app$/],
+    [
+      buildOf({ platform: 'iPhoneSimulator' }),
+      'CONFIG_INVALID',
+      /^appPath's App is built for iPhoneSimulator, not for an iPhone: /,
+    ],
+    [
+      buildOf({ id: 'com.example.other' }),
+      'CONFIG_INVALID',
+      /^appPath's App is com\.example\.other, and the project's bundleId com\.example\.app: /,
+    ],
+  ]
+  for (const [at, code, message] of cases) {
+    const error = await failure(buildAt(exec, at, APP))
+    assert.equal(error.code, code)
+    assert.match(error.message, message)
+    assert.match(error.hint ?? '', /appPath/)
+  }
 })
 
 test("a simulator's snapshot is put back on an iPhone, but for its keychain items, which is said, as is another version, and for the simulator's own record of the container", async () => {
@@ -253,7 +324,7 @@ test("a simulator's snapshot is put back on an iPhone, but for its keychain item
   writeFileSync(files.json, JSON.stringify({ ...meta, versionName: '2.10.0', versionCode: '1000' }))
   const phone = iphone()
 
-  const warnings = await restoreSnapshot(phoneExec(phone).exec, PHONE, APP, files)
+  const warnings = await restoreSnapshot(phoneExec(phone).exec, PHONE, APP, files, await build())
 
   assert.equal(readFileSync(join(phone.data, 'Documents', 'token.txt'), 'utf8'), "the simulator's")
   assert.equal(existsSync(join(phone.data, CONTAINER_METADATA)), false)

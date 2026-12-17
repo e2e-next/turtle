@@ -805,6 +805,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const app = {
     bundleId: project.use.bundleId,
     launchActivity: turtle.projects[project.name]?.launchActivity,
+    appPath: turtle.projects[project.name]?.appPath,
     snapshots: turtle.snapshots,
     ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),

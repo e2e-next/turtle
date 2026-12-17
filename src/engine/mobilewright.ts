@@ -1179,6 +1179,8 @@ function info(device: MwDevice): DeviceInfo {
 export interface AppTarget {
   bundleId: string
   launchActivity?: string
+  /** The App's build on this Mac, which a snapshot is put back with on a real iPhone (buildAt) */
+  appPath?: string
   snapshots: string
   /** On iOS, what the App launches with each time (ios-logs-locale-settings): the
    *  launch arguments of the project's language, and the environment of the settings, TZ */
@@ -1281,6 +1283,10 @@ export function wrapApp(
     if (opts.snapshot !== undefined && !existsSync(iosFiles(opts.snapshot).tar)) {
       throw noSnapshot(snapshots, opts.snapshot, 'ios')
     }
+    const build =
+      simulator || opts.snapshot === undefined
+        ? undefined
+        : await iosDevice.buildAt(exec, target.appPath, bundleId)
     // Before the App is stopped: where the library cannot be made, or there is no way to tunnel, it
     // is left as it is
     const environment = await withLibrary(exec, target.launchEnvironment)
@@ -1290,7 +1296,10 @@ export function wrapApp(
     await device.getForegroundApp().catch(() => {})
     if (opts.resume !== true) await terminate()
     if (opts.snapshot !== undefined) {
-      const warnings = await its.restoreSnapshot(exec, device.id, bundleId, iosFiles(opts.snapshot))
+      const saved = iosFiles(opts.snapshot)
+      const warnings = build
+        ? await iosDevice.restoreSnapshot(exec, device.id, bundleId, saved, build)
+        : await iosApp.restoreSnapshot(exec, device.id, bundleId, saved)
       // Playwright shows what a test writes to stderr with the test
       for (const warning of warnings) console.warn(warning)
     }

@@ -661,3 +661,13 @@ test("what defineConfig refuses reaches loadConfig's caller as defineConfig said
 
   assert.equal(error.message, 'project android-emu has no device')
 })
+
+test("appPath, the App's build a real iPhone's snapshots are put back with, is relative to the config file, as its other paths are (ios-real-device)", () => {
+  const project = { ...PROJECT, appPath: 'build/Example.app' }
+
+  const { metadata } = defineConfig({ projects: [project] })
+
+  assert.deepEqual(metadata?.turtle.projects, {
+    'android-emu': { appPath: resolve('build/Example.app') },
+  })
+})

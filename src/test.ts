@@ -276,7 +276,7 @@ export function launchTarget(
       hint: 'Each project in turtle.config.ts names the bundleId of its App',
     })
   }
-  const { launchActivity, locale } = turtle.projects[project] ?? {}
+  const { launchActivity, appPath, locale } = turtle.projects[project] ?? {}
   // On iOS, the App alone in the cases' language and zone, which Android checks
   const launchEnvironment = {
     ...(settings !== null && iosLaunchEnvironment(settings)),
@@ -289,6 +289,7 @@ export function launchTarget(
   return {
     bundleId,
     launchActivity,
+    ...(appPath !== undefined && { appPath }),
     snapshots: turtle.snapshots,
     ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),

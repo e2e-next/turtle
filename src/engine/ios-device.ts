@@ -3,7 +3,15 @@
 // stops it, tells whether it runs, reads its version, and saves and puts back its data. Through
 // Xcode's devicectl, which reaches the phone over its cable: its JSON, never its text, which Apple
 // keeps for people. Seen with the devicectl of Xcode 27.3 on an iPhone with iOS 27.
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { BlockList } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -16,6 +24,7 @@ import {
   type IosSnapshotFiles,
   type IosSnapshotMeta,
   type LaunchWith,
+  plistValue,
   refuseOver,
 } from './ios-app.ts'
 
@@ -34,6 +43,9 @@ interface ErrorJson {
  *  what they say, the first reason given, else the description */
 export class DevicectlFailed extends Error {
   readonly codes: { domain: string; code: number }[]
+  /** What the one nested deepest says: of an install, why, where those over it are general and in
+   *  the iPhone's language */
+  readonly deepest: string | undefined
   constructor(errors: ErrorJson[]) {
     const reasons = errors.flatMap(
       ({ userInfo }) => userInfo?.NSLocalizedFailureReason?.string ?? [],
@@ -41,6 +53,7 @@ export class DevicectlFailed extends Error {
     const said = errors.flatMap(({ userInfo }) => userInfo?.NSLocalizedDescription?.string ?? [])
     super(reasons[0] ?? said[0] ?? errors.map(({ domain, code }) => `${domain} ${code}`).join(', '))
     this.codes = errors.map(({ domain, code }) => ({ domain, code }))
+    this.deepest = said.at(-1)
   }
   has(domain: string, code: number): boolean {
     return this.codes.some((each) => each.domain === domain && each.code === code)
@@ -73,13 +86,14 @@ export async function devicectl<T>(run: Exec, args: readonly string[]): Promise<
 }
 
 /** A call of devicectl that failed, as DEVICE_NOT_READY with what it said; anything else as it is */
-function failed(error: unknown, what: string): unknown {
+function failed(error: unknown, what: string, hint?: string): unknown {
   if (!(error instanceof DevicectlFailed) && !(error instanceof ExecFailed)) return error
   const said = error instanceof ExecFailed ? error.said : error.message
   return new TurtleError('DEVICE_NOT_READY', `${what}: ${said}`, {
     hint:
+      hint ??
       'xcrun devicectl list devices says whether the iPhone is connected: it has to be on its ' +
-      'cable and unlocked. devicectl comes with Xcode',
+        'cable and unlocked. devicectl comes with Xcode',
     data: { error: said, ...(error instanceof DevicectlFailed && { codes: error.codes }) },
   })
 }
@@ -278,18 +292,82 @@ export async function saveSnapshot(
   return meta
 }
 
+/** A build of the App on this Mac, its .app and its version */
+export interface Build {
+  path: string
+  versionName: string
+  versionCode: string
+}
+
+/** The build the project's appPath names, which restoreSnapshot() installs, read before anything on
+ *  the iPhone changes: none named is USAGE, and one that is not the project's App for an iPhone
+ *  CONFIG_INVALID. Whether the iPhone takes its signature, the install says */
+export async function buildAt(
+  run: Exec,
+  appPath: string | undefined,
+  bundleId: string,
+): Promise<Build> {
+  const hint =
+    "appPath of the project in turtle.config.ts is the path of the App's .app, the build for an " +
+    "iPhone, signed for this one: …/Build/Products/Debug-iphoneos/<App>.app in Xcode's derived data"
+  if (appPath === undefined) {
+    throw new TurtleError(
+      'USAGE',
+      "putting a snapshot back on a real iPhone takes the App's build, and the project names none: " +
+        'until one is installed over the App, iOS gives it the UserDefaults it had',
+      { hint },
+    )
+  }
+  const invalid = (message: string) =>
+    new TurtleError('CONFIG_INVALID', message, { hint, data: { appPath, bundleId } })
+  const plist = join(appPath, 'Info.plist')
+  if (!existsSync(plist)) throw invalid(`appPath has no App: ${appPath}`)
+  const platform = await plistValue(run, plist, 'CFBundleSupportedPlatforms.0')
+  if (platform !== 'iPhoneOS') {
+    throw invalid(`appPath's App is built for ${platform}, not for an iPhone: ${appPath}`)
+  }
+  const id = await plistValue(run, plist, 'CFBundleIdentifier')
+  if (id !== bundleId) {
+    throw invalid(`appPath's App is ${id}, and the project's bundleId ${bundleId}: ${appPath}`)
+  }
+  return {
+    path: appPath,
+    versionName: await plistValue(run, plist, 'CFBundleShortVersionString'),
+    versionCode: await plistValue(run, plist, 'CFBundleVersion'),
+  }
+}
+
 /** Puts the snapshot in place of the App's data, the App stopped first by the caller: its data
  *  container whole, what is not in the snapshot taken out. Resolves with what the case should know:
- *  another version of the App, a simulator's keychain items, which stay out */
+ *  another version of the App, a simulator's keychain items, which stay out.
+ *
+ *  It installs `build` over the App first, which keeps its permissions, where an uninstall would
+ *  not. iOS's cfprefsd has the App's UserDefaults in memory, gives the App those whatever its files
+ *  say, and writes them back over what was put there; an install has it forget them. On a simulator
+ *  turtle stops cfprefsd: on a phone it serves every other App too. Launched with
+ *  __CFPREFERENCES_AVOID_DAEMON=1 the App does read its files, but has no accessibility tree, so
+ *  that turtle sees nothing of it: tried on iOS 27, not worth another try */
 export async function restoreSnapshot(
   run: Exec,
   udid: string,
   bundleId: string,
   files: IosSnapshotFiles,
+  build: Build,
 ): Promise<string[]> {
   const name = basename(files.tar, '.tar')
   const saved = JSON.parse(readFileSync(files.json, 'utf8')) as IosSnapshotMeta
   const app = await withData(run, udid, bundleId)
+  try {
+    await devicectl(run, ['device', 'install', 'app', '--device', udid, build.path])
+  } catch (error) {
+    const why = error instanceof DevicectlFailed && error.deepest ? ` (${error.deepest})` : ''
+    throw failed(
+      error,
+      `devicectl could not install ${build.path} on device ${udid}${why}`,
+      "appPath's build has to be signed for this iPhone, by the team of the App it is installed " +
+        'over, and the iPhone on its cable and unlocked',
+    )
+  }
   await passing(async (dir) => {
     await run('tar', ['-x', '-f', files.tar, '-C', dir])
     // A simulator's own record of the container, which its snapshots have: not the App's
@@ -304,10 +382,17 @@ export async function restoreSnapshot(
     }
   })
   const warnings: string[] = []
-  if (saved.versionName !== app.version || saved.versionCode !== app.bundleVersion) {
+  const { versionName, versionCode } = build
+  if (app.version !== versionName || app.bundleVersion !== versionCode) {
+    warnings.push(
+      `the iPhone had ${bundleId} ${app.version} (${app.bundleVersion}), and appPath's ` +
+        `${versionName} (${versionCode}) is installed over it`,
+    )
+  }
+  if (saved.versionName !== versionName || saved.versionCode !== versionCode) {
     warnings.push(
       `snapshot ${name} was saved from ${bundleId} ${saved.versionName} (${saved.versionCode}), ` +
-        `and the iPhone has ${app.version} (${app.bundleVersion})`,
+        `and the iPhone has ${versionName} (${versionCode})`,
     )
   }
   if (saved.keychain.items > 0) {
