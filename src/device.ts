@@ -7,7 +7,8 @@
 // and a session set as they start and put back as they end (net-no-app-change): prepare says what
 // it is, and changes nothing of it. On an iOS simulator (ios-net-simulator) turtle installs the CA
 // itself, with simctl, and sets no proxy: each launch it makes sends the App's requests to its
-// tunnel (src/proxy.ts). A real iPhone's proxy and CA are a person's to set (docs/ca.md).
+// tunnel (src/proxy.ts). On a real iPhone (ios-real-device) it builds mobilecli's agent, signs it for
+// the person's own team and puts it there; its CA is a person's to install (docs/ca.md).
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +27,14 @@ import {
 import { type Adb, route, serialOf } from './engine/android.ts'
 import { exec, type Exec } from './engine/ios-app.ts'
 import { addCa, forgetProxy, keptProxy, removeCa, trustsCa } from './engine/ios-net.ts'
-import { deviceNotReady, type Driver, listDevices } from './engine/mobilewright.ts'
+import { prepareAgent } from './engine/ios-agent.ts'
+import {
+  deviceNotReady,
+  type Driver,
+  listDevices,
+  mobilecliBinary,
+  mobilecliVersion,
+} from './engine/mobilewright.ts'
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
@@ -63,10 +71,15 @@ const ANDROID_13 =
   'may ask for a screen lock first.'
 const INSTALL = [`Install it on the device: ${STEPS}`, ANDROID_13]
 
-/** turtle device prepare|restore [--project p] [--device id], in the directory `cwd` */
+/** turtle device prepare|restore [--project p] [--device id] [--team t --prefix p], in the
+ *  directory `cwd` */
 export async function device(
   args: readonly string[],
-  { project: name, device: named }: { project?: string; device?: string },
+  {
+    project: name,
+    device: named,
+    ...signing
+  }: { project?: string; device?: string; team?: string; prefix?: string },
   {
     cwd,
     adb,
@@ -88,12 +101,33 @@ export async function device(
     new TurtleError('CONFIG_INVALID', 'turtle.config.ts has no net: no tunnel to point at', {
       hint: "net: { adminUrl: 'http://127.0.0.1:8000' } names tunnel's admin port",
     })
+  const signs = Object.values(signing).some((each) => each !== undefined)
+  const unsigned = () =>
+    new TurtleError('USAGE', '--team and --prefix are for device prepare on a real iPhone', {
+      hint: 'They sign the agent turtle builds for it: nothing else is signed',
+    })
   if (project.use.platform === 'ios') {
-    const id = await simulatorOf(project, named, driver, args[0]!)
+    const { id, type } = await iosOf(project, named, driver)
+    if (type !== 'simulator' && args[0] === 'prepare')
+      return preparePhone(project, id, signing, run)
+    if (signs) throw unsigned()
+    if (type !== 'simulator') {
+      throw new TurtleError(
+        'USAGE',
+        `${id} of project ${project.name} is a real iOS device: device restore works on an iOS ` +
+          'simulator, and on Android',
+        {
+          hint:
+            'turtle leaves nothing to put back on a real iPhone: what it sets there is in the ' +
+            "App's launch. docs/ca.md says how to take tunnel's CA off it",
+        },
+      )
+    }
     if (args[0] === 'restore') return restoreSimulator(project, id, run)
     if (!net) throw noNet()
     return prepareSimulator(project, id, net, run)
   }
+  if (signs) throw unsigned()
   if (args[0] === 'restore') return restore(project, named, { adb, driver })
   if (!net) throw noNet()
   const hint = 'mobilecli devices lists the devices it sees'
@@ -346,29 +380,62 @@ async function restore(
   return { data, text: `${lines.join('\n')}\n` }
 }
 
-/** The iOS simulator of the project that device prepare or restore works on: a real iPhone's
- *  proxy and CA are a person's to set */
-async function simulatorOf(
+/** The iOS device of the project that device prepare or restore works on */
+async function iosOf(
   project: ReturnType<typeof projectOf>,
   named: string | undefined,
   driver: (() => Driver) | undefined,
-  command: string,
-): Promise<string> {
+): Promise<{ id: string; type: string }> {
   const hint = 'mobilecli devices lists the devices it sees'
   const listed = await listDevices('ios', driver?.()).catch((error) => {
     const said = `mobilecli cannot list the devices: ${(error as Error).message}`
     throw deviceNotReady(error, hint) ?? new TurtleError('DEVICE_NOT_READY', said, { hint })
   })
-  const { id, type } = deviceOf(listed, project, named)
-  if (type !== 'simulator') {
-    throw new TurtleError(
-      'USAGE',
-      `${id} of project ${project.name} is a real iOS device: device ${command} works on an iOS ` +
-        'simulator, and on Android',
-      { hint: "docs/ca.md says how to set a real iPhone's proxy and install tunnel's CA on it" },
-    )
+  return deviceOf(listed, project, named)
+}
+
+/** device prepare on a real iPhone: mobilecli's agent built for it, signed and put there. What is
+ *  left is a person's, on the iPhone (ios-real-device) */
+async function preparePhone(
+  project: ReturnType<typeof projectOf>,
+  id: string,
+  signing: { team?: string; prefix?: string },
+  run: Exec,
+): Promise<Output> {
+  const binary = mobilecliBinary()
+  const done = await prepareAgent(run, id, signing, {
+    binary,
+    version: mobilecliVersion(binary),
+    say: (line) => process.stderr.write(`${line}\n`),
+  })
+  const { bundleId, version, until, problem } = done
+  const again = `npx turtle device prepare --project ${project.name}`
+  const day = until?.toISOString().slice(0, 10)
+  return {
+    data: {
+      project: project.name,
+      device: id,
+      agent: { bundleId, version, ...done.signing, ...(until && { until: until.toISOString() }) },
+      starts: problem === undefined,
+      ...(problem && { problem: problem.said }),
+    },
+    text:
+      [
+        `${project.name}: ${id}`,
+        `agent: Turtle Runner ${version}, signed for team ${done.signing.team}` +
+          (day === undefined ? '' : `, till ${day}: ${again} puts a new one there`),
+        ...(problem === undefined
+          ? []
+          : [
+              `It does not start yet: ${problem.said}`,
+              ...(problem.hint === undefined ? [] : [problem.hint]),
+            ]),
+        'On the iPhone, once: Settings > Developer > Enable UI Automation. Keep it on its cable and ' +
+          'unlocked while turtle drives it',
+        "Tunnel's CA is yours to install on it, once: docs/ca.md",
+        'Then check with npx turtle doctor',
+      ].join('\n') + '\n',
   }
-  return id
 }
 
 /** device prepare on an iOS simulator: its own tunnel, an instance of the project's, made where

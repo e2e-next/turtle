@@ -21,10 +21,14 @@ export interface Seen {
   at: string
 }
 
-/** Where it is kept: the user's, not the project's */
+/** Where turtle keeps what is the user's, not the project's */
+export function userDir(): string {
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'turtle')
+}
+
+/** Where it is kept */
 export function trustFile(): string {
-  const config = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-  return join(config, 'turtle', 'devices.json')
+  return join(userDir(), 'devices.json')
 }
 
 /** The file: by device id, the time each CA was last seen, by its fingerprint */

@@ -9,7 +9,7 @@
 #   scripts/verify.sh tap <udid> <id>      tap the middle of the element with that id
 #   scripts/verify.sh type <udid> <text>   type into the focused field
 #   scripts/verify.sh requests [n]         the last n (20) requests to api.pond.test, one line each
-# The iPhone needs Turtle Runner (scripts/build-agent.sh), unlocked, with UI Automation on.
+# The iPhone needs Turtle Runner (npx turtle device prepare), unlocked, with UI Automation on.
 set -eu
 cd "$(dirname "$0")/.."
 here=$(pwd)

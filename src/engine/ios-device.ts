@@ -46,6 +46,8 @@ export class DevicectlFailed extends Error {
   /** What the one nested deepest says: of an install, why, where those over it are general and in
    *  the iPhone's language */
   readonly deepest: string | undefined
+  /** All they say: some of it is in the iPhone's language, which of it differs */
+  readonly all: string
   constructor(errors: ErrorJson[]) {
     const reasons = errors.flatMap(
       ({ userInfo }) => userInfo?.NSLocalizedFailureReason?.string ?? [],
@@ -54,6 +56,7 @@ export class DevicectlFailed extends Error {
     super(reasons[0] ?? said[0] ?? errors.map(({ domain, code }) => `${domain} ${code}`).join(', '))
     this.codes = errors.map(({ domain, code }) => ({ domain, code }))
     this.deepest = said.at(-1)
+    this.all = [...reasons, ...said].join('\n')
   }
   has(domain: string, code: number): boolean {
     return this.codes.some((each) => each.domain === domain && each.code === code)
@@ -182,6 +185,105 @@ export async function executableOf(run: Exec, udid: string, bundleId: string): P
 /** Whether the App's process runs */
 export async function appRunning(run: Exec, udid: string, bundleId: string): Promise<boolean> {
   return (await pidOf(run, udid, bundleId)) !== undefined
+}
+
+/** Puts an .app on the iPhone, over the one of its id there, whose data stays; `hint` is for one that
+ *  does not go on */
+export async function install(run: Exec, udid: string, app: string, hint: string): Promise<void> {
+  try {
+    await devicectl(run, ['device', 'install', 'app', '--device', udid, app])
+  } catch (error) {
+    const why = error instanceof DevicectlFailed && error.deepest ? ` (${error.deepest})` : ''
+    throw failed(error, `devicectl could not install ${app} on device ${udid}${why}`, hint)
+  }
+}
+
+/** Whether the iPhone is locked, so that no App starts on it */
+export async function locked(run: Exec, udid: string): Promise<boolean> {
+  try {
+    const { passcodeRequired } = await devicectl<{ passcodeRequired: boolean }>(run, [
+      ...['device', 'info', 'lockState', '--device', udid],
+    ])
+    return passcodeRequired
+  } catch (error) {
+    throw failed(error, `devicectl could not read whether device ${udid} is locked`)
+  }
+}
+
+/** A locked iPhone, as DEVICE_NOT_READY */
+export const isLocked = (udid: string): TurtleError =>
+  new TurtleError('DEVICE_NOT_READY', `device ${udid} is locked: no App starts on it`, {
+    hint:
+      'Unlock it, and keep it so while it is driven: Settings > Display & Brightness > Auto-Lock > ' +
+      'Never, while it is on its cable',
+    data: { device: udid },
+  })
+
+/** When the provisioning profile of an App on the iPhone runs out, which iOS starts it till:
+ *  undefined where the iPhone has none for it, as for one of the App Store's. The iPhone is asked
+ *  for this App's profile alone */
+export async function expiryOf(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+): Promise<Date | undefined> {
+  type Profile = { appIdentifier?: string; expirationDate?: string | number }
+  let result: Record<string, unknown>
+  try {
+    result = await devicectl(run, [
+      ...['device', 'profile', 'list', '--device', udid, '--type', 'provisioning'],
+      ...['--search', bundleId],
+    ])
+  } catch (error) {
+    throw failed(error, `devicectl could not list the profiles of device ${udid}`)
+  }
+  const times = Object.values(result)
+    .flatMap((each) => (Array.isArray(each) ? (each as Profile[]) : []))
+    // <team>.<bundle id>
+    .filter(({ appIdentifier = '' }) => appIdentifier.endsWith(`.${bundleId}`))
+    .map(({ expirationDate = '' }) =>
+      // devicectl writes a time as ISO 8601, and in its newer fields as seconds since 2001
+      typeof expirationDate === 'number'
+        ? Date.UTC(2001, 0, 1) + expirationDate * 1000
+        : Date.parse(expirationDate),
+    )
+  // Each build put there may have left its own: the newest is the one that holds
+  return times.length === 0 ? undefined : new Date(Math.max(...times))
+}
+
+/** Why iOS would not start an App whose developer the iPhone does not trust, or whose profile ran
+ *  out: it says the same of both, which expiryOf() tells apart */
+const UNTRUSTED = /not been explicitly trusted by the user/
+
+/** Whether an App starts on the iPhone, which mobilecli's agent is asked by itself, as mobilecli
+ *  says only that it did not answer: undefined where it does, or what is in the way and what to do
+ *  about it. `bundleId` is stopped again */
+export async function startProblem(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+): Promise<{ why: 'untrusted' | 'expired' | 'other'; said: string; hint?: string } | undefined> {
+  try {
+    await devicectl(run, [
+      ...['device', 'process', 'launch', '--device', udid, '--terminate-existing'],
+      ...['--', bundleId],
+    ])
+  } catch (error) {
+    if (!(error instanceof DevicectlFailed)) throw error
+    if (!UNTRUSTED.test(error.all)) return { why: 'other', said: error.message }
+    const until = await expiryOf(run, udid, bundleId).catch(() => undefined)
+    return until !== undefined && until.getTime() <= Date.now()
+      ? { why: 'expired', said: `its profile ran out on ${until.toISOString().slice(0, 10)}` }
+      : {
+          why: 'untrusted',
+          said: 'the iPhone does not trust its developer yet',
+          hint:
+            'On the iPhone: Settings > General > VPN & Device Management, the Apple account under ' +
+            'Developer App, Trust. It asks again once no App of that account is left on it',
+        }
+  }
+  await terminate(run, udid, bundleId)
+  return undefined
 }
 
 /** The processes terminate() ended, which did not die by themselves */
@@ -369,17 +471,13 @@ export async function restoreSnapshot(
   const name = basename(files.tar, '.tar')
   const saved = JSON.parse(readFileSync(files.json, 'utf8')) as IosSnapshotMeta
   const app = await withData(run, udid, bundleId)
-  try {
-    await devicectl(run, ['device', 'install', 'app', '--device', udid, build.path])
-  } catch (error) {
-    const why = error instanceof DevicectlFailed && error.deepest ? ` (${error.deepest})` : ''
-    throw failed(
-      error,
-      `devicectl could not install ${build.path} on device ${udid}${why}`,
-      "appPath's build has to be signed for this iPhone, by the team of the App it is installed " +
-        'over, and the iPhone on its cable and unlocked',
-    )
-  }
+  await install(
+    run,
+    udid,
+    build.path,
+    "appPath's build has to be signed for this iPhone, by the team of the App it is installed " +
+      'over, and the iPhone on its cable and unlocked',
+  )
   await passing(async (dir) => {
     await run('tar', ['-x', '-f', files.tar, '-C', dir])
     // A simulator's own record of the container, which its snapshots have: not the App's

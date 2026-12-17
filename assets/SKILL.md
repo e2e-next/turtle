@@ -935,6 +935,7 @@ npx turtle snapshot list | save <name> [--project p] [--device id] [--force] | r
     --project picks the App, and its platform, where the config tests it on both. A name that is
     saved already is USAGE: --force saves over it
 npx turtle device prepare [--project p] [--device id]
+npx turtle device prepare [--project p] [--device id] [--team t --prefix p]  # a real iPhone
     the person's, once a device: tunnel's CA in its Downloads to install from Settings, unless
     turtle knows the device to trust it; on an iOS simulator it installs the CA as a trusted root
     itself. It sets no proxy: a run and a session do, while they last

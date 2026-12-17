@@ -88,13 +88,13 @@ That is for a launch by hand. For Pond's cases turtle does both: `npx turtle dev
 
 turtle's driver, mobilecli, works on a simulator once `npx mobilecli agent install --device <udid>` has put its agent there. Several simulators can be booted at once. One cloned from another needs its own put there, once, with `--force` added to that command, or what is sent to the other can reach it; turtle does that itself.
 
-On an iPhone signed by a free team, mobilecli's own agent cannot be installed, as its bundle id is another team's. Build it from source under your prefix instead:
+On an iPhone, turtle builds the agent from mobilecli's source, signs it for your team and installs it. Where the project is one of a real iPhone, with `device: { type: 'real', id: '<udid>' }` in its `turtle.config.ts`:
 
 ```sh
-UDID=<the iPhone's udid> scripts/build-agent.sh <a work directory>
+npx turtle device prepare --project <the project> --team <your team's id> --prefix <your prefix>
 ```
 
-It installs one App, Turtle Runner, the XCUITest runner mobilecli starts, signed with the team and prefix in `Local.xcconfig`. On the iPhone, turn on Settings → Developer → Enable UI Automation, and keep it unlocked while it is driven. Run the script again when its profile runs out. After the iPhone reconnects, mobilecli can time out waiting for the runner: start it once by hand, `xcrun devicectl device process launch --device <udid> <prefix>.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner`.
+`--team` and `--prefix` are the values of `Local.xcconfig`, and needed the first time alone: turtle keeps them in `~/.config/turtle/ios-signing.json`. It installs one App, Turtle Runner, the XCUITest runner mobilecli starts, and says till when it is signed; run it again before that. On the iPhone, turn on Settings → Developer → Enable UI Automation, and keep it unlocked while it is driven. `npx turtle doctor` says what is missing.
 
 ## Sign in
 
@@ -103,7 +103,6 @@ Any seed account of [`../server/README.md`](../server/README.md): u01 is phone `
 ## The scripts
 
 - `verify.sh`: build, install and launch Pond, list the ids on screen, tap one, type, take a screenshot beside Android's of the same name, and list the last requests the tunnel saw, each answer short. What the port is checked with.
-- `build-agent.sh`: mobilecli's agent for an iPhone on a free team (step 5).
 - `check-ids.ts`: compares the ids of Android's sources with iOS's, page by page; prints the differences and fails on any.
 - `strings.ts`: writes `Pond/Resources/en.lproj/*.strings` and `*.stringsdict` from Android's `strings_*.xml`.
 - `icons.ts`: writes an imageset in `Assets.xcassets` for each of Android's `ic_*.xml` icons.

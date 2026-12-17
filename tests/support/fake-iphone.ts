@@ -198,6 +198,8 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
       }
       return { apps: there ? [app] : [] }
     }
+    case 'device info lockState':
+      return { passcodeRequired: false, unlockedSinceBoot: true }
     // Over the one there: its data stays
     case 'device install app':
       return { installedApplications: [{ bundleID: APP }] }

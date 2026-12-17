@@ -298,14 +298,20 @@ export const COMMANDS: readonly Command[] = [
     summary:
       "prepare [--project p] [--device id]: put tunnel's CA in the device's Downloads, to install " +
       'from Settings, unless turtle knows the device to trust it; on an iOS simulator, install it ' +
-      'as a trusted root. It sets no proxy: a run and a session do, while they last | ' +
+      'as a trusted root. It sets no proxy: a run and a session do, while they last. On a real ' +
+      "iPhone, [--team t --prefix p]: build mobilecli's agent, sign it with the Apple account in " +
+      'Xcode and install it; the team and the prefix the first time alone | ' +
       'restore [--project p] [--device id]: put back the proxy and the settings a run or a ' +
       'session stopped before it put them back left; on an iOS simulator, take out the CA ' +
       'prepare installed and the proxy the App kept',
-    options: { project: { type: 'string' }, device: { type: 'string' } },
+    options: {
+      project: { type: 'string' },
+      device: { type: 'string' },
+      team: { type: 'string' },
+      prefix: { type: 'string' },
+    },
     takesArgs: true,
-    run: async (values, { deps, args }) =>
-      (await deviceModule()).device(args, values as { project?: string; device?: string }, deps),
+    run: async (values, { deps, args }) => (await deviceModule()).device(args, values, deps),
   },
   {
     name: 'session',

@@ -31,6 +31,8 @@ import { heldFile, proxiesFile } from '../src/proxy.ts'
 import { avdName, devices } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
 import { FakeProxy } from './support/fake-proxy.ts'
+import { mac, TEAM, TRY, VERSION } from './support/fake-agent-build.ts'
+import { devicectlFailed, PHONE } from './support/fake-iphone.ts'
 import { APP, fakeExec, simulator, sql, trusted, UDID } from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { caDirectory, ownTunnelCa } from './support/tunnel-ca.ts'
@@ -528,19 +530,64 @@ test('on an iOS simulator, device restore puts back the global defaults a run or
   assert.equal(existsSync(keptFile(UDID)), false)
 })
 
-test("device prepare on a real iOS device is USAGE, which says a real iPhone's proxy and CA are set by hand, docs/ca.md, and touches nothing (ios-net-simulator)", async () => {
-  const sim = simulator()
-  const { exec, lines } = fakeExec(sim)
-  const real = { ...IPHONE, id: '00008030-001A2B3C4D5E6F70', type: 'real' } as DeviceInfo
+/** A project of a real iPhone, and the iPhone as mobilecli lists it */
+function realIphone() {
+  const cwd = project({ platform: 'ios' })
+  const config = join(cwd, 'turtle.config.ts')
+  writeFileSync(config, readFileSync(config, 'utf8').replace("'simulator'", "'real'"))
+  return { cwd, real: { ...IPHONE, id: PHONE, type: 'real' } as DeviceInfo }
+}
 
-  for (const command of ['prepare', 'restore']) {
-    const cwd = project({ platform: 'ios' })
-    const config = join(cwd, 'turtle.config.ts')
-    writeFileSync(config, readFileSync(config, 'utf8').replace("'simulator'", "'real'"))
-    const { code, err } = await onIos(real, cwd, exec, 'device', command)
+test("device prepare on a real iPhone puts mobilecli's agent there, signed with --team and --prefix, the first time alone, and says till when it is signed and what is left to do on the iPhone, its CA too; one that does not start yet says why (ios-real-device)", async () => {
+  process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'turtle-cache-'))
+  const { cwd, real } = realIphone()
+  const signing = ['--team', TEAM, '--prefix', 'com.example.me']
+
+  const first = await onIos(real, cwd, mac().exec, 'device', 'prepare', ...signing)
+
+  assert.equal(first.code, 0, first.err)
+  assert.equal(
+    first.out,
+    [
+      `phone: ${PHONE}`,
+      `agent: Turtle Runner ${VERSION}, signed for team ${TEAM}, till 2026-12-24: npx turtle device prepare --project phone puts a new one there`,
+      'On the iPhone, once: Settings > Developer > Enable UI Automation. Keep it on its cable and unlocked while turtle drives it',
+      "Tunnel's CA is yours to install on it, once: docs/ca.md",
+      'Then check with npx turtle doctor',
+      '',
+    ].join('\n'),
+  )
+
+  const refused = devicectlFailed({
+    domain: 'com.apple.dt.CoreDeviceError',
+    code: 10002,
+    reason: 'its profile has not been explicitly trusted by the user.',
+  })
+  const { exec } = mac({ answers: { [TRY]: refused } })
+  const again = await onIos(real, cwd, exec, 'device', 'prepare')
+  assert.equal(again.code, 0, again.err)
+  assert.match(
+    again.out,
+    /^It does not start yet: the iPhone does not trust its developer yet\nOn the iPhone: Settings > General > VPN & Device Management/m,
+  )
+})
+
+test('device restore on a real iPhone is USAGE, as turtle leaves nothing there to put back, and so are --team and --prefix anywhere but in device prepare there; nothing is touched (ios-net-simulator, ios-real-device)', async () => {
+  const { exec, lines } = fakeExec(simulator())
+  const { cwd, real } = realIphone()
+  const restored = await onIos(real, cwd, exec, 'device', 'restore')
+  assert.equal(restored.code, 2)
+  assert.match(restored.err, /^USAGE: \S+ of project phone is a real iOS device: device restore /m)
+  assert.match(restored.err, /docs\/ca\.md/)
+
+  const team = ['--team', TEAM]
+  const simulated = project({ platform: 'ios' })
+  for (const { code, err } of [
+    await onIos(real, cwd, exec, 'device', 'restore', ...team),
+    await onIos(IPHONE, simulated, exec, 'device', 'prepare', ...team),
+  ]) {
     assert.equal(code, 2)
-    assert.match(err, /^USAGE: \S+ of project phone is a real iOS device: /m)
-    assert.match(err, /docs\/ca\.md/)
+    assert.match(err, /^USAGE: --team and --prefix are for device prepare on a real iPhone$/m)
   }
   assert.deepEqual(lines, [])
 })
