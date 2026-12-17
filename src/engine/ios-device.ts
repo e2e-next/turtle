@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -17,6 +18,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../errors.ts'
+import { alive } from '../session/mobilecli.ts'
 import { agentOn, phoneAgent } from './ios.ts'
 import {
   CONTAINER_METADATA,
@@ -486,13 +488,56 @@ const container = (bundleId: string) => [
   ...['--domain-type', 'appDataContainer', '--domain-identifier', bundleId],
 ]
 
-/** `work` with a directory for the App's data on its way, gone after it */
-async function passing<T>(work: (dir: string) => Promise<T>): Promise<T> {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshot-'))
+/** Where the App's data is on its way now, its sign-in with it: gone whatever ends this process */
+const underWay = new Set<string>()
+
+const clear = (paths: Iterable<string>) => {
+  for (const path of paths) {
+    rmSync(path, { recursive: true, force: true })
+    underWay.delete(path)
+  }
+}
+
+let watching = false
+
+/** A finally does not run where a signal ends the process, as Ctrl-C does */
+function watchExit(): void {
+  if (watching) return
+  watching = true
+  process.on('exit', () => clear(underWay))
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      clear(underWay)
+      // As the signal would have, with no listener of turtle's: one of the runner's goes on
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+    })
+  }
+}
+
+const PASSING = 'turtle-snapshot-'
+
+/** The directories of processes gone, which had no time to clear them, or whose devicectl went on
+ *  writing after them */
+const abandoned = () =>
+  readdirSync(tmpdir())
+    .filter((name) => {
+      const pid = name.startsWith(PASSING) ? Number.parseInt(name.slice(PASSING.length), 10) : NaN
+      return !Number.isNaN(pid) && !alive(pid, process.kill)
+    })
+    .map((name) => join(tmpdir(), name))
+
+/** `work` with a directory for the App's data on its way, gone after it, and `part`, the file
+ *  `work` writes it to, where that is still there */
+async function passing<T>(work: (dir: string) => Promise<T>, part?: string): Promise<T> {
+  clear(abandoned())
+  watchExit()
+  const dir = mkdtempSync(join(tmpdir(), `${PASSING}${process.pid}-`))
+  const mine = part === undefined ? [dir] : [dir, part]
+  for (const path of mine) underWay.add(path)
   try {
     return await work(dir)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    clear(mine)
   }
 }
 
@@ -523,7 +568,8 @@ export async function saveSnapshot(
       throw failed(error, `devicectl could not copy the data of ${bundleId} off device ${udid}`)
     }
     await run('tar', ['-c', '-f', part, '-C', dir, '.'])
-  })
+    renameSync(part, files.tar)
+  }, part)
   const meta: IosSnapshotMeta = {
     platform: 'ios',
     versionName: app.version,
@@ -532,7 +578,6 @@ export async function saveSnapshot(
     device: udid,
     keychain: { groups: [], items: 0 },
   }
-  renameSync(part, files.tar)
   writeFileSync(files.keychain, '')
   writeFileSync(files.json, `${JSON.stringify(meta, null, 2)}\n`)
   return meta

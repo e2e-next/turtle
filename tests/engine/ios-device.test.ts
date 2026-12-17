@@ -1,16 +1,18 @@
 // What turtle does to the App on a real iPhone (ios-real-device), on the fake one of
 // tests/support/fake-iphone.ts, which answers as devicectl did.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import {
   CONTAINER_METADATA,
@@ -457,4 +459,101 @@ test('launch() that iOS refuses says why: the iPhone locked, the App of a develo
   const expired = await refused((phone) => (phone.until[APP] = YESTERDAY))
   assert.match(expired.message, /as its profile ran out on \d{4}-\d\d-\d\d/)
   assert.match(expired.hint!, /^Build it again/)
+})
+
+/** A save of the App's data in a process of its own, with a temp directory of its own, that stands
+ *  still with the data off the iPhone, or with it in the snapshot's tar as well */
+async function savingInAProcess(at: 'copy' | 'tar') {
+  const [temp, snapshots] = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'turtle-saving-'))) as [
+    string,
+    string,
+  ]
+  const from = (name: string) => JSON.stringify(new URL(name, import.meta.url).href)
+  const script = `
+    import { saveSnapshot } from ${from('../../src/engine/ios-device.ts')}
+    import { iosSnapshotFiles } from ${from('../../src/engine/ios-app.ts')}
+    import { APP, iphone, PHONE, phoneExec } from ${from('../support/fake-iphone.ts')}
+    const phone = iphone()
+    process.env.TMPDIR = ${JSON.stringify(temp)}
+    const faked = phoneExec(phone)
+    const exec = async (file, args, input) => {
+      const said = await faked.exec(file, args, input)
+      if (${at === 'copy' ? "args.includes('copy')" : "file === 'tar'"}) {
+        console.log('there')
+        await new Promise((done) => setTimeout(done, 60_000))
+      }
+      return said
+    }
+    await saveSnapshot(exec, PHONE, APP, iosSnapshotFiles(${JSON.stringify(snapshots)}, 'a'), { settle: 0 })`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  const ended = new Promise<NodeJS.Signals | null>((done) =>
+    child.once('close', (_code, signal) => done(signal)),
+  )
+  await new Promise((done) => child.stdout.once('data', done))
+  const left = () =>
+    [temp, snapshots].flatMap((dir) =>
+      (readdirSync(dir, { recursive: true }) as string[]).filter((name) =>
+        statSync(join(dir, name)).isFile(),
+      ),
+    )
+  return { child, ended, left, temp }
+}
+
+test("a snapshot's save that Ctrl-C or another signal ends leaves none of the App's data on this Mac, its sign-in say: not in the temp directory, nor half a tar beside the snapshots (S1 of the review)", async () => {
+  for (const [at, signal] of [
+    ['copy', 'SIGINT'],
+    ['tar', 'SIGINT'],
+    ['copy', 'SIGTERM'],
+    ['copy', 'SIGHUP'],
+  ] as const) {
+    const { child, ended, left } = await savingInAProcess(at)
+    assert.ok(left().some((name) => name.endsWith('token.txt')))
+
+    child.kill(signal)
+
+    // It ends by the signal, as with no listener of turtle's
+    assert.equal(await ended, signal)
+    assert.deepEqual(left(), [], `${signal} at the ${at}`)
+  }
+})
+
+test("what a save that was killed outright left of the App's data goes as the next one starts, and not that of one that goes on (S1 of the review)", async () => {
+  const [killed, goesOn] = [await savingInAProcess('copy'), await savingInAProcess('copy')]
+  killed.child.kill('SIGKILL')
+  await killed.ended
+  for (const [each, there] of [
+    [killed, false],
+    [goesOn, true],
+  ] as const) {
+    const before = process.env.TMPDIR
+    const { exec } = phoneExec(iphone())
+    const files = filesOf('logged-in')
+    process.env.TMPDIR = each.temp
+    try {
+      await saveSnapshot(exec, PHONE, APP, files, now)
+    } finally {
+      process.env.TMPDIR = before
+    }
+    assert.equal(
+      each.left().some((name) => name.endsWith('token.txt')),
+      there,
+    )
+  }
+  goesOn.child.kill('SIGKILL')
+})
+
+test("a save whose tar fails, this Mac's disk full say, leaves no half of one (S10 of the review)", async () => {
+  const { exec } = phoneExec(iphone())
+  const files = filesOf('logged-in')
+  const full: typeof exec = async (file, args, input) => {
+    const said = await exec(file, args, input)
+    if (file === 'tar') throw new ExecFailed('tar', 1, 'tar: Write error: No space left on device')
+    return said
+  }
+
+  await assert.rejects(saveSnapshot(full, PHONE, APP, files, now), /No space left/)
+
+  assert.deepEqual(readdirSync(dirname(files.tar)), [])
 })
