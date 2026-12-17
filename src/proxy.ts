@@ -8,7 +8,8 @@
 // next run or session puts back first, doctor names and device restore puts back. So does a device
 // prepare of before, which set the proxy for good, in proxies.json.
 // An iOS simulator shares this Mac's network and has no proxy to set: each launch turtle makes of
-// the App takes its tunnel's, in the App's process alone, with nothing left to put back.
+// the App takes its tunnel's, in the App's process alone, with nothing left to put back. So does one
+// on a real iPhone, over its cable, for an App that reads it (ios-real-device).
 import {
   mkdirSync,
   readFileSync,
@@ -25,8 +26,10 @@ import { trustFile } from './ca-trust.ts'
 import type { NetConfig } from './config.ts'
 import { type Adb, reverseOf, route } from './engine/android.ts'
 import type { Exec, LaunchWith } from './engine/ios-app.ts'
+import { macAddress } from './engine/ios-device.ts'
 import { proxyLibrary } from './engine/ios-net.ts'
 import { TurtleError } from './errors.ts'
+import { ensureForward, forwardHere } from './forward.ts'
 import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
 import { type Holder, holderOf, type PutBack } from './settings.ts'
 
@@ -434,4 +437,23 @@ export async function proxyLaunch(net: NetConfig, udid: string, run: Exec): Prom
   if (net === false) return {}
   const adminUrl = await deviceTunnel(net, { id: udid, platform: 'ios', type: 'simulator' })
   return launchThrough((await tunnelHealth(adminUrl)).proxy.port, run)
+}
+
+/** What each launch of the App on a real iPhone takes for its requests to go through the tunnel at
+ *  `adminUrl`: -TurtleProxy alone, as no library goes into an App there, with the address of a
+ *  forward this Mac has on the iPhone's cable; the host is an IPv6 one, with no brackets. The
+ *  forward is a session's, in a process `file` names, or this process's own (ios-real-device) */
+export async function phoneProxy(
+  adminUrl: string,
+  udid: string,
+  run: Exec,
+  file?: string,
+): Promise<string[]> {
+  const { proxy } = await tunnelHealth(adminUrl)
+  const host = await macAddress(run, udid)
+  const at =
+    file === undefined
+      ? await forwardHere(host, proxy.port)
+      : await ensureForward(file, host, proxy.port)
+  return [PROXY_ARGUMENT, at]
 }

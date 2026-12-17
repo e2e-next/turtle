@@ -116,7 +116,7 @@ export async function restoreChanged(id: string, { cwd, adb, exec }: Reach): Pro
 /** The session a run is in, `within` as turtle run -s hands it to its workers, where it is open and
  *  the case runs on its device: the case's settings are the session's to keep then, and the
  *  worker's own otherwise */
-function sessionOf(
+export function sessionOf(
   within: string | undefined,
   device: string,
 ): { id: string; cwd: string } | undefined {

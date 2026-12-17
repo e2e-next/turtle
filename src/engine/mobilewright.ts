@@ -1210,6 +1210,9 @@ function frontOf(device: MwDevice): () => Promise<iosApp.Front> {
 export interface Simulator {
   exec?: iosApp.Exec
   run?: RunSync
+  /** On a real iPhone, the launch arguments that send the App's requests through tunnel, asked for
+   *  at each launch, as the way there may have changed (ios-real-device) */
+  proxy?: () => Promise<string[]>
 }
 
 /** A snapshot of the name that this platform has none of: USAGE, which says so where the other
@@ -1249,7 +1252,7 @@ export function wrapApp(
   device: MwDevice,
   target: AppTarget,
   adb: android.Adb = android.adb,
-  { exec = iosApp.exec, run = runSync }: Simulator = {},
+  { exec = iosApp.exec, run = runSync, proxy }: Simulator = {},
 ): App {
   const { bundleId, launchActivity, snapshots } = target
   const { hook } = wrap({ device, adb })
@@ -1275,8 +1278,10 @@ export function wrapApp(
     if (opts.snapshot !== undefined && !existsSync(iosFiles(opts.snapshot).tar)) {
       throw noSnapshot(snapshots, opts.snapshot, 'ios')
     }
-    // Before the App is stopped: where the library cannot be made, it is left as it is
+    // Before the App is stopped: where the library cannot be made, or there is no way to tunnel, it
+    // is left as it is
     const environment = await withLibrary(exec, target.launchEnvironment)
+    const through = (await proxy?.()) ?? []
     // mobilecli's agent first: one that starts after the App sends it to the background, which
     // Mobilewright's own launch reads the front for as well
     await device.getForegroundApp().catch(() => {})
@@ -1287,7 +1292,7 @@ export function wrapApp(
       for (const warning of warnings) console.warn(warning)
     }
     await its.launch(exec, device.id, bundleId, {
-      arguments: target.launchArguments,
+      arguments: [...(target.launchArguments ?? []), ...through],
       environment: { ...environment, ...hook.launchEnvironment },
     })
     await iosApp.waitInFront(front, bundleId, {
@@ -1578,6 +1583,7 @@ export async function connect(
     agentChecked,
     exec,
     run,
+    proxy,
   }: {
     adb?: android.Adb
     driver?: Driver
@@ -1594,7 +1600,7 @@ export async function connect(
   const its = device.type === 'simulator' ? iosApp : iosDevice
   return {
     ...wrap({ device: connected, adb }),
-    app: wrapApp(connected, app, adb, { exec, run }),
+    app: wrapApp(connected, app, adb, { exec, run, proxy }),
     ...(device.platform === 'ios' && {
       away: () =>
         iosApp.away(frontOf(connected), app.bundleId, () =>

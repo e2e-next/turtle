@@ -4,7 +4,8 @@
 // Xcode's devicectl, which reaches the phone over its cable: its JSON, never its text, which Apple
 // keeps for people. Seen with the devicectl of Xcode 27.3 on an iPhone with iOS 27.
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { BlockList } from 'node:net'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../errors.ts'
@@ -336,4 +337,35 @@ export async function connectedPhones(run: Exec): Promise<string[]> {
   } catch (error) {
     throw failed(error, 'devicectl could not list the devices')
   }
+}
+
+/** This Mac's address on the network it has with the iPhone over the cable, the CoreDevice tunnel:
+ *  the iPhone's App reaches this Mac there. Asked for at each launch, as a cable put back may bring
+ *  another */
+export async function macAddress(run: Exec, udid: string): Promise<string> {
+  let phone: string | undefined
+  try {
+    const { connectionProperties } = await devicectl<{
+      connectionProperties?: { tunnelIPAddress?: string }
+    }>(run, ['device', 'info', 'details', '--device', udid])
+    phone = connectionProperties?.tunnelIPAddress
+  } catch (error) {
+    throw failed(error, `devicectl could not reach device ${udid}`)
+  }
+  const near = new BlockList()
+  if (phone !== undefined) near.addSubnet(phone, 64, 'ipv6')
+  const mine = Object.values(networkInterfaces())
+    .flatMap((each) => each ?? [])
+    .find(({ family, address }) => family === 'IPv6' && near.check(address, 'ipv6'))
+  if (mine !== undefined) return mine.address
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `this Mac has no network with device ${udid} over a cable`,
+    {
+      hint:
+        "The App's requests go to tunnel over the cable: connect the iPhone with one, unlock it, " +
+        'and check that xcrun devicectl list devices has it as connected',
+      data: { device: udid, address: phone ?? null },
+    },
+  )
 }

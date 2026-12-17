@@ -45,6 +45,7 @@ import {
 import { type Launch, run } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import { createSession, type Session } from '../../src/session/state.ts'
+import { alive } from '../../src/session/mobilecli.ts'
 import type { Line } from '../../src/session/transcript.ts'
 import { chineseIn } from '../support/english.ts'
 import { avdName, devices, fakeAdb, stateful, tarBytes, topResumed } from '../support/fake-adb.ts'
@@ -5702,14 +5703,14 @@ test('review M2: header, query and requests that do not hold fail as in a case; 
 
 /** A session's project on a real iPhone, with the project's locale and the case DEMO-SET with
  *  `settings`: the devicectl lines run, and the fake iPhone (ios-real-device) */
-function iphoneSession(settings: string[]) {
+function iphoneSession(settings: string[], net: { adminUrl: string } | false = false) {
   const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
     interrupts: REGISTRY,
-    net: false,
+    net,
     projects: { 'ios-real': { locale: 'fr-FR' } },
   }
   const use = `{ platform: 'ios', deviceType: 'real', deviceId: '${IPHONE}', bundleId: '${PKG}', autoAppLaunch: false }`
@@ -5728,7 +5729,11 @@ function iphoneSession(settings: string[]) {
   on.state.listed = [
     { id: IPHONE, name: 'iPhone', platform: 'ios', type: 'real', state: 'online' } as DeviceInfo,
   ]
-  const { exec, lines } = phoneExec(iphone())
+  // The iPhone's address on its tunnel: this Mac's there, the one a forward listens at, is ::1
+  const details = { connectionProperties: { tunnelIPAddress: '::9' } }
+  const { exec, lines } = phoneExec(iphone(), {
+    [`device info details --device ${IPHONE}`]: details,
+  })
   const real: Phone = {
     ...on,
     deps: {
@@ -5784,4 +5789,66 @@ test("on a real iPhone, a case's timeFormat is USAGE that says where a person se
   )
   assert.match(error.hint, /Settings > General > Date & Time/)
   assert.deepEqual([lines, on.state.server.ensured], [[], []])
+})
+
+test("on a real iPhone, each launch of a session hands the App -TurtleProxy, this Mac's address on the iPhone's cable and a port there that goes to the project's tunnel, the same one for the whole session; session close, or an open that fails, leaves no process of it; with no tunnel there is none (ios-real-device)", async () => {
+  const { cwd, real, launches } = iphoneSession([], { adminUrl: tunnel.adminUrl })
+  const dirs = () => readdirSync(join(cwd, '.turtle', 'sessions'))
+  const ended = async (pid: number) => {
+    for (let left = 50; alive(pid, process.kill); left -= 1) {
+      assert.ok(left > 0, `${pid} still runs`)
+      await sleep(100)
+    }
+  }
+
+  const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  assert.equal(opened.data.tunnel, tunnel.adminUrl)
+  const file = join(cwd, '.turtle', 'sessions', opened.data.sessionId, 'forward.json')
+  const { pid, port } = JSON.parse(readFileSync(file, 'utf8')) as { pid: number; port: number }
+  const line =
+    `device process launch --device ${IPHONE} -- ${PKG} -AppleLanguages (fr-FR) ` +
+    `-AppleLocale fr_FR -TurtleProxy ::1:${port}`
+  assert.deepEqual(launches(), [line])
+  // What listens there is tunnel's proxy
+  const answered = await new Promise<number | undefined>((resolve, reject) => {
+    const health = new URL('/__admin__/health', tunnel.adminUrl)
+    const path = `http://127.0.0.1:${health.port}/__admin__/health`
+    httpRequest({ host: '::1', port, path }, ({ statusCode }) => resolve(statusCode))
+      .on('error', reject)
+      .end()
+  })
+  assert.equal(answered, 200)
+  assert.equal((await json(cwd, real, 'act', 'launch')).code, 0)
+  assert.deepEqual(launches(), [line, line])
+  assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+  await ended(pid)
+
+  const before = dirs()
+  let started = 0
+  const failing: Phone = {
+    ...real,
+    deps: {
+      ...real.deps,
+      exec: async (file, args, input) => {
+        if (args.includes('launch')) {
+          const [made] = dirs().filter((id) => !before.includes(id))
+          const forward = join(cwd, '.turtle', 'sessions', made!, 'forward.json')
+          started = (JSON.parse(readFileSync(forward, 'utf8')) as { pid: number }).pid
+          throw new ExecFailed('xcrun devicectl', 1, 'it would not')
+        }
+        return real.deps.exec!(file, args, input)
+      },
+    },
+  }
+  const refused = await json(cwd, failing, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(refused.error.code, 'DEVICE_NOT_READY')
+  assert.ok(started > 0)
+  await ended(started)
+  assert.deepEqual(dirs(), before)
+
+  const without = iphoneSession([])
+  assert.equal((await json(without.cwd, without.real, 'session', 'open')).code, 0)
+  assert.doesNotMatch(without.launches().join('\n'), /TurtleProxy/)
 })

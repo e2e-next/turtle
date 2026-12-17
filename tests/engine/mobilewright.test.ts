@@ -1770,7 +1770,11 @@ test("on an iOS simulator, app.grantPermissions() takes the short names, and gra
  *  devicectl lines run and the reads of the App in front, in order, in `calls` (ios-real-device) */
 async function appOnPhone(
   phone: Iphone = iphone(),
-  { target = {} as Partial<AppTarget>, stays = false } = {},
+  {
+    target = {} as Partial<AppTarget>,
+    stays = false,
+    proxy = undefined as (() => Promise<string[]>) | undefined,
+  } = {},
 ) {
   const driver = new FakeDriver(SETTINGS)
   const device = new Device(driver as unknown as MobilewrightDriver)
@@ -1798,7 +1802,11 @@ async function appOnPhone(
   }
   const run: RunSync = () => assert.fail('it asked simctl')
   const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
-  const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, { exec, run })
+  const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, {
+    exec,
+    run,
+    proxy,
+  })
   return { driver, device, calls, app, snapshots, phone }
 }
 
@@ -1844,6 +1852,32 @@ test("on a real iPhone, app.launch() reads the front first, which starts mobilec
     launched('Europe/Paris'),
     'front',
   ])
+})
+
+test("on a real iPhone, each app.launch() asks anew for what sends the App's requests through tunnel, after its language; where there is no way to it, the App is left as it is (ios-real-device)", async () => {
+  const ways = ['fd00::2:50001', 'fd00::2:50001', 'fd01::2:50002']
+  const { calls, app } = await appOnPhone(iphone(), {
+    target: { launchArguments: ['-AppleLanguages', '(fr)'] },
+    proxy: async () => {
+      const way = ways.shift()
+      if (way === undefined) throw new TurtleError('DEVICE_NOT_READY', 'no way')
+      return ['-TurtleProxy', way]
+    },
+  })
+  const launched = (way: string) =>
+    `device process launch --device ${PHONE} -- ${APP} -AppleLanguages (fr) -TurtleProxy ${way}`
+
+  await app.launch()
+  await app.launch({ resume: true })
+  await app.launch()
+  assert.deepEqual(
+    done(calls).filter((line) => String(line).includes(' launch ')),
+    [launched('fd00::2:50001'), launched('fd00::2:50001'), launched('fd01::2:50002')],
+  )
+
+  calls.length = 0
+  await assert.rejects(app.launch(), { message: 'no way' })
+  assert.deepEqual(calls, [])
 })
 
 test("on a real iPhone, app.launch() takes SpringBoard's alert in front, with the App's process running, for the App in front, as on a simulator (ios-real-device)", async () => {

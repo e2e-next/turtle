@@ -2,7 +2,7 @@
 // There is no daemon (spec, revision 1): a call reads the session's files, connects to the device,
 // does its one thing, records itself in the transcript and lets the device go. The device keeps
 // the screen from one call to the next, and refs.json the refs.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -74,6 +74,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from '../settings.ts'
+import { forwardFile } from '../forward.ts'
 import { createExpect, type Runner, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -94,7 +95,7 @@ import {
   deviceTunnel,
   tunnelHealth,
 } from '../net.ts'
-import { handProxy, holdProxy, launchThrough, releaseProxy } from '../proxy.ts'
+import { handProxy, holdProxy, launchThrough, phoneProxy, releaseProxy } from '../proxy.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
@@ -104,6 +105,7 @@ import {
   createSession,
   findSession,
   listSessions,
+  newSessionId,
   readRef,
   saveSession,
   type Session,
@@ -252,6 +254,23 @@ async function offline(
   })
 }
 
+/** On a real iPhone, what each launch of the session takes for the App's requests to go through its
+ *  tunnel (ios-real-device): none elsewhere, with no tunnel, or in an executor's session, whose run
+ *  gave it its own */
+function phoneWay(
+  { id, device, network, executor }: Pick<Session, 'id' | 'device' | 'network' | 'executor'>,
+  { cwd, exec }: Pick<Deps, 'cwd' | 'exec'>,
+): (() => Promise<string[]>) | undefined {
+  const real = device.platform === 'ios' && device.type !== 'simulator'
+  if (!real || network === null || executor !== undefined) return undefined
+  const { adminUrl } = network
+  const dir = sessionDir(cwd, id)
+  return () => {
+    mkdirSync(dir, { recursive: true })
+    return phoneProxy(adminUrl, device.id, exec ?? realExec, forwardFile(dir))
+  }
+}
+
 /** One call on an open session, recorded in its transcript whether it fails or not, with what
  *  `more` holds once it ends. It reaches the device, with the App's interrupts installed, once
  *  `body` asks: a call that fails before then, on a stale ref say, reaches none */
@@ -313,6 +332,7 @@ async function call(
       agentChecked: true,
       exec: deps.exec,
       run: deps.run,
+      proxy: phoneWay(session, deps),
     })
     connection.hook.install(interrupts)
     if (session.screen) connection.hook.knowSize(session.screen)
@@ -786,6 +806,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
+  const id = newSessionId()
   const notSet = ios && settings !== null ? notSetOnIos(settings) : []
   let serial: string | null
   let appVersion: Session['appVersion'] = null
@@ -837,6 +858,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
       port,
       exec: deps.exec,
       run: deps.run,
+      proxy: phoneWay({ id, device: { ...device, serial }, network }, deps),
     })
     try {
       if (snapshot !== undefined) await connection.app.launch({ snapshot })
@@ -875,9 +897,12 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     }
     await releaseProxy(deps.adb, { id: device.id, serial: serial! }, keeping.by).catch(() => {})
     await net?.restore().catch(() => {})
+    // With a real iPhone's forward, which ends once it has no file
+    rmSync(sessionDir(deps.cwd, id), { recursive: true, force: true })
     throw error
   }
   const session = createSession(deps.cwd, {
+    id,
     project: project.name,
     device: {
       ...device,
@@ -3091,6 +3116,8 @@ async function closed(session: Session, deps: Deps): Promise<Output> {
     : network.scenario !== null
       ? ', put back the rules of its scenario'
       : ', put back the rules its faults changed'
+  // A real iPhone's forward ends once it has no file (ios-real-device)
+  rmSync(forwardFile(sessionDir(deps.cwd, session.id)), { force: true })
   saveSession(deps.cwd, { ...session, closedAt: new Date().toISOString() })
   // An executor's session is on the server of the run, which goes on using it, and not on this one
   const others = listSessions(deps.cwd).some(

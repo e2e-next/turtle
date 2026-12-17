@@ -123,13 +123,16 @@ export function saveSession(cwd: string, session: Session): void {
   writeFileSync(sessionFile(cwd, session.id), `${JSON.stringify(session, null, 2)}\n`)
 }
 
+/** An id no session has yet: short, since an agent types it after every -s */
+export const newSessionId = (): string => randomBytes(3).toString('hex')
+
+/** The session, saved: with the id given, whose directory may hold what it opened with */
 export function createSession(
   cwd: string,
-  opened: Omit<Session, 'id' | 'hash' | 'closedAt'>,
+  { id = newSessionId(), ...opened }: Omit<Session, 'id' | 'hash' | 'closedAt'> & { id?: string },
 ): Session {
-  // Short, since an agent types it after every -s
   const session: Session = {
-    id: randomBytes(3).toString('hex'),
+    id,
     ...opened,
     hash: null,
     closedAt: null,

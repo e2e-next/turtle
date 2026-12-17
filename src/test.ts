@@ -38,11 +38,13 @@ import {
   settingsMessage,
   settingsProblems,
 } from './settings.ts'
-import { type CaseNet, type Net, openNet } from './net.ts'
-import { proxyLaunch } from './proxy.ts'
+import { forwardFile } from './forward.ts'
+import { type CaseNet, deviceTunnel, type Net, openNet } from './net.ts'
+import { phoneProxy, proxyLaunch } from './proxy.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
-import { runSettings } from './session/settings.ts'
+import { runSettings, sessionOf } from './session/settings.ts'
+import { sessionDir } from './session/state.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -303,6 +305,21 @@ async function simulatorProxy(
   return platform === 'ios' && typeOf(device) === 'simulator' ? proxyLaunch(net, id, exec) : {}
 }
 
+/** On a real iPhone, what each launch takes for the App's requests to go through the project's
+ *  tunnel (ios-real-device): by the forward of the session the run is in, which the App goes on with
+ *  after the run, else by this worker's. undefined elsewhere, or without a tunnel */
+function phoneWay(
+  device: Parameters<typeof typeOf>[0],
+  net: TurtleMetadata['net'],
+): (() => Promise<string[]>) | undefined {
+  const { id, platform } = wrap({ device }).device.info()
+  if (platform !== 'ios' || typeOf(device) !== 'real' || net === false) return undefined
+  const session = sessionOf(process.env[RUN_SESSION], id)
+  const file = session && forwardFile(sessionDir(session.cwd, session.id))
+  return async () =>
+    phoneProxy(await deviceTunnel(net, { id, platform, type: 'real' }), id, exec, file)
+}
+
 /** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no
  *  timeout at all, stays 0 */
 export const extendedTimeout = (current: number, ms: number): number =>
@@ -401,7 +418,8 @@ const playwright = mobilewright.extend<Fixtures>({
       right ? (settings as Settings) : null,
       await simulatorProxy(device, turtle.net),
     )
-    await use(wrapApp(device, target) as App & MwApp)
+    const proxy = phoneWay(device, turtle.net)
+    await use(wrapApp(device, target, adb, { proxy }) as App & MwApp)
   },
   interrupts: [
     async ({ device, evidence }, use, testInfo) => {
@@ -512,6 +530,7 @@ const playwright = mobilewright.extend<Fixtures>({
     // An executor's session is on the run's device, App and registry
     const target = async () => {
       const { id: deviceId, platform } = wrap({ device }).device.info()
+      const way = phoneWay(device, turtle.net)
       return {
         project,
         device: {
@@ -525,7 +544,11 @@ const playwright = mobilewright.extend<Fixtures>({
           project,
           bundleId,
           null,
-          await simulatorProxy(device, turtle.net),
+          // A real iPhone's as it is now, which this worker has as long as its executor acts
+          {
+            ...(await simulatorProxy(device, turtle.net)),
+            ...(way && { arguments: await way() }),
+          },
         ),
         interrupts: turtle.interrupts ?? null,
       }
