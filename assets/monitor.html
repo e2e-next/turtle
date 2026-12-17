@@ -2393,7 +2393,13 @@
             }
             if (current()?.dir === one.dir) drawExplain(one)
           })
-          .catch(() => {})
+          .catch(() => {
+            // The monitor did not answer, a moment's blip say: asked again, as often, while the
+            // case is the one shown
+            if (explainShown.key !== key) return
+            const ms = explainShown.waiting ? 1_000 : 3_000
+            explainShown.timer = setTimeout(() => loadExplain(one), ms)
+          })
       }
 
       function askExplain(one) {
