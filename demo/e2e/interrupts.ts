@@ -56,4 +56,14 @@ export const interrupts: Interrupt[] = [
     when: (s) => s.getByText('Don’t Allow'),
     handle: (deny) => deny.tap(),
   },
+  // iOS's AutoFill, on an iPhone with a person's own contact card: what it has of theirs, in a
+  // bubble under the field being typed in, now and then. The next tap does nothing while it is up,
+  // wherever it goes, and the tree has only the bubble's x: an image with the id and label of
+  // Apple's symbol, which no image of Pond's has
+  {
+    name: 'autofill-ios',
+    platform: 'ios',
+    when: (s) => s.getByTestId('xmark').filter({ hasText: /^Close$/ }),
+    handle: (x) => x.tap(),
+  },
 ]
