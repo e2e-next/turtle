@@ -6,6 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } fr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Exec, ExecFailed, exec as realExec } from '../../src/engine/ios-app.ts'
+import { theMobilecli } from '../../src/engine/mobilewright.ts'
 import { APP } from './fake-simulator.ts'
 
 export { APP }
@@ -134,8 +135,22 @@ export function iphone({ running = true, accessible = true, installed = true } =
     pid: running ? 4321 : undefined,
     /** The ids of the crash reports on it */
     crashes: [] as string[],
+    locked: false,
+    wired: true,
+    developerMode: true,
+    /** mobilecli's agent on it: undefined for none */
+    agent: { bundleId: AGENT, version: theMobilecli().version } as
+      { bundleId: string; version: string } | undefined,
+    agentRuns: false,
+    /** When the profile of each App on it runs out, by its id */
+    until: {} as Record<string, string>,
   }
 }
+
+/** mobilecli's agent, as turtle device prepare names one */
+export const AGENT = 'com.example.me.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner'
+const AGENT_BUNDLE =
+  'file:///private/var/containers/Bundle/Application/3D4E5F60-0000-4000-8000-000000000002/devicekit-iosUITests-Runner.app/'
 
 /** What mobilecli device crashes list answers of these, as its internal/cli/device_crashes.go and
  *  internal/devices/common.go write it: NOT recorded from an iPhone */
@@ -166,6 +181,12 @@ export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) 
       return realExec(file, args, input)
     }
     if (args.join(' ') === `device crashes list --device ${PHONE}`) return crashList(phone.crashes)
+    if (args.join(' ') === `agent status --device ${PHONE}`) {
+      if (phone.agent === undefined) {
+        throw new ExecFailed('mobilecli agent status', 1, 'Agent is not installed on the device')
+      }
+      return JSON.stringify({ status: 'ok', data: { agent: phone.agent } })
+    }
     const whole = [file, ...args].join(' ')
     if (!whole.startsWith(`${DEVICECTL} `)) throw new Error(`no answer for ${whole}`)
     const line = whole.slice(DEVICECTL.length + 1)
@@ -186,6 +207,9 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
   const executable = `${BUNDLE}Example`
   switch (command) {
     case 'device info apps': {
+      if (valueOf(args, '--bundle-id') === AGENT && phone.agent !== undefined) {
+        return { apps: [{ bundleIdentifier: AGENT, url: AGENT_BUNDLE }] }
+      }
       const there = phone.installed && valueOf(args, '--bundle-id') === APP
       const app = {
         builtByDeveloper: true,
@@ -199,7 +223,24 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
       return { apps: there ? [app] : [] }
     }
     case 'device info lockState':
-      return { passcodeRequired: false, unlockedSinceBoot: true }
+      return { passcodeRequired: phone.locked, unlockedSinceBoot: true }
+    case 'device info details':
+      return {
+        connectionProperties: { transportType: phone.wired ? 'wired' : 'localNetwork' },
+        deviceProperties: {
+          osVersionNumber: '27.2.1',
+          developerModeStatus: phone.developerMode ? 'enabled' : 'disabled',
+        },
+      }
+    // Its form is NOT recorded: the fields are devicectl 699.4's own names
+    case 'device profile list': {
+      const id = valueOf(args, '--search')
+      const until = phone.until[id]
+      return {
+        provisioningProfiles:
+          until === undefined ? [] : [{ appIdentifier: `ABCDE12345.${id}`, expirationDate: until }],
+      }
+    }
     // Over the one there: its data stays
     case 'device install app':
       return { installedApplications: [{ bundleID: APP }] }
@@ -211,6 +252,9 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
           processIdentifier: 4000,
         },
         ...(phone.pid === undefined ? [] : [{ executable, processIdentifier: phone.pid }]),
+        ...(phone.agentRuns
+          ? [{ executable: `${AGENT_BUNDLE}devicekit-iosUITests-Runner`, processIdentifier: 4100 }]
+          : []),
       ]
       const search = valueOf(args, '--search')
       return { runningProcesses: all.filter((each) => each.executable.includes(search)) }

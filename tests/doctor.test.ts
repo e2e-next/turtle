@@ -29,6 +29,7 @@ import { main } from '../src/cli.ts'
 import { type Check, type DoctorDeps, doctor } from '../src/doctor.ts'
 import type { Adb } from '../src/engine/android.ts'
 import { type Exec, ExecFailed } from '../src/engine/ios-app.ts'
+import { dayOf } from '../src/engine/ios-device.ts'
 import type { Driver } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES, TurtleError } from '../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../src/net.ts'
@@ -41,6 +42,7 @@ import { createSession, saveSession } from '../src/session/state.ts'
 import { keptFile } from '../src/settings.ts'
 import { avdName, devices, dumpsys, SCREEN_READ, screenState } from './support/fake-adb.ts'
 import { FakeDriver } from './support/fake-driver.ts'
+import { AGENT, type Iphone, iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import {
   AGENT as RUNNER,
   agentIn,
@@ -2270,6 +2272,186 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
   assert.equal(of(noXcode, 'xcode').status, 'blocked')
   assert.match(of(noXcode, 'xcode').fix ?? '', /^install Xcode/)
   assert.equal(of(noXcode, 'device').detail, 'no device of project ios-sim is online')
+})
+
+/** A project of one real iPhone, named by its udid, with a case */
+function phoneProject(named: { appPath?: string } = {}): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    net: false,
+    projects: { 'ios-real': named },
+  }
+  const use = `{ platform: 'ios', deviceType: 'real', deviceId: '${PHONE}', bundleId: '${APP}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-real', use: ${use} }] }\n`,
+  )
+  mkdirSync(join(cwd, 'cases'))
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(join(cwd, 'cases', 'APP-001.md'), CASE)
+  writeFileSync(join(cwd, 'tests', 'APP-001.test.ts'), CASE_TS)
+  return cwd
+}
+
+const REAL: DeviceInfo = {
+  id: PHONE,
+  name: 'iPhone',
+  platform: 'ios',
+  type: 'real',
+  state: 'online',
+}
+const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+
+/** phoneExec(), with simctl and devicectl --version as doctor asks them */
+function phoneOn(phone: Iphone): Exec {
+  const { exec } = phoneExec(phone)
+  return async (file, args, input) => {
+    const line = [file, ...args].join(' ')
+    if (line === 'xcrun simctl list devices --json') return '{ "devices": {} }'
+    if (line === 'xcrun devicectl --version') return '699.4\n'
+    return exec(file, args, input)
+  }
+}
+
+test("a real iPhone's doctor: devicectl, the iPhone on its cable with Developer Mode on and unlocked, mobilecli's agent and the App with the day each is signed till, soon is degraded and past blocked; the App's data out of reach; a project with no appPath is ok and says what it goes without; an iPhone not connected (ios-real-device)", async () => {
+  const examined = (
+    change: (phone: Iphone) => void = () => {},
+    { cwd = phoneProject({ appPath: '/builds/Example.app' }), listed = [REAL] } = {},
+  ) => {
+    const phone = iphone()
+    phone.until = { [AGENT]: inDays(6), [APP]: inDays(5) }
+    change(phone)
+    return examine(deps(cwd, { driver: driverOf(listed), exec: phoneOn(phone) }))
+  }
+  const names = ['device', 'devicectl', 'iphone', 'screen', 'agent', 'app']
+  const day = (days: number) => dayOf(new Date(inDays(days)))
+  const version = JSON.parse(readFileSync(join(dirname(MOBILECLI), 'package.json'), 'utf8')).version
+
+  const ready = await examined()
+  assert.deepEqual(
+    names.map((name) => [name, row(ready, name).status, row(ready, name).detail]),
+    [
+      ['device', 'ok', `ios-real: ${PHONE}`],
+      ['devicectl', 'ok', 'xcrun devicectl 699.4'],
+      ['iphone', 'ok', `${PHONE}: iOS 27.2.1, on its cable, Developer Mode on`],
+      ['screen', 'ok', `${PHONE}: unlocked`],
+      ['agent', 'ok', `${PHONE}: mobilecli's agent ${version}, signed till ${day(6)}`],
+      ['app', 'ok', `ios-real: ${APP} 2.11.0 (1130) on ${PHONE}, signed till ${day(5)}`],
+    ],
+  )
+
+  const bare = row(await examined(() => {}, { cwd: phoneProject() }), 'app')
+  assert.equal(bare.status, 'ok')
+  assert.match(bare.detail, /; a snapshot cannot be put back there: the project's appPath names no/)
+
+  for (const [name, status, detail, fix, change] of [
+    [
+      'iphone',
+      'blocked',
+      /Developer Mode off/,
+      /^on the iPhone, Settings >/,
+      (p) => (p.developerMode = false),
+    ],
+    ['iphone', 'degraded', /not on its cable/, /cable/, (p) => (p.wired = false)],
+    ['screen', 'blocked', /is locked/, /^Unlock it/, (p) => (p.locked = true)],
+    [
+      'agent',
+      'blocked',
+      /is not on device/,
+      /^npx turtle device prepare --project ios-real --device /,
+      (p) => (p.agent = undefined),
+    ],
+    [
+      'agent',
+      'blocked',
+      /is version 1\.0, and this/,
+      /^npx turtle device prepare/,
+      (p) => (p.agent!.version = '1.0'),
+    ],
+    [
+      'agent',
+      'degraded',
+      /signed till/,
+      /^before that, npx turtle device prepare/,
+      (p) => (p.until[AGENT] = inDays(1)),
+    ],
+    [
+      'agent',
+      'blocked',
+      /starts it no more$/,
+      /^npx turtle device prepare/,
+      (p) => (p.until[AGENT] = inDays(-1)),
+    ],
+    ['app', 'blocked', /starts it no more$/, /^build it again/, (p) => (p.until[APP] = inDays(-1))],
+    [
+      'app',
+      'degraded',
+      /out of this Mac's reach/,
+      /Debug configuration/,
+      (p) => (p.accessible = false),
+    ],
+    [
+      'app',
+      'blocked',
+      /is not installed on device/,
+      /devicectl device install app/,
+      (p) => (p.installed = false),
+    ],
+  ] as [string, string, RegExp, RegExp, (phone: Iphone) => void][]) {
+    const found = row(await examined(change), name)
+    assert.equal(found.status, status, found.detail)
+    assert.match(found.detail, detail)
+    assert.match(found.fix ?? '', fix)
+  }
+
+  const away = await examined(() => {}, { listed: [] })
+  assert.deepEqual(row(away, 'device'), {
+    name: 'device',
+    status: 'blocked',
+    detail: `no iPhone of project ios-real is connected: it names ${PHONE}`,
+    fix: 'Put it on its cable and unlock it, and trust this Mac where it asks: xcrun devicectl list devices says connected of one that is',
+  })
+  assert.ok(!away.checks.some(({ name }) => ['iphone', 'agent', 'app'].includes(name)))
+})
+
+test("turtle run on a real iPhone that is not connected, is locked, has another agent than this mobilecli's or not the App stops before it starts anything, with what to do; one that is ready runs (ios-real-device)", async () => {
+  const cwd = phoneProject()
+  let launched = 0
+  const launch = () => {
+    launched += 1
+    return 0
+  }
+  const go = async (change: (phone: Iphone) => void, listed = [REAL]) => {
+    const phone = iphone()
+    change(phone)
+    const exec = phoneOn(phone)
+    return run({ all: true }, { launch, json: false, cwd, driver: driverOf(listed), exec }).then(
+      () => undefined,
+      (error: unknown) => {
+        assert.ok(error instanceof TurtleError, String(error))
+        assert.equal(error.code, 'DEVICE_NOT_READY')
+        return `${error.message}\n${error.hint}`
+      },
+    )
+  }
+
+  assert.match(
+    (await go(() => {}, []))!,
+    /^no iPhone of project ios-real is connected.*\nPut it on/,
+  )
+  assert.match((await go((phone) => (phone.locked = true)))!, /is locked.*\nUnlock it/)
+  assert.match(
+    (await go((phone) => (phone.agent!.version = '1.0')))!,
+    /\nnpx turtle device prepare/,
+  )
+  assert.match((await go((phone) => (phone.installed = false)))!, /is not installed on device/)
+  assert.equal(launched, 0)
+  assert.equal(await go(() => {}), undefined)
+  assert.equal(launched, 1)
 })
 
 /** A project with an Android emulator and an iOS simulator, and the cases given, by their md */

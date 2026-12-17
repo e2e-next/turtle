@@ -637,12 +637,15 @@ export function wrap({
   device,
   adb = android.adb,
   busy = agentBusy,
+  trouble = async (id) => iosDevice.agentTrouble(iosApp.exec, id, theMobilecli()),
 }: {
   device: MwDevice
   /** What reads the density, which a size in dp needs (iter-3) */
   adb?: android.Adb
   /** What asks an iOS device's agent whether it is busy (ios-engine-tree) */
   busy?: AgentBusy
+  /** What finds why the agent of a real iPhone did not come up (ios-real-device) */
+  trouble?: (id: string) => Promise<TurtleError | undefined>
 }): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known.facade
@@ -674,6 +677,8 @@ export function wrap({
   if (info(device).platform === 'ios') {
     noBackOnIos(device.driver)
     heldUpByTheApp(device.driver, device.id, busy)
+    if (deviceType(device) === 'real')
+      sayTrouble(device.driver, device.id, () => trouble(device.id))
     doubleTapOnIos(device.driver)
     hook.unit = 'pt'
     hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
@@ -1446,6 +1451,12 @@ export function mobilecliVersion(binary: string): string {
   return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version
 }
 
+/** The two together, by which the agent on a real iPhone is checked (ios-real-device) */
+export function theMobilecli(): iosDevice.Mobilecli {
+  const binary = mobilecliBinary()
+  return { binary, version: mobilecliVersion(binary) }
+}
+
 /** Gives mobilecli a directory of its version's for its daemon, under ~/.mobilecli, where it keeps
  *  its socket and its lock: a Mac has one daemon for each directory, and a mobilecli that finds
  *  another version's there stops it and starts its own, so that two turtles on two versions would
@@ -1805,6 +1816,51 @@ function heldUpByTheApp(driver: MobilewrightDriver, id: string, busy: AgentBusy)
         'APP_NOT_RESPONDING',
         `the device's agent did not answer ${method} in time, waiting on the App: the App is not responding, or the device is too slow for it`,
         { hint: HELD_UP_HINT, data: { method, error: error.message } },
+      )
+    }
+  }
+}
+
+/** How mobilecli says it did not reach the iPhone, or that its agent there did not come up: no more
+ *  than that, after 20 s */
+const AGENT_DOWN =
+  /DeviceKit agent (?:to be ready|failed to start)|failed to (?:start|launch) agent\b|^error (?:finding device|starting agent): /
+
+/** On a real iPhone, a call whose agent did not come up or gave no answer fails with what is in the
+ *  way, where turtle finds it: the iPhone locked or its cable out, the agent's profile run out, its
+ *  developer not trusted (ios-real-device). Else an agent that did not come up is DEVICE_NOT_READY
+ *  with the switch no command reads, and any other failure as it was */
+function sayTrouble(
+  driver: MobilewrightDriver,
+  id: string,
+  trouble: () => Promise<TurtleError | undefined>,
+): void {
+  const rpc = driver as unknown as {
+    call?: (method: string, params?: object) => Promise<unknown>
+  }
+  const call = rpc.call?.bind(driver)
+  if (call === undefined) return
+  rpc.call = async (method, params) => {
+    try {
+      return await call(method, params)
+    } catch (error) {
+      if (!(error instanceof Error)) throw error
+      const down =
+        error instanceof TurtleError
+          ? error.code === 'APP_NOT_RESPONDING'
+          : [AGENT_DOWN, ...UNREACHABLE].some((pattern) => pattern.test(error.message))
+      if (!down) throw error
+      const found = await trouble().catch(() => undefined)
+      if (found !== undefined || !AGENT_DOWN.test(error.message)) throw found ?? error
+      throw new TurtleError(
+        'DEVICE_NOT_READY',
+        `mobilecli's agent did not come up on device ${id}`,
+        {
+          hint:
+            'On the iPhone, Settings > Developer > Enable UI Automation has to be on. Pull its cable ' +
+            'and put it back, then try again',
+          data: { error: error.message },
+        },
       )
     }
   }

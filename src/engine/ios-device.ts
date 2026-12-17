@@ -17,6 +17,7 @@ import { networkInterfaces, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../errors.ts'
+import { agentOn, phoneAgent } from './ios.ts'
 import {
   CONTAINER_METADATA,
   type Exec,
@@ -126,7 +127,11 @@ interface Listed {
 }
 
 /** The App, asked for by its id alone: undefined where it is not on the iPhone */
-async function listed(run: Exec, udid: string, bundleId: string): Promise<Listed | undefined> {
+export async function listed(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+): Promise<Listed | undefined> {
   try {
     const { apps } = await devicectl<{ apps: Listed[] }>(run, [
       ...['device', 'info', 'apps', '--device', udid, '--bundle-id', bundleId],
@@ -247,6 +252,7 @@ export async function expiryOf(
         ? Date.UTC(2001, 0, 1) + expirationDate * 1000
         : Date.parse(expirationDate),
     )
+    .filter((time) => !Number.isNaN(time))
   // Each build put there may have left its own: the newest is the one that holds
   return times.length === 0 ? undefined : new Date(Math.max(...times))
 }
@@ -255,14 +261,64 @@ export async function expiryOf(
  *  out: it says the same of both, which expiryOf() tells apart */
 const UNTRUSTED = /not been explicitly trusted by the user/
 
+/** What else of the iPhone doctor reads: its system's version, whether Developer Mode is on, which
+ *  starts no App of a person's own without it, and whether it is on its cable */
+export async function stateOf(
+  run: Exec,
+  udid: string,
+): Promise<{ osVersion: string; developerMode: boolean; wired: boolean }> {
+  try {
+    const { connectionProperties, deviceProperties } = await devicectl<{
+      connectionProperties: { transportType?: string }
+      deviceProperties: { osVersionNumber: string; developerModeStatus?: string }
+    }>(run, ['device', 'info', 'details', '--device', udid])
+    return {
+      osVersion: deviceProperties.osVersionNumber,
+      developerMode: deviceProperties.developerModeStatus === 'enabled',
+      wired: connectionProperties.transportType === 'wired',
+    }
+  } catch (error) {
+    throw failed(error, `devicectl could not read device ${udid}`)
+  }
+}
+
+/** What keeps an App from starting */
+export interface StartProblem {
+  why: 'untrusted' | 'expired' | 'other'
+  said: string
+  /** What a person does about it on the iPhone */
+  hint?: string
+}
+
+/** Which of the two it is */
+async function unsigned(run: Exec, udid: string, bundleId: string): Promise<StartProblem> {
+  const until = await expiryOf(run, udid, bundleId).catch(() => undefined)
+  if (until !== undefined && until.getTime() <= Date.now()) {
+    return { why: 'expired', said: `its profile ran out on ${dayOf(until)}` }
+  }
+  return {
+    why: 'untrusted',
+    said: 'the iPhone does not trust its developer yet',
+    hint:
+      'On the iPhone: Settings > General > VPN & Device Management, the Apple account under ' +
+      'Developer App, Trust. It asks again once no App of that account is left on it',
+  }
+}
+
+/** The day of a time, where this Mac is */
+export function dayOf(time: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}`
+}
+
 /** Whether an App starts on the iPhone, which mobilecli's agent is asked by itself, as mobilecli
- *  says only that it did not answer: undefined where it does, or what is in the way and what to do
- *  about it. `bundleId` is stopped again */
+ *  says only that it did not answer: undefined where it does, or what is in the way. `bundleId` is
+ *  stopped again */
 export async function startProblem(
   run: Exec,
   udid: string,
   bundleId: string,
-): Promise<{ why: 'untrusted' | 'expired' | 'other'; said: string; hint?: string } | undefined> {
+): Promise<StartProblem | undefined> {
   try {
     await devicectl(run, [
       ...['device', 'process', 'launch', '--device', udid, '--terminate-existing'],
@@ -270,20 +326,84 @@ export async function startProblem(
     ])
   } catch (error) {
     if (!(error instanceof DevicectlFailed)) throw error
-    if (!UNTRUSTED.test(error.all)) return { why: 'other', said: error.message }
-    const until = await expiryOf(run, udid, bundleId).catch(() => undefined)
-    return until !== undefined && until.getTime() <= Date.now()
-      ? { why: 'expired', said: `its profile ran out on ${until.toISOString().slice(0, 10)}` }
-      : {
-          why: 'untrusted',
-          said: 'the iPhone does not trust its developer yet',
-          hint:
-            'On the iPhone: Settings > General > VPN & Device Management, the Apple account under ' +
-            'Developer App, Trust. It asks again once no App of that account is left on it',
-        }
+    return UNTRUSTED.test(error.all)
+      ? unsigned(run, udid, bundleId)
+      : { why: 'other', said: error.message }
   }
   await terminate(run, udid, bundleId)
   return undefined
+}
+
+/** mobilecli, whose agent is to be on the iPhone */
+export interface Mobilecli {
+  binary: string
+  version: string
+}
+
+/** mobilecli's agent on the iPhone, its profile run out, as DEVICE_NOT_READY */
+const agentExpired = (udid: string, until: Date): TurtleError =>
+  new TurtleError(
+    'DEVICE_NOT_READY',
+    `mobilecli's agent on device ${udid} was signed till ${dayOf(until)}: iOS starts it no more`,
+    {
+      hint: `npx turtle device prepare --project <its project> --device ${udid} puts a new one there`,
+      data: { device: udid, until: until.toISOString() },
+    },
+  )
+
+/** What keeps turtle from driving the App on the iPhone, read before anything starts there, as
+ *  DEVICE_NOT_READY: an iPhone out of reach or locked; mobilecli's agent not there, another
+ *  version's, or its profile run out; the App not there. Undefined for nothing. A developer the
+ *  iPhone does not trust shows as the agent starts alone: agentTrouble() */
+export async function phoneProblem(
+  run: Exec,
+  udid: string,
+  { binary, version }: Mobilecli,
+  bundleId?: string,
+): Promise<TurtleError | undefined> {
+  try {
+    if (await locked(run, udid)) return isLocked(udid)
+    const status = await agentOn(run, binary, udid)
+    const missing = phoneAgent(udid, status, version)
+    if (missing !== undefined) return missing
+    // A profile that cannot be read stops nothing: agentTrouble() says what iOS does of it
+    const until =
+      status.bundleId === undefined
+        ? undefined
+        : await expiryOf(run, udid, status.bundleId).catch(() => undefined)
+    if (until !== undefined && until.getTime() <= Date.now()) return agentExpired(udid, until)
+    if (bundleId !== undefined && (await listed(run, udid, bundleId)) === undefined) {
+      return notInstalled(udid, bundleId)
+    }
+    return undefined
+  } catch (error) {
+    if (error instanceof TurtleError) return error
+    throw error
+  }
+}
+
+/** Why mobilecli's agent did not come up or gave no answer, where mobilecli says only that: what
+ *  phoneProblem() finds, else what iOS says as the agent is started by itself, which is done only
+ *  where it does not run, as another may be using it. Undefined where it runs, or starts */
+export async function agentTrouble(
+  run: Exec,
+  udid: string,
+  mobilecli: Mobilecli,
+): Promise<TurtleError | undefined> {
+  const problem = await phoneProblem(run, udid, mobilecli)
+  if (problem !== undefined) return problem
+  const { bundleId } = await agentOn(run, mobilecli.binary, udid)
+  if (bundleId === undefined || (await appRunning(run, udid, bundleId))) return undefined
+  const found = await startProblem(run, udid, bundleId)
+  if (found === undefined) return undefined
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    `mobilecli's agent does not start on device ${udid}: ${found.said}`,
+    {
+      hint: found.hint ?? 'npx turtle doctor checks the iPhone and the agent on it',
+      data: { device: udid, bundleId },
+    },
+  )
 }
 
 /** The processes terminate() ended, which did not die by themselves */
@@ -329,7 +449,19 @@ export async function launch(
     if (error instanceof DevicectlFailed && error.has('NSOSStatusErrorDomain', -10814)) {
       throw notInstalled(udid, bundleId)
     }
-    throw failed(error, `devicectl could not launch ${bundleId} on device ${udid}`)
+    if (error instanceof DevicectlFailed && (await locked(run, udid).catch(() => false))) {
+      throw isLocked(udid)
+    }
+    const what = `devicectl could not launch ${bundleId} on device ${udid}`
+    if (error instanceof DevicectlFailed && UNTRUSTED.test(error.all)) {
+      const { why, said, hint } = await unsigned(run, udid, bundleId)
+      throw failed(
+        error,
+        `${what}, as ${said}`,
+        why === 'expired' ? 'Build it again, which signs it anew, and install it' : hint,
+      )
+    }
+    throw failed(error, what)
   }
 }
 

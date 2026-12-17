@@ -1823,6 +1823,51 @@ const done = (calls: unknown[][]) =>
     .filter(([what, line]) => what !== 'exec' || !String(line).startsWith('device info '))
     .map(([what, line]) => (what === 'exec' ? String(line) : what))
 
+test('on a real iPhone, a call whose agent did not come up or gave no answer fails with what is in the way, where turtle finds it; else an agent that did not come up is DEVICE_NOT_READY with the switch of UI Automation, and any other failure as it was; a failure of another kind, and one on a simulator, asks nothing (ios-real-device)', async () => {
+  // As mobilecli 1.0.27 words it, by its source: the last part alone was seen on an iPhone
+  const down =
+    `failed to start agent on device ${PHONE}: failed to wait for agent: timed out waiting for ` +
+    'DeviceKit agent to be ready'
+  const silent = 'RPC call "device.dump.ui" timed out after 30000ms'
+  const locked = new TurtleError('DEVICE_NOT_READY', 'it is locked')
+  const failing = async (said: string, found?: TurtleError, deviceType = 'real') => {
+    const driver = new FakeDriver(SETTINGS)
+    const device = new Device(driver as unknown as MobilewrightDriver)
+    await device.connect({ platform: 'ios', deviceId: PHONE, deviceType } as Parameters<
+      Device['connect']
+    >[0])
+    driver.call = async () => {
+      throw new Error(said)
+    }
+    const asked: string[] = []
+    const trouble = async (id: string) => {
+      asked.push(id)
+      return found
+    }
+    wrap({ device, trouble })
+    const error = await driver.call('device.dump.ui').then(
+      () => assert.fail('it did not fail'),
+      (thrown: unknown) => thrown as TurtleError,
+    )
+    return { error, asked: asked.length }
+  }
+
+  assert.deepEqual(await failing(down, locked), { error: locked, asked: 1 })
+  assert.deepEqual(await failing(silent, locked), { error: locked, asked: 1 })
+  const { error } = await failing(down)
+  assert.equal(error.code, 'DEVICE_NOT_READY')
+  assert.match(error.hint!, /Settings > Developer > Enable UI Automation/)
+  assert.deepEqual(error.data, { error: down })
+  assert.equal((await failing(silent)).error.message, silent)
+  for (const other of [
+    await failing('failed to tap: no element', locked),
+    await failing(down, locked, 'simulator'),
+  ]) {
+    assert.equal(other.asked, 0)
+    assert.notEqual(other.error, locked)
+  }
+})
+
 const PHONE_LAUNCH = `device process launch --device ${PHONE} -- ${APP}`
 const PHONE_STOP = `device process terminate --device ${PHONE} --pid 4321 --kill --wait-timeout 10`
 

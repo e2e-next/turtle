@@ -308,12 +308,21 @@ test("the agent of this mobilecli's version that would not go on in place of ano
   }
 })
 
-test("a real device's agent of another version is left as it is: putting one there takes a build signed for the device (mobilewright-upgrade)", () => {
+test("a real device's agent of another version is DEVICE_NOT_READY with turtle device prepare to run, which builds one signed for the device: turtle puts none there by itself, and an old one may answer a call and not do it (ios-real-device)", () => {
   const id = '00008101-0000000000000001'
   const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: OLD })
 
-  ensureAgent({ id, type: 'real' }, { binary: BIN, version: VERSION, run, say: assert.fail })
-
+  assert.throws(
+    () =>
+      ensureAgent({ id, type: 'real' }, { binary: BIN, version: VERSION, run, say: assert.fail }),
+    (error: unknown) =>
+      error instanceof TurtleError &&
+      error.code === 'DEVICE_NOT_READY' &&
+      new RegExp(
+        `^mobilecli's agent on device ${id} is version \\S+, and this mobilecli's is ${VERSION}$`,
+      ).test(error.message) &&
+      (error.hint ?? '').startsWith('npx turtle device prepare --project '),
+  )
   assert.equal(lines.length, 1)
 })
 
@@ -385,7 +394,7 @@ test('an agent that would not go on is DEVICE_NOT_READY with what mobilecli said
   )
 })
 
-test('a real device without the agent is DEVICE_NOT_READY with the install to run: turtle puts it on simulators alone, and asks simctl nothing', () => {
+test('a real device without the agent is DEVICE_NOT_READY with turtle device prepare to run: a run and a session put it on simulators alone, and ask simctl nothing', () => {
   const id = '00008101-0000000000000001'
   const { run, lines } = fakeRun({ [`mobilecli agent status --device ${id}`]: MISSING })
 
@@ -395,7 +404,9 @@ test('a real device without the agent is DEVICE_NOT_READY with the install to ru
       error instanceof TurtleError &&
       error.code === 'DEVICE_NOT_READY' &&
       error.message === `mobilecli's agent is not on device ${id}` &&
-      (error.hint ?? '').startsWith(`Put it there: npx mobilecli agent install --device ${id}.`),
+      (error.hint ?? '').startsWith(
+        `npx turtle device prepare --project <its project> --device ${id} `,
+      ),
   )
   assert.equal(lines.length, 1)
 })

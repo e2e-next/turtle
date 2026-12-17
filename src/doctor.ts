@@ -46,6 +46,7 @@ import {
   listDevices,
   mobilecliBinary,
   mobilecliVersion,
+  theMobilecli,
 } from './engine/mobilewright.ts'
 import {
   appVersion,
@@ -61,9 +62,20 @@ import {
   type AgentStatus,
   noSimulator,
   otherVersion,
+  phoneAgent,
   type SimctlDevice,
   simctlDevices,
 } from './engine/ios.ts'
+import {
+  dayOf,
+  expiryOf,
+  isLocked,
+  listed,
+  locked,
+  notInstalled as notOnPhone,
+  phoneProblem,
+  stateOf,
+} from './engine/ios-device.ts'
 import { keptProxy, namesProxy, PROXY_KEY, trustsCa } from './engine/ios-net.ts'
 import { type ErrorCode, TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
@@ -536,6 +548,95 @@ async function agent(run: Exec, binary: () => string, udid: string): Promise<Fou
   return ok(`${udid}: mobilecli's agent answers`)
 }
 
+/** Xcode's devicectl, which turtle reaches a real iPhone's App through (ios-real-device) */
+async function devicectl(run: Exec): Promise<Found> {
+  try {
+    return ok(`xcrun devicectl ${(await run('xcrun', ['devicectl', '--version'])).trim()}`)
+  } catch (error) {
+    return blocked(
+      `xcrun devicectl does not run: ${(error as Error).message}`,
+      "install Xcode 27 or later, open it once, then make it xcrun's: sudo xcode-select -s " +
+        '/Applications/Xcode.app',
+    )
+  }
+}
+
+/** A real iPhone as devicectl sees it (ios-real-device) */
+async function iphone(run: Exec, udid: string): Promise<Found> {
+  const { osVersion, developerMode, wired } = await stateOf(run, udid)
+  const line = `${udid}: iOS ${osVersion}`
+  if (!developerMode) {
+    return blocked(
+      `${line}, Developer Mode off: it starts no App built on this Mac`,
+      'on the iPhone, Settings > Privacy & Security > Developer Mode, which restarts it',
+    )
+  }
+  if (!wired) {
+    return degraded(
+      `${line}, not on its cable: turtle has been tried on the cable alone`,
+      'put it on its cable',
+    )
+  }
+  return ok(`${line}, on its cable, Developer Mode on`)
+}
+
+/** How long before a profile runs out doctor says so: a free account's lasts 7 days */
+const SOON_MS = 2 * 24 * 60 * 60 * 1000
+
+/** What is signed for a real iPhone, by when its profile runs out, `renew` being what signs it anew */
+function signed(line: string, until: Date | undefined, renew: string): Found {
+  if (until === undefined) return ok(line)
+  const left = until.getTime() - Date.now()
+  if (left <= 0) {
+    return blocked(`${line}, signed till ${dayOf(until)}: iOS starts it no more`, renew)
+  }
+  const said = `${line}, signed till ${dayOf(until)}`
+  return left <= SOON_MS ? degraded(said, `before that, ${renew}`) : ok(said)
+}
+
+/** mobilecli's agent on a real iPhone, which device prepare alone puts there. Whether the iPhone
+ *  trusts its developer shows only as it starts, which doctor does not do (ios-real-device) */
+async function phonesAgent(
+  run: Exec,
+  binary: () => string,
+  udid: string,
+  project: string,
+): Promise<Found> {
+  const status = await agentOn(run, binary(), udid)
+  const version = mobilecliVersion(binary())
+  const renew = `npx turtle device prepare --project ${project} --device ${udid} puts a new one there`
+  const missing = phoneAgent(udid, status, version)
+  if (missing !== undefined) return blocked(missing.message, renew)
+  const until =
+    status.bundleId === undefined ? undefined : await expiryOf(run, udid, status.bundleId)
+  return signed(`${udid}: mobilecli's agent ${version}`, until, renew)
+}
+
+/** The project's App on a real iPhone, its version, and what of turtle's snapshots it takes
+ *  (ios-real-device) */
+async function phonesApp(
+  run: Exec,
+  udid: string,
+  { name, use }: Project,
+  appPath: string | undefined,
+): Promise<Found> {
+  const app = await listed(run, udid, use.bundleId)
+  if (app === undefined) throw notOnPhone(udid, use.bundleId)
+  const line = `${name}: ${use.bundleId} ${app.version} (${app.bundleVersion}) on ${udid}`
+  if (!app.containerAccessible) {
+    return degraded(
+      `${line}, its data out of this Mac's reach: no snapshot of it can be saved or put back`,
+      "install a build signed for development, as Xcode's Debug configuration makes",
+    )
+  }
+  const until = await expiryOf(run, udid, use.bundleId)
+  const found = signed(line, until, 'build it again, which signs it anew, and install it')
+  if (appPath !== undefined) return found
+  const without =
+    "; a snapshot cannot be put back there: the project's appPath names no build of it on this Mac"
+  return { ...found, detail: `${found.detail}${without}` }
+}
+
 /** The project's App on the simulator, and its version as its Info.plist says it */
 async function simulatorApp(run: Exec, udid: string, { name, use }: Project): Promise<Found> {
   const { versionName, versionCode } = await appVersion(run, udid, use.bundleId)
@@ -810,6 +911,8 @@ export async function doctor(
     const found: string[] = []
     // The project's simulators online
     const booted: string[] = []
+    // Its real iPhones connected
+    const phones: string[] = []
     checks.push(
       await check('device', async () => {
         const hint = 'mobilecli devices lists the devices it sees'
@@ -834,7 +937,7 @@ export async function doctor(
             if (device.type === 'simulator') {
               simulators.set(device.id, project)
               booted.push(device.id)
-            }
+            } else phones.push(device.id)
             said.push(device.id)
             continue
           }
@@ -878,6 +981,19 @@ export async function doctor(
       if (locale !== undefined) {
         checks.push(await check('locale', () => simulatorLocale(run, udid, project.name, locale)))
       }
+    }
+    if (phones.length > 0) checks.push(await check('devicectl', () => devicectl(run)))
+    for (const udid of phones) {
+      checks.push(await check('iphone', () => iphone(run, udid)))
+      checks.push(
+        await check('screen', async () => {
+          if (await locked(run, udid)) throw isLocked(udid)
+          return ok(`${udid}: unlocked`)
+        }),
+      )
+      checks.push(await check('agent', () => phonesAgent(run, binary, udid, project.name)))
+      const { appPath } = config!.metadata.turtle.projects[project.name] ?? {}
+      checks.push(await check('app', () => phonesApp(run, udid, project, appPath)))
     }
   }
   checks.push(
@@ -1094,13 +1210,15 @@ export async function assertDevicesReady(
       // None online is what this says, and one --device names that is not of them
       named = deviceOf(listed, each, device)
     } catch (error) {
-      const { message, data } = error as TurtleError
+      const { message, data, hint } = error as TurtleError
       throw new TurtleError('DEVICE_NOT_READY', message, {
         hint:
-          device === undefined
-            ? `Start the device the project names${platform === 'ios' ? '' : ', as its emulator'}, or run turtle doctor`
-            : "turtle doctor lists each project's devices online, by the id --device takes; " +
-              'name the project with --project where the run has several',
+          device === undefined && platform === 'ios' && deviceType === 'real'
+            ? hint
+            : device === undefined
+              ? `Start the device the project names${platform === 'ios' ? '' : ', as its emulator'}, or run turtle doctor`
+              : "turtle doctor lists each project's devices online, by the id --device takes; " +
+                'name the project with --project where the run has several',
         data,
       })
     }
@@ -1131,6 +1249,8 @@ export async function assertDevicesReady(
       for (const { id, type } of devices.slice(0, workers)) {
         if (type !== 'simulator') {
           phones[each.name]!.push(id)
+          const problem = await phoneProblem(run, id, theMobilecli(), each.use.bundleId)
+          if (problem !== undefined) throw problem
           continue
         }
         simulators[each.name]!.push(id)

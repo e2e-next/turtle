@@ -21,17 +21,21 @@ import {
   saveSnapshot as saveOffSimulator,
 } from '../../src/engine/ios-app.ts'
 import {
+  agentTrouble,
   appRunning,
   appVersion,
   buildAt,
   connectedPhones,
   launch,
+  phoneProblem,
   restoreSnapshot,
   saveSnapshot,
   terminate,
 } from '../../src/engine/ios-device.ts'
 import { TurtleError } from '../../src/errors.ts'
+import { theMobilecli } from '../../src/engine/mobilewright.ts'
 import {
+  AGENT,
   APP,
   buildOf,
   type DevicectlError,
@@ -373,4 +377,84 @@ test('connectedPhones() are the iPhones on a cable: not a simulator, nor one pai
   })
 
   assert.deepEqual(await connectedPhones(exec), [PHONE])
+})
+
+/** iOS's words for a developer not trusted, and for a profile that ran out, seen on an iPhone with
+ *  iOS 27.2.1; the JSON around them is NOT recorded */
+const REFUSED = devicectlFailed({
+  domain: 'com.apple.dt.CoreDeviceError',
+  code: 10002,
+  description: 'The application failed to launch.',
+  reason: 'its profile has not been explicitly trusted by the user.',
+})
+const YESTERDAY = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+const NEXT_WEEK = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+
+test("phoneProblem() is nothing for an iPhone turtle can drive the App on; else DEVICE_NOT_READY with what to do: out of reach, locked, mobilecli's agent not there, another version's or its profile run out, the App not there", async () => {
+  const problem = async (change: (phone: ReturnType<typeof iphone>) => void, udid = PHONE) => {
+    const phone = iphone()
+    phone.until[AGENT] = NEXT_WEEK
+    change(phone)
+    const found = await phoneProblem(phoneExec(phone).exec, udid, theMobilecli(), APP)
+    if (found !== undefined) assert.equal(found.code, 'DEVICE_NOT_READY')
+    return found
+  }
+  const prepare = /^npx turtle device prepare --project <its project> --device \S+ /
+
+  assert.equal(await problem(() => {}), undefined)
+  // A date turtle cannot read is no reason to stop
+  assert.equal(await problem((phone) => (phone.until[AGENT] = 'soon')), undefined)
+  const away = (await problem(() => {}, '00008101-0000000000000000'))!
+  assert.match(away.message, /could not read whether device \S+ is locked: .* was not found/)
+  assert.match(away.hint!, /on its cable/)
+  const asleep = (await problem((phone) => (phone.locked = true)))!
+  assert.equal(asleep.message, `device ${PHONE} is locked: no App starts on it`)
+  assert.match(asleep.hint!, /^Unlock it/)
+  const none = (await problem((phone) => (phone.agent = undefined)))!
+  assert.equal(none.message, `mobilecli's agent is not on device ${PHONE}`)
+  assert.match(none.hint!, prepare)
+  const old = (await problem((phone) => (phone.agent!.version = '1.0')))!
+  assert.match(old.message, /is version 1\.0, and this mobilecli's is \S+$/)
+  assert.match(old.hint!, prepare)
+  const expired = (await problem((phone) => (phone.until[AGENT] = YESTERDAY)))!
+  assert.match(expired.message, /was signed till \d{4}-\d\d-\d\d: iOS starts it no more$/)
+  assert.match(expired.hint!, prepare)
+  const appless = (await problem((phone) => (phone.installed = false)))!
+  assert.equal(appless.message, `the App ${APP} is not installed on device ${PHONE}`)
+})
+
+test("agentTrouble() has iOS say why mobilecli's agent does not start, where mobilecli says it did not answer: a developer not trusted, with where to trust it; one that runs, which another may be using, is not started again, and one that starts is nothing", async () => {
+  const start = `device process launch --device ${PHONE} --terminate-existing -- ${AGENT}`
+  const trouble = async (runs: boolean, answer: unknown) => {
+    const { exec, lines } = phoneExec({ ...iphone(), agentRuns: runs }, { [start]: answer })
+    return { found: await agentTrouble(exec, PHONE, theMobilecli()), tried: lines.includes(start) }
+  }
+
+  const untrusted = await trouble(false, REFUSED)
+  assert.equal(untrusted.found!.code, 'DEVICE_NOT_READY')
+  assert.match(untrusted.found!.message, /does not start on device \S+: the iPhone does not trust/)
+  assert.match(untrusted.found!.hint!, /VPN & Device Management/)
+  assert.deepEqual(await trouble(true, REFUSED), { found: undefined, tried: false })
+  assert.deepEqual(await trouble(false, {}), { found: undefined, tried: true })
+})
+
+test('launch() that iOS refuses says why: the iPhone locked, the App of a developer not trusted, or its profile run out, which builds it again', async () => {
+  const start = `device process launch --device ${PHONE} -- ${APP}`
+  const refused = async (change: (phone: ReturnType<typeof iphone>) => void) => {
+    const phone = iphone()
+    change(phone)
+    const { exec } = phoneExec(phone, { [start]: REFUSED })
+    const error = await launch(exec, PHONE, APP).catch((thrown: unknown) => thrown)
+    assert.ok(error instanceof TurtleError)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    return error
+  }
+
+  assert.match((await refused((phone) => (phone.locked = true))).message, /is locked/)
+  const untrusted = await refused(() => {})
+  assert.match(untrusted.message, /^devicectl could not launch .*does not trust its developer yet/)
+  assert.match(untrusted.hint!, /VPN & Device Management/)
+  const expired = await refused((phone) => (phone.until[APP] = YESTERDAY))
+  assert.match(expired.message, /as its profile ran out on \d{4}-\d\d-\d\d/)
+  assert.match(expired.hint!, /^Build it again/)
 })

@@ -36,6 +36,7 @@ import {
   listDevices,
   literal,
   mobilecliBinary,
+  theMobilecli,
 } from '../engine/mobilewright.ts'
 import {
   coveringAt,
@@ -55,7 +56,7 @@ import {
   localeArguments,
   withHours,
 } from '../engine/ios-app.ts'
-import { appVersion as phoneAppVersion, executableOf } from '../engine/ios-device.ts'
+import { appVersion as phoneAppVersion, executableOf, phoneProblem } from '../engine/ios-device.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -615,7 +616,7 @@ export function deviceOf(listed: ListedDevice[], project: Project, id?: string):
           "--device takes mobilecli's id of a device the project's device describes, as turtle " +
           "doctor's device line prints it: " +
           (project.use.platform === 'ios'
-            ? "a simulator's udid"
+            ? `${project.use.deviceType === 'real' ? "an iPhone's" : "a simulator's"} udid`
             : "an emulator's AVD name, a phone's serial"),
         data: { device: id, devices: listed },
       },
@@ -623,10 +624,21 @@ export function deviceOf(listed: ListedDevice[], project: Project, id?: string):
   }
   const [found] = devices
   if (found === undefined) {
-    throw new TurtleError('DEVICE_NOT_READY', `no device of project ${project.name} is online`, {
-      hint: 'mobilecli devices lists the devices online: start the one the project names',
-      data: { devices: listed },
-    })
+    const { platform, deviceType, deviceId } = project.use
+    const phone = platform === 'ios' && deviceType === 'real'
+    throw new TurtleError(
+      'DEVICE_NOT_READY',
+      phone
+        ? `no iPhone of project ${project.name} is connected${deviceId ? `: it names ${deviceId}` : ''}`
+        : `no device of project ${project.name} is online`,
+      {
+        hint: phone
+          ? 'Put it on its cable and unlock it, and trust this Mac where it asks: xcrun devicectl ' +
+            'list devices says connected of one that is'
+          : 'mobilecli devices lists the devices online: start the one the project names',
+        data: { devices: listed },
+      },
+    )
   }
   return found
 }
@@ -738,7 +750,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const simulator = device.platform === 'ios' && device.type === 'simulator'
   const { locale: cases } = turtle.projects[project.name] ?? {}
   const phone = device.platform === 'ios' && !simulator
-  if (phone && settings !== null) needLocale(settings, cases !== undefined)
+  if (phone) {
+    if (settings !== null) needLocale(settings, cases !== undefined)
+    // Before anything is set or started: what mobilecli says of each is that it timed out
+    const reach = deps.exec ?? realExec
+    const problem = await phoneProblem(reach, device.id, theMobilecli(), project.use.bundleId)
+    if (problem !== undefined) throw problem
+  }
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
   if (ownsInstance(device)) await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })

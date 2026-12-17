@@ -31,7 +31,7 @@ import type { RunSync } from '../../src/engine/ios.ts'
 import { type Exec, ExecFailed, iosSnapshotFiles } from '../../src/engine/ios-app.ts'
 import { saveSnapshot as saveOffPhone } from '../../src/engine/ios-device.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
-import { buildOf, iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
+import { buildOf, type Iphone, iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../../src/net.ts'
@@ -5787,6 +5787,34 @@ test("on a real iPhone, session open launches the App with devicectl, in the pro
   const closed = await json(cwd, real, 'session', 'close')
   assert.equal(closed.code, 0)
   assert.notEqual(closed.data.settingsRestored, false)
+})
+
+test("session open on a real iPhone that is locked, has another agent than this mobilecli's or not the App is DEVICE_NOT_READY with what to do, before anything is set or started; one not connected says so (ios-real-device)", async () => {
+  const opening = async (change: (there: Iphone) => void, connected = true) => {
+    const { cwd, on, real, lines, there } = iphoneSession([])
+    change(there)
+    if (!connected) on.state.listed = []
+    const { code, error } = await json(cwd, real, 'session', 'open')
+    assert.equal(code, 4)
+    assert.equal(error.code, 'DEVICE_NOT_READY')
+    assert.deepEqual(on.state.server.ensured, [])
+    assert.ok(!lines.some((line) => / launch |^listen /.test(line)))
+    return `${error.message}\n${error.hint}`
+  }
+
+  assert.match(await opening((there) => (there.locked = true)), /is locked: .*\nUnlock it/)
+  assert.match(
+    await opening((there) => (there.agent!.version = '1.0')),
+    /is version 1\.0, .*\nnpx turtle device prepare/,
+  )
+  assert.match(
+    await opening((there) => (there.installed = false)),
+    /^the App \S+ is not installed on/,
+  )
+  assert.match(
+    await opening(() => {}, false),
+    /^no iPhone of project ios-real is connected.*\nPut it/,
+  )
 })
 
 test("on a real iPhone, session open has the App's log listened to before its launch, as iOS keeps none to read later; turtle logs reads what was heard, redacted, and once the App is gone says so, with the crash report iOS has of it; close finds the crash, keeps the log redacted, and no log as it came (ios-real-device)", async () => {

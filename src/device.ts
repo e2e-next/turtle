@@ -28,6 +28,7 @@ import { type Adb, route, serialOf } from './engine/android.ts'
 import { exec, type Exec } from './engine/ios-app.ts'
 import { addCa, forgetProxy, keptProxy, removeCa, trustsCa } from './engine/ios-net.ts'
 import { prepareAgent } from './engine/ios-agent.ts'
+import { dayOf } from './engine/ios-device.ts'
 import {
   deviceNotReady,
   type Driver,
@@ -410,7 +411,7 @@ async function preparePhone(
   })
   const { bundleId, version, until, problem } = done
   const again = `npx turtle device prepare --project ${project.name}`
-  const day = until?.toISOString().slice(0, 10)
+  const day = until && dayOf(until)
   return {
     data: {
       project: project.name,

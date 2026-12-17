@@ -268,17 +268,43 @@ export async function agentOwner(
   return { other: registeredIn(path, id), shared: sharedAgent(ps, id) }
 }
 
+/** The agent on a real iPhone that is not there, or is another mobilecli's, as DEVICE_NOT_READY:
+ *  turtle device prepare puts the right one there, and a run does not, as it is built and signed for
+ *  that iPhone. One of another version may answer a call and not do it: a double tap an older one
+ *  takes for a tap. Undefined for this mobilecli's, and one whose version cannot be read
+ *  (ios-real-device) */
+export function phoneAgent(
+  id: string,
+  status: AgentStatus,
+  version: string,
+): TurtleError | undefined {
+  const old = otherVersion(status, version)
+  if (status.ok && old === undefined) return undefined
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    status.ok
+      ? `mobilecli's agent on device ${id} is version ${old}, and this mobilecli's is ${version}`
+      : `mobilecli's agent is not on device ${id}`,
+    {
+      hint:
+        `npx turtle device prepare --project <its project> --device ${id} builds this mobilecli's ` +
+        'agent, signs it for the iPhone and puts it there',
+      data: status.ok ? { version: old, needs: version } : { error: status.said },
+    },
+  )
+}
+
 /** The end of what an install wrote, where it says what went wrong */
 const lastLines = (stdout: string) => stdout.trim().split('\n').slice(-5).join('\n')
 
 /**
  * That mobilecli's agent is on the iOS device, which every call to it goes through. On a booted
  * simulator without it, puts it there, saying so first, since that takes a minute or two; once
- * there it stays. So on one with the agent of another mobilecli, `version` being this one's: a real
- * device's is left as it is (mobilewright-upgrade). On a simulator cloned from another, puts the
- * clone's own there (ownAgent). A simulator that is not booted, and a real device without the
- * agent, which needs a signed build of it, are DEVICE_NOT_READY that say so, as is an agent that
- * would not go on. Mobilewright's own check puts a missing agent on a simulator too, with nothing
+ * there it stays. So on one with the agent of another mobilecli, `version` being this one's
+ * (mobilewright-upgrade). On a simulator cloned from another, puts the clone's own there
+ * (ownAgent). A simulator that is not booted, and a real device without this mobilecli's agent,
+ * which needs a signed build of it (phoneAgent), are DEVICE_NOT_READY that say so, as is an agent
+ * that would not go on. Mobilewright's own check puts a missing agent on a simulator too, with nothing
  * said, and takes any agent there for the right one; of a simulator that is shut down it has only
  * mobilecli's "Agent is not installed on the device".
  */
@@ -293,15 +319,13 @@ export function ensureAgent(
 ): void {
   const { id, type } = device
   const before = agentStatus(run, binary, id)
-  const old = otherVersion(before, version)
-  if (before.ok && type !== 'simulator') return
-  if (before.ok && old === undefined) return ownAgent(id, before, { binary, run, say })
   if (type !== 'simulator') {
-    throw new TurtleError('DEVICE_NOT_READY', `mobilecli's agent is not on device ${id}`, {
-      hint: `Put it there: ${installCommand(id)}. A real device takes a build of it signed for that device`,
-      data: { error: before.said },
-    })
+    const missing = phoneAgent(id, before, version)
+    if (missing !== undefined) throw missing
+    return
   }
+  const old = otherVersion(before, version)
+  if (before.ok && old === undefined) return ownAgent(id, before, { binary, run, say })
   const down = before.ok ? undefined : simulatorDown(id, run, { error: before.said })
   if (down !== undefined) throw down
   // Before anything goes there: an install takes the old agent out of the directory a clone's may
