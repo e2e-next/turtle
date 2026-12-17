@@ -556,6 +556,58 @@
         word-break: break-word;
         font: 12px/1.5 var(--mono);
       }
+      /* The page's two buttons: run a case again, and ask the judge's command why it failed */
+      .act {
+        padding: 2px 10px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--surface);
+        cursor: pointer;
+      }
+      .act:disabled {
+        color: var(--ink-2);
+        cursor: default;
+      }
+      .acts {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        margin-top: 8px;
+      }
+      .acts a,
+      .acts span {
+        color: var(--ink-2);
+      }
+      .explain {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .explain h3 {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .explain p {
+        margin: 0 0 6px;
+      }
+      .explain .guess {
+        color: var(--ink-2);
+      }
+      .explain .cause {
+        font-size: 14px;
+      }
+      .explain ul {
+        margin: 0 0 6px;
+        padding-left: 18px;
+      }
+      .explain li a {
+        margin-right: 8px;
+        font: 12px var(--mono);
+      }
+      .explain .problem {
+        color: var(--fail);
+      }
       .body {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 232px;
@@ -1250,6 +1302,23 @@
       let withMd = localStorage.getItem('turtle.md') === '1'
       /** Whether the actions have their code under them, which this browser keeps */
       let withCode = localStorage.getItem('turtle.code') === '1'
+      /** Whether the config has a judge, as /api/info says: AI 分析 is there only then */
+      let canExplain = false
+      /** The explanation of the case the detail shows: its key, whether it was asked for,
+       *  explain.json as it came, a click that waits for the one it started, what the page says
+       *  of it, and the next look */
+      const explainShown = {
+        key: null,
+        asked: false,
+        data: undefined,
+        waiting: null,
+        said: null,
+        timer: null,
+      }
+      /** What came of the cases of the run looked at after it, by their keys */
+      let laterData = { run: null, map: {} }
+      /** A case asked to run again: its key in the run, and what the page says of it */
+      let rerunAsked = null
 
       const now = () => Date.now() + offset
       const enc = encodeURIComponent
@@ -1814,6 +1883,7 @@
         runId = id
         run = counts = null
         pinned = pinnedStep = touched = detailKey = null
+        laterData = { run: null, map: {} }
         clearLog()
         listen(id)
       }
@@ -1825,6 +1895,7 @@
           offset = Date.parse(message.now) - Date.now()
           if (route.pick) pinned = route.pick
           renderAll()
+          loadLater()
         } else if (message.kind === 'case' && run) {
           counts = message.counts
           const at = run.cases.findIndex(({ key }) => key === message.case.key)
@@ -1954,6 +2025,7 @@
           one.again && '失败了，等重跑',
           one.timedOut && '超时',
           one.quarantined && '隔离中',
+          laterOf(one) && `之后重跑：${laterSaid(laterOf(one))}`,
         ].filter(Boolean)
         const failure = one.failure
         const sub =
@@ -2054,6 +2126,7 @@
                   renderDetail()
                 },
               }),
+            run.state === 'ended' && rerunRow(one),
           ),
           failure &&
             h(
@@ -2067,6 +2140,9 @@
               }),
               h('pre', { text: failure.message }),
             ),
+          failure &&
+            failure.step !== null &&
+            h('section', { class: 'explain', id: 'explain', 'aria-label': 'AI 分析' }),
           h(
             'div',
             { class: 'body' },
@@ -2170,6 +2246,259 @@
         detail.replaceChildren(...parts.filter(Boolean))
         showEvidence(one, step)
         showMd(one)
+        showExplain(one)
+      }
+
+      // ---- the two buttons: run a case again, and the AI's explanation of a failure ----
+
+      /** A case's address in the monitor's API: the run, then its directory in it */
+      const caseApi = (one) => [run.id, ...one.dir.split('/')].map(enc).join('/')
+
+      /** What came of a case of the run after it: a later run's result, or one under way */
+      const laterOf = (one) => (laterData.run === run?.id ? laterData.map[one.key] : undefined)
+      const laterSaid = ({ result }) => (result === 'running' ? '进行中' : NAMES[result])
+
+      /** What came of the run's cases after it, which a run that ended has, and again as the
+       *  runs change */
+      function loadLater() {
+        if (!run || run.state !== 'ended') return
+        const id = run.id
+        fetch(`/api/later/${enc(id)}`)
+          .then((response) => (response.ok ? response.json() : null))
+          .then((map) => {
+            if (map === null || run?.id !== id) return
+            const same = laterData.run === id && JSON.stringify(map) === JSON.stringify(laterData.map)
+            if (same) return
+            laterData = { run: id, map }
+            renderCases()
+            renderDetail()
+          })
+          .catch(() => {})
+      }
+
+      /** 重跑 and what came of the case after this run: a new run of this case alone, in its
+       *  project and on its device, which the page goes to once it is there */
+      function rerunRow(one) {
+        const busy = runs.some(({ state }) => state === 'running')
+        const asked = rerunAsked?.key === `${run.id} ${one.key}` ? rerunAsked : null
+        const after = laterOf(one)
+        return h(
+          'div',
+          { class: 'acts' },
+          one.dir &&
+            h('button', {
+              class: 'act',
+              type: 'button',
+              text: '重跑',
+              disabled: busy || asked?.waiting,
+              title: busy
+                ? '有运行在进行中，等它跑完再重跑'
+                : '新开一次运行，只跑这条用例，用这次的项目和设备',
+              onclick: () => askRerun(one),
+            }),
+          asked && h('span', { text: asked.said }),
+          after &&
+            h('a', {
+              href: runHref(after.run, one),
+              text: `之后重跑：${laterSaid(after)} →`,
+            }),
+        )
+      }
+
+      function askRerun(one) {
+        const key = `${run.id} ${one.key}`
+        const say = (said, waiting = false) => {
+          rerunAsked = { key, said, waiting }
+          if (run && `${run.id} ${current()?.key}` === key) renderDetail()
+        }
+        say('正在开始…', true)
+        fetch(`/api/rerun/${caseApi(one)}`, { method: 'POST' })
+          .then(async (response) => {
+            if (response.status === 409) return say('有运行在进行中，等它跑完再重跑')
+            if (!response.ok) return say(`没能重跑：${(await response.text()).trim()}`)
+            const { startedAt } = await response.json()
+            say('已开始，等新的运行出现…', true)
+            // The runs come every second: the new one is the first of this case alone since then
+            const deadline = Date.now() + 30_000
+            const look = () => {
+              const found = runs.find(
+                (row) => row.startedAt >= startedAt && row.batch === `case:${one.id}`,
+              )
+              if (found) {
+                rerunAsked = null
+                location.hash = runHref(found.id, one)
+              } else if (Date.now() > deadline) {
+                say('30 秒内没看到新的运行：去命令行看看')
+              } else setTimeout(look, 500)
+            }
+            look()
+          })
+          .catch(() => say('没连上 monitor'))
+      }
+
+      /** The file of explain/ a place the AI cites is in */
+      function citedFile(ref) {
+        const [what] = ref.split(':')
+        const files = {
+          net: 'net.jsonl',
+          'tree.after': 'tree.after.txt',
+          'tree.before': 'tree.before.txt',
+          screenshot: 'screenshot.png',
+        }
+        return files[what] ?? what
+      }
+
+      /** The AI's explanation of a failure in a step, as explain.json says: asked for as the case
+       *  is looked at, and again every 3 seconds while it is under way */
+      function showExplain(one) {
+        if ($('explain') === null) return
+        const key = `${run.id} ${one.dir}`
+        if (explainShown.key !== key) {
+          clearTimeout(explainShown.timer)
+          const fresh = { key, asked: false, data: undefined, waiting: null, said: null }
+          Object.assign(explainShown, fresh)
+        }
+        // Once the run is over, and /api/info has said there is a judge
+        if (!explainShown.asked && run.state === 'ended' && canExplain) {
+          explainShown.asked = true
+          loadExplain(one)
+        }
+        drawExplain(one)
+      }
+
+      function loadExplain(one) {
+        const key = explainShown.key
+        clearTimeout(explainShown.timer)
+        fetch(`/api/explain/${caseApi(one)}`)
+          .then((response) => (response.ok ? response.json() : null))
+          .then((data) => {
+            if (explainShown.key !== key) return
+            explainShown.data = data
+            const { waiting } = explainShown
+            // A click waits for the explanation it started: one that started before is not it
+            if (waiting && data && data.startedAt !== waiting.before) explainShown.waiting = null
+            else if (waiting && Date.now() - waiting.at > 30_000) {
+              Object.assign(explainShown, {
+                waiting: null,
+                said: '30 秒内没开始分析：去命令行跑 turtle explain 看看',
+              })
+            }
+            const going =
+              explainShown.waiting !== null || (data?.status === 'running' && data.alive)
+            if (going) {
+              explainShown.timer = setTimeout(() => loadExplain(one), waiting ? 1_000 : 3_000)
+            }
+            if (current()?.dir === one.dir) drawExplain(one)
+          })
+          .catch(() => {})
+      }
+
+      function askExplain(one) {
+        const key = explainShown.key
+        Object.assign(explainShown, {
+          waiting: { at: Date.now(), before: explainShown.data?.startedAt ?? null },
+          said: null,
+        })
+        drawExplain(one)
+        fetch(`/api/explain/${caseApi(one)}`, { method: 'POST' })
+          .then(async (response) => {
+            if (explainShown.key !== key) return
+            if (response.ok) return loadExplain(one)
+            const said = (await response.text()).trim()
+            Object.assign(explainShown, { waiting: null, said: `没能开始分析：${said}` })
+            drawExplain(one)
+          })
+          .catch(() => {
+            Object.assign(explainShown, { waiting: null, said: '没连上 monitor' })
+            drawExplain(one)
+          })
+      }
+
+      function drawExplain(one) {
+        const box = $('explain')
+        if (box === null) return
+        const head = h('h3', { text: 'AI 分析' })
+        const quiet = (text) => h('p', { class: 'quiet', text })
+        if (run.state !== 'ended') {
+          return box.replaceChildren(head, quiet('这次运行结束后，可以让 AI 分析失败的原因'))
+        }
+        if (!canExplain) {
+          return box.replaceChildren(head, quiet('没配 judge，不能 AI 分析'))
+        }
+        const { data, waiting, said } = explainShown
+        if (data === undefined) return box.replaceChildren(head, quiet('读取中…'))
+        const button = (text) =>
+          h('button', { class: 'act', type: 'button', text, onclick: () => askExplain(one) })
+        const evidence = (ref) =>
+          h('a', {
+            href: `/files/${caseApi(one)}/explain/${enc(citedFile(ref))}`,
+            target: '_blank',
+            text: ref,
+          })
+        const parts = []
+        if (waiting || (data?.status === 'running' && data.alive)) {
+          parts.push(
+            h(
+              'p',
+              { class: 'guess' },
+              '分析中，大约要一分钟',
+              data?.status === 'running' && !waiting && ['，已用 ', since(data.startedAt)],
+            ),
+          )
+        } else if (data === null) {
+          parts.push(
+            h(
+              'p',
+              { class: 'guess' },
+              '让 AI 读失败那一步的证据，说出失败的原因：在后台跑，页面开着会自动刷出结果。',
+            ),
+            button('AI 分析原因'),
+          )
+        } else if (data.status === 'running') {
+          parts.push(h('p', { class: 'guess', text: '上次的分析没做完就停了' }), button('重新分析'))
+        } else if (data.status === 'done') {
+          const { cause, category, evidence: cites, next } = data.answer
+          const rule = one.failure.category
+          parts.push(
+            h('p', {
+              class: 'guess',
+              text:
+                'AI 推断，不一定对：按它给的出处去看证据。' +
+                `AI 认为的分类：${CATEGORIES[category] ?? category}，` +
+                `规则分类：${CATEGORIES[rule] ?? rule}`,
+            }),
+            h('p', { class: 'cause', text: cause }),
+            h(
+              'ul',
+              {},
+              cites.map(({ ref, says }) => h('li', {}, evidence(ref), h('span', { text: says }))),
+            ),
+            h('p', {}, h('b', { text: '下一步：' }), next),
+            h(
+              'div',
+              { class: 'acts' },
+              button('重新分析'),
+              h('span', { text: `分析于 ${dayOf(data.endedAt)}` }),
+            ),
+          )
+        } else {
+          const what = data.status === 'inconclusive' ? '无结论' : '分析出错'
+          parts.push(
+            h('p', { class: 'problem', text: `${what}：${data.reason}` }),
+            h(
+              'div',
+              { class: 'acts' },
+              button('重新分析'),
+              h('a', {
+                href: `/files/${caseApi(one)}/explain/command.stderr.log`,
+                target: '_blank',
+                text: 'AI 命令的输出',
+              }),
+            ),
+          )
+        }
+        if (said) parts.push(h('p', { class: 'problem', text: said }))
+        box.replaceChildren(head, ...parts)
       }
 
       /** What each step expects, under it, and the md whole, below: asked for as the case is looked
@@ -2391,7 +2720,9 @@
         .then((response) => response.json())
         .then((info) => {
           cwd = info.cwd
+          canExplain = info.explain === true
           if (route.name === 'overview' && overviewData) renderOverview()
+          if (route.name === 'run' && run) renderDetail()
         })
         .catch(() => {})
 
@@ -2412,7 +2743,12 @@
             location.hash = runHref(newest.id)
           } else {
             renderBar()
-            if (run) renderHero()
+            if (run) {
+              renderHero()
+              // Whether a run is under way decides 重跑, and a run that ended may be a later one
+              renderDetail()
+              loadLater()
+            }
           }
         } else {
           // What the batches and the cases come to changes as runs start and end
