@@ -95,15 +95,21 @@ A simulator shares the Mac's network, and turtle sets no proxy on it, which woul
 Mac's. Each launch turtle makes, `xcrun simctl launch`, has the App load a small library as it
 starts (`DYLD_INSERT_LIBRARIES`), which sends the process's `URLSession` requests through the
 simulator's own tunnel: those of the App and of its SDKs, of a default or an ephemeral
-configuration and of `URLSession.shared`, to this Mac's own addresses too. The build has nothing to
-do for it, and nothing is left on the simulator. turtle makes the library once, in a second or two,
-with Xcode's compiler, from `assets/ios/turtle-proxy.m` in its package, and keeps it in
-`~/.config/turtle/ios`.
+configuration and of `URLSession.shared`. The build has nothing to do for it, and nothing is left on
+the simulator. turtle makes the library once, in a second or two, with Xcode's compiler, from
+`assets/ios/turtle-proxy.m` in its package, and keeps it in `~/.config/turtle/ios`.
 
 - **What goes past tunnel.** What no such `URLSession` sends: a web page in the App (`WKWebView`),
   `Data(contentsOf:)`, the downloads of a background configuration, a networking library with
   sockets of its own. turtle sees none of it, and no rule answers it. A proxy the App sets on a
   configuration itself stays the App's.
+- **A WebSocket does not connect.** The App's `URLSessionWebSocketTask` goes to tunnel too, which
+  carries none on a connection it reads: `ws://`, and `wss://` to a host it decrypts, fail with
+  `NSURLErrorBadServerResponse` (-1011), and the request log has nothing of them. `wss://` to a host
+  tunnel does not decrypt connects.
+- **`127.0.0.1` goes to tunnel as well**: what the App fetches from a development server on this
+  Mac, or from a server it runs itself. In replay mode, tunnel answers a request that no rule and no
+  recording has with 404, there as elsewhere: a `passthrough` rule sends it on.
 - **Optional: a process turtle does not start.** One started from the App's icon, by a link or by
   the system, or running already as `turtle session open --attach` finds it, has no library, and
   its requests go to their real servers. To have them go through tunnel too, the test build reads

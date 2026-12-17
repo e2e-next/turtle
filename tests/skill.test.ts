@@ -465,6 +465,8 @@ test("Several devices says each Android device has a tunnel of its own by defaul
   assert.match(text, /each launch turtle makes sends the App's `URLSession` requests through it/)
   assert.match(text, /the App needs no code for it/)
   assert.match(text, /An App turtle did not launch[^.]*`session open --attach`/)
+  // A link turtle opens has iOS start an App that is stopped, not turtle
+  assert.match(text, /with the App stopped, `act launch` before `act deeplink`/)
   assert.doesNotMatch(text, /degraded where turtle cannot tell the App reads it/)
   assert.match(text, /installs tunnel's CA in the simulator's trust store/)
 })

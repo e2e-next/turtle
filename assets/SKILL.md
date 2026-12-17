@@ -828,6 +828,8 @@ npx turtle act [-s S] back
 npx turtle act [-s S] launch [--snapshot name | --resume]
     --resume: the App back to the front as it was, not stopped first, app.launch({ resume: true })
 npx turtle act [-s S] deeplink <url>
+    on an iOS simulator with the App stopped, act launch first: a link has iOS start the App, not
+    turtle, and its requests go past tunnel
 npx turtle expect [-s S] <matcher> <ref | --id testID | --text text> [expected] [--attribute name] [--timeout ms]
     matchers: visible hidden text containText value count enabled disabled checked selected
               focused attribute; text, containText, value and count take the expected value,
@@ -1059,8 +1061,9 @@ npx turtle device restore [--project p] [--device id]
   its icon or by a link, or on the screen already at `session open --attach`, goes to its real
   backend, unless its test build reads `-TurtleProxy`, which each launch hands it too (turtle's
   `docs/app-test-build.md`, section 5): where a check rests on the network, let `session open` or
-  `act launch` start the App. `doctor`'s `proxy` line for a simulator says which it is, as far as
-  turtle can tell. `npx turtle device prepare --project <its project>` installs tunnel's CA in the
+  `act launch` start the App, and with the App stopped, `act launch` before `act deeplink`, as the
+  link has iOS start it. `doctor`'s `proxy` line for a simulator says which it is, as far as turtle
+  can tell. `npx turtle device prepare --project <its project>` installs tunnel's CA in the
   simulator's trust store, which `device restore` takes out. A real iPhone's proxy and CA a person
   sets in its Settings, and it goes through `net.adminUrl`'s.
   `run --workers n` takes the first n devices of the project, which have to have the same App; a
