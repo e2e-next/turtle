@@ -30,6 +30,7 @@ import {
   turtleGit,
 } from '../src/run.ts'
 import { FakeDriver } from './support/fake-driver.ts'
+import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import { APP, fakeExec, simulator, UDID } from './support/fake-simulator.ts'
 
 /** A second simulator */
@@ -1069,6 +1070,48 @@ test("an iOS simulator's App is run.json's as well, as its bundle says it, read 
   // One worker reads the first simulator alone
   await go('1', older)
   assert.equal(infos.length, 2)
+})
+
+test("a real iPhone's App is run.json's as well, as devicectl lists it; it has no tunnel of its own for the run's setup (ios-real-device)", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
+  const use = { platform: 'ios', deviceType: 'real', bundleId: APP }
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default ${JSON.stringify({ testDir: join(cwd, 'tests'), metadata: { turtle }, projects: [{ name: 'ios-real', use }] })}\n`,
+  )
+  mkdirSync(join(cwd, 'cases'))
+  writeFileSync(join(cwd, 'cases', 'APP-001.md'), '---\ntitle: A case\n---\n')
+  mkdirSync(join(cwd, 'tests'))
+  writeFileSync(
+    join(cwd, 'tests', 'APP-001.test.ts'),
+    "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n",
+  )
+  const driver = new FakeDriver()
+  driver.devices = [{ id: PHONE, name: 'iPhone', platform: 'ios', type: 'real', state: 'online' }]
+  const handed: Record<string, string>[] = []
+  const launch: Launch = (_args, env) => {
+    handed.push(env)
+    return 0
+  }
+
+  await run(
+    { all: true },
+    {
+      launch,
+      json: false,
+      cwd,
+      driver: () => driver as unknown as Driver,
+      exec: phoneExec(iphone()).exec,
+    },
+  )
+
+  assert.equal(handed.length, 1)
+  assert.deepEqual((JSON.parse(handed[0]!.TURTLE_RUN_INFO!) as RunInfo).apps, {
+    'ios-real': { versionName: '2.11.0', versionCode: '1130' },
+  })
+  assert.deepEqual(JSON.parse(handed[0]!.TURTLE_DEVICES!), [])
 })
 
 test("turtle run hands the run's setup the iOS simulators it takes, as Android's devices, whose instances of the project's tunnel it readies; not a real iOS device (ios-net-simulator)", async () => {

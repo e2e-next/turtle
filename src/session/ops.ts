@@ -54,6 +54,7 @@ import {
   type LaunchWith,
   localeArguments,
 } from '../engine/ios-app.ts'
+import { appVersion as phoneAppVersion } from '../engine/ios-device.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -65,6 +66,7 @@ import {
   handSettings,
   iosLaunchEnvironment,
   notSetOnIos,
+  refuseOnPhone,
   restoreIosSettings,
   restoreSettings,
   setOnIos,
@@ -698,6 +700,8 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const device = deviceOf(listed, project, params.device)
   // Its name and system, for the report: a simulator's udid says nothing to a person (ios-ai-triage)
   const { name, osVersion } = listed.find(({ id }) => id === device.id) ?? {}
+  const simulator = device.platform === 'ios' && device.type === 'simulator'
+  if (device.platform === 'ios' && !simulator && settings !== null) refuseOnPhone(settings)
   // Before the network: another device's session on its tunnel would get this one's rules, state
   // and requests, and this one the other's (per-device-tunnel)
   if (ownsInstance(device)) await assertOwnTunnels(turtle.net, [device.id], { cwd: deps.cwd })
@@ -719,7 +723,6 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         })
   // An iOS simulator's App has its requests go through that tunnel, where it answered, each launch.
   // Before any rule is set: the library that does it may fail to be made (ios-net-simulator)
-  const simulator = device.platform === 'ios' && device.type === 'simulator'
   const proxy: LaunchWith =
     simulator && typeof tunnel === 'string'
       ? await tunnelHealth(tunnel).then(
@@ -764,15 +767,16 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           }),
           () => null,
         )
-  // On an iOS simulator the App alone launches in the cases' language and the settings' zone, each
-  // launch of the session: session.json keeps them (ios-logs-locale-settings)
+  // On iOS the App alone launches in the cases' language and the settings' zone, each launch of the
+  // session: session.json keeps them (ios-logs-locale-settings)
+  const ios = device.platform === 'ios'
   const { locale: cases } = turtle.projects[project.name] ?? {}
   const launchEnvironment = {
-    ...(simulator && settings !== null && iosLaunchEnvironment(settings)),
+    ...(ios && settings !== null && iosLaunchEnvironment(settings)),
     ...proxy.environment,
   }
   const launchArguments = [
-    ...(simulator && cases !== undefined ? localeArguments(cases) : []),
+    ...(ios && cases !== undefined ? localeArguments(cases) : []),
     ...(proxy.arguments ?? []),
   ]
   const app = {
@@ -782,7 +786,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(launchArguments.length > 0 && { launchArguments }),
     ...(Object.keys(launchEnvironment).length > 0 && { launchEnvironment }),
   }
-  const notSet = simulator && settings !== null ? notSetOnIos(settings) : []
+  const notSet = ios && settings !== null ? notSetOnIos(settings) : []
   let serial: string | null
   let appVersion: Session['appVersion'] = null
   let time: DeviceTime | null = null
@@ -822,7 +826,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         applied: settings,
         previous: await applySettings(deps.adb, serial, settings, keeping),
       }
-    } else if (settings !== null && simulator) {
+    } else if (settings !== null && ios) {
       const previous = await applyIosSettings(deps.exec ?? realExec, device.id, settings, keeping)
       // What iOS has none of is said on a line of its own
       setting = { applied: setOnIos(settings), previous }
@@ -846,9 +850,11 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     appVersion =
       serial !== null
         ? await appIdentity(deps.adb, serial, app.bundleId!).catch(() => null)
-        : device.platform === 'ios' && device.type === 'simulator'
-          ? await iosAppVersion(deps.exec ?? realExec, device.id, app.bundleId!).catch(() => null)
-          : null
+        : await (simulator ? iosAppVersion : phoneAppVersion)(
+            deps.exec ?? realExec,
+            device.id,
+            app.bundleId!,
+          ).catch(() => null)
     // What a time on the screen is read against, and the device's log by this machine's (iter-2)
     time =
       serial !== null
@@ -860,7 +866,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     // No session to close: the settings, the proxy and the rules go back now, each whatever the
     // others do, and the failure is the one that stopped the session, not one of putting things
     // back (review 4)
-    if (setting && simulator) {
+    if (setting && ios) {
       await restoreIosSettings(deps.exec ?? realExec, device.id, setting.previous, keeping).catch(
         () => {},
       )
@@ -909,7 +915,10 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     `app: ${app.bundleId} ${
       appVersion === null
         ? 'version unknown'
-        : `${appVersion.versionName} (${appVersion.versionCode}), installed ${appVersion.installedAt}`
+        : `${appVersion.versionName} (${appVersion.versionCode})${
+            // A real iPhone does not say when
+            appVersion.installedAt && `, installed ${appVersion.installedAt}`
+          }`
     }`,
     ...(time === null ? [] : [`device time: ${timeSaid(time)}`]),
     // Where its tunnel answers, which npx tunnel --base takes (per-device-tunnel)
@@ -2301,7 +2310,7 @@ export function settings({ sessionId, ...args }: SettingsParams, deps: Deps): Pr
     sessionId,
     'settings',
     args,
-    async ({ id, device: { platform, type } }) => {
+    async ({ id, device: { platform } }) => {
       check('settings', args)
       const given = args.settings!
       const problems = settingsProblems(given)
@@ -2309,9 +2318,6 @@ export function settings({ sessionId, ...args }: SettingsParams, deps: Deps): Pr
         throw usage(`settings: ${problems.map(settingsMessage).join('; ')}`)
       }
       const ios = platform === 'ios'
-      if (ios && type !== 'simulator') {
-        throw usage('settings works on Android and on an iOS simulator only')
-      }
       await setInSession(id, given, reach(deps))
       const applied = ios ? setOnIos(given) : given
       const notSet = ios ? notSetOnIos(given) : []
@@ -2323,9 +2329,7 @@ export function settings({ sessionId, ...args }: SettingsParams, deps: Deps): Pr
         text: [
           code,
           ...(later
-            ? [
-                'The App takes it at its next launch on an iOS simulator: act launch starts it again',
-              ]
+            ? ['The App takes it at its next launch on iOS: act launch starts it again']
             : []),
           ...notSet,
           '',

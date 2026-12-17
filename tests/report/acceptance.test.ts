@@ -143,6 +143,29 @@ test("the session's device by its name and system, then mobilecli's id, where mo
   )
 })
 
+test("the App's version, with when it was installed where the device says it, which a real iPhone does not, in Chinese and in English (ios-real-device)", () => {
+  const report = (installedAt: string, language?: 'en') =>
+    acceptanceReport(
+      {
+        ...SESSION,
+        appVersion: { versionName: '2.11.0', versionCode: '1130', installedAt },
+        ...(language && { intent: { ...SESSION.intent!, language } }),
+      },
+      [line('open'), line('close')],
+      CWD,
+    )!
+  assert.match(
+    report('2026-11-16 16:32:54'),
+    /^- App：.* 2\.11\.0（1130），安装于 2026-11-16 16:32:54$/m,
+  )
+  assert.match(report(''), /^- App：.* 2\.11\.0（1130）$/m)
+  assert.match(
+    report('2026-11-16 16:32:54', 'en'),
+    /^- App: .* 2\.11\.0 \(1130\), installed 2026-11-16 16:32:54$/m,
+  )
+  assert.match(report('', 'en'), /^- App: .* 2\.11\.0 \(1130\)$/m)
+})
+
 test('turtle points out holds with no check that passed, and holds after a check failed and a deeplink or launch jumped to an entry; a fails verdict, or holds with a passing check and no detour, it leaves alone', () => {
   const lines = [
     line('open'),

@@ -264,7 +264,7 @@ export function launchTarget(
   turtle: TurtleMetadata,
   project: string,
   bundleId: string | undefined,
-  /** The case's settings: on an iOS simulator, timeZone is the App's TZ */
+  /** The case's settings: on iOS, timeZone is the App's TZ */
   settings: Settings | null = null,
   /** On an iOS simulator, what sends the App's requests through its own tunnel (proxyLaunch) */
   proxy: LaunchWith = {},
@@ -275,7 +275,7 @@ export function launchTarget(
     })
   }
   const { launchActivity, locale } = turtle.projects[project] ?? {}
-  // On an iOS simulator, the App alone in the cases' language and zone, which Android checks
+  // On iOS, the App alone in the cases' language and zone, which Android checks
   const launchEnvironment = {
     ...(settings !== null && iosLaunchEnvironment(settings)),
     ...proxy.environment,
@@ -390,8 +390,8 @@ const playwright = mobilewright.extend<Fixtures>({
   // test.case declares
   app: async ({ device, bundleId }, use, testInfo) => {
     const { turtle } = testInfo.config.metadata
-    // The case's settings, which the settings fixture checks: on an iOS simulator its time zone is
-    // the App's own, which its launch takes
+    // The case's settings, which the settings fixture checks: on iOS its time zone is the App's own,
+    // which its launch takes
     const { settings } = readCase(process.env.TURTLE_CASES_DIR, caseIdOf(testInfo.annotations))
     const right = settings !== null && settingsProblems(settings).length === 0
     const target = launchTarget(
@@ -461,7 +461,7 @@ const playwright = mobilewright.extend<Fixtures>({
       )
       // The App's next launch takes the time zone set last, or the session's
       const launches = () => {
-        if (simulator) hook.launchEnvironment = iosLaunchEnvironment(all.applied)
+        if (platform === 'ios') hook.launchEnvironment = iosLaunchEnvironment(all.applied)
       }
       launches()
       const set = async (given: Settings) => {

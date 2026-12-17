@@ -1,7 +1,7 @@
 // turtle snapshot (A§6.6): the App's data, saved for app.launch({ snapshot }) to put back. The
-// snapshots are .turtle/snapshots in the config's directory, an iOS simulator's in its ios/ (ios-app-
-// snapshot): list and rm read that alone, and save reads the App's data from the one Android device
-// online, or the one iOS simulator booted, or from --device.
+// snapshots are .turtle/snapshots in the config's directory, iOS's in its ios/ (ios-app-snapshot):
+// list and rm read that alone, and save reads the App's data from the one Android device online, the
+// one iOS simulator booted or the one iPhone connected, or from --device.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 // Not through engine/index.ts, which loads Mobilewright: the CLI does not (tests/boundary.test.ts)
@@ -21,6 +21,7 @@ import {
   iosSnapshotFiles,
   saveSnapshot as saveIosSnapshot,
 } from './engine/ios-app.ts'
+import { connectedPhones, saveSnapshot as savePhoneSnapshot } from './engine/ios-device.ts'
 import { TurtleError } from './errors.ts'
 import { type LoadedConfig, loadConfig } from './load-config.ts'
 
@@ -38,7 +39,7 @@ export interface SnapshotOptions {
   /** The project whose App, and so whose platform: where the config has both */
   project?: string
   /** The device, where several are online: an Android device's id as mobilecli or as adb has it,
-   *  an iOS simulator's udid */
+   *  an iOS simulator's or an iPhone's udid */
   device?: string
 }
 
@@ -88,7 +89,7 @@ function list(config: LoadedConfig): Output {
       versionCode: meta.versionCode ?? null,
     }
   })
-  // An iOS simulator's, apart: Android's above are as they were before there were any
+  // iOS's, apart: Android's above are as they were before there were any
   const ios = namesIn(join(dir, 'ios')).map((name) => {
     const { tar, json } = iosSnapshotFiles(dir, name)
     const meta = JSON.parse(readFileSync(json, 'utf8')) as IosSnapshotMeta
@@ -177,8 +178,15 @@ async function save(
   }
   const pkg = apps[0]!
   if (platform === 'ios') {
-    const udid = device ?? (await onlySimulator(exec))
-    const meta = await saveIosSnapshot(exec, udid, pkg, iosSnapshotFiles(dir(config), name), {
+    // With a simulator's project beside it, the iPhone's is picked by --project or by its udid
+    const phones = projects.filter(({ use }) => use.deviceType === 'real')
+    const named = phones.some(({ use }) => device !== undefined && use.deviceId === device)
+    const phone = named || phones.length === projects.length
+    const udid =
+      device ??
+      (phone ? (phones[0]!.use.deviceId ?? (await onlyPhone(exec))) : await onlySimulator(exec))
+    const files = iosSnapshotFiles(dir(config), name)
+    const meta = await (phone ? savePhoneSnapshot : saveIosSnapshot)(exec, udid, pkg, files, {
       force,
     })
     return {
@@ -243,6 +251,24 @@ async function onlySimulator(exec: Exec): Promise<string> {
     )
   }
   return booted[0]!
+}
+
+/** The udid of the one iPhone connected */
+async function onlyPhone(exec: Exec): Promise<string> {
+  const connected = await connectedPhones(exec)
+  if (connected.length === 0) {
+    throw new TurtleError('DEVICE_NOT_READY', 'no iPhone is connected by a cable', {
+      hint: 'xcrun devicectl list devices lists them: connect it, unlock it and trust this Mac',
+    })
+  }
+  if (connected.length > 1) {
+    throw new TurtleError(
+      'USAGE',
+      `${connected.length} iPhones are connected: name one with --device`,
+      { hint: 'npx mobilecli devices lists their udids', data: { connected } },
+    )
+  }
+  return connected[0]!
 }
 
 /** The serial of the one device online */

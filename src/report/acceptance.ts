@@ -675,9 +675,12 @@ export function acceptanceReport(
     version
       ? L(
           lang,
-          `- App: ${bundleId} ${version.versionName} (${version.versionCode}), installed ${version.installedAt}`,
-          `- App：${bundleId} ${version.versionName}（${version.versionCode}），安装于 ${version.installedAt}`,
-        )
+          `- App: ${bundleId} ${version.versionName} (${version.versionCode})`,
+          `- App：${bundleId} ${version.versionName}（${version.versionCode}）`,
+        ) +
+          // A real iPhone does not say when
+          (version.installedAt &&
+            L(lang, `, installed ${version.installedAt}`, `，安装于 ${version.installedAt}`))
       : L(lang, `- App: ${bundleId} (version unknown)`, `- App：${bundleId} 不知道版本`),
     ...(session.deviceTime
       ? [L(lang, '- Device time: ', '- 设备的时间：') + deviceTimeSaid(session.deviceTime, lang)]

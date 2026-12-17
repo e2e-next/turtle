@@ -17,6 +17,7 @@ import {
   iosLaunchEnvironment,
   keptBy,
   type Previous,
+  refuseOnPhone,
   restoreIosSettings,
   restoreSettings,
   setOnIos,
@@ -49,7 +50,7 @@ export function changedIn(session: Session, cwd: string): Session['changed'] {
   return { applied: changed?.applied ?? {}, previous: heldFirst(changed?.previous ?? {}, lost) }
 }
 
-/** The session with its App's next launch on a simulator in the zone it is set to now: TZ alone, as
+/** The session with its App's next launch on iOS in the zone it is set to now: TZ alone, as
  *  the environment has others' names too */
 function launchIn(session: Session): Session {
   if (session.device.platform !== 'ios') return session
@@ -78,6 +79,7 @@ export async function setInSession(
   const { device } = session
   const before = changedIn(session, cwd)
   const ios = device.platform === 'ios'
+  if (ios && device.type !== 'simulator') refuseOnPhone(settings)
   const keeping = { id: device.id, by: { session: id, cwd }, more: true as const }
   const held = ios
     ? await applyIosSettings(exec, device.id, settings, keeping)
@@ -132,7 +134,7 @@ function sessionOf(
 
 /** A case's settings in a run. In the session `within` names, on its device, they are kept as what
  *  turtle settings changes is: the case starts from what the session opened with, its App's time
- *  zone on an iOS simulator too, all of it goes back to that as the case ends, and a run stopped
+ *  zone on iOS too, all of it goes back to that as the case ends, and a run stopped
  *  before leaves it to the next run in the session or to session close */
 export async function runSettings(
   device: CaseDevice,

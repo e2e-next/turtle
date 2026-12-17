@@ -19,16 +19,19 @@ import { performance } from 'node:perf_hooks'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../errors.ts'
 
-/** A command that ended other than 0: its exit code, and what it said, on stderr else stdout */
+/** A command that ended other than 0: its exit code, what it said, on stderr else stdout, and its
+ *  stdout, which devicectl writes its JSON on (ios-real-device) */
 export class ExecFailed extends Error {
   readonly line: string
   readonly status: number | null
   readonly said: string
-  constructor(line: string, status: number | null, said: string) {
+  readonly stdout: string
+  constructor(line: string, status: number | null, said: string, stdout = '') {
     super(`${line}: ${said || `exit ${status}`}`)
     this.line = line
     this.status = status
     this.said = said
+    this.stdout = stdout
   }
 }
 
@@ -59,7 +62,7 @@ export const exec: Exec = (file, args, input, env) =>
       const stdout = Buffer.concat(out).toString('utf8')
       if (status === 0) return done(stdout)
       const said = Buffer.concat(err).toString('utf8').trim() || stdout.trim()
-      fail(new ExecFailed([file, ...args].join(' '), status, said))
+      fail(new ExecFailed([file, ...args].join(' '), status, said, stdout))
     })
     if (input === undefined) return
     // A command that ends before it reads all of it says why by its exit code
@@ -409,6 +412,22 @@ export interface IosSnapshotMeta {
   keychain: { groups: string[]; items: number }
 }
 
+/** A snapshot there already, saved over only with force, as USAGE */
+export function refuseOver(files: IosSnapshotFiles, force: boolean): void {
+  if (force || !existsSync(files.tar)) return
+  const name = basename(files.tar, '.tar')
+  throw new TurtleError('USAGE', `snapshot ${name} exists already`, {
+    hint:
+      `turtle snapshot save ${name} --force, or app.snapshot('${name}', { force: true }), ` +
+      'overwrites it',
+    data: { snapshot: files.tar },
+  })
+}
+
+/** The simulator's own record of a data container, in it: which App's it is. A real iPhone's is not
+ *  copied off it with the App's data */
+export const CONTAINER_METADATA = '.com.apple.mobile_container_manager.metadata.plist'
+
 /** Saves the App's data, as it is now, the App left running as on Android: its data container
  *  and its keychain items. Over a snapshot there already only with force */
 export async function saveSnapshot(
@@ -418,15 +437,7 @@ export async function saveSnapshot(
   files: IosSnapshotFiles,
   { force = false }: { force?: boolean } = {},
 ): Promise<IosSnapshotMeta> {
-  if (!force && existsSync(files.tar)) {
-    const name = basename(files.tar, '.tar')
-    throw new TurtleError('USAGE', `snapshot ${name} exists already`, {
-      hint:
-        `turtle snapshot save ${name} --force, or app.snapshot('${name}', { force: true }), ` +
-        'overwrites it',
-      data: { snapshot: files.tar },
-    })
-  }
+  refuseOver(files, force)
   const data = await containerOf(run, udid, bundleId, 'data')
   const app = await containerOf(run, udid, bundleId, 'app')
   // What the App wrote to its UserDefaults in the last seconds, which the tar would miss
@@ -480,7 +491,11 @@ export async function restoreSnapshot(
   }
   // What cfprefsd still holds of the App's would land on the plist put back, a few seconds on
   await flushPreferences(run, udid)
-  for (const entry of readdirSync(data)) rmSync(join(data, entry), { recursive: true, force: true })
+  for (const entry of readdirSync(data)) {
+    // The tar has the simulator's record of the container, but for one saved on a real iPhone
+    if (entry === CONTAINER_METADATA) continue
+    rmSync(join(data, entry), { recursive: true, force: true })
+  }
   await run('tar', ['-x', '-f', files.tar, '-C', data])
   const groups = [...new Set([...(await keychainGroups(run, app)), ...saved.keychain.groups])]
   if (groups.length > 0) {

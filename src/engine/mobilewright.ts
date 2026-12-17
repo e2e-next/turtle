@@ -31,6 +31,7 @@ import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
 import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
 import * as iosApp from './ios-app.ts'
+import * as iosDevice from './ios-device.ts'
 import { withLibrary } from './ios-net.ts'
 import { allFull, androidPermissions, iosServices } from './permissions.ts'
 import {
@@ -1179,7 +1180,7 @@ export interface AppTarget {
   bundleId: string
   launchActivity?: string
   snapshots: string
-  /** On an iOS simulator, what the App launches with each time (ios-logs-locale-settings): the
+  /** On iOS, what the App launches with each time (ios-logs-locale-settings): the
    *  launch arguments of the project's language, and the environment of the settings, TZ */
   launchArguments?: string[]
   launchEnvironment?: Record<string, string>
@@ -1204,8 +1205,8 @@ function frontOf(device: MwDevice): () => Promise<iosApp.Front> {
   }
 }
 
-/** What runs simctl and the commands on the simulator's files, for the App on an iOS simulator:
- *  the real ones unless a test fakes them */
+/** What runs simctl and the commands on the simulator's files, for the App on an iOS simulator, and
+ *  devicectl for it on a real iPhone: the real ones unless a test fakes them */
 export interface Simulator {
   exec?: iosApp.Exec
   run?: RunSync
@@ -1219,7 +1220,7 @@ function noSnapshot(dir: string, name: string, platform: 'android' | 'ios'): Tur
     platform === 'ios'
       ? existsSync(android.snapshotFiles(dir, name).tar)
       : existsSync(iosApp.iosSnapshotFiles(dir, name).tar)
-  const here = platform === 'ios' ? 'an iOS simulator' : 'an Android device'
+  const here = platform === 'ios' ? 'iOS' : 'Android'
   if (!there) {
     const { tar } =
       platform === 'ios' ? iosApp.iosSnapshotFiles(dir, name) : android.snapshotFiles(dir, name)
@@ -1241,9 +1242,9 @@ function noSnapshot(dir: string, name: string, platform: 'android' | 'ios'): Tur
 }
 
 /** The façade over the App on a device Mobilewright connected. Its data and its permissions, which
- *  mobilecli does not reach, go through adb on Android and through simctl on an iOS simulator, as
- *  does its launch there, and the wait for it in front after a launch on both. The step logs each
- *  call as the case wrote it */
+ *  mobilecli does not reach, go through adb on Android, through simctl on an iOS simulator and
+ *  through devicectl on a real iPhone, as does its launch on iOS, and the wait for it in front after
+ *  a launch on each. The step logs each call as the case wrote it */
 export function wrapApp(
   device: MwDevice,
   target: AppTarget,
@@ -1254,28 +1255,22 @@ export function wrapApp(
   const { hook } = wrap({ device, adb })
   const logged = <T>(method: string, args: unknown[], work: () => Promise<T>) =>
     hook.logged(`app.${callCode(method, args)}`, work)
-  const terminate = () => terminateAppIfRunning(device, bundleId)
-  const { platform } = info(device)
-  const simulator = platform === 'ios' && deviceType(device) === 'simulator'
-  /** The serial adb knows the device by, which mobilecli's id is not for an emulator */
-  const serialFor = (call: string): Promise<string> => {
-    if (platform !== 'android') {
-      throw new TurtleError(
-        'USAGE',
-        `${call} works on Android and on an iOS simulator only: turtle cannot reach the App's ` +
-          'data or permissions on a real iOS device',
-      )
-    }
-    return android.serialOf(adb, device.id)
-  }
+  const ios = info(device).platform === 'ios'
+  const simulator = ios && deviceType(device) === 'simulator'
+  /** The App's launch, stop and data on iOS, where a simulator and a real iPhone each have a way */
+  const its = simulator ? iosApp : iosDevice
+  const terminate = () =>
+    ios && !simulator
+      ? iosDevice.terminate(exec, device.id, bundleId)
+      : terminateAppIfRunning(device, bundleId)
   const files = (name: string) => android.snapshotFiles(snapshots, name)
   const iosFiles = (name: string) => iosApp.iosSnapshotFiles(snapshots, name)
   const front = frontOf(device)
-  /** On an iOS simulator: turtle launches the App with simctl, which takes launch arguments, and
-   *  waits for it in front itself */
-  const launchOnSimulator = async (opts: { snapshot?: string; resume?: boolean }) => {
+  /** On iOS turtle launches the App itself, with the launch arguments Mobilewright's launch does not
+   *  take, and waits for it in front */
+  const launchOnIos = async (opts: { snapshot?: string; resume?: boolean }) => {
     // A simulator shut down says so now, not 30 s on as an App that did not come to the front
-    const down = simulatorDown(device.id, run)
+    const down = simulator ? simulatorDown(device.id, run) : undefined
     if (down !== undefined) throw down
     if (opts.snapshot !== undefined && !existsSync(iosFiles(opts.snapshot).tar)) {
       throw noSnapshot(snapshots, opts.snapshot, 'ios')
@@ -1287,21 +1282,16 @@ export function wrapApp(
     await device.getForegroundApp().catch(() => {})
     if (opts.resume !== true) await terminate()
     if (opts.snapshot !== undefined) {
-      const warnings = await iosApp.restoreSnapshot(
-        exec,
-        device.id,
-        bundleId,
-        iosFiles(opts.snapshot),
-      )
+      const warnings = await its.restoreSnapshot(exec, device.id, bundleId, iosFiles(opts.snapshot))
       // Playwright shows what a test writes to stderr with the test
       for (const warning of warnings) console.warn(warning)
     }
-    await iosApp.launch(exec, device.id, bundleId, {
+    await its.launch(exec, device.id, bundleId, {
       arguments: target.launchArguments,
       environment: { ...environment, ...hook.launchEnvironment },
     })
     await iosApp.waitInFront(front, bundleId, {
-      running: () => iosApp.appRunning(exec, device.id, bundleId),
+      running: () => its.appRunning(exec, device.id, bundleId),
     })
   }
   return {
@@ -1328,28 +1318,24 @@ export function wrapApp(
             'app.launch() takes { snapshot } or { resume: true }, not both: a snapshot is put back with the App stopped',
           )
         }
-        if (simulator) return launchOnSimulator(opts)
+        if (ios) return launchOnIos(opts)
         // Read once, for the snapshot and the wait in front
-        const serial = platform === 'android' ? await android.serialOf(adb, device.id) : undefined
+        const serial = await android.serialOf(adb, device.id)
         // A screen off or locked says so now, before the data is put back, not 30 s after the
         // launch as an App that did not come to the front
-        if (serial !== undefined) await android.assertScreenReady(adb, serial)
+        await android.assertScreenReady(adb, serial)
         if (opts.snapshot !== undefined) {
-          const at = serial ?? (await serialFor('app.launch({ snapshot })'))
           // Android's own, else the iOS one of the name, said
           if (!existsSync(files(opts.snapshot).tar)) {
             throw noSnapshot(snapshots, opts.snapshot, 'android')
           }
-          const warning = await android.restoreSnapshot(adb, at, bundleId, files(opts.snapshot))
+          const warning = await android.restoreSnapshot(adb, serial, bundleId, files(opts.snapshot))
           // Playwright shows what a test writes to stderr with the test
           if (warning !== undefined) console.warn(warning)
         }
         // Resumed, the App is left running: the launch brings its task back to the front, as a tap
         // of its icon does (iter-3)
         if (opts.resume !== true) await terminate()
-        if (serial === undefined) {
-          return device.launchApp(bundleId, { activity: launchActivity })
-        }
         // Mobilewright's own wait ends at the first foreground mobilecli cannot read, and goes on
         // as if the App were in front
         await device.launchApp(bundleId, { activity: launchActivity, noWaitAfter: true })
@@ -1364,11 +1350,11 @@ export function wrapApp(
       ),
     snapshot: (name, opts = {}) =>
       logged('snapshot', [name, opts], async () => {
-        if (simulator) {
-          await iosApp.saveSnapshot(exec, device.id, bundleId, iosFiles(name), opts)
+        if (ios) {
+          await its.saveSnapshot(exec, device.id, bundleId, iosFiles(name), opts)
           return
         }
-        const serial = await serialFor('app.snapshot()')
+        const serial = await android.serialOf(adb, device.id)
         await android.saveSnapshot(adb, serial, bundleId, files(name), opts)
       }),
     grantPermissions: (perms) =>
@@ -1377,7 +1363,19 @@ export function wrapApp(
           await iosApp.grantServices(exec, device.id, bundleId, iosServices(perms))
           return
         }
-        const serial = await serialFor('app.grantPermissions()')
+        if (ios) {
+          throw new TurtleError(
+            'USAGE',
+            'app.grantPermissions() works on Android and on an iOS simulator only: no command ' +
+              'grants a permission on a real iPhone',
+            {
+              hint:
+                "Let the App ask, and have the project's interrupts tap the system's dialog: the " +
+                'App keeps the answer until it is uninstalled',
+            },
+          )
+        }
+        const serial = await android.serialOf(adb, device.id)
         // Full names as they are; a short name reads what the App asks for first
         const requested = allFull(perms)
           ? []
@@ -1561,7 +1559,7 @@ async function connectIos(
 /** A session's connection to its device: one per CLI call */
 export interface Connection extends Wrapped {
   app: App
-  /** On an iOS simulator, what is in front when it is not the App, as iosApp.away() says it:
+  /** On iOS, what is in front when it is not the App, as iosApp.away() says it:
    *  Android's is read by adb (ios-logs-locale-settings) */
   away?: () => Promise<{ front: string; running: boolean } | null>
   /** Lets the device go: till then, the connection keeps the process alive */
@@ -1593,14 +1591,14 @@ export async function connect(
     deviceType: device.type,
     driver: driver ?? mobilecliDriver(port, { agentChecked }),
   })
-  const simulator = device.platform === 'ios' && device.type === 'simulator'
+  const its = device.type === 'simulator' ? iosApp : iosDevice
   return {
     ...wrap({ device: connected, adb }),
     app: wrapApp(connected, app, adb, { exec, run }),
-    ...(simulator && {
+    ...(device.platform === 'ios' && {
       away: () =>
         iosApp.away(frontOf(connected), app.bundleId, () =>
-          iosApp.appRunning(exec ?? iosApp.exec, device.id, app.bundleId),
+          its.appRunning(exec ?? iosApp.exec, device.id, app.bundleId),
         ),
     }),
     disconnect: () => connected.disconnect(),

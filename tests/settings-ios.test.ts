@@ -403,3 +403,33 @@ test("a case's settings on a simulator, its settings: and its steps' together: t
   assert.deepEqual(sim.global, { AppleICUForce12HourTime: '1' })
   assert.equal(existsSync(keptFile(UDID)), false)
 })
+
+test("on a real iPhone a case sets the zone, the App's own, and nothing runs; timeFormat, the whole phone's, is USAGE that says where a person sets it, in a run and in a run in a session (ios-real-device)", async () => {
+  const udid = '00008101-000000000000001E'
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const { id } = createSession(cwd, {
+    project: 'ios-real',
+    device: { id: udid, platform: 'ios', type: 'real', serial: null },
+    app: { bundleId: 'com.example.app', snapshots: join(cwd, '.turtle', 'snapshots') },
+    interrupts: null,
+    network: null,
+    startedAt: new Date().toISOString(),
+  })
+  const adb = () => assert.fail('no Android here')
+  const exec = () => assert.fail('it ran a command')
+  const on = { id: udid, platform: 'ios' as const, simulator: false, adb, exec }
+
+  for (const within of [undefined, JSON.stringify({ session: id, cwd })]) {
+    const settings = await runSettings(on, within)
+    await settings.set({ animations: 'off', timeZone: 'Asia/Tokyo' })
+    assert.deepEqual(iosLaunchEnvironment(settings.applied), { TZ: 'Asia/Tokyo' })
+    await assert.rejects(settings.set({ timeFormat: '24h' }), (error: TurtleError) => {
+      assert.equal(error.code, 'USAGE')
+      assert.match(error.message, /^timeFormat cannot be set on a real iPhone/)
+      assert.match(error.hint ?? '', /Settings > General > Date & Time/)
+      return true
+    })
+    await settings.restore()
+    assert.equal(existsSync(keptFile(udid)), false)
+  }
+})

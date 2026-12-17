@@ -282,8 +282,8 @@ export const COMMANDS: readonly Command[] = [
       "the App's data: save <name> [--project p] [--device id] [--force] | list | " +
       'rm <name>; --project the App, and its platform, where the config tests one on Android and ' +
       'iOS; --device the device, where several are online: an emulator by its AVD name, a phone or ' +
-      'an emulator by its adb serial, an iOS simulator by its udid; --serial, the older way, an ' +
-      'Android device by its adb serial; --force over one of that name',
+      'an emulator by its adb serial, an iOS simulator or an iPhone by its udid; --serial, the ' +
+      'older way, an Android device by its adb serial; --force over one of that name',
     options: {
       serial: { type: 'string' },
       force: { type: 'boolean' },

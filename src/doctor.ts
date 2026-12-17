@@ -1042,12 +1042,15 @@ export async function assertDevicesReady(
 ): Promise<{
   android: Record<string, { id: string; serial: string }[]>
   simulators: Record<string, string[]>
+  /** The real iPhones, which have no tunnel of their own (ios-real-device) */
+  phones: Record<string, string[]>
   /** The name of each device online for the run's projects, by its id, as mobilecli lists it:
    *  iPhone 16. Each, as the device pool may take any of them */
   names: Record<string, string>
 }> {
   const serials: Record<string, { id: string; serial: string }[]> = {}
   const simulators: Record<string, string[]> = {}
+  const phones: Record<string, string[]> = {}
   const names: Record<string, string> = {}
   // A project of no platform drives no device: a plain Playwright one's
   const taken = config.projects.filter(
@@ -1124,8 +1127,12 @@ export async function assertDevicesReady(
     }
     if (each.use.platform === 'ios') {
       simulators[each.name] = []
+      phones[each.name] = []
       for (const { id, type } of devices.slice(0, workers)) {
-        if (type !== 'simulator') continue
+        if (type !== 'simulator') {
+          phones[each.name]!.push(id)
+          continue
+        }
         simulators[each.name]!.push(id)
         // simctl that fails here leaves the run to say so as it launches the App
         if ((await installedOn(run, id, each.use.bundleId).catch(() => true)) === false) {
@@ -1168,5 +1175,5 @@ export async function assertDevicesReady(
         checkLocale(each.name, serial, locale, device, of === 'app' ? bundleId : undefined)
     }
   }
-  return { android: serials, simulators, names }
+  return { android: serials, simulators, phones, names }
 }

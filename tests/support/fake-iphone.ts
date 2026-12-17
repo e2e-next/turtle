@@ -1,0 +1,169 @@
+// A real iPhone as turtle reaches one, through Xcode's devicectl (ios-real-device): one App
+// installed, its data container a temporary directory, its process there or not. The answers are
+// the JSON devicectl 699.4 wrote for an iPhone with iOS 27.2.1, the fields turtle does not read
+// left out, the ids and the names made up. tar is the Mac's own.
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type Exec, ExecFailed, exec as realExec } from '../../src/engine/ios-app.ts'
+import { APP } from './fake-simulator.ts'
+
+export { APP }
+export const PHONE = '00008101-000000000000001E'
+/** What each call of devicectl starts with */
+export const DEVICECTL = 'xcrun devicectl --quiet --json-output -'
+
+const BUNDLE =
+  'file:///private/var/containers/Bundle/Application/3D4E5F60-0000-4000-8000-000000000001/Example.app/'
+
+/** An error as devicectl nests them: its description, why, and the one under it */
+export interface DevicectlError {
+  domain: string
+  code: number
+  description?: string
+  reason?: string
+  under?: DevicectlError
+}
+
+const errorJson = ({ domain, code, description, reason, under }: DevicectlError): object => ({
+  code,
+  domain,
+  userInfo: {
+    ...(description && { NSLocalizedDescription: { string: description } }),
+    ...(reason && { NSLocalizedFailureReason: { string: reason } }),
+    ...(under && { NSUnderlyingError: { error: errorJson(under) } }),
+  },
+})
+
+/** devicectl ending with 1, its JSON on stdout and its text for a person on stderr */
+export function devicectlFailed(error: DevicectlError): ExecFailed {
+  const text = `ERROR: ${error.description} (${error.domain} error ${error.code})`
+  const json = { error: errorJson(error), info: { outcome: 'failed', version: '699.4' } }
+  return new ExecFailed('xcrun devicectl', 1, text, JSON.stringify(json))
+}
+
+const CORE = 'com.apple.dt.CoreDeviceError'
+const notLaunched = (reason: string, under: DevicectlError) =>
+  devicectlFailed({
+    domain: CORE,
+    code: 10002,
+    description: 'The application failed to launch.',
+    reason,
+    under,
+  })
+
+/** What devicectl says of an App that is not on the phone */
+export const NOT_THERE = (bundleId: string) =>
+  notLaunched(`The requested application ${bundleId} is not installed.`, {
+    domain: 'NSOSStatusErrorDomain',
+    code: -10814,
+  })
+
+/** And of a phone it does not know, or that is out of reach */
+export const NO_PHONE = (udid: string) =>
+  devicectlFailed({
+    domain: CORE,
+    code: 1000,
+    description: `The specified device was not found. (Name: ${udid})`,
+  })
+
+/** The iPhone with the App on it, signed in, at version 2.11.0 (1130), and running unless told
+ *  otherwise */
+export function iphone({ running = true, accessible = true, installed = true } = {}) {
+  const data = mkdtempSync(join(tmpdir(), 'turtle-iphone-'))
+  mkdirSync(join(data, 'Documents'))
+  mkdirSync(join(data, 'Library', 'Preferences'), { recursive: true })
+  writeFileSync(join(data, 'Documents', 'token.txt'), 'logged-in')
+  writeFileSync(join(data, 'Library', 'Preferences', `${APP}.plist`), 'prefs')
+  return { data, installed, accessible, pid: running ? 4321 : undefined }
+}
+
+export type Iphone = ReturnType<typeof iphone>
+
+/** An exec that answers devicectl as the phone would, runs tar for real, and records each line,
+ *  devicectl's by what comes after DEVICECTL. `answers` stand in for the phone's, by that */
+export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) {
+  const lines: string[] = []
+  const exec: Exec = async (file, args, input) => {
+    if (file === 'tar') {
+      lines.push(`tar ${args[0]}`)
+      return realExec(file, args, input)
+    }
+    const whole = [file, ...args].join(' ')
+    if (!whole.startsWith(`${DEVICECTL} `)) throw new Error(`no answer for ${whole}`)
+    const line = whole.slice(DEVICECTL.length + 1)
+    lines.push(line)
+    const answer = answers[line] ?? answerOf(phone, args.slice(4))
+    if (answer instanceof Error) throw answer
+    return `${JSON.stringify({ info: { outcome: 'success', version: '699.4' }, result: answer })}\n`
+  }
+  return { exec, lines }
+}
+
+/** The value of an option among devicectl's arguments */
+const valueOf = (args: readonly string[], option: string) => args[args.indexOf(option) + 1]!
+
+function answerOf(phone: Iphone, args: readonly string[]): unknown {
+  const command = args.slice(0, 3).join(' ')
+  if (valueOf(args, '--device') !== PHONE) return NO_PHONE(valueOf(args, '--device'))
+  const executable = `${BUNDLE}Example`
+  switch (command) {
+    case 'device info apps': {
+      const there = phone.installed && valueOf(args, '--bundle-id') === APP
+      const app = {
+        builtByDeveloper: true,
+        bundleIdentifier: APP,
+        bundleVersion: '1130',
+        containerAccessible: phone.accessible,
+        name: 'Example',
+        url: BUNDLE,
+        version: '2.11.0',
+      }
+      return { apps: there ? [app] : [] }
+    }
+    case 'device info processes': {
+      const all = [
+        // An extension of the App's, which is not the App
+        {
+          executable: `${BUNDLE}PlugIns/Widget.appex/Widget`,
+          processIdentifier: 4000,
+        },
+        ...(phone.pid === undefined ? [] : [{ executable, processIdentifier: phone.pid }]),
+      ]
+      const search = valueOf(args, '--search')
+      return { runningProcesses: all.filter((each) => each.executable.includes(search)) }
+    }
+    case 'device process launch': {
+      const bundleId = args[args.indexOf('--') + 1]!
+      if (!phone.installed || bundleId !== APP) return NOT_THERE(bundleId)
+      phone.pid ??= 4322
+      return { process: { executable, processIdentifier: phone.pid } }
+    }
+    case 'device process terminate':
+      if (Number(valueOf(args, '--pid')) !== phone.pid) {
+        return devicectlFailed({
+          domain: CORE,
+          code: 10014,
+          description: 'Failed to send signal 9 to process 4,321.',
+          reason: 'No such process; the process may have already terminated.',
+          under: { domain: 'NSPOSIXErrorDomain', code: 3 },
+        })
+      }
+      phone.pid = undefined
+      return { signal: { name: 'SIGKILL', value: 9 } }
+    case 'device copy from':
+      cpSync(phone.data, valueOf(args, '--destination'), { recursive: true })
+      return {}
+    case 'device copy to': {
+      if (valueOf(args, '--remove-existing-content') === 'true') {
+        for (const entry of readdirSync(phone.data)) {
+          rmSync(join(phone.data, entry), { recursive: true })
+        }
+      }
+      cpSync(valueOf(args, '--source'), phone.data, { recursive: true })
+      return {}
+    }
+    default:
+      throw new Error(`no answer for devicectl ${args.join(' ')}`)
+  }
+}

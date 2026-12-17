@@ -8,6 +8,7 @@
 // timeFormat in the simulator's global defaults, which an App reads as it starts and launch
 // arguments do not reach; timeZone as the App's TZ, which its launch takes, the simulator having
 // this Mac's zone; animations not at all, which is said: iOS has no setting that turns them off.
+// On a real iPhone (ios-real-device) the same, but for timeFormat: no command writes its defaults.
 // What each place held is kept outside the device as it is set, and forgotten once put back, so
 // that a run or a session stopped before it put them back leaves what doctor finds and device
 // restore puts back (doctor-settings-leftover).
@@ -564,7 +565,24 @@ export async function restoreIosSettings(
   })
 }
 
-/** The App's environment the settings ask for, which its launch on a simulator takes */
+/** A setting a real iPhone has for all of it, which no command writes there, as USAGE that says
+ *  where a person sets it (ios-real-device) */
+export function refuseOnPhone(settings: Settings): void {
+  const [name] = Object.keys(lastingOnIos(settings))
+  if (name === undefined) return
+  throw new TurtleError(
+    'USAGE',
+    `${name} cannot be set on a real iPhone: it is the whole phone's, which no command sets`,
+    {
+      hint:
+        'Set it by hand in Settings > General > Date & Time on the iPhone, 24-Hour Time, and ' +
+        `leave ${name} out; or run this on an iOS simulator`,
+      data: { setting: name },
+    },
+  )
+}
+
+/** The App's environment the settings ask for, which its launch on iOS takes */
 export function iosLaunchEnvironment(settings: Settings): Record<string, string> {
   return Object.assign(
     {},
@@ -606,8 +624,8 @@ export interface CaseDevice {
 export interface CaseSettings {
   /** Sets these over the ones set before */
   set(settings: Settings): Promise<void>
-  /** Those the device has so far, by name, the session's of a run in one among them: on an iOS
-   *  simulator the App launches in their time zone */
+  /** Those the device has so far, by name, the session's of a run in one among them: on iOS the App
+   *  launches in their time zone */
   readonly applied: Settings
   /** Puts all of them back, as the case ends */
   restore(): Promise<void>
@@ -631,6 +649,7 @@ export function caseSettings({ id, platform, simulator, adb, exec }: CaseDevice)
   let previous: Previous = {}
   let under: Promise<void> = Promise.resolve()
   const set = async (settings: Settings) => {
+    if (platform === 'ios' && !simulator) refuseOnPhone(settings)
     const more = Object.keys(applied).length > 0
     const keeping = kept && { ...kept, ...(more && { more }) }
     const held =

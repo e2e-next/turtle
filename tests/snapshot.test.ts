@@ -11,12 +11,20 @@ import { main } from '../src/cli.ts'
 import type { Adb } from '../src/engine/android.ts'
 import type { Exec } from '../src/engine/ios-app.ts'
 import { avdName, devices, dumpsys, fakeAdb, tarBytes } from './support/fake-adb.ts'
+import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import { APP, fakeExec, OTHER, simulator, UDID } from './support/fake-simulator.ts'
 
 const PKG = 'com.example.app'
 
 /** A project directory: package.json, and a turtle.config.ts with these projects */
-function project(...uses: { platform: 'android' | 'ios'; bundleId: string }[]) {
+function project(
+  ...uses: {
+    platform: 'android' | 'ios'
+    bundleId: string
+    deviceType?: 'real' | 'simulator'
+    deviceId?: string
+  }[]
+) {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-project-'))
   const snapshots = join(dir, '.turtle', 'snapshots')
   const config = {
@@ -480,6 +488,55 @@ test('save on a config of both platforms takes --project, or --serial for Androi
   assert.ok(existsSync(join(snapshots, 'ios', 'fresh.tar')))
   assert.equal(unknown.code, 2)
   assert.match(unknown.err, /^USAGE: turtle\.config\.ts has no project nope/)
+})
+
+test("save on a project of a real iPhone reads the App's data off it, through devicectl: the one --device names, else the project's, else the one on a cable, where several take --device and none is DEVICE_NOT_READY; with a simulator's project beside it, --project or the iPhone's --device picks it (ios-real-device)", async () => {
+  const real = { platform: 'ios', deviceType: 'real', bundleId: APP } as const
+  const listed = (...udids: string[]) => ({
+    'list devices': {
+      devices: udids.map((udid) => ({
+        connectionProperties: { transportType: 'wired' },
+        hardwareProperties: { deviceType: 'iPhone', reality: 'physical', udid },
+      })),
+    },
+  })
+  // The phone says no before the wait a save has for what iOS has yet to write
+  const refused = iphone({ accessible: false })
+  const save = async (dir: string, udids: string[], ...args: string[]) => {
+    const { exec, lines } = phoneExec(refused, listed(...udids))
+    const { adb, calls } = fakeAdb()
+    const { code, err } = await turtle(dir, { adb, exec }, 'snapshot', 'save', 'fresh', ...args)
+    assert.deepEqual(calls, [])
+    return { code, err, lines }
+  }
+  const SECOND = '00008101-000000000000002E'
+  const asked = `device info apps --device ${PHONE} --bundle-id ${APP}`
+  const { dir } = project(real)
+
+  const only = await save(dir, [PHONE])
+  assert.deepEqual([only.code, only.lines], [4, ['list devices', asked]])
+  assert.match(only.err, /^DEVICE_NOT_READY: the data of com\.example\.app on device \S+ cannot be/)
+  assert.deepEqual((await save(dir, [PHONE, SECOND], '--device', PHONE)).lines, [asked])
+  assert.deepEqual((await save(project({ ...real, deviceId: PHONE }).dir, [])).lines, [asked])
+  const two = await save(dir, [PHONE, SECOND])
+  assert.equal(two.code, 2)
+  assert.match(two.err, /^USAGE: 2 iPhones are connected: name one with --device/)
+  const none = await save(dir, [])
+  assert.equal(none.code, 4)
+  assert.match(none.err, /^DEVICE_NOT_READY: no iPhone is connected/)
+
+  const both = project(
+    { platform: 'ios', deviceType: 'simulator', bundleId: APP },
+    { ...real, deviceId: PHONE },
+  ).dir
+  assert.deepEqual((await save(both, [], '--project', 'project-1')).lines, [asked])
+  assert.deepEqual((await save(both, [], '--device', PHONE)).lines, [asked])
+  const sim = await turtle(
+    both,
+    { adb: fakeAdb().adb, exec: booted(simulator(), UDID).exec },
+    ...['snapshot', 'save', 'fresh'],
+  )
+  assert.equal(sim.out, `saved fresh from ${UDID}: ${APP} 2.11.0 (1130)\n`)
 })
 
 test('list has a platform column once there is an iOS snapshot, the same name on both listed twice; rm takes the name off both', async () => {

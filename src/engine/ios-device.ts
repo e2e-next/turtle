@@ -1,0 +1,339 @@
+// What turtle does to the App on a real iPhone besides mobilecli's calls (ios-real-device), each
+// as ios-app.ts does it on a simulator: it launches it with launch arguments and an environment,
+// stops it, tells whether it runs, reads its version, and saves and puts back its data. Through
+// Xcode's devicectl, which reaches the phone over its cable: its JSON, never its text, which Apple
+// keeps for people. Seen with the devicectl of Xcode 27.3 on an iPhone with iOS 27.
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { TurtleError } from '../errors.ts'
+import {
+  CONTAINER_METADATA,
+  type Exec,
+  ExecFailed,
+  type IosSnapshotFiles,
+  type IosSnapshotMeta,
+  type LaunchWith,
+  refuseOver,
+} from './ios-app.ts'
+
+/** An error of devicectl's JSON, with the one it nests under it */
+interface ErrorJson {
+  domain: string
+  code: number
+  userInfo?: {
+    NSLocalizedDescription?: { string?: string }
+    NSLocalizedFailureReason?: { string?: string }
+    NSUnderlyingError?: { error?: ErrorJson }
+  }
+}
+
+/** devicectl that failed: the domain and the code of each error it nests, the outermost first, and
+ *  what they say, the first reason given, else the description */
+export class DevicectlFailed extends Error {
+  readonly codes: { domain: string; code: number }[]
+  constructor(errors: ErrorJson[]) {
+    const reasons = errors.flatMap(
+      ({ userInfo }) => userInfo?.NSLocalizedFailureReason?.string ?? [],
+    )
+    const said = errors.flatMap(({ userInfo }) => userInfo?.NSLocalizedDescription?.string ?? [])
+    super(reasons[0] ?? said[0] ?? errors.map(({ domain, code }) => `${domain} ${code}`).join(', '))
+    this.codes = errors.map(({ domain, code }) => ({ domain, code }))
+  }
+  has(domain: string, code: number): boolean {
+    return this.codes.some((each) => each.domain === domain && each.code === code)
+  }
+}
+
+/** devicectl's result, from its JSON. One that fails rejects with DevicectlFailed, and one that
+ *  wrote no JSON, as where there is no Xcode, as it is */
+export async function devicectl<T>(run: Exec, args: readonly string[]): Promise<T> {
+  let stdout: string
+  try {
+    stdout = await run('xcrun', ['devicectl', '--quiet', '--json-output', '-', ...args])
+  } catch (error) {
+    if (!(error instanceof ExecFailed)) throw error
+    let outer: ErrorJson | undefined
+    try {
+      outer = (JSON.parse(error.stdout) as { error?: ErrorJson }).error
+    } catch {
+      throw error
+    }
+    if (outer === undefined) throw error
+    const errors: ErrorJson[] = []
+    for (let each: ErrorJson | undefined = outer; each !== undefined;) {
+      errors.push(each)
+      each = each.userInfo?.NSUnderlyingError?.error
+    }
+    throw new DevicectlFailed(errors)
+  }
+  return (JSON.parse(stdout) as { result: T }).result
+}
+
+/** A call of devicectl that failed, as DEVICE_NOT_READY with what it said; anything else as it is */
+function failed(error: unknown, what: string): unknown {
+  if (!(error instanceof DevicectlFailed) && !(error instanceof ExecFailed)) return error
+  const said = error instanceof ExecFailed ? error.said : error.message
+  return new TurtleError('DEVICE_NOT_READY', `${what}: ${said}`, {
+    hint:
+      'xcrun devicectl list devices says whether the iPhone is connected: it has to be on its ' +
+      'cable and unlocked. devicectl comes with Xcode',
+    data: { error: said, ...(error instanceof DevicectlFailed && { codes: error.codes }) },
+  })
+}
+
+/** The App not on the iPhone, as DEVICE_NOT_READY that says so, as on a simulator */
+export function notInstalled(udid: string, bundleId: string): TurtleError {
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    `the App ${bundleId} is not installed on device ${udid}`,
+    {
+      hint:
+        `Install a build of it signed for this iPhone: xcrun devicectl device install app ` +
+        `--device ${udid} <the .app>. Or the project names another App: check its bundleId`,
+      data: { device: udid, bundleId },
+    },
+  )
+}
+
+/** The App as devicectl lists it */
+interface Listed {
+  version: string
+  bundleVersion: string
+  /** Its bundle on the iPhone, a file: URL that ends with / */
+  url: string
+  /** Whether its data can be read and written from this Mac: a build signed for development's */
+  containerAccessible: boolean
+}
+
+/** The App, asked for by its id alone: undefined where it is not on the iPhone */
+async function listed(run: Exec, udid: string, bundleId: string): Promise<Listed | undefined> {
+  try {
+    const { apps } = await devicectl<{ apps: Listed[] }>(run, [
+      ...['device', 'info', 'apps', '--device', udid, '--bundle-id', bundleId],
+    ])
+    return apps[0]
+  } catch (error) {
+    throw failed(error, `devicectl could not look for ${bundleId} on device ${udid}`)
+  }
+}
+
+/** The App, whose data turtle is to reach: one not on the iPhone, and one whose data iOS keeps from
+ *  this Mac, are DEVICE_NOT_READY */
+async function withData(run: Exec, udid: string, bundleId: string): Promise<Listed> {
+  const app = await listed(run, udid, bundleId)
+  if (app === undefined) throw notInstalled(udid, bundleId)
+  if (app.containerAccessible) return app
+  throw new TurtleError(
+    'DEVICE_NOT_READY',
+    `the data of ${bundleId} on device ${udid} cannot be reached from this Mac`,
+    {
+      hint:
+        'iOS lets a Mac at the data of a build signed for development alone: install one built ' +
+        "with Xcode's Debug configuration and a development profile, not one of TestFlight, the " +
+        'App Store or an enterprise profile',
+      data: { device: udid, bundleId },
+    },
+  )
+}
+
+/** The App's process on the iPhone, its own and not an extension's, by the path of its executable;
+ *  undefined for none, and where the App is not there */
+async function pidOf(run: Exec, udid: string, bundleId: string): Promise<number | undefined> {
+  const app = await listed(run, udid, bundleId)
+  if (app === undefined) return undefined
+  try {
+    const { runningProcesses } = await devicectl<{
+      runningProcesses: { executable?: string; processIdentifier: number }[]
+    }>(run, ['device', 'info', 'processes', '--device', udid, '--search', app.url])
+    return runningProcesses.find(
+      ({ executable = '' }) =>
+        executable.startsWith(app.url) && !executable.slice(app.url.length).includes('/'),
+    )?.processIdentifier
+  } catch (error) {
+    throw failed(error, `devicectl could not list the processes of device ${udid}`)
+  }
+}
+
+/** Whether the App's process runs */
+export async function appRunning(run: Exec, udid: string, bundleId: string): Promise<boolean> {
+  return (await pidOf(run, udid, bundleId)) !== undefined
+}
+
+/** Stops the App where it runs, and waits for its process to end: with SIGKILL, which an App that
+ *  holds on at SIGTERM cannot */
+export async function terminate(run: Exec, udid: string, bundleId: string): Promise<void> {
+  const pid = await pidOf(run, udid, bundleId)
+  if (pid === undefined) return
+  try {
+    await devicectl(run, [
+      ...['device', 'process', 'terminate', '--device', udid, '--pid', String(pid)],
+      ...['--kill', '--wait-timeout', '10'],
+    ])
+  } catch (error) {
+    // Gone between the two
+    if (error instanceof DevicectlFailed && error.has('NSPOSIXErrorDomain', 3)) return
+    throw failed(error, `devicectl could not stop ${bundleId} on device ${udid}`)
+  }
+}
+
+/** Launches the App with its arguments and environment: one already running comes to the front as
+ *  it is, which a resume is */
+export async function launch(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+  { arguments: args = [], environment = {} }: LaunchWith = {},
+): Promise<void> {
+  const variables =
+    Object.keys(environment).length > 0
+      ? ['--environment-variables', JSON.stringify(environment)]
+      : []
+  try {
+    await devicectl(run, [
+      ...['device', 'process', 'launch', '--device', udid, ...variables],
+      ...['--', bundleId, ...args],
+    ])
+  } catch (error) {
+    // LaunchServices' kLSApplicationNotFoundErr
+    if (error instanceof DevicectlFailed && error.has('NSOSStatusErrorDomain', -10814)) {
+      throw notInstalled(udid, bundleId)
+    }
+    throw failed(error, `devicectl could not launch ${bundleId} on device ${udid}`)
+  }
+}
+
+/** The version of the App installed. devicectl does not say when it was: '' */
+export async function appVersion(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+): Promise<{ versionName: string; versionCode: string; installedAt: string }> {
+  const app = await listed(run, udid, bundleId)
+  if (app === undefined) throw notInstalled(udid, bundleId)
+  return { versionName: app.version, versionCode: app.bundleVersion, installedAt: '' }
+}
+
+/** How long iOS may hold what an App wrote to its UserDefaults before it is in the App's files:
+ *  its cfprefsd writes every 10 s, as measured, and no command has it write at once, as one does on
+ *  a simulator */
+const SETTLE = 11_000
+
+/** The App's data on the iPhone, as devicectl names it */
+const container = (bundleId: string) => [
+  ...['--domain-type', 'appDataContainer', '--domain-identifier', bundleId],
+]
+
+/** `work` with a directory for the App's data on its way, gone after it */
+async function passing<T>(work: (dir: string) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshot-'))
+  try {
+    return await work(dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** Saves the App's data, as it is now, the App left running: its data container, in the files and
+ *  the form of a simulator's snapshot, which one is put back from as well. Its keychain items are
+ *  not in it: no command reads a real iPhone's keychain. It first waits `settle` ms, for what the
+ *  App wrote to its UserDefaults just before, a sign-in's token say */
+export async function saveSnapshot(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+  files: IosSnapshotFiles,
+  { force = false, settle = SETTLE }: { force?: boolean; settle?: number } = {},
+): Promise<IosSnapshotMeta> {
+  refuseOver(files, force)
+  const app = await withData(run, udid, bundleId)
+  await sleep(settle)
+  mkdirSync(dirname(files.tar), { recursive: true })
+  // Beside it till whole: a copy or a tar that fails leaves the snapshot of that name as it was
+  const part = `${files.tar}.part`
+  await passing(async (dir) => {
+    try {
+      await devicectl(run, [
+        ...['device', 'copy', 'from', '--device', udid, ...container(bundleId)],
+        ...['--source', '.', '--destination', dir],
+      ])
+    } catch (error) {
+      throw failed(error, `devicectl could not copy the data of ${bundleId} off device ${udid}`)
+    }
+    await run('tar', ['-c', '-f', part, '-C', dir, '.'])
+  })
+  const meta: IosSnapshotMeta = {
+    platform: 'ios',
+    versionName: app.version,
+    versionCode: app.bundleVersion,
+    savedAt: new Date().toISOString(),
+    device: udid,
+    keychain: { groups: [], items: 0 },
+  }
+  renameSync(part, files.tar)
+  writeFileSync(files.keychain, '')
+  writeFileSync(files.json, `${JSON.stringify(meta, null, 2)}\n`)
+  return meta
+}
+
+/** Puts the snapshot in place of the App's data, the App stopped first by the caller: its data
+ *  container whole, what is not in the snapshot taken out. Resolves with what the case should know:
+ *  another version of the App, a simulator's keychain items, which stay out */
+export async function restoreSnapshot(
+  run: Exec,
+  udid: string,
+  bundleId: string,
+  files: IosSnapshotFiles,
+): Promise<string[]> {
+  const name = basename(files.tar, '.tar')
+  const saved = JSON.parse(readFileSync(files.json, 'utf8')) as IosSnapshotMeta
+  const app = await withData(run, udid, bundleId)
+  await passing(async (dir) => {
+    await run('tar', ['-x', '-f', files.tar, '-C', dir])
+    // A simulator's own record of the container, which its snapshots have: not the App's
+    rmSync(join(dir, CONTAINER_METADATA), { force: true })
+    try {
+      await devicectl(run, [
+        ...['device', 'copy', 'to', '--device', udid, ...container(bundleId)],
+        ...['--source', dir, '--destination', '.', '--remove-existing-content', 'true'],
+      ])
+    } catch (error) {
+      throw failed(error, `devicectl could not put the data of ${bundleId} on device ${udid}`)
+    }
+  })
+  const warnings: string[] = []
+  if (saved.versionName !== app.version || saved.versionCode !== app.bundleVersion) {
+    warnings.push(
+      `snapshot ${name} was saved from ${bundleId} ${saved.versionName} (${saved.versionCode}), ` +
+        `and the iPhone has ${app.version} (${app.bundleVersion})`,
+    )
+  }
+  if (saved.keychain.items > 0) {
+    warnings.push(
+      `snapshot ${name} was saved on simulator ${saved.device}, and its keychain items, ` +
+        `${saved.keychain.items}, open on that simulator alone: ${bundleId} starts on ${udid} ` +
+        'with the keychain items it had, the rest of its data put back',
+    )
+  }
+  return warnings
+}
+
+/** The udids of the iPhones connected to this Mac by a cable */
+export async function connectedPhones(run: Exec): Promise<string[]> {
+  try {
+    const { devices } = await devicectl<{
+      devices: {
+        connectionProperties?: { transportType?: string }
+        hardwareProperties?: { deviceType?: string; reality?: string; udid?: string }
+      }[]
+    }>(run, ['list', 'devices'])
+    return devices.flatMap(({ connectionProperties, hardwareProperties }) => {
+      const { deviceType, reality, udid } = hardwareProperties ?? {}
+      const wired = connectionProperties?.transportType === 'wired'
+      return wired && deviceType === 'iPhone' && reality === 'physical' && udid ? [udid] : []
+    })
+  } catch (error) {
+    throw failed(error, 'devicectl could not list the devices')
+  }
+}

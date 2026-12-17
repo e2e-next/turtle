@@ -30,6 +30,7 @@ import type { Driver } from '../../src/engine/mobilewright.ts'
 import type { RunSync } from '../../src/engine/ios.ts'
 import { type Exec, ExecFailed } from '../../src/engine/ios-app.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
+import { iphone, PHONE as IPHONE, phoneExec } from '../support/fake-iphone.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { deviceTunnel, tunnelHealth } from '../../src/net.ts'
@@ -747,7 +748,7 @@ test('a session that opened on settings and changed them, one again and one anew
   rmSync(keptFile(PIXEL.id))
 })
 
-test("turtle settings of a name or a value settings: does not take, of a word with no =, of one name twice, or of nothing is USAGE, and sets nothing; on a device another run holds it is DEVICE_NOT_READY; an executor's session and a real iPhone's take none (settings-mid-case)", async () => {
+test("turtle settings of a name or a value settings: does not take, of a word with no =, of one name twice, or of nothing is USAGE, and sets nothing; on a device another run holds it is DEVICE_NOT_READY; an executor's session takes none, and a real iPhone's no timeFormat (settings-mid-case, ios-real-device)", async () => {
   const { cwd, on, id, state } = await settingsSession()
   const untouched = structuredClone(state)
   const said = async (...words: string[]) =>
@@ -807,9 +808,9 @@ test("turtle settings of a name or a value settings: does not take, of a word wi
     network: null,
     startedAt: new Date().toISOString(),
   })
-  const iPhone = await said('timeZone=Asia/Tokyo')
+  const iPhone = await said('timeZone=Asia/Tokyo', 'timeFormat=24h')
   assert.equal(iPhone.code, 'USAGE')
-  assert.match(iPhone.message, /Android and on an iOS simulator only/)
+  assert.match(iPhone.message, /^timeFormat cannot be set on a real iPhone/)
 })
 
 test('session open that fails after it set the device settings puts them back and says the failure that stopped it, even where putting back fails too (review 4)', async () => {
@@ -2909,7 +2910,7 @@ test("on an iOS simulator, turtle settings sets timeFormat in its global default
   assert.equal(
     zone.out,
     "await device.settings({ timeZone: 'Europe/Paris' })\n" +
-      'The App takes it at its next launch on an iOS simulator: act launch starts it again\n',
+      'The App takes it at its next launch on iOS: act launch starts it again\n',
   )
   assert.equal(touched, 0)
   assert.deepEqual(launchEnvironment, { TZ: 'Europe/Paris' })
@@ -5697,4 +5698,90 @@ test('review M2: header, query and requests that do not hold fail as in a case; 
   await json(dead, on, 'session', 'open')
   const none = await json(dead, on, 'expect', 'status', PHONE, '200')
   assert.match(none.error.hint, /turtle session close -s [0-9a-f]{6}, then open a session again/)
+})
+
+/** A session's project on a real iPhone, with the project's locale and the case DEMO-SET with
+ *  `settings`: the devicectl lines run, and the fake iPhone (ios-real-device) */
+function iphoneSession(settings: string[]) {
+  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const turtle = {
+    cases: join(cwd, 'cases'),
+    runs: join(cwd, 'runs'),
+    snapshots: join(cwd, '.turtle', 'snapshots'),
+    interrupts: REGISTRY,
+    net: false,
+    projects: { 'ios-real': { locale: 'fr-FR' } },
+  }
+  const use = `{ platform: 'ios', deviceType: 'real', deviceId: '${IPHONE}', bundleId: '${PKG}', autoAppLaunch: false }`
+  writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
+  writeFileSync(
+    join(cwd, 'turtle.config.ts'),
+    `export default { testDir: ${JSON.stringify(join(cwd, 'tests'))}, metadata: { turtle: ${JSON.stringify(turtle)} }, projects: [{ name: 'ios-real', use: ${use} }] }\n`,
+  )
+  write(cwd, {
+    'cases/DEMO-SET.md': md('DEMO-SET').replace(
+      '---\n## 步骤',
+      ['settings:', ...settings.map((line) => `  ${line}`), '---\n## 步骤'].join('\n'),
+    ),
+  })
+  const on = phone()
+  on.state.listed = [
+    { id: IPHONE, name: 'iPhone', platform: 'ios', type: 'real', state: 'online' } as DeviceInfo,
+  ]
+  const { exec, lines } = phoneExec(iphone())
+  const real: Phone = {
+    ...on,
+    deps: {
+      ...on.deps,
+      adb: async (args) => assert.fail(`adb ${args.join(' ')}`),
+      run: () => assert.fail('it asked simctl'),
+      exec: async (file, args, input) => {
+        const said = await exec(file, args, input)
+        if (args.includes('launch')) on.state.drivers.at(-1)!.bringToFront(PKG)
+        return said
+      },
+    },
+  }
+  const launches = () => lines.filter((line) => line.startsWith('device process launch '))
+  return { cwd, on, real, lines, launches }
+}
+
+test("on a real iPhone, session open launches the App with devicectl, in the project's language and the case's time zone, by its launch arguments and TZ, says what iOS has no setting of, and the App's version, whose install iOS gives no time of; turtle settings has the next launch in another zone (ios-real-device)", async () => {
+  const { cwd, real, launches } = iphoneSession(['animations: off', 'timeZone: Asia/Tokyo'])
+  const launched = (zone: string) =>
+    `device process launch --device ${IPHONE} --environment-variables {"TZ":"${zone}"} -- ${PKG} -AppleLanguages (fr-FR) -AppleLocale fr_FR`
+
+  const opened = await turtle(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+
+  assert.equal(opened.code, 0, opened.err)
+  assert.deepEqual(launches(), [launched('Asia/Tokyo')])
+  assert.match(opened.out, /^app: com\.example\.app 2\.11\.0 \(1130\)$/m)
+  assert.match(opened.out, /^settings: timeZone Asia\/Tokyo, the case's$/m)
+  assert.match(opened.out, /^settings: animations: off is not set on iOS/m)
+  assert.doesNotMatch(opened.out, /^device time: /m)
+
+  const set = await turtle(cwd, real, 'settings', 'timeZone=Europe/Paris')
+  assert.equal(set.code, 0, set.err)
+  assert.match(set.out, /The App takes it at its next launch on iOS: act launch starts it again/)
+  const again = await turtle(cwd, real, 'act', 'launch')
+  assert.equal(again.code, 0, again.err)
+  assert.deepEqual(launches(), [launched('Asia/Tokyo'), launched('Europe/Paris')])
+
+  const closed = await json(cwd, real, 'session', 'close')
+  assert.equal(closed.code, 0)
+  assert.notEqual(closed.data.settingsRestored, false)
+})
+
+test("on a real iPhone, a case's timeFormat is USAGE that says where a person sets it, before the session reaches the phone (ios-real-device)", async () => {
+  const { cwd, real, lines, on } = iphoneSession(['timeFormat: 24h', 'timeZone: Asia/Tokyo'])
+
+  const { code, error } = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+
+  assert.deepEqual([code, error.code], [2, 'USAGE'])
+  assert.equal(
+    error.message,
+    "timeFormat cannot be set on a real iPhone: it is the whole phone's, which no command sets",
+  )
+  assert.match(error.hint, /Settings > General > Date & Time/)
+  assert.deepEqual([lines, on.state.server.ensured], [[], []])
 })

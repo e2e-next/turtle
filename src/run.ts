@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { parseCase } from './case/load.ts'
 import { type Adb, adb as realAdb, installed } from './engine/android.ts'
 import { type Exec, exec as realExec, appVersion as iosAppVersion } from './engine/ios-app.ts'
+import { appVersion as phoneAppVersion } from './engine/ios-device.ts'
 import type { Driver } from './engine/mobilewright.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
@@ -457,6 +458,7 @@ export async function run(
   const {
     android: devices,
     simulators,
+    phones,
     names: deviceNames,
   } = await assertDevicesReady(config, taken, { adb, driver, exec }, Number(workers ?? 1), device)
   // Mobilewright's pool has a slot a worker, bound to the device it took first and to that
@@ -508,17 +510,20 @@ export async function run(
     }
     keepApp(name, apps)
   }
-  // An iOS simulator's App, as its Info.plist says (ios-app-snapshot)
+  // An iOS App, as its Info.plist says on a simulator (ios-app-snapshot), as devicectl does on a real
+  // iPhone
   for (const [name, udids] of Object.entries(simulators)) {
     const bundleId = config.projects.find((each) => each.name === name)!.use.bundleId
     const apps = new Map<string, RunInfo['apps'][string]>()
-    for (const udid of udids) {
+    const read = async (version: typeof iosAppVersion, udid: string) => {
       // One not installed, the run says so as it launches the App
-      const app = await iosAppVersion(exec, udid, bundleId).catch(() => undefined)
+      const app = await version(exec, udid, bundleId).catch(() => undefined)
       if (app !== undefined) {
         apps.set(udid, { versionName: app.versionName, versionCode: app.versionCode })
       }
     }
+    for (const udid of udids) await read(iosAppVersion, udid)
+    for (const udid of phones[name]!) await read(phoneAppVersion, udid)
     keepApp(name, apps)
   }
   // The run's devices, Android's and the simulators', each through a tunnel of its own
