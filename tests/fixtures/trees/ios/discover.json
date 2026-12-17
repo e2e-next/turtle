@@ -1,0 +1,528 @@
+[
+  {
+    "type": "TextField",
+    "identifier": "discover_search",
+    "placeholder": "Search",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 71, "width": 380, "height": 48 },
+    "children": [],
+    "raw": {
+      "ref": "@e1",
+      "type": "TextField",
+      "name": "discover_search",
+      "placeholder": "Search",
+      "identifier": "discover_search",
+      "rect": { "x": 24, "y": 71, "width": 380, "height": 48 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "discover_deck",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 24, "y": 143, "width": 380, "height": 664 },
+    "children": [
+      {
+        "type": "Button",
+        "identifier": "discover_card",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 24, "y": 143, "width": 380, "height": 664 },
+        "children": [
+          {
+            "type": "Button",
+            "label": "More options",
+            "identifier": "discover_card_more",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 86, "y": 451, "width": 255, "height": 48 },
+            "children": [
+              {
+                "type": "StaticText",
+                "label": "More options",
+                "isVisible": true,
+                "isEnabled": true,
+                "isSelected": false,
+                "isChecked": false,
+                "isFocused": false,
+                "bounds": { "x": 86, "y": 451, "width": 255, "height": 48 },
+                "children": [],
+                "raw": {
+                  "ref": "@e5",
+                  "type": "StaticText",
+                  "label": "More options",
+                  "name": "More options",
+                  "rect": { "x": 86, "y": 451, "width": 255, "height": 48 }
+                }
+              }
+            ],
+            "raw": {
+              "ref": "@e4",
+              "type": "Button",
+              "label": "More options",
+              "name": "discover_card_more",
+              "identifier": "discover_card_more",
+              "rect": { "x": 86, "y": 451, "width": 255, "height": 48 }
+            }
+          },
+          {
+            "type": "StaticText",
+            "label": "Clara Bennett",
+            "identifier": "discover_card_name",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 88, "y": 606, "width": 85, "height": 16 },
+            "children": [],
+            "raw": {
+              "ref": "@e6",
+              "type": "StaticText",
+              "label": "Clara Bennett",
+              "name": "discover_card_name",
+              "identifier": "discover_card_name",
+              "rect": { "x": 88, "y": 606, "width": 85, "height": 16 }
+            }
+          },
+          {
+            "type": "StaticText",
+            "label": "I ride out to take photos, then ride home to water the succulents.",
+            "identifier": "discover_card_bio",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 48, "y": 640, "width": 249, "height": 36 },
+            "children": [],
+            "raw": {
+              "ref": "@e7",
+              "type": "StaticText",
+              "label": "I ride out to take photos, then ride home to water the succulents.",
+              "name": "discover_card_bio",
+              "identifier": "discover_card_bio",
+              "rect": { "x": 48, "y": 640, "width": 249, "height": 36 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Like",
+            "identifier": "discover_card_like",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 332, "y": 675, "width": 48, "height": 48 },
+            "children": [],
+            "raw": {
+              "ref": "@e8",
+              "type": "Button",
+              "label": "Like",
+              "name": "discover_card_like",
+              "identifier": "discover_card_like",
+              "rect": { "x": 332, "y": 675, "width": 48, "height": 48 }
+            }
+          },
+          {
+            "type": "Image",
+            "identifier": "discover_card_work",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 48, "y": 703, "width": 80, "height": 80 },
+            "children": [],
+            "raw": {
+              "ref": "@e9",
+              "type": "Image",
+              "name": "discover_card_work",
+              "identifier": "discover_card_work",
+              "rect": { "x": 48, "y": 703, "width": 80, "height": 80 }
+            }
+          },
+          {
+            "type": "Image",
+            "identifier": "discover_card_work",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 136, "y": 703, "width": 80, "height": 80 },
+            "children": [],
+            "raw": {
+              "ref": "@e10",
+              "type": "Image",
+              "name": "discover_card_work",
+              "identifier": "discover_card_work",
+              "rect": { "x": 136, "y": 703, "width": 80, "height": 80 }
+            }
+          },
+          {
+            "type": "Image",
+            "identifier": "discover_card_work",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 224, "y": 703, "width": 80, "height": 80 },
+            "children": [],
+            "raw": {
+              "ref": "@e11",
+              "type": "Image",
+              "name": "discover_card_work",
+              "identifier": "discover_card_work",
+              "rect": { "x": 224, "y": 703, "width": 80, "height": 80 }
+            }
+          },
+          {
+            "type": "Button",
+            "label": "Skip",
+            "identifier": "discover_card_skip",
+            "isVisible": true,
+            "isEnabled": true,
+            "isSelected": false,
+            "isChecked": false,
+            "isFocused": false,
+            "bounds": { "x": 332, "y": 735, "width": 48, "height": 48 },
+            "children": [],
+            "raw": {
+              "ref": "@e12",
+              "type": "Button",
+              "label": "Skip",
+              "name": "discover_card_skip",
+              "identifier": "discover_card_skip",
+              "rect": { "x": 332, "y": 735, "width": 48, "height": 48 }
+            }
+          }
+        ],
+        "raw": {
+          "ref": "@e3",
+          "type": "Button",
+          "name": "discover_card",
+          "identifier": "discover_card",
+          "rect": { "x": 24, "y": 143, "width": 380, "height": 664 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e2",
+      "type": "Other",
+      "name": "discover_deck",
+      "identifier": "discover_deck",
+      "rect": { "x": 24, "y": 143, "width": 380, "height": 664 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Discover",
+    "identifier": "tab_discover",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": true,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 8, "y": 831, "width": 82, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 8, "y": 831, "width": 82, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e14",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 8, "y": 831, "width": 82, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e13",
+      "type": "Button",
+      "label": "Discover",
+      "name": "tab_discover",
+      "identifier": "tab_discover",
+      "rect": { "x": 8, "y": 831, "width": 82, "height": 61 },
+      "selected": true
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Feed",
+    "identifier": "tab_feed",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 90, "y": 831, "width": 82, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 90, "y": 831, "width": 82, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e16",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 90, "y": 831, "width": 82, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e15",
+      "type": "Button",
+      "label": "Feed",
+      "name": "tab_feed",
+      "identifier": "tab_feed",
+      "rect": { "x": 90, "y": 831, "width": 82, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Messages",
+    "identifier": "tab_messages",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 172, "y": 831, "width": 82, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 172, "y": 831, "width": 82, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e18",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 172, "y": 831, "width": 82, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e17",
+      "type": "Button",
+      "label": "Messages",
+      "name": "tab_messages",
+      "identifier": "tab_messages",
+      "rect": { "x": 172, "y": 831, "width": 82, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Cart",
+    "identifier": "tab_cart",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 255, "y": 831, "width": 82, "height": 61 },
+    "children": [
+      {
+        "type": "StaticText",
+        "label": "3",
+        "identifier": "tab_badge",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 298, "y": 847, "width": 20, "height": 20 },
+        "children": [],
+        "raw": {
+          "ref": "@e20",
+          "type": "StaticText",
+          "label": "3",
+          "name": "tab_badge",
+          "identifier": "tab_badge",
+          "rect": { "x": 298, "y": 847, "width": 20, "height": 20 }
+        }
+      },
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 284, "y": 857, "width": 24, "height": 24 },
+        "children": [],
+        "raw": {
+          "ref": "@e21",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 284, "y": 857, "width": 24, "height": 24 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e19",
+      "type": "Button",
+      "label": "Cart",
+      "name": "tab_cart",
+      "identifier": "tab_cart",
+      "rect": { "x": 255, "y": 831, "width": 82, "height": 61 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Me",
+    "identifier": "tab_me",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 337, "y": 831, "width": 82, "height": 61 },
+    "children": [
+      {
+        "type": "Image",
+        "identifier": "tab_icon",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 337, "y": 831, "width": 82, "height": 61 },
+        "children": [],
+        "raw": {
+          "ref": "@e23",
+          "type": "Image",
+          "name": "tab_icon",
+          "identifier": "tab_icon",
+          "rect": { "x": 337, "y": 831, "width": 82, "height": 61 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e22",
+      "type": "Button",
+      "label": "Me",
+      "name": "tab_me",
+      "identifier": "tab_me",
+      "rect": { "x": 337, "y": 831, "width": 82, "height": 61 }
+    }
+  },
+  {
+    "type": "Toolbar",
+    "label": "Toolbar",
+    "identifier": "Toolbar",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 0, "y": 0, "width": 428, "height": 926 },
+    "children": [],
+    "raw": {
+      "ref": "@e24",
+      "type": "Toolbar",
+      "label": "Toolbar",
+      "name": "Toolbar",
+      "identifier": "Toolbar",
+      "rect": { "x": 0, "y": 0, "width": 428, "height": 926 }
+    }
+  },
+  {
+    "type": "StaticText",
+    "label": "17:22",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 41, "y": 14, "width": 43, "height": 20 },
+    "children": [],
+    "raw": {
+      "ref": "@e25",
+      "type": "StaticText",
+      "label": "17:22",
+      "name": "17:22",
+      "rect": { "x": 41, "y": 14, "width": 43, "height": 20 }
+    }
+  },
+  {
+    "type": "Other",
+    "identifier": "3（共3格无线局域网信号）",
+    "value": "SSID, 3（共3格无线局域网信号）",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 349, "y": 18, "width": 17, "height": 12 },
+    "children": [
+      {
+        "type": "Image",
+        "label": "无线局域网",
+        "identifier": "wifi",
+        "isVisible": true,
+        "isEnabled": true,
+        "isSelected": false,
+        "isChecked": false,
+        "isFocused": false,
+        "bounds": { "x": 347, "y": 16, "width": 22, "height": 16 },
+        "children": [],
+        "raw": {
+          "ref": "@e27",
+          "type": "Image",
+          "label": "无线局域网",
+          "name": "wifi",
+          "identifier": "wifi",
+          "rect": { "x": 347, "y": 16, "width": 22, "height": 16 }
+        }
+      }
+    ],
+    "raw": {
+      "ref": "@e26",
+      "type": "Other",
+      "name": "3（共3格无线局域网信号）",
+      "value": "SSID, 3（共3格无线局域网信号）",
+      "identifier": "3（共3格无线局域网信号）",
+      "rect": { "x": 349, "y": 18, "width": 17, "height": 12 }
+    }
+  }
+]

@@ -1093,7 +1093,7 @@ function tapUncovered(
         throw fail(`under the status bar ${frame(status)}`)
       }
     }
-    const bar = ios ? iosBarOver(tree, node, { x, y }) : undefined
+    const bar = ios ? iosBarOver(tree, node, { x, y }, await hook.screenSize()) : undefined
     if (bar !== undefined) {
       throw fail(
         `under ${bareTypeName(bar.type)} ${nodeSaid(bar)} ${frame(bar.bounds)}, a bar iOS draws over the page`,

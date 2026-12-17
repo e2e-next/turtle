@@ -51,6 +51,9 @@ const CHAT_KEYBOARD_SCROLLED = fixture('chat-keyboard-scrolled')
 const ME_MENU = fixture('me-menu')
 /** iOS's own camera permission alert, over Edit profile, alone in the tree */
 const CAMERA = fixture('camera-permission')
+/** Discover on a real iPhone, iOS 27: its last root of the page a Toolbar as big as the screen,
+ *  with no children, which the hidden navigation bar leaves */
+const DISCOVER = fixture('discover')
 
 /** An iPhone 16's screen, in points, as mobilecli's device info gives it */
 const IPHONE = { width: 393, height: 852, scale: 3 }
@@ -524,6 +527,30 @@ test("on iOS, a tap whose point is on a navigation bar, a tab bar or a toolbar i
     ['tap', 40, 522],
     ['tap', 197, 584],
   ])
+})
+
+test('on iOS 27, a toolbar as big as the screen takes no tap from what is under it, as the one a hidden navigation bar leaves (Discover on an iPhone 12 Pro Max, 428 by 926): a double tap, a long press and a tab go through, and a toolbar that is not as big still covers (the same one cut to its foot)', async () => {
+  const phone = { width: 428, height: 926, scale: 3 }
+  const { driver, screen } = await iphone(DISCOVER)
+  driver.screenSize = phone
+  await screen.getByTestId('discover_card_like').tap()
+  await screen.getByTestId('discover_card').tap({ position: { x: 0.5, y: 0.1 }, times: 2 })
+  await screen.getByTestId('discover_card').longPress()
+  await screen.getByTestId('tab_feed').tap()
+  assert.deepEqual(
+    driver.calls.map(([call]) => call),
+    ['tap', 'device.io.doubletap', 'longPress', 'tap'],
+  )
+
+  const foot = { x: 0, y: 843, width: 428, height: 83 }
+  const cut = DISCOVER.map((each) => (each.type === 'Toolbar' ? { ...each, bounds: foot } : each))
+  const other = await iphone(cut)
+  other.driver.screenSize = phone
+  const error = await failure(other.screen.getByTestId('tab_feed').tap())
+  assert.equal(
+    error.message,
+    'getByTestId(\'tab_feed\').tap(): covered: the point it taps, (131,862), is under toolbar label="Toolbar" (0,843,428,83), a bar iOS draws over the page',
+  )
 })
 
 /** The driver's calls through mobilecli's RPC, as Mobilewright's makes them: the tree read and the

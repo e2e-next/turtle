@@ -26,13 +26,13 @@ Pond is an Android App with its own server and its own turtle project. How to bu
 
 ## Tree fixtures
 
-`tests/fixtures/trees/*.json` are screens of Pond, captured with `scripts/capture-tree.ts` through the same driver turtle reads a screen with, and `tests/fixtures/trees/ios/*.json` screens of Pond for iOS. To capture one, bring Pond up on an emulator, or Pond for iOS on a simulator (see `demo/README.md` and `demo/ios/README.md`), open the page in the state you want, then:
+`tests/fixtures/trees/*.json` are screens of Pond, captured with `scripts/capture-tree.ts` through the same driver turtle reads a screen with, and `tests/fixtures/trees/ios/*.json` screens of Pond for iOS. To capture one, bring Pond up on an emulator, or Pond for iOS on a simulator or an iPhone (see `demo/README.md` and `demo/ios/README.md`), open the page in the state you want, then:
 
 ```sh
 node scripts/capture-tree.ts <name> --serial emulator-5554 --page "Messages" \
   --state "u01, seeded" --reached "signed in from the snapshot u01, the Messages tab" \
   --notes "what the tests rely on in it"
-# Pond for iOS, on a simulator by its udid (xcrun simctl list devices booted)
+# Pond for iOS, on a simulator or an iPhone by its udid (npx mobilecli devices lists them)
 node scripts/capture-tree.ts <name> --device <udid> --page "Onboarding" \
   --state "a fresh install" --reached "launched after the install" --notes "…"
 ```

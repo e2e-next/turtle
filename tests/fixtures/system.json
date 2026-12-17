@@ -88,6 +88,18 @@
       {
         "id": "Send",
         "why": "The letter keyboard's return key, named for the field's return key type, .send (comments_input)"
+      },
+      {
+        "id": "Toolbar",
+        "why": "iOS 27's, left at the end of the page by a hidden navigation bar: as big as the screen, with no children, on every page of Pond (demo/TRAITS.md)"
+      },
+      {
+        "id": "3（共3格无线局域网信号）",
+        "why": "The status bar's Wi-Fi on a real iPhone whose language is Simplified Chinese: iOS gives it its label as identifier"
+      },
+      {
+        "id": "wifi",
+        "why": "The status bar's Wi-Fi sign, inside it, which iOS 27 has as an Image"
       }
     ],
     "texts": [
@@ -138,6 +150,18 @@
       {
         "text": "Allow",
         "why": "The button of iOS's permission alert that allows"
+      },
+      {
+        "text": "Toolbar",
+        "why": "The label iOS 27 gives that Toolbar, its identifier again"
+      },
+      {
+        "text": "SSID, 3（共3格无线局域网信号）",
+        "why": "The status bar's Wi-Fi: its value, as iOS writes it on a real iPhone in Simplified Chinese, the network's name left out"
+      },
+      {
+        "text": "无线局域网",
+        "why": "The label of the status bar's Wi-Fi sign (wifi), in Simplified Chinese"
       }
     ],
     "patterns": [
@@ -148,6 +172,10 @@
       {
         "pattern": "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{1,2}",
         "why": "A post's or a comment's time from the seed, as FeedFormat.swift writes a date of this year in English, MMM d"
+      },
+      {
+        "pattern": "[0-9]{1,2}:[0-9]{2}",
+        "why": "The status bar's clock on a real iPhone set to 24 hours, the time the fixture was captured"
       }
     ]
   }

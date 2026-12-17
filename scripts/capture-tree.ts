@@ -3,8 +3,9 @@
 //   node scripts/capture-tree.ts <name> --serial emulator-5554 --page "Messages" \
 //     --state "u01, seeded" --reached "signed in from the snapshot u01, the Messages tab"
 //
-// An Android device by its adb serial, an iOS one, a simulator, by its udid with --device; an iOS
-// tree goes to tests/fixtures/trees/ios/, as tests/fixtures.test.ts checks it against demo/ios.
+// An Android device by its adb serial, an iOS one, a simulator or a phone, by its udid with
+// --device; an iOS tree goes to tests/fixtures/trees/ios/, as tests/fixtures.test.ts checks it
+// against demo/ios.
 //
 // It reads the screen the way turtle does, through Mobilewright's driver and its getViewHierarchy
 // (src/engine/mobilewright.ts), with no interrupt handled, and writes the tree to

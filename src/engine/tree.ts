@@ -733,11 +733,13 @@ const holdsOrIs = (root: ViewNode, node: ViewNode): boolean =>
 
 /** The bar of iOS's, a navigation bar, a tab bar or a toolbar, that `point` is on and `node` is not
  *  part of: what a tap there reaches instead of the node, a row scrolled under the navigation bar
- *  say (ios-engine-tree). None on Android */
+ *  say (ios-engine-tree). Not one as big as the `screen`, which takes no tap: iOS 27 leaves such a
+ *  toolbar where the navigation bar is hidden (ios-real-device). None on Android */
 export function iosBarOver(
   tree: ViewNode[],
   node: ViewNode,
   point: { x: number; y: number },
+  screen: { width: number; height: number },
 ): ViewNode | undefined {
   let found: ViewNode | undefined
   const visit = (nodes: ViewNode[]) => {
@@ -745,7 +747,9 @@ export function iosBarOver(
       const { x, y, width, height } = each.bounds
       const on = point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
       const bar = onIos(each) && IOS_BARS.has(bareTypeName(each.type)) && each.isVisible
-      if (bar && on && !holdsOrIs(each, node)) found ??= each
+      // A screen whose size the driver cannot say is 0 by 0
+      const whole = screen.width > 0 && width >= screen.width && height >= screen.height
+      if (bar && on && !whole && !holdsOrIs(each, node)) found ??= each
       visit(each.children)
     }
   }
