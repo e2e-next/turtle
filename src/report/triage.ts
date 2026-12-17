@@ -922,7 +922,7 @@ export function exitCodeOf(
 }
 
 /** The newest run in `runs` with a run.json: their names sort as they started */
-function lastRun(runs: string): string {
+export function lastRun(runs: string): string {
   const named = existsSync(runs)
     ? readdirSync(runs, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && existsSync(join(runs, entry.name, 'run.json')))

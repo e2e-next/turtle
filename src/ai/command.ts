@@ -185,7 +185,7 @@ export async function runCommand(
 
 /** A call of a model, as ai-calls.jsonl has it and run.json sums it up */
 export interface AiCall {
-  kind: 'judge' | 'act'
+  kind: 'judge' | 'act' | 'explain'
   case: string
   project: string
   step: number
@@ -196,8 +196,8 @@ export interface AiCall {
   ms: number
   /** The command's, for a call that ran one */
   exitCode?: number | null
-  /** holds, fails, inconclusive; done, blocked; or what stopped it: budget, loop, timeout,
-   *  unavailable */
+  /** holds, fails, inconclusive; done, blocked; an explanation's done or inconclusive; or what
+   *  stopped it: budget, loop, timeout, unavailable */
   outcome: string
 }
 

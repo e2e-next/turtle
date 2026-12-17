@@ -914,6 +914,11 @@ npx turtle run --tags a,b | --all | --affected <file> [--project p] [--device id
     glob matches are listed. --workers n: n devices of the project at once, each with its tunnel
 npx turtle triage <runDir> | --last                 classify each failure of a run again, from its evidence alone:
                                                     trace.md, run.json, pr-comment.md and junit.xml written again
+npx turtle explain <runDir> | --last --case <dir>   why the case whose evidence is in <dir> (run.json's dir of it,
+                                                    <id>/<project>) failed, as the judge's command reads its failed
+                                                    step's evidence: explain.json in that directory, an inference
+                                                    that cites the evidence; nothing without a judge, and run.json,
+                                                    triage and the exit code stay as they are
 npx turtle quarantine add <id> --reason "…" | rm <id> | list
                                                     quarantine.json, beside turtle.config.ts and in git: a case in it
                                                     runs as ever, and its failure counts in no exit code

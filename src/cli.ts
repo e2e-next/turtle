@@ -77,6 +77,8 @@ const lintModule = () => import('./case/lint.ts')
 const syncModule = () => import('./case/sync.ts')
 /** triage, by its command alone: it reads trees back with Mobilewright's matching */
 const triageModule = () => import('./report/triage.ts')
+/** explain, by its command alone */
+const explainModule = () => import('./ai/explain.ts')
 /** doctor, by its command alone: it lists the devices through Mobilewright's driver */
 const doctorModule = () => import('./doctor.ts')
 /** device, by its command alone: it finds the device through Mobilewright's driver as well */
@@ -229,6 +231,18 @@ export const COMMANDS: readonly Command[] = [
     takesArgs: true,
     run: async (values, { deps, args }) =>
       (await triageModule()).triageRun(args, values as { last?: boolean }, deps),
+  },
+  {
+    name: 'explain',
+    summary:
+      "<run> | --last --case <dir>: why a case of a run failed, as the judge's command reads the " +
+      "evidence of the step it failed in: explain.json in the case's directory, an inference whose " +
+      'every citation turtle checks against that evidence; run.json and the exit code stay as they ' +
+      'are',
+    options: { last: { type: 'boolean' }, case: { type: 'string' } },
+    takesArgs: true,
+    run: async (values, { deps, args }) =>
+      (await explainModule()).explainRun(args, values as { last?: boolean; case?: string }, deps),
   },
   {
     name: 'quarantine',
