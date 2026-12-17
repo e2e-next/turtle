@@ -157,10 +157,27 @@ test('proxyLibrary compiles the library with Xcode for the simulator the first t
   )
 })
 
-/** A program with no code for a proxy: a request of each kind of URLSession, its name the path.
- *  The last sets a proxy on its configuration itself, the port in its second argument */
+/** A program with no code for a proxy: a request of each kind of URLSession, its name the path. One
+ *  sets a proxy on its configuration itself, the port in its second argument. The last is for a
+ *  class of its own, which prints what it answers: registered with NSURLProtocol before the first
+ *  request, or after the others, as its third argument says */
 const PROGRAM = `
 #import <Foundation/Foundation.h>
+@interface Stub : NSURLProtocol
+@end
+@implementation Stub
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+  return [request.URL.path isEqualToString:@"/stub"];
+}
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
+- (void)startLoading {
+  puts("app stub");
+  NSURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL statusCode:200 HTTPVersion:nil headerFields:nil];
+  [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
+  [self.client URLProtocolDidFinishLoading:self];
+}
+- (void)stopLoading {}
+@end
 static NSString *origin;
 static void Get(NSURLSession *session, NSString *name) {
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -172,6 +189,8 @@ static void Get(NSURLSession *session, NSString *name) {
 }
 int main(int argc, char **argv) {
   origin = [NSString stringWithFormat:@"http://127.0.0.1:%s/", argv[1]];
+  BOOL first = strcmp(argv[3], "first") == 0;
+  if (first) [NSURLProtocol registerClass:Stub.class];
   NSURLSessionConfiguration *(^made)(void) = ^{
     return NSURLSessionConfiguration.defaultSessionConfiguration;
   };
@@ -184,18 +203,24 @@ int main(int argc, char **argv) {
   NSURLSessionConfiguration *own = made();
   own.connectionProxyDictionary = @{ @"HTTPEnable" : @1, @"HTTPProxy" : @"127.0.0.1", @"HTTPPort" : @(atoi(argv[2])) };
   Get([NSURLSession sessionWithConfiguration:own], @"own");
+  if (!first) [NSURLProtocol registerClass:Stub.class];
+  Get(NSURLSession.sharedSession, @"stub");
   return 0;
 }
 `
 
-test("the library sends every URLSession of the process it is loaded in through TURTLE_PROXY, of the default configuration, of an ephemeral one and URLSession.shared, which an App may invalidate to no effect as before, this machine's own address too; a proxy the App sets on a configuration stays its own; with no TURTLE_PROXY it does nothing (net-no-app-change)", async () => {
+test("the library sends every URLSession of the process it is loaded in through TURTLE_PROXY, of the default configuration, of an ephemeral one and URLSession.shared, which an App may invalidate to no effect as before, this machine's own address too; a proxy the App sets on a configuration stays its own, and a class it registers with NSURLProtocol, before it first uses URLSession.shared or after, answers there as before; with no TURTLE_PROXY it does nothing. On a system whose URLSession has no mark of the shared one, a registered class alone is passed over (net-no-app-change)", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-library-'))
   const [library, program] = [join(dir, 'library.dylib'), join(dir, 'program')]
   const source = fileURLToPath(new URL('../../assets/ios/turtle-proxy.m', import.meta.url))
+  const unmarked = join(dir, 'unmarked')
+  const text = readFileSync(source, 'utf8')
+  writeFileSync(`${unmarked}.m`, text.replace('"_isSharedSession_ivar"', '"_none"'))
   writeFileSync(`${program}.m`, PROGRAM)
   const clang = (...args: string[]) =>
     execFileSync('/usr/bin/clang', ['-fobjc-arc', '-Werror', '-framework', 'Foundation', ...args])
   clang('-dynamiclib', '-Wall', '-Wextra', '-o', library, source)
+  clang('-dynamiclib', '-o', unmarked, `${unmarked}.m`)
   clang('-o', program, `${program}.m`)
   const got: string[] = []
   const servers = ['origin', 'tunnel', 'own'].map((name) =>
@@ -206,28 +231,28 @@ test("the library sends every URLSession of the process it is loaded in through 
   )
   await Promise.all(servers.map((server) => once(server, 'listening')))
   const [origin, tunnel, own] = servers.map((server) => (server.address() as AddressInfo).port)
-  const requests = async (env: Record<string, string>) => {
+  const requests = async (register: 'first' | 'last', env: Record<string, string>) => {
     got.length = 0
     const loaded = { DYLD_INSERT_LIBRARIES: library, ...env }
-    await realExec(program, [String(origin), String(own)], undefined, loaded)
-    return [...got]
+    const said = await realExec(program, [String(origin), String(own), register], undefined, loaded)
+    return [...got, ...said.split('\n').filter((line) => line !== '')]
   }
 
   try {
-    assert.deepEqual(await requests({ TURTLE_PROXY: `127.0.0.1:${tunnel}` }), [
-      'tunnel default',
-      'tunnel ephemeral',
-      'tunnel shared',
-      'tunnel shared-invalidated',
+    const through = { TURTLE_PROXY: `127.0.0.1:${tunnel}` }
+    const each = (at: string) => [
+      `${at} default`,
+      `${at} ephemeral`,
+      `${at} shared`,
+      `${at} shared-invalidated`,
       'own own',
-    ])
-    assert.deepEqual(await requests({}), [
-      'origin default',
-      'origin ephemeral',
-      'origin shared',
-      'origin shared-invalidated',
-      'own own',
-    ])
+    ]
+    const both = [await requests('first', through), await requests('last', through)]
+    const answered = [...each('tunnel'), 'app stub']
+    assert.deepEqual(both, [answered, answered])
+    assert.deepEqual(await requests('last', {}), [...each('origin'), 'app stub'])
+    const none = { ...through, DYLD_INSERT_LIBRARIES: unmarked }
+    assert.deepEqual(await requests('first', none), [...each('tunnel'), 'tunnel stub'])
   } finally {
     for (const server of servers) server.close()
     rmSync(dir, { recursive: true, force: true })

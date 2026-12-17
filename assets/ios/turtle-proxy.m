@@ -36,14 +36,24 @@ static void GiveProxy(SEL name, NSDictionary *proxy) {
 /** What URLSession.shared is in its place: its own configuration neither of the two makes */
 static NSURLSession *shared;
 
-/** Keeps a method that invalidates a session from doing it to `shared`: on URLSession.shared it has
- *  no effect, and an App that calls it there goes on using it */
+/** Keeps a method that invalidates a session from doing it to `shared`, marked as the shared one or
+ *  not: on URLSession.shared it has no effect, and an App that calls it there goes on using it */
 static void KeepShared(SEL name) {
   Method method = class_getInstanceMethod(object_getClass(shared), name);
   void (*invalidate)(id, SEL) = (void *)method_getImplementation(method);
   method_setImplementation(method, imp_implementationWithBlock(^(NSURLSession *self) {
     if (self != shared) invalidate(self, name);
   }));
+}
+
+/** Marks a session as the shared one, as the system marks its own: the only one that asks the
+ *  classes an App registers with URLProtocol.registerClass. The mark is private: a system with none
+ *  by this name leaves the session as it is, which passes those classes over */
+static void MarkShared(NSURLSession *session) {
+  Ivar mark = class_getInstanceVariable(object_getClass(session), "_isSharedSession_ivar");
+  const char *type = mark == NULL ? NULL : ivar_getTypeEncoding(mark);
+  if (type == NULL || strcmp(type, @encode(BOOL)) != 0) return;
+  *(BOOL *)((char *)(__bridge void *)session + ivar_getOffset(mark)) = YES;
 }
 
 __attribute__((constructor)) static void TurtleProxy(void) {
@@ -57,6 +67,7 @@ __attribute__((constructor)) static void TurtleProxy(void) {
     dispatch_once(&once, ^{
       shared = [NSURLSession
           sessionWithConfiguration:NSURLSessionConfiguration.defaultSessionConfiguration];
+      MarkShared(shared);
       KeepShared(@selector(invalidateAndCancel));
       KeepShared(@selector(finishTasksAndInvalidate));
     });
