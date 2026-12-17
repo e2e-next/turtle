@@ -648,11 +648,36 @@ test('tap({ times }) sends each tap 100 ms after the one before by default, not 
   assert.ok(performance.now() - started >= 395)
 })
 
-test('on iOS, tap({ times }) of more than one is USAGE that says why, with no tap sent and the screen not read: mobilecli takes one gesture at a time, refuses the second, and the first would be a single tap. times: 1 at a place taps once (ios-double-tap)', async () => {
+test("on iOS, tap({ times: 2 }) is mobilecli's double tap, sent once, where a tap would go: the element's center, or the position given, the element found once (mobilewright-upgrade)", async () => {
+  const once = await fakeDeviceOn('ios', screenOf(LIKE))
+  await wrap({ device: once.device }).screen.getByText('Button A').tap()
+  const { device, driver } = await fakeDeviceOn('ios', screenOf(LIKE))
+  const { screen, hook } = wrap({ device })
+
+  await screen.getByText('Button A').tap({ times: 2 })
+
+  assert.deepEqual(once.driver.calls, [['tap', 200, 2040]])
+  assert.deepEqual(driver.calls, [['device.io.doubletap', { x: 200, y: 2040 }]])
+  assert.equal(driver.reads, once.driver.reads)
+
+  await screen.getByText('Button A').tap({ times: 2, position: { x: 0.25, y: 0.5 } })
+
+  assert.deepEqual(driver.calls[1], ['device.io.doubletap', { x: 150, y: 2040 }])
+  assert.equal(hook.tapping, undefined)
+})
+
+test('on iOS, tap({ times }) of more than two, or with an interval, is USAGE that says what there is, with no tap sent and the screen not read: mobilecli drops some of three taps or more, and has its own time between two. times: 1 at a place taps once (ios-double-tap, mobilewright-upgrade)', async () => {
   const { device, driver } = await fakeDeviceOn('ios', screenOf(LIKE))
   const { screen } = wrap({ device })
 
-  for (const opts of [{ times: 2 }, { times: 3, interval: 1000, position: { x: 0.5, y: 0.2 } }]) {
+  for (const [opts, said] of [
+    [{ times: 3 }, 'tap({ times: 3 })'],
+    [{ times: 2, interval: 100 }, 'tap({ times: 2, interval: 100 })'],
+    [
+      { times: 3, interval: 1000, position: { x: 0.5, y: 0.2 } },
+      'tap({ times: 3, interval: 1000 })',
+    ],
+  ] as const) {
     const error = await screen
       .getByText('Button A')
       .tap(opts)
@@ -663,8 +688,8 @@ test('on iOS, tap({ times }) of more than one is USAGE that says why, with no ta
 
     assert.ok(error instanceof TurtleError, `${error}`)
     assert.equal(error.code, 'USAGE')
-    assert.equal(error.message, `tap({ times: ${opts.times} }) sends no double tap on iOS`)
-    assert.match(error.hint ?? '', /one gesture at a time/)
+    assert.equal(error.message, `${said} cannot be sent on iOS`)
+    assert.match(error.hint ?? '', /a double tap, tap\(\{ times: 2 \}\) with no interval/)
     assert.match(error.hint ?? '', /not checked/)
   }
   assert.deepEqual(driver.calls, [])

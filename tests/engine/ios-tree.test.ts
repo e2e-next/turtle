@@ -311,6 +311,8 @@ test("on iOS, a tap, a long press or a fill whose point the keyboard holds fails
 
   const tapped = await failure(screen.getByTestId('comments_send').tap())
   const pressed = await failure(screen.getByTestId('comments_send').longPress())
+  // A double tap, which goes another way to the device (mobilewright-upgrade)
+  const doubled = await failure(screen.getByTestId('comments_send').tap({ times: 2 }))
   await screen.getByTestId('comments_emoji').tap()
 
   assert.equal(tapped.code, 'ASSERTION_FAILED')
@@ -321,6 +323,8 @@ test("on iOS, a tap, a long press or a fill whose point the keyboard holds fails
   assert.doesNotMatch(tapped.hint ?? '', /BACK/)
   assert.match(tapped.hint ?? '', /keyboard/)
   assert.match(pressed.message, /\.longPress\(\): covered: .* under the keyboard/)
+  assert.equal(doubled.message, tapped.message)
+  assert.ok(!driver.calls.some(([method]) => method === 'device.io.doubletap'))
   assert.deepEqual(taps(driver.calls), [['tap', 337, 460]])
 })
 

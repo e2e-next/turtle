@@ -118,9 +118,13 @@ export class FakeDriver {
     this.#activity = activity
   }
 
-  /** mobilecli's RPC, as Mobilewright's driver makes it: the App in front as mobilecli says it, and
-   *  the raw dump a test gives */
+  /** mobilecli's RPC, as Mobilewright's driver makes it: the App in front as mobilecli says it, the
+   *  raw dump a test gives, and iOS's double tap */
   async call(method: string, params?: { format?: string }) {
+    if (method === 'device.io.doubletap') {
+      this.calls.push([method, params])
+      return {}
+    }
     if (method === 'device.dump.ui' && params?.format === 'raw' && this.rawData !== undefined) {
       this.rawReads += 1
       return { rawData: this.rawData }

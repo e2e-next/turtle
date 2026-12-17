@@ -71,6 +71,7 @@ interface Internals {
     getViewHierarchy(): Promise<ViewNode[]>
     getScreenSize(): Promise<{ width: number; height: number }>
     tap(x: number, y: number): Promise<void>
+    doubleTap(x: number, y: number): Promise<void>
     swipe(direction: Direction, opts?: SwipeOptions): Promise<void>
   }
   strategy: LocatorStrategy
@@ -314,7 +315,8 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
     // as asked, the element found once (iter-3)
     const { x, y } = positionOf(position ?? { x: 0.5, y: 0.5 })
     const repeat = timesOf(times, interval)
-    if (repeat.times > 1 && ONE_GESTURE.has(this.hook)) throw noDoubleTapOnIos(repeat.times)
+    const oneGesture = repeat.times > 1 && ONE_GESTURE.has(this.hook)
+    if (oneGesture && (repeat.times > 2 || interval !== undefined)) throw notOnIos(times, interval)
     return this.#act('tap', [opts], (raw) =>
       internals(raw)._step('locator.tap()', async () => {
         const { bounds } = await internals(raw).resolveActionable(opts?.timeout)
@@ -322,6 +324,7 @@ class TurtleLocator extends Finder<MwLocator> implements Locator {
           x: pixelAt(bounds.x, bounds.width, x),
           y: pixelAt(bounds.y, bounds.height, y),
         }
+        if (oneGesture) return internals(raw).driver.doubleTap(at.x, at.y)
         // Each sent `interval` after the one before, not once that one is done: a tap's round trip
         // to the device, longer than a double tap's 300 ms on an emulator, would part them
         // Each settled as it is sent: one that fails while the next waits its interval would be
@@ -607,8 +610,17 @@ export interface Wrapped {
 }
 
 /** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, the
- *  taps checked for what covers their point, and on iOS the RPC every call goes through */
-const REPLACED = ['getViewHierarchy', 'swipe', 'tap', 'longPress', 'pressButton', 'call'] as const
+ *  taps checked for what covers their point, and on iOS the double tap, and the RPC every call goes
+ *  through */
+const REPLACED = [
+  'getViewHierarchy',
+  'swipe',
+  'tap',
+  'doubleTap',
+  'longPress',
+  'pressButton',
+  'call',
+] as const
 
 /** By driver, the one the hook cuts into: the device the fixtures hand on is a stand-in for
  *  Mobilewright's (test.ts), on the same driver. With the driver's own properties the façade
@@ -661,6 +673,7 @@ export function wrap({
   if (info(device).platform === 'ios') {
     noBackOnIos(device.driver)
     heldUpByTheApp(device.driver, device.id, busy)
+    doubleTapOnIos(device.driver)
     hook.unit = 'pt'
     hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
     LISTS_CUT.add(hook)
@@ -741,15 +754,27 @@ function noBackOnIos(driver: MobilewrightDriver): void {
   }
 }
 
-/** tap({ times }) of more than one on iOS, as USAGE, before any tap: XCTest takes one gesture at a
- *  time and refuses the second while the first is under way, and the first, sent alone, is a single
- *  tap, which does something else in the App (ios-double-tap) */
-function noDoubleTapOnIos(times: number): TurtleError {
-  return new TurtleError('USAGE', `tap({ times: ${times} }) sends no double tap on iOS`, {
+/** The driver's double tap on iOS as mobilecli's own, one gesture of two fingers, the second down
+ *  once the first is up, where Mobilewright's is two taps: XCTest takes one gesture at a time, about
+ *  0.35 s a tap, so that two taps are two single ones (ios-double-tap, mobilewright-upgrade) */
+function doubleTapOnIos(driver: MobilewrightDriver): void {
+  const rpc = driver as unknown as {
+    call(method: string, params: object): Promise<unknown>
+  }
+  driver.doubleTap = async (x, y) => {
+    await rpc.call('device.io.doubletap', { x: Math.round(x), y: Math.round(y) })
+  }
+}
+
+/** More than two taps, or two with an interval, on iOS, as USAGE, before any tap: of three or more
+ *  in one gesture some are lost, and the time between two is XCTest's own, about 70 ms whatever is
+ *  asked (mobilewright-upgrade) */
+function notOnIos(times: number | undefined, interval: number | undefined): TurtleError {
+  return new TurtleError('USAGE', `tap(${literal({ times, interval })}) cannot be sent on iOS`, {
     hint:
-      "this version's mobilecli makes one gesture at a time, about 0.35 s a tap, too slow for two " +
-      'to be a double tap. Where the App has a button that does the same, tap that; what only a ' +
-      'double tap does is not checked on iOS: report it so. For slow taps, a tap() each',
+      'iOS takes one tap, or a double tap, tap({ times: 2 }) with no interval: of more taps in a ' +
+      'row some are lost, and the time between two cannot be set. For slow taps, a tap() each; ' +
+      'what only quicker ones do is not checked on iOS: report it so',
   })
 }
 
@@ -914,8 +939,8 @@ interface Covers {
  *  does not cut a node to: iOS's (ios-fixtures-pages) */
 const LISTS_CUT = new WeakSet<Hook>()
 
-/** The hooks of devices that take one gesture at a time, and so no double tap: iOS's
- *  (ios-double-tap) */
+/** The hooks of devices that take one gesture at a time, where a double tap is a gesture of its own
+ *  and not two taps: iOS's (ios-double-tap, mobilewright-upgrade) */
 const ONE_GESTURE = new WeakSet<Hook>()
 
 /** How far from a list's edge a swipe in it starts, and how far past the element it goes */
@@ -1019,13 +1044,13 @@ async function statusBarOn(driver: MobilewrightDriver): Promise<Bounds | null> {
   return { x, y, width: right - x, height: bottom - y }
 }
 
-/** A tap or a long press of an action on its element fails as covered, before it acts, where
- *  something else is on its point: the keyboard, which is over everything, on Android read only
- *  while a text field has focus, as the keyboard shows for one, and not in the tree, on iOS its
- *  nodes in the tree (ios-engine-tree); on iOS the status bar, which takes a tap on its frame
- *  itself, and a navigation bar, a tab bar or a toolbar, which iOS draws over the page; and for a
- *  fill or a clear, a clickable node drawn over the field in the tree, which would take the tap
- *  while the text went into the field focused before, as a bar over a form's last field did
+/** A tap, a double tap or a long press of an action on its element fails as covered, before it
+ *  acts, where something else is on its point: the keyboard, which is over everything, on Android
+ *  read only while a text field has focus, as the keyboard shows for one, and not in the tree, on
+ *  iOS its nodes in the tree (ios-engine-tree); on iOS the status bar, which takes a tap on its
+ *  frame itself, and a navigation bar, a tab bar or a toolbar, which iOS draws over the page; and
+ *  for a fill or a clear, a clickable node drawn over the field in the tree, which would take the
+ *  tap while the text went into the field focused before, as a bar over a form's last field did
  *  (review of Pond's pages). Not for a tap or a long press: an elevation lifts a node over the
  *  ones after it, which the tree does not say, and a tap that worked would fail. The action tries
  *  again till its timeout, and fails as covered once the element is still covered then */
@@ -1091,6 +1116,13 @@ function tapUncovered(
   driver.tap = async (x, y) => {
     await check(x, y)
     return tap(x, y)
+  }
+  if (ios) {
+    const doubleTap = driver.doubleTap.bind(driver)
+    driver.doubleTap = async (x, y) => {
+      await check(x, y)
+      return doubleTap(x, y)
+    }
   }
   const longPress = driver.longPress.bind(driver)
   driver.longPress = async (x, y, duration) => {

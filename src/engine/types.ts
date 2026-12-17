@@ -49,10 +49,11 @@ export interface TapOptions extends ActionOptions {
   /** Where on the element to tap, its center by default: what a child covers there takes a tap of
    *  its center, a card's blank space being elsewhere (iter-3) */
   position?: Position
-  /** How many taps at the one place, the element found once: 1 by default (iter-3) */
+  /** How many taps at the one place, the element found once: 1 by default (iter-3). On iOS 2 at
+   *  most, a double tap: more are USAGE (mobilewright-upgrade) */
   times?: number
   /** With times, the ms from one tap to the next, each sent without waiting for the one before:
-   *  100 by default, a double tap's */
+   *  100 by default, a double tap's. USAGE on iOS, whose double tap has a time of its own */
   interval?: number
 }
 
