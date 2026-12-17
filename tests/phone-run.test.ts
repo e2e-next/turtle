@@ -28,7 +28,8 @@ settings:
 1. 点 "Alpha" 这一行
 `
 
-/** The App's line as mobilecli device logs writes one, now */
+/** The App's line as mobilecli device logs writes one, now, from the process its launch starts on the
+ *  fake iPhone */
 const LISTENER = `#!${process.execPath}
 const { writeFileSync } = require('node:fs')
 process.on('SIGINT', () => { writeFileSync(process.env.PHONE_RUN_LINES + '.ended', 'SIGINT'); process.exit() })
@@ -39,14 +40,20 @@ const say = () => {
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(':')
   console.log(JSON.stringify({
     timestamp: day + ' ' + time + '.100000+0800', message: 'cart saved', level: 'Default',
-    subsystem: '${APP}', category: 'cart', pid: 4321, process: 'Example',
+    subsystem: '${APP}', category: 'cart', pid: 4322, process: 'Example',
   }))
 }
 say()
 setInterval(say, 20)
 `
 
-test("a case turtle run has on a real iPhone: the App's log is listened to before its launch, and what was heard is in the logs.txt of the step that fails; its launch has the address of the way to tunnel, and the hours of the md's settings; the worker's end ends what listens (S5 and S11 of the review)", async () => {
+/** The case run, till it has ended: what Playwright said, the file of the command lines, and the
+ *  logs.txt of its step, empty for none */
+async function ranOn({ dies = false } = {}): Promise<{
+  said: string
+  lines: string
+  logs: string
+}> {
   const dir = mkdtempSync(join(tmpdir(), 'turtle-phone-run-'))
   const [cases, runs, lines, listener] = ['cases', 'run', 'lines', 'mobilecli.cjs'].map((name) =>
     join(dir, name),
@@ -70,6 +77,7 @@ test("a case turtle run has on a real iPhone: the App's log is listened to befor
       testMatch: 'phone-case.ts',
       outputDir: join(dir, 'results'),
       reporter: 'line',
+      timeout: 5_000,
       metadata: { turtle },
       projects: [{ name: 'ios-real', use }],
     })}\n`,
@@ -88,12 +96,20 @@ test("a case turtle run has on a real iPhone: the App's log is listened to befor
         TURTLE_RUN_DIR: runs,
         PHONE_RUN_LINES: lines,
         PHONE_RUN_LISTENER: listener,
+        ...(dies && { PHONE_RUN_DIES: '1' }),
       },
     },
   )
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (said += text))
   await once(child, 'close')
+
+  const file = join(runs, 'DEMO-RUN', 'ios-real', 'step-1', 'logs.txt')
+  return { said, lines, logs: existsSync(file) ? readFileSync(file, 'utf8') : '' }
+}
+
+test("a case turtle run has on a real iPhone: the App's log is listened to before its launch, and what was heard is in the logs.txt of the step that fails; its launch has the address of the way to tunnel, and the hours of the md's settings; the worker's end ends what listens (S5 and S11 of the review)", async () => {
+  const { said, lines, logs } = await ranOn()
 
   assert.match(said, /it is not there/)
   const ran = readFileSync(lines, 'utf8').trim().split('\n')
@@ -103,8 +119,17 @@ test("a case turtle run has on a real iPhone: the App's log is listened to befor
   assert.ok(listening !== -1 && listening < launched, ran.join('\n'))
   assert.match(ran[launched]!, / -TurtleProxy ::1:\d+( |$)/)
   assert.match(ran[launched]!, / -AppleLocale fr_FR@hours=h12( |$)/)
-  const logs = join(runs, 'DEMO-RUN', 'ios-real', 'step-1', 'logs.txt')
-  assert.ok(existsSync(logs), said)
-  assert.match(readFileSync(logs, 'utf8'), / I com\.example\.app:cart: cart saved$/m)
+  assert.match(logs, / I com\.example\.app:cart: cart saved$/m)
   assert.equal(existsSync(`${lines}.ended`), true)
+})
+
+test("a case on a real iPhone whose App dies, and whose time is then up, has in the step's logs.txt what was heard, and that the App is gone, though a step cut short has no time for a crash report (R2 of the review)", async () => {
+  const { said, logs } = await ranOn({ dies: true })
+
+  assert.match(said, /Test timeout of 5000ms exceeded/)
+  assert.match(logs, / I com\.example\.app:cart: cart saved$/m)
+  assert.match(
+    logs,
+    / F turtle: \S+ is not running: turtle did not wait for a crash report of it\n$/,
+  )
 })

@@ -1,6 +1,7 @@
 // A case as Playwright runs it on a real iPhone (ios-real-device), for tests/phone-run.test.ts:
 // turtle's own fixtures, on a device whose screen FakeDriver plays, with xcrun and mobilecli faked
-// where this worker starts them, as src/test.ts has them from no one. Its step fails.
+// where this worker starts them, as src/test.ts has them from no one. Its step fails; with
+// PHONE_RUN_DIES, the App is gone in it, and it waits till the case's time is up.
 import childProcess, { type ChildProcess } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { appendFileSync } from 'node:fs'
@@ -24,7 +25,8 @@ await device.connect({ platform: 'ios', deviceId: PHONE, deviceType: 'real' } as
   Device['connect']
 >[0])
 // The iPhone's address on its tunnel: this Mac's there, the one a forward listens at, is ::1
-const { exec } = phoneExec(iphone(), {
+const phone = iphone()
+const { exec } = phoneExec(phone, {
   [`device info details --device ${PHONE}`]: { connectionProperties: { tunnelIPAddress: '::9' } },
 })
 
@@ -66,6 +68,10 @@ const body: CaseFunction = async ({ app, step }) => {
   await step(1, async () => {
     // The App logs meanwhile: this worker has heard it as this has
     await once(listening!.stdout!, 'data')
+    if (process.env.PHONE_RUN_DIES) {
+      phone.pid = undefined
+      await new Promise(() => {})
+    }
     throw new Error('it is not there')
   })
 }
