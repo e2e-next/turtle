@@ -3141,7 +3141,7 @@ function systemDialog(crashed = false): ViewNode[] {
 
 test("mobilecli's agent timing out on an action, the device online, is APP_NOT_RESPONDING with the App's log kept, not the driver's own error", async () => {
   const { cwd, on, id } = await opened()
-  // As mobilecli 1.0.22 says it, through Mobilewright's RpcError
+  // As mobilecli 1.0.22 and 1.0.27 say it, through Mobilewright's RpcError
   const said =
     'failed to tap on device Pixel_8_API_35: agent timed out on port 52821 after 10s: Post ' +
     '"http://127.0.0.1:52821/rpc": context deadline exceeded (Client.Timeout exceeded while awaiting headers)'

@@ -1401,6 +1401,22 @@ test('app.deeplink() of a URL the device opens nothing for is USAGE, with the UR
   assert.equal(await app.deeplink('example://list').catch((error: unknown) => error), other)
 })
 
+test('app.deeplink() of a URL no App takes is USAGE on Android too, whose mobilecli says since 1.0.27 what am start did where it was silent before (mobilewright-upgrade)', async () => {
+  const { driver, app } = await appOn('android')
+  const said =
+    'failed to open URL on device emulator-5554: failed to open URL nosuch://list: Activity not ' +
+    'started, unable to resolve Intent { act=android.intent.action.VIEW dat=nosuch://list flg=0x10000000 }'
+  driver.openUrl = async () => {
+    throw new Error(said)
+  }
+
+  await assert.rejects(app.deeplink('nosuch://list'), {
+    code: 'USAGE',
+    message: 'the device opened nothing for nosuch://list',
+    data: { url: 'nosuch://list', error: said },
+  })
+})
+
 test('app.launch({ snapshot }) puts the snapshot in place of the App data on the device, then starts the App cold', async () => {
   const { driver, app, snapshots } = await appOn('android')
   const tar = join(snapshots, 'logged-in.tar')

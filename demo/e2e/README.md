@@ -36,7 +36,7 @@ Every case of Pond runs on both projects, `android-emu` and `ios-sim`; `ios-sim`
 
 Once:
 
-1. Boot the simulator, and `npx mobilecli agent install --device <udid>` (about a minute and a half; `turtle run` does it too, where it is missing). The udid is in `xcrun simctl list devices booted`.
+1. Boot the simulator, and `npx mobilecli agent install --device <udid>` (about a minute and a half; `turtle run` does it too, where it is missing or another version's). The udid is in `xcrun simctl list devices booted`.
 2. Build and install Pond: `xcodebuild -project ../ios/Pond.xcodeproj -scheme Pond -destination 'platform=iOS Simulator,name=iPhone 16' -derivedDataPath ../ios/build build`, then `xcrun simctl install <udid> ../ios/build/Build/Products/Debug-iphonesimulator/Pond.app`.
 3. With the server and the tunnel up, `npx turtle device prepare --project ios-sim`. It installs the tunnel's CA in the simulator's trust store. No proxy is set on the simulator, which shares the Mac's network: each launch turtle makes sends Pond's requests through the simulator's own instance of the tunnel, which takes nothing of Pond ([`docs/app-test-build.md`](../../docs/app-test-build.md), section 5).
 4. Open a session, `npx turtle session open --project ios-sim`, which starts Pond; once onboarding shows, `npx turtle snapshot save fresh --project ios-sim --device <udid>`.

@@ -1,13 +1,12 @@
 // What turtle does on an iOS simulator besides Mobilewright's calls (ios-driver-errors): the check
-// that mobilecli's agent is on the device, which Mobilewright's own throws on before it gets to
-// install it, and the simulator's state, which tells a simulator that is shut down from one
+// that mobilecli's agent is on the device, this mobilecli's and the device's own, which Mobilewright's
+// does not look at, and the simulator's state, which tells a simulator that is shut down from one
 // without the agent: mobilecli says the agent is not installed on both.
 import { spawnSync } from 'node:child_process'
 import { TurtleError } from '../errors.ts'
 import { type Exec, ExecFailed } from './ios-app.ts'
 
-/** Runs a command to its end, synchronously as Mobilewright's own agent check does, which its
- *  connect() calls without waiting: what it wrote, and its exit code. Tests fake it */
+/** Runs a command to its end, synchronously: what it wrote, and its exit code. Tests fake it */
 export type RunSync = (file: string, args: string[]) => { status: number | null; stdout: string }
 
 export const runSync: RunSync = (file, args) => {
@@ -279,10 +278,9 @@ const lastLines = (stdout: string) => stdout.trim().split('\n').slice(-5).join('
  * device's is left as it is (mobilewright-upgrade). On a simulator cloned from another, puts the
  * clone's own there (ownAgent). A simulator that is not booted, and a real device without the
  * agent, which needs a signed build of it, are DEVICE_NOT_READY that say so, as is an agent that
- * would not go on. Mobilewright's own
- * check throws on the exit code of `agent status` before it gets to install the agent, with a stack
- * and no more than "Agent is not installed on the device", which mobilecli says of a simulator that
- * is shut down as well.
+ * would not go on. Mobilewright's own check puts a missing agent on a simulator too, with nothing
+ * said, and takes any agent there for the right one; of a simulator that is shut down it has only
+ * mobilecli's "Agent is not installed on the device".
  */
 export function ensureAgent(
   device: { id: string; type: string },

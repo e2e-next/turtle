@@ -1,4 +1,4 @@
-// The engine against a real device (spec, Test strategy): Mobilewright 0.0.68 and mobilecli on an
+// The engine against a real device (spec, Test strategy): Mobilewright 1.1.0 and mobilecli on an
 // Android emulator, driving its own Settings App, which nobody has to keep up. The unit tests hold
 // the façade to Mobilewright on synthetic trees; these hold both to what the device reports, and
 // to the parts of Mobilewright turtle reaches past its API (spec, Risks): an upgrade that changes

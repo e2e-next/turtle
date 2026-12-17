@@ -868,7 +868,7 @@ interface RawNode {
   children?: RawNode[]
 }
 
-/** The nodes mobilecli's agent says the user cannot see, from its raw dump (mobilecli 1.0.22 reads
+/** The nodes mobilecli's agent says the user cannot see, from its raw dump (mobilecli 1.0.27 reads
  *  isVisibleToUser and drops it from the tree it hands on). None where the driver has no such
  *  call, or the dump is not the agent's JSON, as uiautomator's XML it falls back to */
 async function unseenOn(driver: MobilewrightDriver): Promise<Unseen[]> {
@@ -1151,7 +1151,8 @@ function nodeSaid(node: ViewNode): string {
 }
 
 /** How mobilecli says the device opened nothing for a URL: on an iOS simulator, with simctl's exit
- *  status, 194 for a scheme no App takes */
+ *  status, 194 for a scheme no App takes; on Android, with what am start said, since 1.0.27, which
+ *  said nothing before (mobilewright-upgrade) */
 const UNOPENED = /^failed to open URL on device \S+: /
 
 /** A deep link the device opened nothing for, as USAGE with what mobilecli said */

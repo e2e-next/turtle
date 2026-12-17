@@ -584,12 +584,26 @@ test("the guide has iter-3's: the gestures in a case and in a session, the layou
   assert.ok(writing.includes('APP-X-I01#2；待确认 Q1'))
 })
 
-test('the guide says of a double tap on iOS that it is USAGE, with no tap sent, and that taps the md spaces out are a tap() each (ios-double-tap)', () => {
+test('the guide says that a double tap works on iOS, that more taps or an interval are USAGE there with no tap sent, and that taps the md spaces out are a tap() each; nowhere does it say iOS has no double tap (ios-double-tap, mobilewright-upgrade)', () => {
   const text = section('What turtle is').text.join('\n')
-  const [, said] = /^- \*\*No double tap\*\*(.*?)^- \*\*/ms.exec(text) ?? []
+  const [, bullet = ''] = /^- \*\*A double tap, no more\*\*(.*?)^- \*\*/ms.exec(text) ?? []
+  const said = bullet.replace(/\s+/g, ' ')
 
-  assert.match(said ?? '', /`USAGE`/)
-  assert.match(said ?? '', /the md spaces out are a `tap\(\)` each/)
+  assert.match(said, /`tap\(\{ times: 2 \}\)` and `act tap --times 2` are a double tap/)
+  assert.match(said, /`times` above 2, or an `interval`, is `USAGE`, and no tap is sent/)
+  assert.match(said, /the md spaces out are a `tap\(\)` each/)
+  const whole = GUIDE.replace(/\s+/g, ' ')
+  assert.doesNotMatch(whole, /No double tap|iOS has none\. `act swipe|takes no double tap/)
+  assert.doesNotMatch(whole, /On iOS more than one/)
+})
+
+test('the guide says that a turtle with another mobilecli replaces the agent on a simulator, by itself and once (mobilewright-upgrade)', () => {
+  const text = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
+
+  assert.match(
+    text,
+    /The agent of another version of mobilecli, after an upgrade of turtle say, it replaces the same way/,
+  )
 })
 
 test("the guide says on iOS that with net an App's WebSocket does not connect, which ones, and that it is turtle's limit: no bug of the App, and what depends on it goes under not checked, or in part (net-no-app-change)", () => {
