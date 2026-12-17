@@ -60,8 +60,10 @@ export function keptOf(exe: string): (line: string, at: number) => Kept | undefi
   }
 }
 
-/** How soon it listens again where mobilecli ended, the cable out say */
+/** How soon it listens again where mobilecli ended, the cable out say; and where it goes on ending,
+ *  or cannot start, twice as long each time, up to the most */
 const AGAIN_MS = 1_000
+const AGAIN_MOST_MS = 10_000
 
 /** Listens to the App's process by its name, from now till it is stopped, with SIGINT as Ctrl-C is,
  *  which has mobilecli end what it opened on the phone */
@@ -74,18 +76,23 @@ export function follow(
   const read = keptOf(exe)
   let child: ChildProcess | undefined
   let stopped = false
+  let wait = AGAIN_MS
   const start = () => {
     if (stopped) return
+    const began = Date.now()
     const args = ['device', 'logs', '--device', udid, '--filter', `process=${exe}`]
     child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'ignore'] })
     createInterface({ input: child.stdout! }).on('line', (line) => {
       const kept = read(line, Date.now())
       if (kept !== undefined) keep(kept)
     })
-    // One that cannot start has an error and no close
-    const again = () => setTimeout(start, AGAIN_MS).unref()
-    child.once('error', again)
-    child.once('close', again)
+    // One that cannot start has an error, and then a close, as any other that ended has
+    child.once('error', () => {})
+    child.once('close', () => {
+      if (Date.now() - began > AGAIN_MOST_MS) wait = AGAIN_MS
+      setTimeout(start, wait).unref()
+      wait = Math.min(wait * 2, AGAIN_MOST_MS)
+    })
   }
   start()
   return () => {

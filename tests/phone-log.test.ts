@@ -6,14 +6,17 @@
 // reports, which is as internal/cli/device_crashes.go and internal/devices/common.go of mobilecli
 // write it.
 import assert from 'node:assert/strict'
+import childProcess, { type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { type TestContext, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ExecFailed } from '../src/engine/ios-app.ts'
 import { terminate } from '../src/engine/ios-device.ts'
 import {
+  follow,
   type Kept,
   keptOf,
   logHere,
@@ -229,6 +232,65 @@ test('phoneAppLog() of an App whose process is gone with no crash report, killed
     await read(stopped, kept(entry('17:12:13.590385', 'a', { pid: 4399 }))),
     `12-17 17:12:13.590 4399 4399 D Example: a\n`,
   )
+})
+
+/** follow() on a clock of the test's own: the seconds of each start of mobilecli by it, and the
+ *  processes, as `seconds` go by one at a time, each start ended before the next second unless it
+ *  stays */
+async function starts(t: TestContext, binary: string, seconds: number, stays = false) {
+  const at: number[] = []
+  const children: ChildProcess[] = []
+  let open = 0
+  const spawn = childProcess.spawn
+  t.mock.method(childProcess, 'spawn', (...args: Parameters<typeof spawn>) => {
+    const child = spawn(...args)
+    at.push(Date.now() / 1000)
+    children.push(child)
+    open += 1
+    child.once('close', () => (open -= 1))
+    return child
+  })
+  syncBuiltinESMExports()
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const stop = follow(binary, PHONE, 'Example', () => {})
+  const settled = async () => {
+    while (open > 0 && !stays) await new Promise((done) => setImmediate(done))
+    for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done))
+  }
+  const go = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      await settled()
+      // Before it takes this Mac down
+      assert.ok(at.length < 40, `mobilecli started ${at.length} times in ${i} s: ${at.join(', ')}`)
+      t.mock.timers.tick(1000)
+    }
+    await settled()
+  }
+  t.after(() => {
+    stop()
+    t.mock.reset()
+    syncBuiltinESMExports()
+  })
+  await go(seconds)
+  return { at, children, go }
+}
+
+test('follow() has one mobilecli at a time, and starts it again as it ends: one that cannot start, which has an error and then a close, once and not twice, and less and less often, to every 10 s (R1 of the review)', async (t) => {
+  const { at } = await starts(t, join(tmpdir(), 'no-mobilecli-there'), 36)
+
+  assert.deepEqual(at, [0, 1, 3, 7, 15, 25, 35])
+})
+
+test('follow() starts a mobilecli that had gone on for a while again a second after it ends, the cable out say: what the App logs meanwhile is lost', async (t) => {
+  const { at, children, go } = await starts(t, logging([]).binary, 12, true)
+  assert.deepEqual(at, [0])
+
+  const ended = new Promise((done) => children[0]!.once('close', done))
+  children[0]!.kill('SIGKILL')
+  await ended
+  await go(1)
+
+  assert.deepEqual(at, [0, 13])
 })
 
 test("logHere() listens in this process to the App's process alone, and stopped, ends mobilecli with SIGINT, as Ctrl-C does", async () => {
