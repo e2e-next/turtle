@@ -2,7 +2,7 @@
 
 What an App's test build needs so that turtle's cases run against it on an Android emulator or an
 iOS simulator, on a developer's machine or in CI: sections 1 to 3 on Android, section 4 on both,
-sections 5 to 9 on an iOS simulator. A real iPhone is not supported in this version. Each item
+sections 5 to 9 on an iOS simulator, and section 10 on a real iPhone. Each item
 says why it matters, what to do, and how to check it. None of it belongs in a release build.
 
 ## 1. Its HTTPS goes through tunnel: no certificate pinning, and user CAs trusted
@@ -249,3 +249,50 @@ identifier. Give each control the same name as its Android id, and one ts runs o
   launch turtle does not make, a link or the system, has none of these but the proxy the App
   kept.
 - **Check:** `turtle logs` in a session lists the App's lines.
+
+## 10. On a real iPhone, it is signed for development, and reads `TurtleProxy`
+
+Sections 4 and 7 hold here as on a simulator. The rest is another way, as tried with iOS 27 and Xcode
+27.3 on the cable.
+
+- **A development build.** Xcode's Debug configuration, `-sdk iphoneos`, signed by a team the iPhone
+  trusts. A build for distribution keeps its data out of this Mac's reach, and turtle then saves no
+  snapshot of it and puts none back. With a free Apple account it starts for 7 days, then is built
+  and installed again.
+- **`TurtleProxy`.** turtle can load no library into an App there, so the App sends its requests
+  through tunnel itself. Each launch turtle makes hands it the argument `-TurtleProxy <host>:<port>`,
+  which section 5's code reads. The host is this Mac's address over the cable, an IPv6 one with no
+  brackets: **split at the last colon**, as that code does, not at the first. An App that does not
+  read it talks to its real backend, unless a person sets the iPhone's Wi-Fi proxy
+  ([ca.md](ca.md)). The address leads to tunnel only while the run or the session lasts: an App that
+  keeps it, with that code's `defaults.set`, reaches nothing when started by hand afterwards.
+- **No pinning, and ATS as it is**, as in section 6. tunnel's CA a person installs and trusts
+  ([ca.md](ca.md)).
+- **Snapshots.** `turtle snapshot save` saves the App's data container, after 11 s in which iOS writes
+  what the App saved last. Putting one back takes the build as well, as iOS keeps the App's
+  `UserDefaults` in memory till the App is installed again. So the project in `turtle.config.ts` names
+  it, relative to the config:
+
+  ```ts
+  device: { type: 'real', id: '<udid>' },
+  appPath: '../build/Build/Products/Debug-iphoneos/<App>.app',
+  ```
+
+  - turtle installs it over the App that is there, and never uninstalls. **The iPhone has the build
+    `appPath` names from then on**: build it again before a run that is to test a change. Where its
+    version is another than the one it replaces, turtle says so.
+  - It takes 2.6 to 4.9 s for an App of 16 MB. The permissions the App has stay.
+  - The keychain is neither saved nor checked. An App that keeps its sign-in there is not signed in by
+    a snapshot.
+  - A snapshot holds the whole container, the pictures iOS takes of the App's screens for its launch
+    among it (`Library/SplashBoard`): what was on the screen may be in it.
+  - On a simulator and on Android `appPath` does nothing.
+- **Its clock and language.** `-AppleLanguages` and `-AppleLocale` as on a simulator, and a case's
+  `timeZone` as `TZ`. A case's `timeFormat` goes in the locale, for this App alone: it reads
+  `en-US@hours=h23` say, and sends that one if it sends its locale to a server.
+- **Permissions.** No command grants one: `app.grantPermissions()` is `USAGE`, and an interrupt closes
+  the alert, which is in the iPhone's language.
+- **Logs**, as in section 9, but the iPhone keeps none to read later: turtle listens from the
+  session's or the run's start.
+- **Check:** `turtle doctor` has an `iphone`, an `agent` and an `app` line for it; `turtle requests`
+  in a session lists the App's requests.

@@ -58,7 +58,7 @@ Pond sends every request, the API's and the images', through one `URLSession`, w
 
 ### On an iPhone, once
 
-The iPhone and the Mac on the same Wi-Fi:
+Driven by turtle on the cable, Pond needs no proxy set: each launch hands it `TurtleProxy`, as on a simulator. It keeps the last one, which leads nowhere once turtle is done: to use Pond by hand after that, delete it from the iPhone and install it again. Started by hand, it needs the iPhone and the Mac on the same Wi-Fi:
 
 1. Wi-Fi → the network → Configure Proxy. Either Manual, the Mac's address and 8990, which sends everything through the tunnel and leaves the iPhone offline while the tunnel is down; or Automatic, the URL of a PAC file served from the Mac that sends only `*.pond.test` to the tunnel:
 

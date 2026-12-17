@@ -13,8 +13,8 @@ of turtle and nothing else: a command it does not name does not exist yet. Where
 
 ## What turtle is
 
-turtle is an E2E testing tool for mobile Apps: Android, an emulator or a phone, and iOS, on a
-simulator alone in this version (On an iOS simulator, below). A case is written in
+turtle is an E2E testing tool for mobile Apps: Android, an emulator or a phone, and iOS, a simulator
+or an iPhone on its cable (On an iOS simulator, On a real iPhone, below). A case is written in
 natural language in `cases/<id>.md`: by a person, a QA engineer or a developer, or by you, from the
 intents of a requirement or a person's own test cases, for a person to review (Writing a case md).
 You translate it into code in `tests/<id>.test.ts`, working against the App on a live device.
@@ -123,8 +123,8 @@ check gives when it is blocked.
 
 ### On an iOS simulator
 
-turtle drives an iOS simulator on this Mac, never a real iPhone or iPad: this version does not
-support a real iOS device. What differs from Android, where this guide says no more:
+turtle drives an iOS simulator on this Mac. What differs from Android, where this guide says no
+more:
 
 - **The project**: `init --device-id <udid>`, a simulator's udid as `npx mobilecli devices` lists
   it, writes the project `ios-sim`, `platform: 'ios'`, its device that udid, in place of the
@@ -173,6 +173,51 @@ support a real iOS device. What differs from Android, where this guide says no m
     except in a `LazyVStack` or a container (`.accessibilityElement(children: .contain)`) inside
     it. Where a text is out of the tree, `getByText` does not find it, and `toBeHidden()` holds.
   - On the screen, hidden to turtle: the page behind a half-height sheet, which is not in the tree.
+
+### On a real iPhone
+
+turtle drives an iPhone on its cable to this Mac, one at a time, with Xcode. It has been tried with
+iOS 27 and Xcode 27.3 alone; not over Wi-Fi, and not on an iPad. What On an iOS simulator says of
+BACK, of a double tap and of what is visible holds here too. What differs:
+
+- **The project**: `init` writes none for an iPhone. In `turtle.config.ts` it is `platform: 'ios'`,
+  `device: { type: 'real', id: '<udid>' }`, the udid `npx mobilecli devices` lists. The App is a
+  build signed for development, installed there (turtle's `docs/app-test-build.md`, section 10).
+- **mobilecli's agent** is built and signed for the iPhone on this Mac, which is the person's to
+  start: `npx turtle device prepare --project <p> --team <Apple team> --prefix <reverse domain>`,
+  the last two the first time alone. A free Apple account signs for 7 days and for 3 devices at
+  most: after that, the same command again. A run or a session puts none there: with the agent
+  missing, run out or of another mobilecli's version, each is `DEVICE_NOT_READY` with that command.
+  On the iPhone the person trusts the developer, turns on Settings > Developer > Enable UI
+  Automation, and keeps it unlocked.
+- **`doctor`** has, for each iPhone, `devicectl`, `iphone` (its cable, Developer Mode), `screen`
+  (locked is blocked), and `agent` and `app` with the day each is signed till.
+- **The network**: each launch turtle makes hands the App `-TurtleProxy <host>:<port>`, an address
+  that leads over the cable to the project's tunnel, `net.adminUrl`'s. Only an App that reads it
+  goes through tunnel: any other goes to its real backend, unless a person sets the iPhone's Wi-Fi
+  proxy. The iPhone has to trust tunnel's CA, which a person installs (turtle's `docs/ca.md`). An
+  App already open at `session open --attach`, or started by a link, has no such address.
+- **Snapshots**: saving waits 11 s first, as iOS writes what the App saved only some seconds after.
+  Putting one back needs `appPath` in the project, the App's `.app` on this Mac, and is `USAGE`
+  without it: turtle installs that build over the App there, so **the iPhone has that build from
+  then on**, and never uninstalls. It takes 2.6 to 4.9 s for an App of 16 MB, and the permissions
+  stay. The keychain is neither saved nor checked: an App that keeps its sign-in there is not signed
+  in by a snapshot.
+- **Settings**: `timeZone` and `timeFormat` are the App's own and take effect at its next launch.
+  `timeFormat` needs the project's `locale`, else `USAGE`: the App then reads a locale id with
+  `@hours=…` in it, and sends that one if it sends its locale to a server. A request body that
+  differs from the md's by that alone is turtle's doing, and no bug.
+- **Permissions**: `app.grantPermissions()` is `USAGE`. The App's alert is an interrupt's
+  (Interrupts), and is in the iPhone's language, not the project's.
+- **Logs**: the iPhone keeps none to read later, so turtle listens from the session's or the run's
+  start: `logs` has nothing from before. Where the App's process is gone, the failure says so, with
+  the id of its crash report, or that there is none.
+- **AutoFill** may show its owner's phone number, or other details of theirs, over a field. Where it
+  was seen the tree had none of it, but a screenshot has, and so have a run's report and what
+  `expect.ai` and `agent.act` give the model. Where a case types into such a field, have the person
+  use a test phone or turn AutoFill off in Settings, and do not quote what it shows.
+- **Links**: `app.deeplink()` and `act deeplink` have not been tried on an iPhone. Say so in what you
+  report where a check rests on one.
 
   Prefer the testID of what the user sees, and where such a text could decide a check, say so in
   your report.
@@ -894,8 +939,8 @@ npx turtle logs [-s S] [--grep re [--wait ms]] [--all]  the App's log since the 
                                                     what the App said that no screen shows; --grep the lines that
                                                     match, --wait, with --grep, for one logged since the call
                                                     before it ended, the action whose effect it waits for.
-                                                    On an iOS simulator, what the App logs with Logger,
-                                                    os_log or NSLog: print() is in no log
+                                                    On iOS, what the App logs with Logger, os_log or
+                                                    NSLog: print() is in no log
 npx turtle note [-s S] <text> [--file path]           what came from outside the session, a curl's answer or a build
                                                     record compared, as evidence of the behavior under way. The
                                                     text loses its Bearer tokens and JWTs alone, as a sentence:
@@ -934,15 +979,16 @@ npx turtle snapshot list | save <name> [--project p] [--device id] [--force] | r
     older way, takes that serial alone. Each platform keeps its own snapshots, of the same name too:
     --project picks the App, and its platform, where the config tests it on both. A name that is
     saved already is USAGE: --force saves over it
-npx turtle device prepare [--project p] [--device id]
-npx turtle device prepare [--project p] [--device id] [--team t --prefix p]  # a real iPhone
+npx turtle device prepare [--project p] [--device id] [--team t --prefix p]
     the person's, once a device: tunnel's CA in its Downloads to install from Settings, unless
     turtle knows the device to trust it; on an iOS simulator it installs the CA as a trusted root
-    itself. It sets no proxy: a run and a session do, while they last
+    itself. It sets no proxy: a run and a session do, while they last. On a real iPhone it builds,
+    signs and installs mobilecli's agent, and no CA: --team and --prefix are that signing's, kept
+    in ~/.config/turtle/ios-signing.json
 npx turtle device restore [--project p] [--device id]
     puts back the proxy and the settings a run or a session stopped before it put them back left,
     which doctor names, where they are still as it set them; on an iOS simulator, takes out the CA
-    prepare installed and the proxy the App kept
+    prepare installed and the proxy the App kept. On a real iPhone, USAGE: nothing is left there
 ```
 
 - **`npx turtle`** works everywhere turtle is installed. In a project that has it in
@@ -1089,8 +1135,8 @@ npx turtle device restore [--project p] [--device id]
   `act launch` start the App, and with the App stopped, `act launch` before `act deeplink`, as the
   link has iOS start it. `doctor`'s `proxy` line for a simulator says which it is, as far as turtle
   can tell. `npx turtle device prepare --project <its project>` installs tunnel's CA in the
-  simulator's trust store, which `device restore` takes out. A real iPhone's proxy and CA a person
-  sets in its Settings, and it goes through `net.adminUrl`'s.
+  simulator's trust store, which `device restore` takes out. A real iPhone goes through
+  `net.adminUrl`'s (On a real iPhone).
   `run --workers n` takes the first n devices of the project, which have to have the same App; a
   session takes the first. `doctor` checks each device against its own tunnel. A tunnel has one set of rules, one state and one request log, so two
   devices at once through one tunnel would each get the other's: turtle refuses that before
@@ -1134,6 +1180,7 @@ npx turtle device restore [--project p] [--device id]
 | `SESSION_NOT_FOUND` | 2 | No session is open, several are and `-s` is missing, or the id is wrong or closed | `npx turtle session list`, then name one, or open one |
 | `DEVICE_NOT_READY` | 4 | No device online, mobilecli could not list the devices (the message, and `data.error` in `run`, keep what it said), adb failed (Android), the mobilecli server did not start or found no port of localhost to start on, or the device's dump of the screen came back empty, or refused the touch mobilecli injected (`device refused MotionEvent` in `data.error`, seen now and then on a Samsung); or the App is not installed on the device (`the App <id> is not installed on device <id>`); or `app.launch()` did not see the App in front within 30 s, and the message names what was, which tells why: another App's task left in the recents, a page the App sent the person to (a browser's login, a store's forced update), or the App died. An Android device's screen is off or locked, before a run and wherever the App is launched, a case's `app.launch()`, `session open` without `--attach` and `act launch` (`data.wakefulness`, `data.locked`): turtle neither wakes nor unlocks a device. Before a run, another tool holds the device's UiAutomation (`data.others`), or the devices of a project have different builds of the App | Do not repair the device or its environment yourself: report what the message and its hint say |
 | `DEVICE_NOT_READY`: an iOS simulator not ready | 4 | The project's simulator is not booted (`simulator <udid> is not booted: Shutdown`, its hint `xcrun simctl boot <udid>`), or shut down under a case (`the simulator is not booted`), or this Mac has none of that udid (`no simulator <udid> on this Mac`); or mobilecli's agent would not go on it (`mobilecli could not put its agent on simulator <udid>`, its hint the install command with `--verbose`); or the agent of a clone of it runs from its directory, and would take what is sent to it (`mobilecli's agent on simulator <clone>, a clone, runs from simulator <udid>'s directory`, `data.others` the clones; its hint the two ways to end it, the agent put on the clone again or the clone shut down); or, with a `net` in the config, the library each launch has the App load cannot be made (`the library that sends an App's requests through tunnel on a simulator cannot be made`, then what Xcode's compiler said, or that turtle may not write `~/.config/turtle`) | The simulator is the person's, and so is its clone, which another session may be using: report the message and its hint. Do not boot, shut down or erase a simulator yourself, nor put the agent on the clone, nor change which Xcode the Mac uses |
+| `DEVICE_NOT_READY`: a real iPhone not ready | 4 | It is not connected (`no iPhone of project <p> is connected`) or is locked; mobilecli's agent is not on it, is another mobilecli's version or was signed till a day now past; it does not trust the agent's developer; the App is not there, or its data is out of this Mac's reach, as of a build not signed for development. Before anything starts, but for the trust, which shows as the agent starts | All of it is the person's, on the iPhone or with `npx turtle device prepare`: report the message and its hint. Do not unlock, sign or install yourself |
 | `DEVICE_NOT_READY`: the device did not answer through mobilecli, or is not online | 4 | A call to the device timed out, or the connection to mobilecli failed or closed; `data.error` says which, such as `RPC call "device.dump.ui" timed out after 30000ms`. Or a call failed and adb says the device is not online now (`data.state`): a phone off its cable, an emulator that stopped; on iOS, simctl says the simulator is not booted | As its hint says: `npx turtle session close -s S`, then `session open` again, which starts a new mobilecli server. Report it if it comes back |
 | `DEVICE_NOT_READY`: the device's language is not the project's | 4 | Android's: an iOS simulator is not refused for its language, as turtle launches the App in the project's, and `doctor`'s `locale` line is degraded where the simulator's own differs. The App's language, its own where it has one apart from the device's (Android 13 and on), else the device's, is not the `locale` of the project in `turtle.config.ts`, a script subtag counting only where both name one (a `zh-CN` project takes a `zh-Hans-CN` device, a `zh-Hant` one does not): `doctor`, `run` and `session open` check it before anything starts; `data` has `locale` and `deviceLocale`. A language turtle cannot read stops none of them: `doctor` shows it degraded | Change neither the device's language nor the `locale`: the hint's ways out, switching the device, running the cases written for its language, or setting `locale` in `turtle.config.ts`, are the person's. Report it under `environment and preconditions` |
 | `DEVICE_NOT_READY`: another turtle's settings are on the device | 4 | A case's or an intent's `settings:`, or what a step's `device.settings()` or `npx turtle settings` changes, would be set on a device whose settings a run running now or a session still open set, which puts them back as it ends: two at once would each run in the other's, and the one ending last would leave the first one's on the device. The message names that run's pid or that session and its directory; on an iOS simulator, only a `timeFormat` is refused, a `timeZone` being the App's own | Do not close another's session or stop another's run yourself: report the message, and run again when it is done, or on another device |
@@ -1613,9 +1660,10 @@ network: scenarios/cart.scenario.json
   session that would set them where a run is running or a session is open that set its own is
   `DEVICE_NOT_READY`, but for a run in that session, `-s`: its case starts from what the session
   opened with and sets its own over that, and after `run -s` the device is back to the settings the
-  session opened with, so what `npx turtle settings` changed in the session is set again. On an iOS
-  simulator `timeZone` is the App's own, which its launch by turtle takes, and `animations` is not
-  set, which `run` and `session open` say: iOS has no such setting. An md you write
+  session opened with, so what `npx turtle settings` changed in the session is set again. On iOS
+  `timeZone` is the App's own, which its launch by turtle takes, as `timeFormat` is on a real
+  iPhone (On a real iPhone), and `animations` is not set, which `run` and `session open` say: iOS
+  has no such setting. An md you write
   has up to three more: `intent`, the behaviors it checks, `APP-X-I01#2`, several as a list,
   `[APP-X-I01#1, APP-X-I01#3]`, which `lint` holds to the intents; `source`, the person's own case
   it is written from, as they name it, `QA 用例表第 12 行`; and `reviewed`, empty till the person
@@ -1627,7 +1675,7 @@ network: scenarios/cart.scenario.json
   it goes back with them as the case ends. Write in `settings:` the value the case starts from, so
   that the step changes it on every device. turtle never starts the App again by itself: where the
   person's case does, the md says so, and the case has `app.launch()` after it. On Android the
-  device has the setting at once; on an iOS simulator the App takes `timeZone` and `timeFormat` only
+  device has the setting at once; on iOS the App takes `timeZone` and `timeFormat` only
   at its next launch, and not one with `resume`: where the step does not start the App again,
   `devices:` names Android projects alone. The same thing looked at under each of two settings makes
   two cases, each with its own `settings:`, neither needing the other.

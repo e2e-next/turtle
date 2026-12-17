@@ -31,4 +31,4 @@ On a Mac with Xcode 26.2 and an iPhone 16 simulator, after steps 1 to 3. Several
 4. Save Pond's data for the cases to start from: `npx turtle session open --project ios-sim`, then at onboarding `npx turtle snapshot save fresh --project ios-sim --device <udid>`. Sign in as u01, `npx turtle snapshot save u01 --project ios-sim --device <udid>`, and `npx turtle session close`.
 5. Run the cases, every one of which runs on both: `npx turtle run --all --project ios-sim`.
 
-On a real iPhone, Pond for iOS is signed by your own team and reaches the tunnel through the iPhone's Wi-Fi proxy, with the tunnel's CA trusted: [`ios/README.md`](ios/README.md) has the steps. Pond's turtle project runs on a simulator only.
+On a real iPhone, Pond for iOS is signed by your own team, and turtle hands it the way to the tunnel over the cable: [`ios/README.md`](ios/README.md) has the steps. Pond's turtle project names a simulator; [`e2e/README.md`](e2e/README.md#on-a-real-iphone) says what to change for an iPhone.

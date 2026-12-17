@@ -635,6 +635,38 @@ test('the guide says on iOS which texts turtle takes as visible that no one sees
   )
 })
 
+test('the guide and the docs say what a real iPhone takes and cannot do: the cable alone, device prepare with its limits, TurtleProxy, appPath that installs its build, the keychain, the hours in the locale id, no permissions, AutoFill and what an AI step then gets; nowhere that an iPhone is not supported (ios-real-device)', () => {
+  const what = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
+  const phone = what.slice(what.indexOf('### On a real iPhone'))
+  const docs = ['README.md', 'docs/app-test-build.md', 'docs/ca.md'].map((path) =>
+    readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' '),
+  )
+  const [readme, build, ca] = docs as [string, string, string]
+
+  assert.match(phone, /iOS 27 and Xcode 27\.3 alone; not over Wi-Fi/)
+  for (const text of [phone, readme]) {
+    assert.match(text, /npx turtle device prepare --project <p> --team <\S+( team)?> --prefix </)
+    assert.match(text, /7 days/)
+    assert.match(text, /3 devices at most/)
+    assert.match(text, /AutoFill(?:\*\*)? may show/)
+  }
+  assert.match(phone, /what `expect\.ai` and `agent\.act` give the model/)
+  for (const text of [phone, build]) {
+    assert.match(text, /-TurtleProxy <host>:<port>/)
+    assert.match(text, /2\.6 to 4\.9 s for an App of 16 MB/)
+    assert.match(text, /The keychain is neither saved nor checked/)
+    assert.match(text, /sends that one if it sends its locale to a server/)
+    assert.match(text, /`app\.grantPermissions\(\)` is `USAGE`/)
+  }
+  assert.match(phone, /take effect at its next launch/)
+  assert.match(build, /split at the last colon/)
+  assert.match(build, /The iPhone has the build `appPath` names from then on/)
+  assert.match(ca, /needs no proxy set on the iPhone/)
+  for (const text of [what, ...docs]) {
+    assert.doesNotMatch(text, /(?:not supported|never a real iPhone|does not support a real iOS)/)
+  }
+})
+
 test("Writing intents has the coverage's sections for the people who confirm it, who confirms what, the decisions, the implicit requirements, the sign-off and the changes, with their rules; and its template is a coverage lint takes (coverage-sections)", () => {
   const writing = section('Writing intents')
   const text = writing.text.join(' ').replace(/\s+/g, ' ')

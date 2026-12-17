@@ -1,7 +1,7 @@
 # turtle
 
-E2E testing for mobile Apps, made to be driven by an AI coding agent. Android, and iOS on a
-simulator; a real iPhone is not supported yet.
+E2E testing for mobile Apps, made to be driven by an AI coding agent. Android, and iOS, on a
+simulator or on an iPhone on its cable.
 
 A person, or the agent, writes a test case in plain language. The agent translates it into a
 TypeScript test by working against the App on a live device. `turtle run` then runs that test
@@ -69,8 +69,8 @@ runs/<time>/          trace.md with every failure classified, each step's eviden
 You need Node 22.18 or newer, a device, and a test build of your App that turtle can drive:
 [docs/app-test-build.md](docs/app-test-build.md). The device is an Android emulator or phone that
 adb sees, or an iOS simulator on a Mac with Xcode, booted. Several simulators can run at once; on
-one cloned from another, turtle first puts mobilecli's agent there again, once. A real iPhone is not
-supported yet.
+one cloned from another, turtle first puts mobilecli's agent there again, once. An iPhone has a
+few steps of its own ([below](#on-a-real-iphone)).
 
 turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). In your App's repository:
 
@@ -107,6 +107,33 @@ In the order of the commands:
 
 Then ask the agent to translate a case, or to test the App against a requirement, and run the cases
 with `npx turtle run --all`.
+
+### On a real iPhone
+
+It has been tried with iOS 27 and Xcode 27.3, on the cable alone: not over Wi-Fi, not on an iPad,
+and one iPhone at a time.
+
+1. In `turtle.config.ts`, the project takes `platform: 'ios'` and
+   `device: { type: 'real', id: '<udid>' }`; `init` does not write it. `npx mobilecli devices` lists
+   the udid. To put snapshots back it needs `appPath` as well, the App's `.app` on this Mac
+   ([docs/app-test-build.md](docs/app-test-build.md), section 10).
+2. Turn on Developer Mode on the iPhone, and log in to Xcode with an Apple account.
+3. Build and sign mobilecli's agent, and install it, with your team's id and a reverse domain of your
+   own, both needed the first time alone:
+
+   ```sh
+   npx turtle device prepare --project <p> --team <team> --prefix <prefix>
+   ```
+
+   A free Apple account will do. It signs for 3 devices at most and for 7 days: after that, run the
+   same command again, and build and install the App again as well.
+4. On the iPhone, trust the developer (Settings > General > VPN & Device Management), turn on
+   Settings > Developer > Enable UI Automation, and keep it unlocked while turtle drives it.
+5. `npx turtle doctor` says what is missing, and till when the agent and the App are signed.
+
+Use a test phone. On a person's own, AutoFill may show their phone number, or other details of
+theirs, over a field: a screenshot then has it, and so do a run's report and what an AI step gives
+its model. Or turn AutoFill off in Settings.
 
 ## A case and its test
 
@@ -183,7 +210,7 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 | | |
 | --- | --- |
 | [assets/SKILL.md](assets/SKILL.md) | The guide for coding agents: testing an App, translating a case, locators, assertions, every command, errors, triage, reviewing a run, verifying and writing intents, writing a case md |
-| [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it, on Android and on an iOS simulator |
+| [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it, on Android, on an iOS simulator and on an iPhone |
 | [docs/ca.md](docs/ca.md) | tunnel's CA on a device: installing it, and when it is needed again |
 | [demo/README.md](demo/README.md) | Pond, the demo App, end to end: server, tunnel, emulator or simulator, sign-in, run |
 | [demo/e2e/README.md](demo/e2e/README.md) | Pond's turtle project: live and replay, two devices |

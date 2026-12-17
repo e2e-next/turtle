@@ -50,6 +50,18 @@ Where the letter keyboard does not come up on a field, the simulator has taken t
 
 A case has one ts both projects run, as `POND-ONBOARDING-001` has: Pond for iOS has Android's ids. Where iOS does it another way, the case has a ts of iOS's own beside it, `tests/<id>.ios-sim.test.ts`, which `ios-sim` runs in its place: `POND-LOGIN-001` goes back with Android's BACK button, and on iOS with a swipe in from the left edge.
 
+### On a real iPhone
+
+The same cases run on an iPhone on its cable, with Pond signed by your team and turtle's agent on it ([`../ios/README.md`](../ios/README.md)). In a copy of this directory, so that no udid gets into the repository, the project `ios-sim` keeps its name, as the cases name it, and takes:
+
+```ts
+device: { type: 'real', id: '<udid>' },
+bundleId: '<your prefix>.pond',
+appPath: '<demo/ios>/build/Build/Products/Debug-iphoneos/Pond.app',
+```
+
+Pond reads `TurtleProxy`, so the iPhone needs no Wi-Fi proxy. Save `fresh` and `u01` as above. The camera's and the notifications' alerts are in the iPhone's language, and `interrupts.ts` knows the English ones alone.
+
 ## Two devices
 
 Device b is the emulator `Pixel_8_API_35_B`, the project `android-emu-b`. Like device a it goes through an instance of the tunnel of its own, with its own rules, state and request log: a run and a session point its proxy there. It needs the tunnel's CA as well, once: `npx turtle device prepare --project android-emu-b`. Both instances send to the same server, so what one device writes the other reads.

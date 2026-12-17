@@ -192,10 +192,19 @@ HTTPS request, with no relaunch.
   turtle's launches out of the App's defaults.
 - Erasing the simulator, `xcrun simctl erase`, empties its trust store: `device prepare` again.
 
-A real iPhone is a person's to set up: its Wi-Fi proxy at this Mac's address and tunnel's port, the
-CA downloaded from `http://<the Mac's address>:<tunnel's port>/ca.pem` in Safari, installed as a
-profile, and trusted in Settings > General > About > Certificate Trust Settings. It goes through the
-project's tunnel, not an instance.
+## On a real iPhone
+
+No command puts a CA on an iPhone: a person does it once, with the iPhone and this Mac on the same
+Wi-Fi. Open `http://<the Mac's address>:<tunnel's port>/ca.pem` in Safari, install the profile it
+downloads, and trust the CA in Settings > General > About > Certificate Trust Settings. `turtle device
+prepare` there puts mobilecli's agent on the iPhone, and no CA. To take the CA off, remove its
+profile in Settings > General > VPN & Device Management.
+
+An App that reads `TurtleProxy` ([app-test-build.md](app-test-build.md), section 10) then needs no
+proxy set on the iPhone: each launch turtle makes sends its requests over the cable. One that does
+not read it needs the iPhone's Wi-Fi proxy, at this Mac's address and tunnel's port, which sends
+everything else on the iPhone through tunnel too. Both go through the project's tunnel, not an
+instance.
 
 ## The private key
 

@@ -99,5 +99,7 @@ export default defineConfig({
     //   // The UI language the cases are written in, which each launch hands the App
     //   locale: 'en',
     // },
+    // For an iPhone on its cable, that project's device is { type: 'real', id: '<udid>' }, with
+    // appPath: '<path>.app', the App's build for the iPhone, which putting a snapshot back installs
   ],
 })
