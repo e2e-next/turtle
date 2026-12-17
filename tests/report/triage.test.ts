@@ -338,6 +338,25 @@ test('a failure code of the environment is the environment, by run.json', () => 
   assert.equal(plain.code, undefined)
 })
 
+test("on a real iPhone, the App's process gone is the App's failure, its log's last line says: with a crash report APP_CRASHED, whatever failed with it; with none, killed, the reason says so and not that the App went to the background; what the device or tunnel failed at comes first (ios-real-device)", () => {
+  const behind = { ...MISMATCH, bundleId: 'com.example.app', foreground: 'com.apple.springboard' }
+  const lines = (last: string) => `12-17 17:12:14.100 42 42 I Example: cart saved\n${last}\n`
+  const by = '12-17 17:12:15.999 42 42 F turtle: com.example.app'
+  const crashed = lines(`${by} crashed: crash report Example-2026-12-17-171215.ips`)
+  const killed = lines(`${by} is not running, and iOS has no crash report of it`)
+
+  const crash = triage(behind, stepDir({ logs: crashed }), 'ios')
+  assert.deepEqual([crash.category, crash.code], ['app', 'APP_CRASHED'])
+  assert.match(crash.reason, /崩溃报告 Example-2026-12-17-171215\.ips/)
+
+  const gone = triage(behind, stepDir({ logs: killed }), 'ios')
+  assert.deepEqual([gone.category, gone.code], ['app', undefined])
+  assert.match(gone.reason, /^App 的进程没了，iOS 没有留下它的崩溃报告.*logs\.txt$/)
+
+  const unplugged = { ...behind, code: 'DEVICE_NOT_READY' as const }
+  assert.equal(category(triage(unplugged, stepDir({ logs: killed }), 'ios')), 'environment')
+})
+
 test('a request\'s "md 期望" is the one item of the network expectations naming its method and path, a * of the key any one part; none where no item or several do, or the request is named by its seq (triage-net-expect-text)', () => {
   const expectations = [
     '- POST /orders is sent with address.city equal to "Portland" in the body',

@@ -127,10 +127,33 @@ export function iphone({ running = true, accessible = true, installed = true } =
   mkdirSync(join(data, 'Library', 'Preferences'), { recursive: true })
   writeFileSync(join(data, 'Documents', 'token.txt'), 'logged-in')
   writeFileSync(join(data, 'Library', 'Preferences', `${APP}.plist`), 'prefs')
-  return { data, installed, accessible, pid: running ? 4321 : undefined }
+  return {
+    data,
+    installed,
+    accessible,
+    pid: running ? 4321 : undefined,
+    /** The ids of the crash reports on it */
+    crashes: [] as string[],
+  }
 }
 
+/** What mobilecli device crashes list answers of these, as its internal/cli/device_crashes.go and
+ *  internal/devices/common.go write it: NOT recorded from an iPhone */
+export const crashList = (ids: readonly string[]): string =>
+  JSON.stringify({
+    status: 'ok',
+    data: ids.map((id) => {
+      const [, processName, day, h, m, s] = /^(.+)-(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)(\d\d)\.ips$/.exec(
+        id,
+      )!
+      return { processName, timestamp: `${day} ${h}:${m}:${s}`, id }
+    }),
+  })
+
 export type Iphone = ReturnType<typeof iphone>
+
+/** The next launch's process: an iPhone gives no two the same */
+let nextPid = 4322
 
 /** An exec that answers devicectl as the phone would, runs tar for real, and records each line,
  *  devicectl's by what comes after DEVICECTL. `answers` stand in for the phone's, by that */
@@ -142,6 +165,7 @@ export function phoneExec(phone: Iphone, answers: Record<string, unknown> = {}) 
       lines.push(`tar ${args[0]}`)
       return realExec(file, args, input)
     }
+    if (args.join(' ') === `device crashes list --device ${PHONE}`) return crashList(phone.crashes)
     const whole = [file, ...args].join(' ')
     if (!whole.startsWith(`${DEVICECTL} `)) throw new Error(`no answer for ${whole}`)
     const line = whole.slice(DEVICECTL.length + 1)
@@ -192,7 +216,7 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
     case 'device process launch': {
       const bundleId = args[args.indexOf('--') + 1]!
       if (!phone.installed || bundleId !== APP) return NOT_THERE(bundleId)
-      phone.pid ??= 4322
+      phone.pid ??= nextPid++
       return { process: { executable, processIdentifier: phone.pid } }
     }
     case 'device process terminate':

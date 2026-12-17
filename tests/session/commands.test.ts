@@ -173,6 +173,8 @@ function phone(screen: ViewNode[] = CONVERSATIONS) {
     // simctl, which an iOS simulator's tests fake
     run: undefined as RunSync | undefined,
     exec: undefined as Exec | undefined,
+    // What listens to a real iPhone's App, which its tests fake
+    listen: undefined as ((file: string, udid: string, exe: string) => void) | undefined,
   }
   return { state, adb, deps }
 }
@@ -5736,7 +5738,8 @@ function iphoneSession(
   ]
   // The iPhone's address on its tunnel: this Mac's there, the one a forward listens at, is ::1
   const details = { connectionProperties: { tunnelIPAddress: '::9' } }
-  const { exec, lines } = phoneExec(iphone(), {
+  const there = iphone()
+  const { exec, lines } = phoneExec(there, {
     [`device info details --device ${IPHONE}`]: details,
   })
   const real: Phone = {
@@ -5750,10 +5753,14 @@ function iphoneSession(
         if (args.includes('launch')) on.state.drivers.at(-1)!.bringToFront(PKG)
         return said
       },
+      listen: (file, udid, exe) => {
+        lines.push(`listen to ${exe} on ${udid}`)
+        writeFileSync(file, '')
+      },
     },
   }
   const launches = () => lines.filter((line) => line.startsWith('device process launch '))
-  return { cwd, on, real, lines, launches }
+  return { cwd, on, real, lines, launches, there }
 }
 
 test("on a real iPhone, session open launches the App with devicectl, in the project's language and the case's time zone, by its launch arguments and TZ, says what iOS has no setting of, and the App's version, whose install iOS gives no time of; turtle settings has the next launch in another zone (ios-real-device)", async () => {
@@ -5780,6 +5787,49 @@ test("on a real iPhone, session open launches the App with devicectl, in the pro
   const closed = await json(cwd, real, 'session', 'close')
   assert.equal(closed.code, 0)
   assert.notEqual(closed.data.settingsRestored, false)
+})
+
+test("on a real iPhone, session open has the App's log listened to before its launch, as iOS keeps none to read later; turtle logs reads what was heard, redacted, and once the App is gone says so, with the crash report iOS has of it; close finds the crash, keeps the log redacted, and no log as it came (ios-real-device)", async () => {
+  const { cwd, real, lines, there } = iphoneSession([])
+  const opened = await json(cwd, real, 'session', 'open')
+  assert.equal(opened.code, 0, JSON.stringify(opened.error))
+  const listened = lines.indexOf(`listen to Example on ${IPHONE}`)
+  assert.ok(listened !== -1 && listened < lines.findIndex((line) => line.includes(' launch ')))
+  const dir = join(cwd, '.turtle', 'sessions', opened.data.sessionId)
+  const heard = join(dir, 'phone-log.jsonl')
+  // The process the launch started: the one before it, turtle stopped
+  const pid = there.pid!
+  const said = (second: number, what: string) => ({
+    at: Date.now(),
+    pid,
+    time: `2026-12-17 17:12:${second}.100`,
+    line: `12-17 17:12:${second}.100 ${pid} ${pid} ${what}`,
+  })
+  const entries = [
+    said(14, 'E com.example.app:sync: sync failed: token=abc123'),
+    said(15, 'F Example: Cart.swift:12: Fatal error: no cart'),
+  ]
+  writeFileSync(heard, entries.map((each) => `${JSON.stringify(each)}\n`).join(''))
+
+  const running = await turtle(cwd, real, 'logs')
+  there.pid = undefined
+  there.crashes = ['Example-2026-12-17-171215.ips']
+  const gone = await turtle(cwd, real, 'logs')
+  const closed = await json(cwd, real, 'session', 'close')
+
+  assert.match(running.out, / E com\.example\.app:sync: sync failed: token=\[REDACTED\]$/m)
+  assert.doesNotMatch(running.out, /crash/)
+  assert.match(
+    gone.out,
+    /turtle: com\.example\.app crashed: crash report Example-2026-12-17-171215\.ips$/m,
+  )
+  assert.equal(closed.code, 0)
+  assert.equal(
+    closed.data.crash,
+    'crash report Example-2026-12-17-171215.ips (Cart.swift:12: Fatal error: no cart)',
+  )
+  assert.match(readFileSync(join(dir, 'logs.txt'), 'utf8'), /token=\[REDACTED\]\n/)
+  assert.equal(existsSync(heard), false)
 })
 
 test('on a real iPhone, act launch --snapshot and session open --snapshot put a snapshot back with the build the project names in appPath; without one both are USAGE that says to name it (ios-real-device)', async () => {

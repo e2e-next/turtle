@@ -1,0 +1,265 @@
+// The log of a real iPhone's App (ios-real-device): turtle listens to mobilecli device logs from the
+// start, as iOS keeps none a Mac can read later, and says from the process and the crash reports
+// that the App died. The first two entries are as mobilecli 1.0.27 wrote them for Pond on an iPhone
+// with iOS 27.2.1, their times and pids made up. The others have their form and were NOT recorded: a
+// line of the App's own, Swift's fatal error and an uncaught exception. Nor was the list of crash
+// reports, which is as internal/cli/device_crashes.go and internal/devices/common.go of mobilecli
+// write it.
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { ExecFailed } from '../src/engine/ios-app.ts'
+import { terminate } from '../src/engine/ios-device.ts'
+import {
+  type Kept,
+  keptOf,
+  logHere,
+  readKept,
+  startPhoneLog,
+  phoneAppLog,
+} from '../src/phone-log.ts'
+import { crashIn, goneIn } from '../src/report/triage.ts'
+import { APP, crashList, iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
+
+const entry = (time: string, message: string, more: object = {}) => ({
+  timestamp: `2026-12-17 ${time}+0800`,
+  message,
+  level: 'Debug',
+  pid: 4321,
+  process: 'Example',
+  ...more,
+})
+const APPLE = [
+  entry('17:12:13.590385', 'endpoint <private> has nothing to cleanup, no protocol instance', {
+    subsystem: 'com.apple.network',
+    category: 'endpoint',
+  }),
+  entry('17:12:13.590422', 'endpoint <private> has nothing to cleanup, no protocol instance', {
+    subsystem: 'com.apple.network',
+    category: 'endpoint',
+  }),
+]
+const OWN = entry('17:12:14.100000', 'cart saved', {
+  level: 'Default',
+  subsystem: 'com.example.app',
+  category: 'cart',
+})
+const FATAL = entry('17:12:15.200000', 'Example/Cart.swift:12: Fatal error: no cart', {
+  level: 'Fault',
+})
+
+/** A mobilecli whose device logs writes these entries, then stays on till it is stopped, and
+ *  notes how it ended */
+function logging(entries: object[]): { binary: string; ended: string; started: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-phone-log-'))
+  const binary = join(dir, 'mobilecli.cjs')
+  const [ended, started] = [join(dir, 'ended'), join(dir, 'started')]
+  writeFileSync(
+    binary,
+    `#!${process.execPath}
+const { writeFileSync } = require('node:fs')
+writeFileSync(${JSON.stringify(started)}, process.argv.slice(2).join(' '))
+process.on('SIGINT', () => { writeFileSync(${JSON.stringify(ended)}, 'SIGINT'); process.exit() })
+process.stdout.write(${JSON.stringify(entries.map((each) => `${JSON.stringify(each)}\n`).join(''))})
+setInterval(() => {}, 1000)
+`,
+    { mode: 0o755 },
+  )
+  return { binary, ended, started }
+}
+
+async function until(holds: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (holds()) return
+    await sleep(50)
+  }
+  assert.fail(`not in 5 s: ${what}`)
+}
+
+const crashes = (...ids: string[]) => crashList(ids)
+
+/** The iPhone with its App, and mobilecli's list of crash reports, one list a call, the last again */
+function dying(phone: ReturnType<typeof iphone>, lists: string[]) {
+  const faked = phoneExec(phone)
+  const asked: string[] = []
+  return {
+    phone,
+    asked,
+    exec: async (file: string, args: readonly string[]) => {
+      if (file !== 'mobilecli') return faked.exec(file, args)
+      asked.push(args.join(' '))
+      return lists.length > 1 ? lists.shift()! : lists[0]!
+    },
+  }
+}
+
+const kept = (...entries: object[]): Kept[] => {
+  const keep = keptOf('Example')
+  return entries.flatMap((each) => keep(JSON.stringify(each), 1000) ?? [])
+}
+const read = (
+  { exec }: { exec: ReturnType<typeof dying>['exec'] },
+  entries: Kept[],
+  since = 0,
+  lines?: number,
+) =>
+  phoneAppLog(
+    { run: exec, binary: 'mobilecli', crashWait: 60 },
+    { udid: PHONE, bundleId: APP, entries },
+    since,
+    lines,
+  )
+
+test("keptOf() keeps the App's own lines as logcat writes them, and of Apple's frameworks none: only since when each process of the App runs; Swift's fatal error and an uncaught exception are F, and what is no entry is left out", () => {
+  const keep = keptOf('Example')
+  const raised = entry('17:12:15.300000', '*** Terminating app due to uncaught exception: none', {
+    level: 'Error',
+  })
+  const lines = [...APPLE, OWN, FATAL, raised, entry('17:12:20.000000', 'a\nb', { pid: 5000 })]
+
+  assert.deepEqual(
+    lines.map((line) => keep(JSON.stringify(line), 1000)),
+    [
+      { at: 1000, pid: 4321, time: '2026-12-17 17:12:13.590' },
+      undefined,
+      {
+        at: 1000,
+        pid: 4321,
+        time: '2026-12-17 17:12:14.100',
+        line: '12-17 17:12:14.100 4321 4321 I com.example.app:cart: cart saved',
+      },
+      {
+        at: 1000,
+        pid: 4321,
+        time: '2026-12-17 17:12:15.200',
+        line: '12-17 17:12:15.200 4321 4321 F Example: Example/Cart.swift:12: Fatal error: no cart',
+      },
+      {
+        at: 1000,
+        pid: 4321,
+        time: '2026-12-17 17:12:15.300',
+        line: '12-17 17:12:15.300 4321 4321 F Example: *** Terminating app due to uncaught exception: none',
+      },
+      {
+        at: 1000,
+        pid: 5000,
+        time: '2026-12-17 17:12:20.000',
+        line: '12-17 17:12:20.000 5000 5000 D Example: a\n12-17 17:12:20.000 5000 5000 D Example: b',
+      },
+    ],
+  )
+  for (const other of ['{', '  "status": "error",', '', '"text"']) {
+    assert.equal(keep(other, 1000), undefined)
+  }
+})
+
+test('phoneAppLog() of an App that runs is its lines since the time, by when this Mac had them, the last of them; mobilecli is not asked for crash reports', async () => {
+  const phone = dying(iphone(), [])
+  const entries = kept(...APPLE, OWN, FATAL).map((each, n) => ({ ...each, at: 1000 + n }))
+
+  assert.match(await read(phone, entries), /cart saved\n.*Fatal error: no cart\n$/)
+  assert.doesNotMatch(await read(phone, entries, 1002), /cart saved/)
+  assert.doesNotMatch(await read(phone, entries, 0, 1), /cart saved/)
+  assert.equal(await read(phone, entries, 2000), '')
+  assert.deepEqual(phone.asked, [])
+})
+
+test("phoneAppLog() of an App whose process is gone has a line for the crash report iOS wrote of it, waited for a moment, not for an older one or another App's, after what the App said last; a failure's triage and a session read the crash from it", async () => {
+  const phone = dying(iphone({ running: false }), [
+    crashes('Example-2026-12-17-171200.ips', 'Other-2026-12-17-171215.ips'),
+    crashes('Example-2026-12-17-171200.ips', 'Example-2026-12-17-171215.ips'),
+  ])
+
+  const log = await read(phone, kept(...APPLE, OWN, FATAL))
+
+  assert.deepEqual(phone.asked, Array(2).fill(`device crashes list --device ${PHONE}`))
+  assert.equal(
+    log.trim().split('\n').at(-1),
+    `12-17 17:12:15.999 4321 4321 F turtle: ${APP} crashed: crash report Example-2026-12-17-171215.ips`,
+  )
+  assert.equal(
+    crashIn(log, 'en'),
+    'crash report Example-2026-12-17-171215.ips (Example/Cart.swift:12: Fatal error: no cart)',
+  )
+  assert.equal(
+    crashIn(log, 'zh'),
+    '崩溃报告 Example-2026-12-17-171215.ips（Example/Cart.swift:12: Fatal error: no cart）',
+  )
+  assert.equal(goneIn(log), false)
+})
+
+test('phoneAppLog() of an App that crashed and runs again has the crash too, between the lines of the two processes', async () => {
+  const again = entry('17:13:00.000000', 'cart read', { pid: 5000, level: 'Info' })
+  const phone = dying(iphone(), [crashes('Example-2026-12-17-171216.ips')])
+
+  const lines = (await read(phone, kept(...APPLE, FATAL, again))).trim().split('\n')
+
+  assert.match(lines[0]!, /Fatal error: no cart$/)
+  assert.match(lines[1]!, /^12-17 17:12:16\.999 4321 4321 F turtle: .* crash report /)
+  assert.match(lines[2]!, /5000 I Example: cart read$/)
+})
+
+test('phoneAppLog() of an App whose process is gone with no crash report, killed say, or where mobilecli lists none, says that it is gone, and not that it crashed; one that turtle stopped, and one it never saw run, are not gone', async () => {
+  const refusing = {
+    exec: async (file: string, args: readonly string[]) => {
+      if (file !== 'mobilecli') return phoneExec(iphone({ running: false })).exec(file, args)
+      throw new ExecFailed('mobilecli', 1, 'no device', '')
+    },
+  }
+  const unlisted = [crashes(), '{ "status": "ok" }', 'not JSON'].map((list) =>
+    dying(iphone({ running: false }), [list]),
+  )
+  for (const phone of [...unlisted, refusing]) {
+    const log = await read(phone, kept(...APPLE))
+    assert.equal(
+      log,
+      `12-17 17:12:13.590 4321 4321 F turtle: ${APP} is not running, and iOS has no crash report of it\n`,
+    )
+    assert.deepEqual([crashIn(log, 'zh'), goneIn(log)], [undefined, true])
+  }
+  assert.equal(await read(refusing, []), '')
+
+  const stopped = dying(iphone(), [crashes()])
+  stopped.phone.pid = 4399
+  await terminate(stopped.exec, PHONE, APP)
+  assert.equal(
+    await read(stopped, kept(entry('17:12:13.590385', 'a', { pid: 4399 }))),
+    `12-17 17:12:13.590 4399 4399 D Example: a\n`,
+  )
+})
+
+test("logHere() listens in this process to the App's process alone, and stopped, ends mobilecli with SIGINT, as Ctrl-C does", async () => {
+  const { binary, ended, started } = logging([...APPLE, OWN])
+
+  const log = logHere(binary, PHONE, 'Example')
+  await until(() => log.entries.length === 2, 'two entries')
+  log.stop()
+
+  await until(() => existsSync(ended), 'mobilecli ended by SIGINT')
+  assert.deepEqual(
+    log.entries.map(({ line }) => line !== undefined),
+    [false, true],
+  )
+  assert.equal(
+    readFileSync(started, 'utf8'),
+    `device logs --device ${PHONE} --filter process=Example`,
+  )
+})
+
+test('startPhoneLog() has a process of its own listen for a session, into a file its user alone can read, and ends by itself, mobilecli with it, once the file is gone', async () => {
+  const { binary, ended } = logging([...APPLE, OWN])
+  const file = join(mkdtempSync(join(tmpdir(), 'turtle-session-')), 'phone-log.jsonl')
+
+  startPhoneLog(file, binary, PHONE, 'Example')
+  await until(() => readKept(file).length === 2, 'two entries in the file')
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  rmSync(file)
+
+  await until(() => existsSync(ended), 'mobilecli ended by SIGINT')
+  await sleep(200)
+  assert.equal(existsSync(file), false)
+  assert.deepEqual(readKept(file), [])
+})

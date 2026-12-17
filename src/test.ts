@@ -31,6 +31,7 @@ import { CaseEvidence, type Entry, type StepSources } from './evidence.ts'
 import { none } from './executor.ts'
 import { loadInterrupts } from './interrupts.ts'
 import { appLog as iosAppLog, exec, type LaunchWith, localeArguments } from './engine/ios-app.ts'
+import { executableOf } from './engine/ios-device.ts'
 import {
   iosLaunchEnvironment,
   notSetOnIos,
@@ -39,6 +40,8 @@ import {
   settingsProblems,
 } from './settings.ts'
 import { forwardFile } from './forward.ts'
+import { type Kept, logHere, phoneAppLog } from './phone-log.ts'
+import { mobilecliBinary } from './engine/mobilewright.ts'
 import { type CaseNet, deviceTunnel, type Net, openNet } from './net.ts'
 import { phoneProxy, proxyLaunch } from './proxy.ts'
 import type { PathInfo } from './report/path.ts'
@@ -321,6 +324,18 @@ function phoneWay(
     phoneProxy(await deviceTunnel(net, { id, platform, type: 'real' }), id, exec, file)
 }
 
+/** What this worker heard of the App on a real iPhone, from the first case on it to the last, by the
+ *  device: iOS keeps none of it to read later (ios-real-device) */
+const heard = new Map<string, readonly Kept[]>()
+
+/** Listens to it, where the case is on a real iPhone */
+async function listenTo(device: Parameters<typeof typeOf>[0], bundleId: string | undefined) {
+  const { id, platform } = wrap({ device }).device.info()
+  if (platform !== 'ios' || typeOf(device) !== 'real' || heard.has(id)) return
+  const exe = await executableOf(exec, id, bundleId!)
+  heard.set(id, logHere(mobilecliBinary(), id, exe).entries)
+}
+
 /** A case's timeout with `ms` more, for an AI call it waits on: 0, which Playwright reads as no
  *  timeout at all, stays 0 */
 export const extendedTimeout = (current: number, ms: number): number =>
@@ -406,7 +421,7 @@ const playwright = mobilewright.extend<Fixtures>({
   },
   // In place of Mobilewright's app, whose type it has besides: a case gets the façade's alone, as
   // test.case declares
-  app: async ({ device, bundleId }, use, testInfo) => {
+  app: async ({ device, bundleId, evidence }, use, testInfo) => {
     const { turtle } = testInfo.config.metadata
     // The case's settings, which the settings fixture checks: on iOS its time zone is the App's own,
     // which its launch takes
@@ -420,6 +435,8 @@ const playwright = mobilewright.extend<Fixtures>({
       await simulatorProxy(device, turtle.net),
     )
     const proxy = phoneWay(device, turtle.net)
+    // Before it starts
+    await outsideSteps(evidence, () => listenTo(device, bundleId))
     await use(wrapApp(device, target, adb, { proxy }) as App & MwApp)
   },
   interrupts: [
@@ -513,10 +530,18 @@ const playwright = mobilewright.extend<Fixtures>({
     const sources: StepSources = {
       hook,
       ...(net && { net: () => net.stepExchanges() }),
-      logs: async (since) =>
-        wrap({ device }).device.info().platform === 'ios'
-          ? iosAppLog(exec, device.id, bundleId!, since)
-          : appLog(adb, await serialOf(adb, device.id), bundleId!, since),
+      logs: async (since) => {
+        const { platform, id } = wrap({ device }).device.info()
+        if (platform !== 'ios') return appLog(adb, await serialOf(adb, id), bundleId!, since)
+        const entries = heard.get(id)
+        return entries === undefined
+          ? iosAppLog(exec, id, bundleId!, since)
+          : phoneAppLog(
+              { run: exec, binary: mobilecliBinary() },
+              { udid: id, bundleId: bundleId!, entries },
+              since,
+            )
+      },
       ...(net && { redactor: () => net.redaction() }),
       screenshot: () => screen.screenshot(),
       bundleId,

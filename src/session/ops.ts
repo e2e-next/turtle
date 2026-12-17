@@ -55,7 +55,7 @@ import {
   localeArguments,
   withHours,
 } from '../engine/ios-app.ts'
-import { appVersion as phoneAppVersion } from '../engine/ios-device.ts'
+import { appVersion as phoneAppVersion, executableOf } from '../engine/ios-device.ts'
 import type { Direction, Locator, Screen, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, TurtleError } from '../errors.ts'
 import { aiFailure, judge } from '../ai/judge.ts'
@@ -76,6 +76,7 @@ import {
   settingsProblems,
 } from '../settings.ts'
 import { forwardFile } from '../forward.ts'
+import { phoneAppLog, phoneLogFile, readKept, startPhoneLog } from '../phone-log.ts'
 import { createExpect, type Runner, type Tier0Failure } from '../expect.ts'
 import { loadInterrupts } from '../interrupts.ts'
 import { type LoadedConfig, loadConfig } from '../load-config.ts'
@@ -142,7 +143,13 @@ export interface Deps {
   /** What runs simctl and the commands on an iOS simulator's files, for its App, unless a test
    *  fakes it (ios-app-snapshot) */
   exec?: Exec
+  /** What has a process of its own listen to a real iPhone's App, unless a test fakes it
+   *  (ios-real-device) */
+  listen?: (file: string, udid: string, exe: string) => void
 }
+
+const listenToPhone = (file: string, udid: string, exe: string) =>
+  startPhoneLog(file, mobilecliBinary(), udid, exe)
 
 const SERVER: Server = { ensure: (dir) => ensureServer(dir, mobilecliBinary()), stop: stopServer }
 
@@ -512,16 +519,23 @@ function logRedaction(session: Session, cwd: string): Promise<Redaction> {
 }
 
 /** What reads the App's log of the session's device since a time, its last `lines`: adb's logcat
- *  on Android, log show on an iOS simulator (ios-logs-locale-settings). None elsewhere */
+ *  on Android, log show on an iOS simulator (ios-logs-locale-settings), and on a real iPhone what
+ *  its process heard since the session opened (ios-real-device). None elsewhere */
 function logReader(
   session: Session,
-  deps: Pick<Deps, 'adb' | 'exec'>,
+  deps: Pick<Deps, 'adb' | 'cwd' | 'exec'>,
 ): ((since: number, lines?: number) => Promise<string>) | undefined {
   const { serial, platform, type, id } = session.device
   const bundleId = session.app.bundleId!
   if (serial !== null) return (since, lines) => appLog(deps.adb, serial, bundleId, since, lines)
   if (platform === 'ios' && type === 'simulator') {
     return (since, lines) => iosAppLog(deps.exec ?? realExec, id, bundleId, since, lines)
+  }
+  if (platform === 'ios') {
+    const reach = { run: deps.exec ?? realExec, binary: mobilecliBinary() }
+    const file = phoneLogFile(sessionDir(deps.cwd, session.id))
+    return (since, lines) =>
+      phoneAppLog(reach, { udid: id, bundleId, entries: readKept(file) }, since, lines)
   }
   return undefined
 }
@@ -858,6 +872,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
         : await applyIosSettings(deps.exec ?? realExec, device.id, settings, keeping)
       // What iOS has none of is said on a line of its own
       setting = { applied: setOnIos(settings), previous }
+    }
+    // Before the App starts: iOS keeps none of its log to read later
+    if (phone) {
+      const exe = await executableOf(deps.exec ?? realExec, device.id, app.bundleId!)
+      const dir = sessionDir(deps.cwd, id)
+      mkdirSync(dir, { recursive: true })
+      ;(deps.listen ?? listenToPhone)(phoneLogFile(dir), device.id, exe)
     }
     const connection = await connect(device, app, {
       adb: deps.adb,
@@ -2919,7 +2940,8 @@ const LOG_POLL_MS = 1_000
  *  was checked, a failure that showed on no screen say, as evidence in the session rather than an
  *  adb call outside it. --grep keeps the lines that match; --wait waits for one logged after the
  *  call starts, which is how to wait for something the App does that no screen shows. The lines go
- *  in the session's logs/ as well. It reads the device by adb, an iOS simulator by log show */
+ *  in the session's logs/ as well. It reads the device by adb, an iOS simulator by log show, and of a
+ *  real iPhone what was heard since the session opened */
 export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Output> {
   const more: Pick<Line, 'logs'> = {}
   return call(
@@ -2931,7 +2953,7 @@ export function logs({ sessionId, ...args }: LogsParams, deps: Deps): Promise<Ou
       const reader = logReader(session, deps)
       if (reader === undefined || session.logSince === undefined) {
         throw usage(
-          `logs reads an Android device's log or an iOS simulator's, and session ${session.id} has none`,
+          `logs reads an Android device's log, an iOS simulator's or an iPhone's, and session ${session.id} has none`,
         )
       }
       let pattern: RegExp | undefined
@@ -3041,6 +3063,8 @@ function closing(more: Pick<Line, 'app'>, deps: Deps) {
       session.executor === undefined
         ? await keepLog(session, deps, 'logs.txt', Number.POSITIVE_INFINITY)
         : undefined
+    // What listens to a real iPhone's App ends once it has no file (ios-real-device)
+    rmSync(phoneLogFile(sessionDir(deps.cwd, session.id)), { force: true })
     const crash = crashIn(kept?.log, 'en')
     if (crash === undefined) return output
     more.app = 'crash'

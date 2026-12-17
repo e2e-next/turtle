@@ -171,16 +171,28 @@ async function pidOf(run: Exec, udid: string, bundleId: string): Promise<number 
   }
 }
 
+/** The name of the App's process: its bundle's, which Xcode gives the executable too unless a project
+ *  says otherwise. devicectl names the executable of an App that runs alone */
+export async function executableOf(run: Exec, udid: string, bundleId: string): Promise<string> {
+  const app = await listed(run, udid, bundleId)
+  if (app === undefined) throw notInstalled(udid, bundleId)
+  return decodeURIComponent(basename(app.url, '.app'))
+}
+
 /** Whether the App's process runs */
 export async function appRunning(run: Exec, udid: string, bundleId: string): Promise<boolean> {
   return (await pidOf(run, udid, bundleId)) !== undefined
 }
+
+/** The processes terminate() ended, which did not die by themselves */
+export const ended = new Set<number>()
 
 /** Stops the App where it runs, and waits for its process to end: with SIGKILL, which an App that
  *  holds on at SIGTERM cannot */
 export async function terminate(run: Exec, udid: string, bundleId: string): Promise<void> {
   const pid = await pidOf(run, udid, bundleId)
   if (pid === undefined) return
+  ended.add(pid)
   try {
     await devicectl(run, [
       ...['device', 'process', 'terminate', '--device', udid, '--pid', String(pid)],

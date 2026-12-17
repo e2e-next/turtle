@@ -1,0 +1,213 @@
+// The log of a real iPhone's App (ios-real-device). iOS keeps none that a Mac can read later, as
+// logcat and a simulator's log show are read, so turtle listens from the start, by mobilecli device
+// logs, and reads what it kept. The App's own lines alone are kept: Apple's frameworks log some
+// thousands in the App's process at each start. That the App died is in no line of its own: turtle
+// says so from its process, with the crash report iOS wrote. A run's worker listens in its own
+// process; a session, whose commands are a process each, in one of its own, as its forward is.
+import { type ChildProcess, spawn } from 'node:child_process'
+import { closeSync, openSync, readFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { type Exec, LEVEL, LOG_LINES, UNCAUGHT } from './engine/ios-app.ts'
+import { appRunning, ended, executableOf } from './engine/ios-device.ts'
+
+/** What is kept of an entry: when this Mac had it, which a time of a step or a session is compared
+ *  with, as the phone's clock is its own; its process and its time by the phone's clock; and the
+ *  App's own line as logcat writes it. One with no line is the first of its process */
+export interface Kept {
+  at: number
+  pid: number
+  time: string
+  line?: string
+}
+
+/** An entry of mobilecli device logs, a line of JSON each */
+interface Entry {
+  timestamp: string
+  message: string
+  level: string
+  subsystem?: string
+  category?: string
+  pid: number
+}
+
+/** What is kept of each line mobilecli writes, one after the other: undefined for nothing. `exe` is
+ *  the tag of a line with no subsystem */
+export function keptOf(exe: string): (line: string, at: number) => Kept | undefined {
+  let known: number | undefined
+  return (line, at) => {
+    let entry: Entry
+    try {
+      entry = JSON.parse(line) as Entry
+    } catch {
+      // mobilecli's error, which is JSON over several lines
+      return undefined
+    }
+    const { message, level, subsystem = '', category = '', pid } = entry
+    const time = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}/.exec(entry.timestamp ?? '')?.[0]
+    if (time === undefined) return undefined
+    const first = pid !== known
+    known = pid
+    if (subsystem.startsWith('com.apple.')) return first ? { at, pid, time } : undefined
+    const fatal =
+      subsystem === '' && (message.includes('Fatal error: ') || message.includes(UNCAUGHT))
+    const tag = subsystem === '' ? exe : [subsystem, category].filter(Boolean).join(':')
+    // No thread comes with it: the process stands for it, as it does for the main one
+    const head = `${time.slice(5)} ${pid} ${pid} ${fatal ? 'F' : (LEVEL[level] ?? 'I')} ${tag}`
+    const said = message.split('\n').map((each) => `${head}: ${each}`)
+    return { at, pid, time, line: said.join('\n') }
+  }
+}
+
+/** How soon it listens again where mobilecli ended, the cable out say */
+const AGAIN_MS = 1_000
+
+/** Listens to the App's process by its name, from now till it is stopped, with SIGINT as Ctrl-C is,
+ *  which has mobilecli end what it opened on the phone */
+export function follow(
+  binary: string,
+  udid: string,
+  exe: string,
+  keep: (kept: Kept) => void,
+): () => void {
+  const read = keptOf(exe)
+  let child: ChildProcess | undefined
+  let stopped = false
+  const start = () => {
+    if (stopped) return
+    const args = ['device', 'logs', '--device', udid, '--filter', `process=${exe}`]
+    child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'ignore'] })
+    createInterface({ input: child.stdout! }).on('line', (line) => {
+      const kept = read(line, Date.now())
+      if (kept !== undefined) keep(kept)
+    })
+    // One that cannot start has an error and no close
+    const again = () => setTimeout(start, AGAIN_MS).unref()
+    child.once('error', again)
+    child.once('close', again)
+  }
+  start()
+  return () => {
+    stopped = true
+    child?.kill('SIGINT')
+  }
+}
+
+/** The log of this process, a run's worker, for as long as it runs or till it is stopped */
+export function logHere(binary: string, udid: string, exe: string) {
+  const entries: Kept[] = []
+  const stop = follow(binary, udid, exe, (kept) => entries.push(kept))
+  process.once('exit', stop)
+  return { entries, stop }
+}
+
+/** A session's, in its directory: as the phone gave it, tokens and all, till the session closes,
+ *  which keeps it redacted as logs.txt */
+export const phoneLogFile = (dir: string): string => join(dir, 'phone-log.jsonl')
+
+/** Its process, as source or as built */
+const PROCESS = join(import.meta.dirname, `phone-log-process${extname(import.meta.filename)}`)
+
+/** Has a process of its own listen into `file`, detached, which ends by itself once the file is
+ *  gone */
+export function startPhoneLog(file: string, binary: string, udid: string, exe: string): void {
+  // Made here, so that a session closed at once has one to take away
+  closeSync(openSync(file, 'a', 0o600))
+  spawn(process.execPath, [PROCESS, file, binary, udid, exe], {
+    detached: true,
+    stdio: 'ignore',
+  }).unref()
+}
+
+/** What the file has so far: nothing without one */
+export function readKept(file: string): Kept[] {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return []
+  }
+  return text.split('\n').flatMap((line) => {
+    try {
+      return [JSON.parse(line) as Kept]
+    } catch {
+      // The last one, not whole yet
+      return []
+    }
+  })
+}
+
+/** How long iOS has to write a crash report, once the process is gone */
+const CRASH_WAIT_MS = 3_000
+
+/** The crash reports iOS wrote of the App since `from`, a time of the phone's clock as a report's
+ *  is, to the second. With `due`, one is waited for that is no older than that. None where mobilecli
+ *  lists none */
+async function crashesSince(
+  { run, binary, crashWait = CRASH_WAIT_MS }: Reach,
+  udid: string,
+  bundleId: string,
+  from: string,
+  due?: string,
+): Promise<{ id: string; timestamp: string }[]> {
+  const end = Date.now() + crashWait
+  for (;;) {
+    const found = await (async () => {
+      const exe = await executableOf(run, udid, bundleId)
+      const out = await run(binary, ['device', 'crashes', 'list', '--device', udid])
+      const { data = [] } = JSON.parse(out) as {
+        data?: { processName: string; timestamp: string; id: string }[]
+      }
+      return data.filter(({ processName, timestamp }) => processName === exe && timestamp >= from)
+    })().catch(() => [])
+    if (due === undefined || found.some(({ timestamp }) => timestamp >= due)) return found
+    if (Date.now() >= end) return found
+    await sleep(Math.min(500, crashWait))
+  }
+}
+
+interface Reach {
+  run: Exec
+  /** mobilecli */
+  binary: string
+  crashWait?: number
+}
+
+/** The App's lines since `since`, ms since the epoch by this Mac's clock, the last `lines` of them,
+ *  as appLog() of a simulator gives them. The App that died is in them: a line for each crash report
+ *  iOS wrote of it since, and one that says its process is gone where there is none. A process that
+ *  turtle stopped in this process of its own did not die */
+export async function phoneAppLog(
+  reach: Reach,
+  { udid, bundleId, entries }: { udid: string; bundleId: string; entries: readonly Kept[] },
+  since: number,
+  lines = LOG_LINES,
+): Promise<string> {
+  const window = entries.filter(({ at }) => at >= since)
+  const said = window.flatMap(({ time, line }) => (line === undefined ? [] : [{ time, line }]))
+  const last = entries.at(-1)
+  const gone =
+    last !== undefined && !ended.has(last.pid) && !(await appRunning(reach.run, udid, bundleId))
+  // With another process of the App's since, the one before it may have crashed
+  if (last !== undefined && (gone || new Set(window.map(({ pid }) => pid)).size > 1)) {
+    const second = (time: string) => time.slice(0, 19)
+    const due = gone ? second(last.time) : undefined
+    const from = second((window[0] ?? last).time)
+    const reports = await crashesSince(reach, udid, bundleId, from, due)
+    const add = (time: string, what: string) => {
+      const pid = (entries.findLast((each) => second(each.time) <= second(time)) ?? last).pid
+      const line = `${time.slice(5)} ${pid} ${pid} F turtle: ${bundleId} ${what}`
+      said.push({ time, line })
+    }
+    // Its time is to the second: at the end of it, after what the App said last
+    for (const { id, timestamp } of reports) add(`${timestamp}.999`, `crashed: crash report ${id}`)
+    if (gone && !reports.some(({ timestamp }) => timestamp >= due!)) {
+      add(last.time, 'is not running, and iOS has no crash report of it')
+    }
+    said.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
+  }
+  const all = said.flatMap(({ line }) => line.split('\n'))
+  const kept = Number.isFinite(lines) ? all.slice(-lines) : all
+  return kept.length > 0 ? `${kept.join('\n')}\n` : ''
+}

@@ -577,13 +577,13 @@ export async function simulatorLanguage(run: Exec, udid: string): Promise<string
 }
 
 /** The most lines of the App's log that a failure keeps, as on Android */
-const LOG_LINES = 1000
+export const LOG_LINES = 1000
 
 /** Who else logs in the App's process what is the App's: NSLog, Foundation's; Swift's runtime, its
  *  fatal errors; an Objective-C exception no one caught, CoreFoundation's. The rest of Apple's
  *  frameworks log hundreds of lines at each start, which would bury the App's */
 const OWN_SENDERS = '{"Foundation", "libswiftCore.dylib"}'
-const UNCAUGHT = 'Terminating app due to uncaught exception'
+export const UNCAUGHT = 'Terminating app due to uncaught exception'
 
 /** An event of `log show --style ndjson` */
 interface LogEvent {
@@ -598,7 +598,7 @@ interface LogEvent {
 }
 
 /** logcat's letter for a level of the unified log's: Default is its notice */
-const LEVEL: Record<string, string> = {
+export const LEVEL: Record<string, string> = {
   Fault: 'F',
   Error: 'E',
   Default: 'I',

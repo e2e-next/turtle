@@ -243,16 +243,24 @@ function requestRead(locator: string, exchanges: Exchange[]): Exchange | undefin
 /** A signal that ends an iOS App's process and is no crash: a stop's, turtle's or the system's */
 const STOPPED = new Set(['SIGKILL', 'SIGTERM'])
 
+/** A crash report of a real iPhone's App, in the line phoneAppLog() adds for it */
+const CRASH_REPORT = / F turtle: \S+ crashed: crash report (.+)$/
+
 /** A crash in an iOS App's log, as appLog() of an iOS simulator writes it: launchd's line of the
- *  App's process ending on a signal, with what Swift's runtime or an uncaught exception said last
- *  before it (ios-logs-locale-settings) */
+ *  App's process ending on a signal; or as phoneAppLog() of a real iPhone does, the crash report iOS
+ *  wrote (ios-real-device). With what Swift's runtime or an uncaught exception said last before it
+ *  (ios-logs-locale-settings) */
 function iosCrashIn(lines: readonly string[], lang: Lang): string | undefined {
   const at = lines.findIndex((line) => {
     const signal = / F launchd: \S+ exited due to (SIG[A-Z]+)/.exec(line)?.[1]
-    return signal !== undefined && !STOPPED.has(signal)
+    return (signal !== undefined && !STOPPED.has(signal)) || CRASH_REPORT.test(line)
   })
   if (at === -1) return undefined
-  const signal = / exited due to (SIG[A-Z]+)/.exec(lines[at]!)![1]!
+  const report = CRASH_REPORT.exec(lines[at]!)?.[1]
+  const signal =
+    report === undefined
+      ? / exited due to (SIG[A-Z]+)/.exec(lines[at]!)![1]!
+      : `${lang === 'en' ? 'crash report' : '崩溃报告'} ${report}`
   const said = lines
     .slice(0, at)
     .reverse()
@@ -267,6 +275,11 @@ function iosCrashIn(lines: readonly string[], lang: Lang): string | undefined {
     ? `${signal} (${said ?? 'no reason said'})`
     : `${signal}（${said ?? '没有说原因'}）`
 }
+
+/** Whether phoneAppLog() of a real iPhone says the App's process is gone with no crash report: one
+ *  killed, by the system or a person */
+export const goneIn = (logs: string | undefined): boolean =>
+  / F turtle: \S+ is not running, /.test(logs ?? '')
 
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
  *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of. Said in
@@ -857,6 +870,16 @@ export function triage(
           null,
           'APP_CRASHED',
         )
+  }
+  if (goneIn(evidence.logs)) {
+    return verdict(
+      'app',
+      L(
+        lang,
+        "The App's process is gone, and iOS left no crash report of it: the system or a person may have ended it. Its last lines are in logs.txt",
+        'App 的进程没了，iOS 没有留下它的崩溃报告：可能是被系统或人结束的。它最后的日志在 logs.txt',
+      ),
+    )
   }
   // With a dialog up, the device may say its package is in front, a permission prompt's in the
   // App's task: the rules for dialogs decide
