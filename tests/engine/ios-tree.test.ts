@@ -547,7 +547,7 @@ const GAVE_UP = (method: string) => new Error(`RPC call "${method}" timed out af
 /** How mobilecli says the agent took a call and did not answer it in time */
 const DEADLINE = (method: string) =>
   new Error(
-    `failed to tap on device FF92E4D7: RPC call ${method} failed: Post "http://localhost:13025/rpc": context deadline exceeded`,
+    `failed to tap on device 1A2B3C4D: RPC call ${method} failed: Post "http://localhost:13025/rpc": context deadline exceeded`,
   )
 
 /** The façade on a fake iOS simulator whose agent is busy or not, as `busy` says, and what was

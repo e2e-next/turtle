@@ -250,7 +250,7 @@ test('a place a person changed meanwhile is left as it is, and said so; what dev
 })
 
 test('the proxy a device prepare of before set for good is put back as a run starts, before its own, and forgotten, the CAs prepare installed kept', async () => {
-  const cas = { '1B47BA06': { cas: ['AB:CD'] } }
+  const cas = { '1A2B3C4D': { cas: ['AB:CD'] } }
   const prepared = {
     ...cas,
     [PHONE.id]: {

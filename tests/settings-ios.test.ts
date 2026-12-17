@@ -35,7 +35,7 @@ beforeEach(() => {
 const ME = { pid: process.pid }
 const GONE = { pid: spawnSync(process.execPath, ['-e', '']).pid }
 
-const UDID = 'FF92E4D7-0000-0000-0000-000000000001'
+const UDID = '1A2B3C4D-0000-4000-8000-000000000001'
 
 /** A simulator's global defaults, as `simctl spawn defaults` reads and writes them */
 function simulator(global: Record<string, string> = {}) {
