@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { parseCase } from '../../src/case/load.ts'
 import { TurtleError } from '../../src/errors.ts'
 import {
   ensureMonitor,
@@ -493,6 +494,84 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
   await up.close()
   await assert.rejects(fetch(`${up.url}/api/info`))
   assert.ok(!existsSync(join(cwd, '.turtle', 'monitor.json')))
+})
+
+test("a step's actions are sent in words, an element by the name names.json beside the config gives it, read anew each time; one that is no JSON is said, and stops nothing", async (t) => {
+  const run = '2026-11-10T08-00-00'
+  const step = `${run}/DEMO-001/android-emu/step-1`
+  const { cwd, runs } = project({
+    [`${step}/action.log`]:
+      "1. Tap Tab One\n  +0.003s    0.800s  ok      screen.getByTestId('tab_one').tap()\nstep 1: 0.812s\n",
+  })
+  const up = await startMonitor({ cwd, runs, port: 0, kill })
+  t.after(() => up.close())
+  const get = async () => {
+    const { actions, problem } = (await (await fetch(`${up.url}/api/actions/${step}`)).json()) as {
+      actions: { said: string }[]
+      problem: string | null
+    }
+    return { said: actions.map(({ said }) => said), problem }
+  }
+
+  assert.deepEqual(await get(), { said: ['点击 tab_one'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签" }')
+  assert.deepEqual(await get(), { said: ['点击第一个标签'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签", }')
+  const broken = await get()
+  assert.deepEqual(broken.said, ['点击 tab_one'])
+  assert.match(broken.problem!, /^names\.json /)
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": 1 }')
+  assert.match((await get()).problem!, /^names\.json /)
+
+  for (const path of [`${run}/DEMO-001/android-emu/step-9`, `${run}/..%2F..%2F`, run]) {
+    assert.equal((await fetch(`${up.url}/api/actions/${path}`)).status, 404, path)
+  }
+})
+
+test("a case's md is sent whole, with what each of its steps expects: none for a step the md has had changed since the run, by the hashes the run's case.json kept, and the md as it is for a case with no case.json yet", async (t) => {
+  const run = '2026-11-10T08-00-00'
+  const md = (expect: string) =>
+    `---\nid: DEMO-001\n---\n## 步骤\n1. 点 "Tab One"\n   期望：${expect}\n2. 点 "Row A"\n3. 点 "Row B"\n   期望：能看到 "B"\n`
+  const { ctxHash, steps } = parseCase(md('标题是 "One"'))
+  const lock = { ctx: ctxHash, s1: steps[0]!.hash, s2: steps[1]!.hash, s3: steps[2]!.hash }
+  const { cwd, runs } = project({
+    [`${run}/DEMO-001/android-emu/case.json`]: JSON.stringify({ lock }),
+    [`${run}/DEMO-001/ios-sim/step-1/action.log`]: '1. Tap\n',
+  })
+  const cases = join(cwd, 'cases')
+  mkdirSync(cases)
+  writeFileSync(join(cases, 'DEMO-001.md'), md('标题是 "One"'))
+  writeFileSync(join(cwd, 'secret.md'), 'no case')
+  const up = await startMonitor({ cwd, runs, cases, port: 0, kill })
+  t.after(() => up.close())
+  const get = async (path: string) => (await fetch(`${up.url}/api/md/${path}`)).json()
+
+  const ran = `DEMO-001/${run}/DEMO-001/android-emu`
+  const same = [
+    { expect: '标题是 "One"', changed: false },
+    { expect: null, changed: false },
+    { expect: '能看到 "B"', changed: false },
+  ]
+  assert.deepEqual(await get(ran), {
+    file: 'cases/DEMO-001.md',
+    text: md('标题是 "One"'),
+    steps: same,
+    changed: false,
+  })
+
+  writeFileSync(join(cases, 'DEMO-001.md'), md('标题是 "Two"'))
+  const changed = [{ expect: null, changed: true }, ...same.slice(1)]
+  const after = (await get(ran)) as { steps: object[]; changed: boolean }
+  assert.deepEqual([after.steps, after.changed], [changed, true])
+  // Under way, or not started: the md it is running from
+  for (const path of ['DEMO-001', `DEMO-001/${run}/DEMO-001/ios-sim`]) {
+    const now = (await get(path)) as { steps: object[]; changed: boolean }
+    assert.deepEqual(now.steps[0], { expect: '标题是 "Two"', changed: false }, path)
+    assert.equal(now.changed, false, path)
+  }
+  for (const path of ['DEMO-009', '..%2Fsecret', '%00']) {
+    assert.equal((await fetch(`${up.url}/api/md/${path}`)).status, 404, path)
+  }
 })
 
 test('a page following a run is sent, on one connection, the runs of the directory, the run whole, then its events, and then each case as it changes, as events are added to events.jsonl, till the run says it is over', async (t) => {

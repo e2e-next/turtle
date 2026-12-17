@@ -1,9 +1,10 @@
 // turtle monitor (run-monitor): a page of the runs of this directory, as they go. A server on this
 // machine alone, which reads the runs' directories and writes nothing in them: the runs, in their
 // batches, and every case of the directory with its last result (history.ts); each run's events as
-// they are added to its events.jsonl; and the evidence its page links, a step's action.log and
-// screenshot. A directory has one monitor, which .turtle/monitor.json names: a second one is
-// refused, and turtle run starts one, detached, where there is none.
+// they are added to its events.jsonl; what a step did, in words (said.ts); and the evidence its page
+// links, a step's action.log and screenshot. A directory has one monitor, which
+// .turtle/monitor.json names: a second one is refused, and turtle run starts one, detached, where
+// there is none.
 import { spawn } from 'node:child_process'
 import {
   closeSync,
@@ -28,10 +29,10 @@ import {
   type ServerResponse,
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { extname, join, resolve, sep } from 'node:path'
+import { extname, join, relative, resolve, sep } from 'node:path'
 import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { readCase } from '../case/load.ts'
+import { parseCase, readCase } from '../case/load.ts'
 import { TurtleError } from '../errors.ts'
 import type { CaseRecord } from '../evidence.ts'
 import { loadConfig } from '../load-config.ts'
@@ -49,6 +50,7 @@ import {
   overview,
   type RunRow,
 } from './history.ts'
+import { actionsOf, type Names } from './said.ts'
 import { abort, type CaseState, counts, eventsOf, fold, initial, type RunState } from './state.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -311,6 +313,70 @@ export function follow(
   return stop
 }
 
+/** What a project calls its App's elements, by their testIDs, and its requests, by their keys:
+ *  names.json beside turtle.config.ts, in git, which a person or an agent writes */
+const NAMES = 'names.json'
+
+/** names.json of the directory: none is no name, and so is one that does not read, with why */
+function readNames(cwd: string): { names: Names; problem: string | null } {
+  const file = join(cwd, NAMES)
+  if (!existsSync(file)) return { names: {}, problem: null }
+  let names: unknown
+  try {
+    names = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    return { names: {}, problem: `${NAMES} 不是合法的 JSON：${(error as Error).message}` }
+  }
+  if (
+    typeof names !== 'object' ||
+    names === null ||
+    !Object.values(names).every((name) => typeof name === 'string')
+  ) {
+    return { names: {}, problem: `${NAMES} 要写成 { "<testID>": "<名字>" }` }
+  }
+  return { names: names as Names, problem: null }
+}
+
+/** A case's md as the page shows it */
+export interface CaseMd {
+  /** From the directory the monitor is of */
+  file: string
+  text: string
+  /** What each step expects, in the md's order. `changed`: the step is no longer what the run ran,
+   *  and what it expects now is not sent as what was expected then */
+  steps: { expect: string | null; changed: boolean }[]
+  /** Anything the lock has changed since the run */
+  changed: boolean
+}
+
+/** The md of a case, against the hashes `lock` a run kept of it: none yet, for a case under way,
+ *  whose md is taken as it is. Undefined where there is no such md */
+function mdOf(
+  { cwd, cases }: { cwd: string; cases: string | undefined },
+  id: string,
+  lock: Record<string, string> | undefined,
+): CaseMd | undefined {
+  if (cases === undefined || /[/\\\0]/.test(id)) return undefined
+  const path = join(cases, `${id}.md`)
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return undefined
+  const text = readFileSync(path, 'utf8')
+  const { steps, ctxHash } = parseCase(text)
+  const now = Object.fromEntries([
+    ['ctx', ctxHash],
+    ...steps.map(({ hash }, i) => [`s${i + 1}`, hash]),
+  ]) as Record<string, string>
+  const differs = (key: string) => lock !== undefined && lock[key] !== now[key]
+  return {
+    file: relative(cwd, path),
+    text,
+    steps: steps.map(({ expect }, i) => {
+      const changed = differs(`s${i + 1}`)
+      return { expect: changed ? null : expect, changed }
+    }),
+    changed: Object.keys({ ...lock, ...now }).some(differs),
+  }
+}
+
 const TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.json': 'application/json; charset=utf-8',
@@ -551,6 +617,19 @@ export async function startMonitor({
       const stops = [listed(write), follow(runs, third!, write, kill)]
       opened(() => stops.forEach((stop) => stop()))
       return
+    }
+    if (first === 'api' && second === 'actions') {
+      const file = fileOf(runs, [...segments.slice(2), 'action.log'])
+      if (file === undefined) return refuse(response, 404, 'no such step in the runs')
+      const { names, problem } = readNames(cwd)
+      return json(response, { actions: actionsOf(readFileSync(file, 'utf8'), names), problem })
+    }
+    if (first === 'api' && second === 'md' && third !== undefined) {
+      const kept = fileOf(runs, [...segments.slice(3), 'case.json'])
+      const lock = kept === undefined ? undefined : readJson<CaseRecord>(kept)?.lock
+      const md = mdOf({ cwd, cases }, third, lock)
+      if (md === undefined) return refuse(response, 404, `no md of ${third}`)
+      return json(response, md)
     }
     if (first === 'files') {
       const file = fileOf(runs, segments.slice(1))

@@ -588,15 +588,18 @@
         width: 1px;
         background: var(--line);
       }
+      /* From the first mark to the last, each at its row's first line */
       li:first-child > .step::before {
-        top: 50%;
+        top: 18px;
       }
       li:last-child > .step::before {
-        bottom: 50%;
+        bottom: auto;
+        height: 18px;
       }
       .step .st {
         position: relative;
-        align-self: center;
+        align-self: start;
+        margin-top: 3px;
         background: var(--surface);
         border-radius: 50%;
       }
@@ -607,6 +610,13 @@
       .step .sentence {
         font-size: 14px;
         overflow-wrap: anywhere;
+      }
+      .step .expect {
+        display: block;
+        margin-top: 2px;
+        color: var(--ink-2);
+        font-size: 13px;
+        font-weight: 400;
       }
       .step .dur {
         color: var(--ink-2);
@@ -667,17 +677,113 @@
         padding: 12px 16px 16px;
         border-top: 1px solid var(--line);
       }
+      .actions header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 4px;
+      }
       .actions h3 {
-        margin: 0 0 6px;
+        margin: 0 auto 0 0;
         font-size: 13px;
         font-weight: 650;
       }
-      .actions pre {
+      .actions label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--ink-2);
+        cursor: pointer;
+      }
+      .actions header a {
+        color: var(--ink-2);
+      }
+      .actions .quiet,
+      .actions .problem {
+        margin: 4px 0;
+        color: var(--ink-2);
+      }
+      .actions .problem {
+        color: var(--fail);
+      }
+      .did {
         margin: 0;
-        max-height: 360px;
-        overflow: auto;
+        padding: 0;
+        list-style: none;
+      }
+      /* What was done and what was expected read as one list, told apart by the word before them */
+      .did li {
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr) auto;
+        gap: 0 10px;
+        align-items: baseline;
+        padding: 5px 0;
+      }
+      .did li + li {
+        border-top: 1px solid var(--line);
+      }
+      .did .kind,
+      .did .dur {
+        color: var(--ink-2);
+        font-size: 12px;
+      }
+      .did p {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .did .words {
+        font-size: 14px;
+      }
+      .did .is-expect .kind {
+        color: var(--live);
+      }
+      .did .is-failed {
+        margin: 0 -8px;
+        padding: 5px 8px;
+        background: var(--fail-wash);
+        border-radius: 4px;
+      }
+      .did .is-failed .kind,
+      .did .instead {
+        color: var(--fail);
+        font-weight: 600;
+      }
+      .did code {
+        display: block;
+        margin-top: 2px;
+        color: var(--ink-2);
         font: 12px/1.55 var(--mono);
-        white-space: pre;
+        overflow-wrap: anywhere;
+      }
+      .did .read {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+      }
+      .actions:not(.with-code) .did code.more {
+        display: none;
+      }
+
+      .md {
+        border-top: 1px solid var(--line);
+      }
+      .md summary {
+        padding: 10px 16px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .md summary span {
+        margin-left: 10px;
+        color: var(--ink-2);
+        font-weight: 400;
+      }
+      .md pre {
+        margin: 0;
+        padding: 0 16px 16px;
+        font: 13px/1.65 var(--sans);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
 
       .log {
@@ -1138,6 +1244,12 @@
       let detailKey = null
       /** The evidence the screen and the actions show now, and whether each came */
       const shown = { key: null, shot: false, log: false }
+      /** The md the detail shows now, the case of the run it is of, and what it was asked for by */
+      const mdShown = { key: null, id: null, md: null }
+      /** Whether the md is open, which this browser keeps */
+      let withMd = localStorage.getItem('turtle.md') === '1'
+      /** Whether the actions have their code under them, which this browser keeps */
+      let withCode = localStorage.getItem('turtle.code') === '1'
 
       const now = () => Date.now() + offset
       const enc = encodeURIComponent
@@ -1983,7 +2095,12 @@
                       },
                       mark(each.state),
                       h('span', { class: 'n num', text: each.n }),
-                      h('span', { class: 'sentence', text: each.title }),
+                      h(
+                        'span',
+                        { class: 'sentence' },
+                        each.title,
+                        h('span', { class: 'expect', hidden: true, dataset: { n: each.n } }),
+                      ),
                       h(
                         'span',
                         { class: 'dur num' },
@@ -1999,9 +2116,28 @@
               ),
               h(
                 'div',
-                { class: 'actions' },
-                h('h3', { id: 'actions-title' }),
-                h('pre', { id: 'actions', tabindex: '0' }),
+                { class: withCode ? 'actions with-code' : 'actions', id: 'actions' },
+                h(
+                  'header',
+                  {},
+                  h('h3', { id: 'actions-title' }),
+                  h(
+                    'label',
+                    {},
+                    h('input', {
+                      type: 'checkbox',
+                      checked: withCode,
+                      onchange: (event) => {
+                        withCode = event.target.checked
+                        $('actions').classList.toggle('with-code', withCode)
+                        localStorage.setItem('turtle.code', withCode ? '1' : '')
+                      },
+                    }),
+                    '显示代码',
+                  ),
+                  h('a', { id: 'actions-log', target: '_blank', text: '原始日志' }),
+                ),
+                h('div', { id: 'did' }),
               ),
             ),
             h(
@@ -2015,9 +2151,87 @@
               ),
             ),
           ),
+          h(
+            'details',
+            {
+              class: 'md',
+              id: 'md',
+              hidden: true,
+              open: withMd,
+              ontoggle: (event) => {
+                withMd = event.target.open
+                localStorage.setItem('turtle.md', withMd ? '1' : '')
+              },
+            },
+            h('summary', {}, '用例原文', h('span', { id: 'md-said' })),
+            h('pre', { id: 'md-text', tabindex: '0' }),
+          ),
         ]
         detail.replaceChildren(...parts.filter(Boolean))
         showEvidence(one, step)
+        showMd(one)
+      }
+
+      /** What each step expects, under it, and the md whole, below: asked for as the case is looked
+       *  at, and again once it has ended, when the run has kept what its md was */
+      function showMd(one) {
+        const ran = one.dir ? `/${[run.id, ...one.dir.split('/')].map(enc).join('/')}` : ''
+        const path = `/api/md/${enc(one.id)}${ran}`
+        const key = `${path} ${one.state}`
+        const id = `${run.id} ${one.key}`
+        if (mdShown.id !== id) Object.assign(mdShown, { id, md: null })
+        // What came before the case ended stays till what is asked for now has come
+        if (mdShown.md !== null) drawMd(mdShown.md)
+        if (mdShown.key === key) return
+        mdShown.key = key
+        fetch(path)
+          .then((response) => (response.ok ? response.json() : null))
+          .then((md) => {
+            if (mdShown.key !== key || md === null) return
+            mdShown.md = md
+            if ($('md') !== null) drawMd(md)
+          })
+          .catch(() => {})
+      }
+
+      function drawMd({ file, text, steps, changed }) {
+        for (const line of $('detail').querySelectorAll('.expect')) {
+          const { expect, changed: other } = steps[Number(line.dataset.n) - 1] ?? {}
+          line.hidden = !expect && !other
+          line.textContent = other ? '这一步的 md 在这次运行之后改过' : `期望：${expect}`
+        }
+        $('md').hidden = false
+        $('md-said').textContent = `${file}${changed ? '，这次运行之后改过' : ''}`
+        $('md-text').textContent = text
+      }
+
+      const KINDS = { act: '操作', expect: '期望', interrupt: '弹窗' }
+
+      /** What a step did: a sentence an action, with its code where the person asks for it, or where
+       *  the monitor has no sentence for it */
+      function did({ actions, problem }) {
+        const row = ({ kind, said, code, ms, error, instead, detail }) =>
+          h(
+            'li',
+            { class: `is-${kind}${error === null ? '' : ' is-failed'}` },
+            h('span', { class: 'kind', text: KINDS[kind] }),
+            h(
+              'div',
+              {},
+              said !== null && h('p', { class: 'words', text: said }),
+              error !== null &&
+                h('p', { class: 'instead', text: instead === null ? `没做成：${error}` : `实际：${instead}` }),
+              code !== null && h('code', { class: said === null ? '' : 'more', text: code }),
+              detail !== null && h('code', { class: 'more read', text: detail }),
+            ),
+            h('span', { class: 'dur num', text: ms === null ? '' : took(ms) }),
+          )
+        return [
+          ...(problem === null ? [] : [h('p', { class: 'problem', text: problem })]),
+          actions.length === 0
+            ? h('p', { class: 'quiet', text: '这一步没有操作' })
+            : h('ol', { class: 'did' }, actions.map(row)),
+        ]
       }
 
       /** A step's screenshot and action.log, which its worker writes once the step is over: a
@@ -2027,25 +2241,30 @@
         const shot = $('shot')
         const said = (text) => h('p', { text })
         if (!step || !one.dir) {
-          Object.assign(shown, { key: null, shot: false, log: false, image: null, text: '' })
+          Object.assign(shown, { key: null, shot: false, log: false, image: null, did: [] })
           shot.replaceChildren(
             said(one.state === 'pending' ? '这条用例还没开始' : '第 1 步结束后，这里是它的截图'),
           )
           $('shot-said').textContent = ''
           $('actions-title').textContent = '这一步做了什么'
-          $('actions').textContent = ''
+          $('actions-log').hidden = true
+          $('did').replaceChildren()
           return
         }
         const dir = [run.id, ...one.dir.split('/'), `step-${step.n}`].map(enc).join('/')
         const key = `/files/${dir}`
         if (shown.key !== key) {
-          Object.assign(shown, { key, shot: false, log: false, image: null, text: '' })
+          Object.assign(shown, { key, shot: false, log: false, image: null, did: [] })
         }
         $('shot-said').textContent = `第 ${step.n} 步结束时的屏幕`
         $('actions-title').textContent = `第 ${step.n} 步做了什么`
         // What came already is put back as it was: the detail is drawn again at each change
         shot.replaceChildren(shown.image ?? said('截图还没写出来'))
-        $('actions').textContent = shown.text
+        $('actions-log').href = `${key}/action.log`
+        $('actions-log').hidden = !shown.log
+        $('did').replaceChildren(
+          ...(shown.log ? shown.did : [h('p', { class: 'quiet', text: '这一步结束后，这里是它做了什么' })]),
+        )
         if (!shown.shot) {
           const image = new Image()
           image.alt = `第 ${step.n} 步结束时的屏幕截图`
@@ -2062,13 +2281,15 @@
           image.src = `${key}/screenshot.png`
         }
         if (!shown.log) {
-          fetch(`${key}/action.log`)
-            .then((response) => (response.ok ? response.text() : ''))
-            .then((text) => {
-              if (shown.key !== key || text === '') return
-              Object.assign(shown, { log: true, text })
-              const pre = $('actions')
-              if (pre) pre.textContent = text
+          fetch(`/api/actions/${dir}`)
+            .then((response) => (response.ok ? response.json() : null))
+            .then((answer) => {
+              if (shown.key !== key || answer === null) return
+              Object.assign(shown, { log: true, did: did(answer) })
+              const list = $('did')
+              if (list === null) return
+              list.replaceChildren(...shown.did)
+              $('actions-log').hidden = false
             })
             .catch(() => {})
         }

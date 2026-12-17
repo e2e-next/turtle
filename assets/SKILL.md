@@ -320,7 +320,8 @@ what the person has, and whether runnable cases are to be left behind.
    `--to-step <n>` runs steps 1 to n only, to check the first steps while you work on the rest.
 7. **Accept and finish**: once the run passes, `npx turtle sync --accept <id>` writes the lock
    line, then `npx turtle session close -s <session>` closes the session and puts the tunnel's
-   rules back as they were. Then report, in the form below.
+   rules back as they were. Give the testIDs the ts uses their names in `names.json` (Commands).
+   Then report, in the form below.
 
 A session at work:
 
@@ -948,15 +949,22 @@ npx turtle device restore [--project p] [--device id]
   have passed and failed, and the step each one is at, in the md's sentence. Above a run it has
   the run's batch, `批次`, the runs one selection of cases has had (`--tags qa`, `--all`, a case
   alone), numbered as they started, `第 3 次`, with each case's result in each; and every case of
-  the directory with its last result. A run under `--to-step` is a trial there, `试跑`, with no
-  number, and counts in none of it. `turtle run` starts
-  the directory's monitor where none is up, and says where on stderr: `turtle: the run is live at
-  http://127.0.0.1:8878`. That line is no error. Tell the person the address the first time a run
-  prints it; you read `run.json` and `trace.md`, as ever, and nothing of the page. Never run
-  `npx turtle monitor` yourself: it stays up till it is interrupted, and a second one in a
-  directory is `USAGE`, which says where the first is. One a run started stops by itself, 30
-  minutes after the last run and the last page. `turtle: no monitor for the run: …` takes nothing
-  from the run: go on.
+  the directory with its last result. Of a case it has each step with what the md expects of it, what
+  the step did, a sentence an action, made by rule from its `action.log`, and the md. A run under
+  `--to-step` is a trial there, `试跑`, with no number, and counts in none of it. `turtle run`
+  starts the directory's monitor where none is up, and says where on stderr:
+  `turtle: the run is live at http://127.0.0.1:8878`. That line is no error. Tell the person the
+  address the first time a run prints it; you read `run.json` and `trace.md`, as ever, and nothing
+  of the page. Never run `npx turtle monitor` yourself: it stays up till it is interrupted, and a
+  second one in a directory is `USAGE`, which says where the first is. One a run started stops by
+  itself, 30 minutes after the last run and the last page. `turtle: no monitor for the run: …`
+  takes nothing from the run: go on.
+- **`names.json`**, beside `turtle.config.ts` and in git, is what those sentences call an element:
+  `{ "tab_cart": "购物车标签", "POST:api.example.com/v1/orders": "提交订单" }`, by its testID, or a
+  request by its key as the ts writes it. One with no name there goes by its testID, `点击 tab_cart`.
+  Once a case's run passes, add each testID and key its ts uses that has none: the few words a
+  person would call it by, from the screen you saw or the md, never a guess from the id. The
+  sentences are Chinese, and so are the names. It changes nothing of a run.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
 - **`session open`** without `--snapshot` cold-starts the App on its current data; `--attach`
