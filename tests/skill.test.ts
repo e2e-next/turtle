@@ -659,6 +659,13 @@ test('the guide and the docs say what a real iPhone takes and cannot do: the cab
     assert.match(text, /`app\.grantPermissions\(\)` is `USAGE`/)
   }
   assert.match(phone, /take effect at its next launch/)
+  // After the review: what is left of a session, what a log may lack, what device prepare trusts,
+  // and what reports call the iPhone
+  assert.match(phone, /`listeners` names a process that a session killed/)
+  assert.match(phone, /time was up, that turtle did not wait for one/)
+  assert.match(phone, /a line that the iPhone did not answer, and `session close` says so/)
+  assert.match(readme, /checks no checksum of it/)
+  assert.match(readme, /name an iPhone by its model and its udid/)
   assert.match(build, /split at the last colon/)
   assert.match(build, /The iPhone has the build `appPath` names from then on/)
   assert.match(ca, /needs no proxy set on the iPhone/)

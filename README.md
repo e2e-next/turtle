@@ -127,13 +127,19 @@ and one iPhone at a time.
 
    A free Apple account will do. It signs for 3 devices at most and for 7 days: after that, run the
    same command again, and build and install the App again as well.
+
+   It downloads mobilecli's source from GitHub, over HTTPS, by the tag of the version turtle uses,
+   and checks no checksum of it; Xcode then fetches the one package it names, FlyingFox, at the
+   commit it names. The source, the build and `build.log`, which may have your Apple account's name,
+   stay in `~/.cache/turtle/ios-agent` till the next time. Run one at a time.
 4. On the iPhone, trust the developer (Settings > General > VPN & Device Management), turn on
    Settings > Developer > Enable UI Automation, and keep it unlocked while turtle drives it.
 5. `npx turtle doctor` says what is missing, and till when the agent and the App are signed.
 
 Use a test phone. On a person's own, AutoFill may show their phone number, or other details of
 theirs, over a field: a screenshot then has it, and so do a run's report and what an AI step gives
-its model. Or turn AutoFill off in Settings.
+its model. Or turn AutoFill off in Settings. Reports name an iPhone by its model and its udid, not by
+the name it was given.
 
 ## A case and its test
 

@@ -191,7 +191,8 @@ BACK, of a double tap and of what is visible holds here too. What differs:
   On the iPhone the person trusts the developer, turns on Settings > Developer > Enable UI
   Automation, and keeps it unlocked.
 - **`doctor`** has, for each iPhone, `devicectl`, `iphone` (its cable, Developer Mode), `screen`
-  (locked is blocked), and `agent` and `app` with the day each is signed till.
+  (locked is blocked), and `agent` and `app` with the day each is signed till. `listeners` names a
+  process that a session killed as it opened or closed has left, with the kill that ends it.
 - **The network**: each launch turtle makes hands the App `-TurtleProxy <host>:<port>`, an address
   that leads over the cable to the project's tunnel, `net.adminUrl`'s. Only an App that reads it
   goes through tunnel: any other goes to its real backend, unless a person sets the iPhone's Wi-Fi
@@ -211,7 +212,10 @@ BACK, of a double tap and of what is visible holds here too. What differs:
   (Interrupts), and is in the iPhone's language, not the project's.
 - **Logs**: the iPhone keeps none to read later, so turtle listens from the session's or the run's
   start: `logs` has nothing from before. Where the App's process is gone, the failure says so, with
-  the id of its crash report, or that there is none.
+  the id of its crash report, or that there is none, or, where the case's time was up, that turtle
+  did not wait for one: then look for it with `npx mobilecli device crashes list --device <udid>`.
+  With the cable out, the log ends with a line that the iPhone did not answer, and `session close`
+  says so: whether the App died is not known.
 - **AutoFill** may show its owner's phone number, or other details of theirs, over a field. Where it
   was seen the tree had none of it, but a screenshot has, and so have a run's report and what
   `expect.ai` and `agent.act` give the model. Where a case types into such a field, have the person

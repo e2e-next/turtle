@@ -293,6 +293,7 @@ Sections 4 and 7 hold here as on a simulator. The rest is another way, as tried 
 - **Permissions.** No command grants one: `app.grantPermissions()` is `USAGE`, and an interrupt closes
   the alert, which is in the iPhone's language.
 - **Logs**, as in section 9, but the iPhone keeps none to read later: turtle listens from the
-  session's or the run's start.
+  session's or the run's start. Till the session closes, what it heard is in the session's directory
+  as it came, for its user alone to read; `logs.txt` has it redacted.
 - **Check:** `turtle doctor` has an `iphone`, an `agent` and an `app` line for it; `turtle requests`
   in a session lists the App's requests.
