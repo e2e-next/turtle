@@ -559,6 +559,16 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   assert.match(startedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
   const rerun = await post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
   assert.equal(rerun.status, 202)
+  // Another at once, before the run started has a directory: it would run beside the first
+  const again = await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)
+  assert.equal(again.status, 409)
+  assert.match(again.body, /under way/)
+  assert.equal(started.length, 2)
+  // Once the run started is in the index, and over, another may start
+  const { startedAt: rerunAt } = JSON.parse(rerun.body) as { startedAt: string }
+  const made = rerunAt.slice(0, -1).replaceAll(':', '-')
+  mkdirSync(join(runs, made))
+  writeFileSync(join(runs, made, 'run.json'), report(TOTALS, 0))
   // A project the run had no device of runs on the one its config picks
   assert.equal((await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)).status, 202)
   assert.deepEqual(started, [
@@ -637,6 +647,25 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   assert.equal(busy.status, 409)
   assert.match(busy.body, /under way/)
   assert.deepEqual(started, [])
+})
+
+test('a run of a case again that has not got to its directory stops another for 30 s at most: one that never started stands in no one’s way after', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const run = '2026-11-10T08-00-00'
+  const { cwd, runs } = project({ [`${run}/run.json`]: report(TOTALS, 0, [entry('DEMO-001')]) })
+  const started: string[][] = []
+  const start = (args: string[]) => void started.push(args)
+  const up = await startMonitor({ cwd, runs, port: 0, kill, start })
+  t.after(() => up.close())
+  const rerun = () => post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
+
+  assert.equal((await rerun()).status, 202)
+  assert.equal((await rerun()).status, 409)
+  t.mock.timers.tick(29_000)
+  assert.equal((await rerun()).status, 409)
+  t.mock.timers.tick(1_001)
+  assert.equal((await rerun()).status, 202)
+  assert.equal(started.length, 2)
 })
 
 test('a monitor of a directory whose config has no judge starts no explanation', async (t) => {

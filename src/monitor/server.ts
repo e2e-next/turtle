@@ -77,6 +77,9 @@ const FIRST_EVENT_MS = 10_000
 const IDLE_MINUTES = 30
 /** How long turtle run waits for the monitor it starts */
 const START_TIMEOUT = 5_000
+/** How long a run the page started may take to make its directory, before it is taken for one
+ *  that never started */
+const RERUN_START_MS = 30_000
 
 /** A run's directory, as turtle run names one: when the run started, in UTC, and -2, -3 … for one
  *  that started in the same second */
@@ -591,12 +594,18 @@ export async function startMonitor({
     return { ...explained, alive: status === 'running' && pid !== undefined && alive(pid, kill) }
   }
   /** What the page's buttons start: 202 once it is started, with when, to the second, as a run's
-   *  directory is named */
-  const started = (response: ServerResponse, args: string[]) => {
+   *  directory is named. Returns that */
+  const started = (response: ServerResponse, args: string[]): string => {
+    // Before it starts: the run's directory is named by a time no earlier
+    const startedAt = `${new Date().toISOString().slice(0, 19)}Z`
     start(args, cwd)
     response.writeHead(202, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' })
-    response.end(JSON.stringify({ startedAt: `${new Date().toISOString().slice(0, 19)}Z` }))
+    response.end(JSON.stringify({ startedAt }))
+    return startedAt
   }
+  /** The run of a case again started last, till the index has a run that started since: before
+   *  its process has made its directory, nothing else says it is under way */
+  let rerun: { startedAt: string; until: number } | null = null
   const press = (
     request: IncomingMessage,
     response: ServerResponse,
@@ -618,13 +627,19 @@ export async function startMonitor({
       if (explanation(id, entry.dir)?.alive) {
         return refuse(response, 409, `the explanation of ${entry.dir} is under way already`)
       }
-      return started(response, ['explain', join(runs, id), '--case', entry.dir])
+      started(response, ['explain', join(runs, id), '--case', entry.dir])
+      return
     }
-    if (index().some(({ state }) => state === 'running')) {
+    const all = index()
+    const since = rerun?.startedAt ?? ''
+    if (rerun !== null && (Date.now() > rerun.until || all.some((run) => run.startedAt >= since))) {
+      rerun = null
+    }
+    if (rerun !== null || all.some(({ state }) => state === 'running')) {
       return refuse(response, 409, 'a run is under way here: a case runs again once it is over')
     }
     const device = record.devices?.[entry.project]?.id
-    return started(response, [
+    const startedAt = started(response, [
       'run',
       '--case',
       entry.id,
@@ -632,6 +647,7 @@ export async function startMonitor({
       entry.project,
       ...(device === undefined ? [] : ['--device', device]),
     ])
+    rerun = { startedAt, until: Date.now() + RERUN_START_MS }
   }
 
   const handle = (request: IncomingMessage, response: ServerResponse): void => {
