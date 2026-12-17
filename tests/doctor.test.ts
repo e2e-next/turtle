@@ -549,7 +549,7 @@ test('mobilecli that does not run, or cannot write its state directory, is block
   }
 })
 
-test("doctor's mobilecli line is about the directory mobilecli keeps its daemon in as turtle runs it, MOBILECLI_HOME, which the engine sets as it loads (mobilewright-upgrade)", async (t) => {
+test("doctor's mobilecli line is about the directory mobilecli keeps its daemon in as turtle runs it, MOBILECLI_HOME, which the engine sets as it loads, or ~/.mobilecli where it does not (mobilewright-upgrade)", async (t) => {
   const was = process.env.MOBILECLI_HOME
   t.after(() => {
     if (was === undefined) delete process.env.MOBILECLI_HOME
@@ -564,6 +564,16 @@ test("doctor's mobilecli line is about the directory mobilecli keeps its daemon 
     status: 'ok',
     detail: `mobilecli version 1.0.27; it can write ${process.env.MOBILECLI_HOME}`,
   })
+
+  // Not set, where its socket would be too long a path there: mobilecli's own directory
+  delete process.env.MOBILECLI_HOME
+  const home = homeWithGuide()
+  const own = await examine(deps(project(), { mobilecliHome: undefined, home }))
+
+  assert.equal(
+    row(own, 'mobilecli').detail,
+    `mobilecli version 1.0.27; it can write ${join(home, '.mobilecli')}`,
+  )
 })
 
 test("the directory's mobilecli server: none is ok, with a session open too, whose next call starts one; one recorded says its pid and port; turtle's left running with no session open is degraded, and kill stops it, a pid file of before's too", async (t) => {

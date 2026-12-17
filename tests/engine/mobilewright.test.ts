@@ -10,6 +10,7 @@ import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
+import { RpcClient } from '@mobilewright/driver-mobilecli'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
@@ -1941,7 +1942,20 @@ test('on iOS, the mobilecli server a connection starts, finding none, stops with
   assert.equal(ran().length, 1)
 })
 
-test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage); and the server the connection started stops (mobilewright-upgrade)", async () => {
+test("on iOS, the connection to mobilecli's server has the timeout of the config, which its calls keep to (mobilewright-upgrade)", async () => {
+  const { binary } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const driver = mobilecliDriver(await freePort(), { binary, agentChecked: true })
+  await driver.connect({ deviceId: 'sim', platform: 'ios', deviceType: 'simulator', timeout: 200 })
+
+  // The server answers no call
+  try {
+    await assert.rejects(driver.getViewHierarchy(), /timed out after 200ms/)
+  } finally {
+    await driver.disconnect()
+  }
+})
+
+test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage); and the server the connection started stops, with no connection made to it (mobilewright-upgrade)", async (t) => {
   const id = `${process.pid}-agent-down`
   const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
   const run = (file: string) =>
@@ -1953,6 +1967,7 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
       : { status: 1, stdout: '{"status":"error","error":"Agent is not installed on the device"}' }
   const heard: unknown[] = []
   const driver = mobilecliDriver(await freePort(), { binary, run })
+  const connecting = t.mock.method(RpcClient.prototype, 'connect')
   onAgentCheckFailure((error) => heard.push(error))
   try {
     await assert.rejects(
@@ -1966,6 +1981,8 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
   assert.ok(heard[0] instanceof TurtleError)
   assert.equal(heard[0].code, 'DEVICE_NOT_READY')
   assert.match(heard[0].message, new RegExp(`^simulator ${id} is not booted: Shutdown$`))
+  // The check comes first, so that no connection is left open
+  assert.equal(connecting.mock.callCount(), 0)
   const [server] = ran()
   assert.equal(alive(server!.pid, process.kill), false)
 })
@@ -2029,6 +2046,33 @@ test("mobilecli keeps its daemon in a directory of its version's under ~/.mobile
       ],
     )
   }
+})
+
+test("where the socket of mobilecli's daemon would be too long a path in its version's directory, MOBILECLI_HOME is not set, and the daemon stays in ~/.mobilecli, where a shorter one fits (mobilewright-upgrade)", () => {
+  // mobilecli's own limit, in bytes: sizeof(sun_path) without its end
+  const most = process.platform === 'darwin' ? 103 : 107
+  const { MOBILECLI_HOME: _, ...env } = process.env
+  const kept = (over: number) => {
+    const room = most - Buffer.byteLength('/é/.mobilecli/1.0.27/daemon.sock') + over
+    const home = `/é${'h'.repeat(room)}`
+    const { stdout, stderr, status } = spawnSync(
+      process.execPath,
+      [
+        '--disable-warning=ExperimentalWarning',
+        '--input-type=module',
+        '-e',
+        `await import(${JSON.stringify(new URL('../../src/engine/mobilewright.ts', import.meta.url).href)})
+        console.log(process.env.MOBILECLI_HOME)`,
+      ],
+      { encoding: 'utf8', env: { ...env, HOME: home } },
+    )
+    assert.equal(status, 0, stderr)
+    return { home, set: stdout.trim() }
+  }
+
+  const fits = kept(0)
+  assert.equal(fits.set, join(fits.home, '.mobilecli', '1.0.27'))
+  assert.equal(kept(1).set, 'undefined')
 })
 
 test("mobilecli saying the App is not on the device, as it stops or starts it, is DEVICE_NOT_READY that names the App and the device, and says to install it, not mobilecli's RpcError (ios-driver-errors)", () => {

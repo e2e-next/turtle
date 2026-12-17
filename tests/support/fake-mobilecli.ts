@@ -22,8 +22,8 @@ if (args[0] === 'agent') {
         'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n' +
           'Sec-WebSocket-Accept: ' + accept(headers['sec-websocket-key']) + '\\r\\n\\r\\n',
       )
-      // The client says nothing here but that it closes
-      socket.on('data', () => socket.end()).on('error', () => {})
+      // Only a close frame, 0x88, is answered
+      socket.on('data', ([head]) => head === 0x88 && socket.end()).on('error', () => {})
     })
     .listen(Number(args.at(-1).split(':').at(-1)), 'localhost')
 }

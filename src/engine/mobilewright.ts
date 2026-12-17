@@ -1437,7 +1437,8 @@ export function mobilecliVersion(binary: string): string {
  *  stop each other's with every call (mobilewright-upgrade). In the environment, where every
  *  mobilecli takes it from that this process starts: Mobilewright's device pool and driver, a
  *  session's server, turtle's own calls, and a run's workers. One the user set stays, but for an
- *  empty one, which mobilecli takes for none */
+ *  empty one, which mobilecli takes for none. Where the socket would be too long a path there,
+ *  none is set: mobilecli, which would not start, has ~/.mobilecli as before */
 function setDaemonHome(): void {
   if (process.env.MOBILECLI_HOME) return
   let version: string
@@ -1447,7 +1448,10 @@ function setDaemonHome(): void {
     // No mobilecli here for anything to start, as doctor says
     return
   }
-  process.env.MOBILECLI_HOME = join(homedir(), '.mobilecli', version)
+  const home = join(homedir(), '.mobilecli', version)
+  // maxSocketPathLen of mobilecli's internal/daemon/paths.go, in bytes
+  const most = process.platform === 'darwin' ? 103 : 107
+  if (Buffer.byteLength(join(home, 'daemon.sock')) <= most) process.env.MOBILECLI_HOME = home
 }
 
 // As the engine loads, before anything starts a mobilecli

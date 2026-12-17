@@ -133,6 +133,8 @@ support a real iOS device. What differs from Android, where this guide says no m
 - **mobilecli's agent**: every call to a simulator goes through it. The first `turtle run` or
   `session open` on a simulator puts it there itself, and says so: about 84 s, once; it stays.
   The agent of another version of mobilecli, after an upgrade of turtle say, it replaces the same way.
+  Each downloads it from GitHub, and so needs the network: without it, the old agent is gone, and
+  `turtle run` and `session open` are `DEVICE_NOT_READY` till one puts it there.
   `doctor`'s `agent` line gives the command that does it beforehand,
   `npx mobilecli agent install --device <udid>`.
 - **`doctor`** has an `xcode` line, and for each simulator `agent`, `app` (the App and its

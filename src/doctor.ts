@@ -884,8 +884,9 @@ export async function doctor(
     await check('mobilecli', () =>
       mobilecli(
         deps.mobilecli ?? mobilecliBinary,
-        // The engine sets it as it loads, wherever there is a mobilecli
-        deps.mobilecliHome ?? process.env.MOBILECLI_HOME!,
+        // The engine sets it as it loads, but where it cannot: mobilecli's own then
+        deps.mobilecliHome ??
+          (process.env.MOBILECLI_HOME || join(deps.home ?? homedir(), '.mobilecli')),
       ),
     ),
   )

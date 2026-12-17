@@ -597,12 +597,16 @@ test('the guide says that a double tap works on iOS, that more taps or an interv
   assert.doesNotMatch(whole, /On iOS more than one/)
 })
 
-test('the guide says that a turtle with another mobilecli replaces the agent on a simulator, by itself and once (mobilewright-upgrade)', () => {
+test('the guide says that a turtle with another mobilecli replaces the agent on a simulator, by itself and once, and that it needs the network, without which the simulator is left with none (mobilewright-upgrade)', () => {
   const text = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
 
   assert.match(
     text,
     /The agent of another version of mobilecli, after an upgrade of turtle say, it replaces the same way/,
+  )
+  assert.match(
+    text,
+    /needs the network: without it, the old agent is gone, and `turtle run` and `session open` are `DEVICE_NOT_READY` till one puts it there/,
   )
 })
 
