@@ -1183,9 +1183,18 @@ When `turtle run` fails:
    from its evidence alone, offline, and rewrites `trace.md`, and with it each failure's triage and
    the exit code in `run.json`, `pr-comment.md` and `junit.xml`: it touches neither the device nor
    the tunnel.
-4. **Look at the screen.** After `--stop-at-failure` the App is still where the step failed:
+4. **`npx turtle explain --last --case <id>/<project>`**, or `explain <runDir> --case …`, asks the
+   judge's command why that case failed, from the evidence of the step it failed in, and writes
+   `explain.json` beside the case's `case.json`: a cause, a category, the evidence it rests on
+   (`net:<seq>`, `tree.after:#n<k>`, `action.log:<line>` …) and what to do next. The person gets the
+   same from the monitor's `AI 分析`. It is an inference, and may be wrong: read what it cites before
+   you repeat it, and report it as the AI's. turtle checks that each place it cites is there, and an
+   answer that cites anything else is `inconclusive`, with no cause. Its category changes neither
+   triage's category nor the exit code. Without a judge in `turtle.config.ts` it does nothing; with
+   one, each call is a model's, about a minute.
+5. **Look at the screen.** After `--stop-at-failure` the App is still where the step failed:
    `npx turtle observe -s <session>`.
-5. Never make an App or md problem pass by changing the ts.
+6. Never make an App or md problem pass by changing the ts.
 
 ## Reviewing a run
 

@@ -928,3 +928,19 @@ test("What turtle is says where the project is: here, a directory of the reposit
   const intro = GUIDE.slice(0, GUIDE.indexOf('## What turtle is'))
   assert.match(intro, /`npx turtle --version`[^.]*another version[^.]*`npx turtle agents`/)
 })
+
+test("the guide's Triage says what turtle explain's explain.json is: an inference, whose cited evidence is read before it is believed, and whose category changes neither triage nor the exit code", () => {
+  const triage = section('Triage').text.join('\n')
+  const item = triage.split(/\n\d+\. /).find((one) => one.includes('npx turtle explain'))
+  assert.ok(item, 'an item on turtle explain')
+  for (const said of [
+    /explain\.json/,
+    /--last --case <id>\/<project>/,
+    /an\s+inference/,
+    /read\s+what\s+it\s+cites/,
+    /neither\s+triage's\s+category\s+nor\s+the\s+exit\s+code/,
+    /judge/,
+  ]) {
+    assert.match(item, said)
+  }
+})
