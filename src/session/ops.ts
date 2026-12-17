@@ -367,7 +367,10 @@ async function call(
       if (gone !== null) {
         const said = awaySaid(gone)
         if (failure instanceof TurtleError) {
-          Object.assign(failure, { message: `${failure.message}: ${said}`, hint: awayHint(gone) })
+          // A launch that failed has its own way out, which is no other launch
+          const own = args.action === 'launch' ? failure.hint : undefined
+          const hint = own ?? awayHint(gone)
+          Object.assign(failure, { message: `${failure.message}: ${said}`, hint })
         } else if (failure === undefined) {
           output = {
             data: isRecord(output!.data) ? { ...output!.data, away: said } : output!.data,

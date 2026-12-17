@@ -2987,7 +2987,7 @@ test("on an iOS simulator, a session is on the simulator's own instance of the p
   assert.deepEqual(await keys(own), [])
 })
 
-test("on an iOS simulator, act launch makes the library again where it is gone since the session opened, someone having cleared turtle's directory: the App would start without it, its requests past tunnel; where it cannot be made, DEVICE_NOT_READY with what the compiler said, the App left as it is (net-no-app-change)", async () => {
+test("on an iOS simulator, act launch makes the library again where it is gone since the session opened, someone having cleared turtle's directory: the App would start without it, its requests past tunnel; where it cannot be made, DEVICE_NOT_READY with what the compiler said, the App left as it is, and the hint what to do about the compiler, with the App stopped too: an act launch that failed, as for a snapshot there is none of, is not told to act launch (net-no-app-change)", async () => {
   const { cwd, on, ios, state } = iosSimulatorSession([], { adminUrl: tunnel.adminUrl })
   const { exec } = ios.deps as { exec: Exec }
   const said = 'xcrun: error: unable to find utility "clang", not a developer tool or in PATH'
@@ -3016,6 +3016,18 @@ test("on an iOS simulator, act launch makes the library again where it is gone s
   assert.ok(refused.error.message.endsWith(`cannot be made: ${said}`), refused.error.message)
   assert.equal(state.launches.length, 2)
   assert.equal(stops().length, before)
+  assert.match(refused.error.hint, /^xcrun --sdk iphonesimulator clang --version says/)
+
+  // The App stopped, which is said, the way out the compiler still, not the launch that just failed
+  state.running = false
+  on.state.broken = (d) => d.bringToFront('com.apple.springboard')
+  const stopped = await json(cwd, ios, 'act', 'launch')
+  const mistaken = await json(cwd, ios, 'act', 'launch', '--snapshot', 'nobody')
+  on.state.broken = undefined
+  assert.equal(stopped.error.code, 'DEVICE_NOT_READY')
+  assert.match(stopped.error.message, /: the App is not running, crashed or stopped: /)
+  assert.equal(stopped.error.hint, refused.error.hint)
+  assert.match(mistaken.error.hint, /^turtle snapshot list lists the snapshots/)
   assert.equal((await json(cwd, ios, 'session', 'close')).code, 0)
 })
 
