@@ -2404,7 +2404,7 @@ test("a real iPhone's doctor: devicectl, the iPhone on its cable with Developer 
       'agent',
       'degraded',
       /signed till/,
-      /^before that, npx turtle device prepare/,
+      /^built before then, it keeps that day, as Xcode keeps its profile: once it has passed, npx turtle device prepare/,
       (p) => (p.until[AGENT] = inDays(1)),
     ],
     [

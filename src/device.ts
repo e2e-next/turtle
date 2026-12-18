@@ -424,7 +424,9 @@ async function preparePhone(
       [
         `${project.name}: ${id}`,
         `agent: Turtle Runner ${version}, signed for team ${done.signing.team}` +
-          (day === undefined ? '' : `, till ${day}: ${again} puts a new one there`),
+          (day === undefined
+            ? ''
+            : `, till ${day}, which a prepare before then keeps, as Xcode keeps its profile: once it has passed, ${again} puts a new one there`),
         ...(problem === undefined
           ? []
           : [

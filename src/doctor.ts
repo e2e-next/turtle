@@ -622,7 +622,12 @@ function signed(line: string, until: Date | undefined, renew: string): Found {
     return blocked(`${line}, signed till ${dayOf(until)}: iOS starts it no more`, renew)
   }
   const said = `${line}, signed till ${dayOf(until)}`
-  return left <= SOON_MS ? degraded(said, `before that, ${renew}`) : ok(said)
+  return left <= SOON_MS
+    ? degraded(
+        said,
+        `built before then, it keeps that day, as Xcode keeps its profile: once it has passed, ${renew}`,
+      )
+    : ok(said)
 }
 
 /** mobilecli's agent on a real iPhone, which device prepare alone puts there. Whether the iPhone

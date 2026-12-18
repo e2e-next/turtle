@@ -126,7 +126,8 @@ and one iPhone at a time.
    ```
 
    A free Apple account will do. It signs for 3 devices at most and for 7 days: after that, run the
-   same command again, and build and install the App again as well.
+   same command again, and build and install the App again as well. A prepare before then keeps that
+   day, as Xcode keeps its profile till it has run out.
 
    It downloads mobilecli's source from GitHub, over HTTPS, by the tag of the version turtle uses,
    and checks no checksum of it; Xcode then fetches the one package it names, FlyingFox, at the

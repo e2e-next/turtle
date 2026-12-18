@@ -186,8 +186,9 @@ BACK, of a double tap and of what is visible holds here too. What differs:
 - **mobilecli's agent** is built and signed for the iPhone on this Mac, which is the person's to
   start: `npx turtle device prepare --project <p> --team <Apple team> --prefix <reverse domain>`,
   the last two the first time alone. A free Apple account signs for 7 days and for 3 devices at
-  most: after that, the same command again. A run or a session puts none there: with the agent
-  missing, run out or of another mobilecli's version, each is `DEVICE_NOT_READY` with that command.
+  most: after that, the same command again; a prepare before then keeps that day, as Xcode keeps its
+  profile. A run or a session puts none there: with the agent missing, run out or of another
+  mobilecli's version, each is `DEVICE_NOT_READY` with that command.
   On the iPhone the person trusts the developer, turns on Settings > Developer > Enable UI
   Automation, and keeps it unlocked.
 - **`doctor`** has, for each iPhone, `devicectl`, `iphone` (its cable, Developer Mode), `screen`

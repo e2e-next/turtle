@@ -4,7 +4,7 @@
 // of the installed mobilecli's version, under a bundle id of the person's own, signed by the Apple
 // account in this Mac's Xcode. It goes by mobilecli's version, which Xcode does not write in it, so
 // that an old one is told from this one. Tried with a free account's team, whose profiles run out
-// after 7 days: the same command puts a new one there.
+// after 7 days: run before then, the same command keeps that day, as Xcode keeps its profile.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'

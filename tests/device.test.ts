@@ -550,7 +550,7 @@ test("device prepare on a real iPhone puts mobilecli's agent there, signed with 
     first.out,
     [
       `phone: ${PHONE}`,
-      `agent: Turtle Runner ${VERSION}, signed for team ${TEAM}, till 2026-12-24: npx turtle device prepare --project phone puts a new one there`,
+      `agent: Turtle Runner ${VERSION}, signed for team ${TEAM}, till 2026-12-24, which a prepare before then keeps, as Xcode keeps its profile: once it has passed, npx turtle device prepare --project phone puts a new one there`,
       'On the iPhone, once: Settings > Developer > Enable UI Automation. Keep it on its cable and unlocked while turtle drives it',
       "Tunnel's CA is yours to install on it, once: docs/ca.md",
       'Then check with npx turtle doctor',

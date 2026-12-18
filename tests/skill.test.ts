@@ -647,6 +647,7 @@ test('the guide and the docs say what a real iPhone takes and cannot do: the cab
   for (const text of [phone, readme]) {
     assert.match(text, /npx turtle device prepare --project <p> --team <\S+( team)?> --prefix </)
     assert.match(text, /7 days/)
+    assert.match(text, /before then keeps that day, as Xcode keeps its profile/)
     assert.match(text, /3 devices at most/)
     assert.match(text, /AutoFill(?:\*\*)? may show/)
   }
