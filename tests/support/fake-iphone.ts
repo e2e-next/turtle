@@ -147,6 +147,14 @@ export function iphone({ running = true, accessible = true, installed = true } =
   }
 }
 
+/** The profile Xcode made for an App, as devicectl lists it: its appIdentifier is the name of the App
+ *  ID, which Xcode makes of the App's id, and its own name ends in the App's id */
+export const profileOf = (id: string, expirationDate: string) => ({
+  appIdentifier: `XC ${id.replaceAll('.', ' ')}`,
+  expirationDate,
+  name: `iOS Team Provisioning Profile: ${id}`,
+})
+
 /** mobilecli's agent, as turtle device prepare names one */
 export const AGENT = 'com.example.me.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner'
 const AGENT_BUNDLE =
@@ -250,14 +258,10 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
           developerModeStatus: phone.developerMode ? 'enabled' : 'disabled',
         },
       }
-    // Its form is NOT recorded: the fields are devicectl 699.4's own names
     case 'device profile list': {
       const id = valueOf(args, '--search')
       const until = phone.until[id]
-      return {
-        provisioningProfiles:
-          until === undefined ? [] : [{ appIdentifier: `ABCDE12345.${id}`, expirationDate: until }],
-      }
+      return { provisioningProfiles: until === undefined ? [] : [profileOf(id, until)] }
     }
     // Over the one there: its data stays
     case 'device install app':

@@ -31,6 +31,7 @@ import {
   appVersion,
   buildAt,
   connectedPhones,
+  expiryOf,
   launch,
   phoneProblem,
   restoreSnapshot,
@@ -49,6 +50,7 @@ import {
   NOT_INSTALLED,
   PHONE,
   phoneExec,
+  profileOf,
 } from '../support/fake-iphone.ts'
 import { fakeExec, UDID, withKeychain } from '../support/fake-simulator.ts'
 
@@ -412,6 +414,31 @@ const REFUSED = devicectlFailed({
 })
 const YESTERDAY = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
 const NEXT_WEEK = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+
+test("expiryOf() is when the App's profile runs out, by the profile whose name ends in the App's id, as Xcode names its own: the earliest that has not run out, as the one a build since replaced stays till it does, and turtle cannot tell which the App has; all run out, the last of them", async () => {
+  const day = 24 * 60 * 60 * 1000
+  const now = Date.now()
+  const on = (days: number) => new Date(now + days * day).toISOString()
+  const expiry = async (...profiles: object[]) => {
+    const list = `device profile list --device ${PHONE} --type provisioning --search ${APP}`
+    const { exec } = phoneExec(iphone(), { [list]: { provisioningProfiles: profiles } })
+    return (await expiryOf(exec, PHONE, APP))?.toISOString()
+  }
+
+  assert.equal(await expiry(profileOf(APP, on(6))), on(6))
+  assert.equal(
+    await expiry(profileOf(APP, on(-3)), profileOf(APP, on(6)), profileOf(APP, on(2))),
+    on(2),
+  )
+  assert.equal(await expiry(profileOf(APP, on(-3)), profileOf(APP, on(-1))), on(-1))
+  // Not the App's: another's that has its id in it, and one for any App
+  const others = [
+    profileOf(`${APP}.widget`, on(1)),
+    { ...profileOf(APP, on(1)), name: 'iOS Team Provisioning Profile: *' },
+  ]
+  assert.equal(await expiry(...others), undefined)
+  assert.equal(await expiry(...others, profileOf(APP, on(4))), on(4))
+})
 
 test("phoneProblem() is nothing for an iPhone turtle can drive the App on; else DEVICE_NOT_READY with what to do: out of reach, locked, mobilecli's agent not there, another version's or its profile run out, the App not there", async () => {
   const problem = async (change: (phone: ReturnType<typeof iphone>) => void, udid = PHONE) => {

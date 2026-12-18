@@ -14,7 +14,7 @@ import { prepareAgent, signingFile } from '../../src/engine/ios-agent.ts'
 import { type Exec, ExecFailed } from '../../src/engine/ios-app.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { mac, RUNNER, sourceAt, TEAM, TRY, VERSION } from '../support/fake-agent-build.ts'
-import { devicectlFailed, PHONE } from '../support/fake-iphone.ts'
+import { devicectlFailed, PHONE, profileOf } from '../support/fake-iphone.ts'
 
 const URL_ = `https://github.com/mobile-next/mobilecli/archive/refs/tags/${VERSION}.tar.gz`
 
@@ -157,10 +157,7 @@ test('a developer the iPhone does not trust yet is what keeps the agent from sta
   assert.match(untrusted.problem!.hint!, /VPN & Device Management/)
 
   const list = `device profile list --device ${PHONE} --type provisioning --search ${RUNNER}`
-  const old = {
-    // Seconds since 2001, as devicectl's newer fields have a time
-    profiles: [{ appIdentifier: `${TEAM}.${RUNNER}`, expirationDate: 788_918_400 }],
-  }
+  const old = { provisioningProfiles: [profileOf(RUNNER, '2026-01-01T00:00:00.000Z')] }
   const expired = await prepare(mac({ answers: { [TRY]: refused, [list]: old } }).exec, given)
   assert.equal(expired.problem!.said, 'its profile ran out on 2026-01-01')
 })

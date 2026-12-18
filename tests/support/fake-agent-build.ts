@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Exec } from '../../src/engine/ios-app.ts'
 import { mobilecliBinary, mobilecliVersion } from '../../src/engine/mobilewright.ts'
-import { iphone, PHONE, phoneExec } from './fake-iphone.ts'
+import { iphone, PHONE, phoneExec, profileOf } from './fake-iphone.ts'
 
 export const TEAM = 'ABCDE12345'
 export const RUNNER = 'com.example.me.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner'
@@ -55,8 +55,9 @@ export function mac({
     [`device process terminate --device ${PHONE} --pid 77 --kill --wait-timeout 10`]: {},
     [`device profile list --device ${PHONE} --type provisioning --search ${RUNNER}`]: {
       provisioningProfiles: [
-        { appIdentifier: `${TEAM}.${RUNNER}`, expirationDate: '2026-12-20T00:00:00.000Z' },
-        { appIdentifier: `${TEAM}.${RUNNER}`, expirationDate: until },
+        // One that a build since has replaced, which stays till it runs out
+        profileOf(RUNNER, '2026-01-01T00:00:00.000Z'),
+        profileOf(RUNNER, until),
       ],
     },
     ...answers,

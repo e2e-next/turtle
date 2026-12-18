@@ -243,14 +243,14 @@ export const isLocked = (udid: string): TurtleError =>
   })
 
 /** When the provisioning profile of an App on the iPhone runs out, which iOS starts it till:
- *  undefined where the iPhone has none for it, as for one of the App Store's. The iPhone is asked
- *  for this App's profile alone */
+ *  undefined where the iPhone has none of Xcode's for it: one of the App Store's, one made by hand,
+ *  or one for any App. The iPhone is asked for this App's profile alone */
 export async function expiryOf(
   run: Exec,
   udid: string,
   bundleId: string,
 ): Promise<Date | undefined> {
-  type Profile = { appIdentifier?: string; expirationDate?: string | number }
+  type Profile = { name?: string; expirationDate?: string }
   let result: Record<string, unknown>
   try {
     result = await devicectl(run, [
@@ -262,16 +262,15 @@ export async function expiryOf(
   }
   const times = Object.values(result)
     .flatMap((each) => (Array.isArray(each) ? (each as Profile[]) : []))
-    // <team>.<bundle id>
-    .filter(({ appIdentifier = '' }) => appIdentifier.endsWith(`.${bundleId}`))
-    .map(({ expirationDate = '' }) =>
-      // devicectl writes a time as ISO 8601, and in its newer fields as seconds since 2001
-      typeof expirationDate === 'number'
-        ? Date.UTC(2001, 0, 1) + expirationDate * 1000
-        : Date.parse(expirationDate),
-    )
+    // Xcode's own for it, iOS Team Provisioning Profile: <bundle id>. Its appIdentifier is the name
+    // of the App ID, XC and the id with spaces, which a person may have changed
+    .filter(({ name = '' }) => name.endsWith(`: ${bundleId}`))
+    .map(({ expirationDate = '' }) => Date.parse(expirationDate))
     .filter((time) => !Number.isNaN(time))
-  // Each build put there may have left its own: the newest is the one that holds
+  // One that a build since replaced stays till it runs out, and which the App has is not known:
+  // the earliest that holds, as too early does no harm and too late does
+  const holding = times.filter((time) => time > Date.now())
+  if (holding.length > 0) return new Date(Math.min(...holding))
   return times.length === 0 ? undefined : new Date(Math.max(...times))
 }
 
