@@ -136,6 +136,22 @@ test('exec() ends the command where its signal is aborted, as phoneAppLog() ends
   assert.equal(spawnSync('pgrep', ['-f', `sleep ${mark}`], { encoding: 'utf8' }).stdout, '')
 })
 
+test('exec() ends what it started as the process ends, as a Playwright worker does with a call of devicectl still on: none is left for its own time limit', async () => {
+  const mark = `4.${Date.now() % 100_000}`
+  const from = JSON.stringify(new URL('../../src/engine/ios-app.ts', import.meta.url).href)
+  const script = `
+    import { exec } from ${from}
+    void exec('sleep', ['${mark}']).catch(() => {})
+    setTimeout(() => process.exit(0), 300)`
+  const left = () => spawnSync('pgrep', ['-f', `sleep ${mark}`], { encoding: 'utf8' }).stdout
+
+  const ended = spawnSync(process.execPath, ['--input-type=module', '-e', script])
+
+  assert.equal(ended.status, 0, String(ended.stderr))
+  await new Promise((done) => setTimeout(done, 200))
+  assert.equal(left(), '')
+})
+
 test('terminate() of a process that ends before the signal reaches it is done', async () => {
   const phone = iphone()
   const { exec } = phoneExec(phone)

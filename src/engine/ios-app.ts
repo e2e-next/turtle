@@ -3,7 +3,7 @@
 // version; it grants it permissions with simctl privacy; and it saves and puts back its data. A
 // simulator keeps an App's data on this Mac: its data container, and its rows of the simulator's
 // keychain, which outlive the App and its container. Seen on an iPhone 16 simulator, iOS 18.3.
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -47,6 +47,10 @@ export type Exec = (
   signal?: AbortSignal,
 ) => Promise<string>
 
+/** What exec() started that has not ended: ended with this process, as a Playwright worker that ends
+ *  would leave a call of devicectl it gave up on running till its own time limit */
+const running = new Set<ChildProcess>()
+
 export const exec: Exec = (file, args, input, env, signal) =>
   new Promise((done, fail) => {
     // stdin for the input alone: written to a command that ends without reading it, as tar and
@@ -56,12 +60,16 @@ export const exec: Exec = (file, args, input, env, signal) =>
       ...(env !== undefined && { env: { ...process.env, ...env } }),
       ...(signal !== undefined && { signal }),
     })
+    if (running.size === 0) process.once('exit', endRunning)
+    running.add(child)
     const out: Buffer[] = []
     const err: Buffer[] = []
     child.stdout!.on('data', (chunk: Buffer) => out.push(chunk))
     child.stderr!.on('data', (chunk: Buffer) => err.push(chunk))
     child.on('error', fail)
     child.on('close', (status) => {
+      running.delete(child)
+      if (running.size === 0) process.off('exit', endRunning)
       const stdout = Buffer.concat(out).toString('utf8')
       if (status === 0) return done(stdout)
       const said = Buffer.concat(err).toString('utf8').trim() || stdout.trim()
@@ -72,6 +80,10 @@ export const exec: Exec = (file, args, input, env, signal) =>
     child.stdin!.on('error', () => {})
     child.stdin!.end(input)
   })
+
+function endRunning(): void {
+  for (const child of running) child.kill()
+}
 
 const simctl = (run: Exec, ...args: string[]) => run('xcrun', ['simctl', ...args])
 
