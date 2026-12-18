@@ -41,6 +41,20 @@ const MD = [
   '',
 ].join('\n')
 
+/** The same case in Chinese: what turtle writes where no explanation came is in the md's language */
+const MD_ZH = [
+  '---',
+  'id: DEMO-001',
+  'title: 结算打开地址表单',
+  '---',
+  '## 步骤',
+  '1. 点底栏的 "Cart"',
+  '   期望：标题是 "Cart"',
+  '2. 点 "Checkout"',
+  '   期望：标题是 "Delivery address"',
+  '',
+].join('\n')
+
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]): string =>
   `${lines.map((line, i) => line.replace(/^(\s*)/, `$1#n${i + 1} `)).join('\n')}\n`
@@ -420,12 +434,12 @@ test('each place an answer cites is checked against what the command was given: 
     ['net.jsonl:1', 'net.jsonl:1'],
   ]) {
     assert.deepEqual(
-      checkAnswer(answer('net:12', ref!), task),
+      checkAnswer(answer('net:12', ref!), task, 'zh'),
       { why: `答案引用了证据里没有的：${why}` },
       ref,
     )
   }
-  assert.deepEqual(checkAnswer(answer('net:99', 'screenshot', '#n1'), task), {
+  assert.deepEqual(checkAnswer(answer('net:99', 'screenshot', '#n1'), task, 'zh'), {
     why: '答案引用了证据里没有的：net:99、#n1',
   })
 
@@ -441,23 +455,24 @@ test('each place an answer cites is checked against what the command was given: 
     { ...good, evidence: [{ ref: 'net:12' }] },
   ]) {
     assert.deepEqual(
-      checkAnswer(wrong, task),
+      checkAnswer(wrong, task, 'zh'),
       { why: '答案不是 { cause, category, evidence: [{ ref, says }], next } 的格式，或者没有出处' },
       JSON.stringify(wrong),
     )
   }
 
-  // Without a case.md, a line of it is not there either
+  // Without a case.md, a line of it is not there either; and with no md to tell, it is said in English
   const none = project({ md: null })
   await explainIn(none, agent(none.cwd, writes(GOOD)))
   const explained = readExplained(none.caseDir)
   assert.equal(explained.status, 'inconclusive')
-  assert.equal(explained.reason, '答案引用了证据里没有的：case.md:8-9')
+  assert.equal(explained.reason, 'the answer cites what the evidence does not have: case.md:8-9')
   assert.equal(explained.answer, undefined)
 })
 
 test('a command that did not start, that took longer than it may, or that wrote no answer, is an error, which says to read its stderr; so is an answer that is no JSON', async () => {
-  const at = project()
+  // Said in Chinese, as the md is
+  const at = project({ md: MD_ZH })
   const cases: [string, string[], { timeoutMs?: number }, RegExp][] = [
     [
       'not started',
@@ -500,6 +515,58 @@ test('a command that did not start, that took longer than it may, or that wrote 
     .split('\n')
     .map((line) => (JSON.parse(line) as AiCall).outcome)
   assert.deepEqual(outcomes, ['unavailable', 'timeout', 'unavailable', 'unavailable'])
+})
+
+test("what turtle says where no explanation came is in the language of the case's md: English for one in English, Chinese for one in Chinese", async () => {
+  const at = project()
+  const stderr = ', see explain/command\\.stderr\\.log$'
+  const cases: [string, string[], { timeoutMs?: number }, RegExp][] = [
+    [
+      'not started',
+      ['/no/such/program-turtle'],
+      {},
+      new RegExp(`^the judge's command did not start: .*${stderr}`),
+    ],
+    [
+      'timed out',
+      agent(at.cwd, 'setTimeout(() => {}, 60_000)', 'slow'),
+      { timeoutMs: 300 },
+      new RegExp(`^the judge's command did not answer within 0\\.3 s and was stopped${stderr}`),
+    ],
+    [
+      'no answer',
+      agent(at.cwd, 'process.exit(3)', 'silent'),
+      {},
+      new RegExp(`^the judge's command exited with code 3 and wrote no answer${stderr}`),
+    ],
+    [
+      'not json',
+      agent(at.cwd, "writeFileSync(out, 'the cause is the server')", 'prose'),
+      {},
+      new RegExp(
+        `^the judge's command exited with code 0 and wrote an answer that is no JSON${stderr}`,
+      ),
+    ],
+    [
+      'no answer of the form',
+      agent(at.cwd, writes({ ...GOOD, cause: '' }), 'shapeless'),
+      {},
+      /^the answer is not \{ cause, category, evidence: \[\{ ref, says \}\], next \}, or cites nothing$/,
+    ],
+    [
+      'cites what is not there',
+      agent(at.cwd, writes(answer('net:99', 'screenshot', '#n1')), 'unfounded'),
+      {},
+      /^the answer cites what the evidence does not have: net:99, #n1$/,
+    ],
+  ]
+  for (const [name, command, more, reason] of cases) {
+    assert.match((await explainIn(at, command, more)).reason ?? '', reason, name)
+  }
+
+  const zh = project({ md: MD_ZH })
+  const unfounded = agent(zh.cwd, writes(answer('net:99', '#n1')), 'unfounded')
+  assert.equal((await explainIn(zh, unfounded)).reason, '答案引用了证据里没有的：net:99、#n1')
 })
 
 test('an explanation under way is not started again while its process is there; one whose process is gone was cut short, and starts again. explain.json says running, with the process, while it is under way', async () => {

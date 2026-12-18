@@ -83,7 +83,7 @@ test('a run from before turtle kept what it was given is of the batch its cases 
   assert.deepEqual(batchOf(null, [ran('DEMO-001')]), batchOf({ case: 'DEMO-001' }, []))
   const { batch: key, label, single } = batchOf(null, two)
   assert.match(key, /^set:[0-9a-f]{12}$/)
-  assert.deepEqual([label, single], ['2 条用例（没记下选法）', false])
+  assert.deepEqual([label, single], ['2 cases (selection not recorded)', false])
   assert.equal(batchOf(null, two.toReversed()).batch, key)
   assert.notEqual(batchOf(null, [...two, ran('DEMO-003')]).batch, key)
   assert.notEqual(

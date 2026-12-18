@@ -8,7 +8,7 @@
 // stay as they are.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import { parseCase } from '../case/load.ts'
+import { parseCase, type TemplateLanguage } from '../case/load.ts'
 import { TurtleError } from '../errors.ts'
 import type { CaseRecord } from '../evidence.ts'
 import { loadConfig } from '../load-config.ts'
@@ -142,10 +142,11 @@ function cited(ref: string, taskDir: string): boolean {
 }
 
 /** The command's answer, when it has the shape of one and each place it cites is in the task's
- *  directory; else why it is not */
+ *  directory; else why it is not, in the case md's language */
 export function checkAnswer(
   answer: unknown,
   taskDir: string,
+  language: TemplateLanguage = 'en',
 ): { answer: ExplainAnswer } | { why: string } {
   const given = answer as Partial<Record<keyof ExplainAnswer, unknown>> | null
   const shaped =
@@ -166,7 +167,10 @@ export function checkAnswer(
     )
   if (!shaped) {
     return {
-      why: '答案不是 { cause, category, evidence: [{ ref, says }], next } 的格式，或者没有出处',
+      why:
+        language === 'zh'
+          ? '答案不是 { cause, category, evidence: [{ ref, says }], next } 的格式，或者没有出处'
+          : 'the answer is not { cause, category, evidence: [{ ref, says }], next }, or cites nothing',
     }
   }
   const evidence = (given.evidence as { ref: string; says: string }[]).map(({ ref, says }) => ({
@@ -174,7 +178,14 @@ export function checkAnswer(
     says,
   }))
   const unknown = evidence.filter(({ ref }) => !cited(ref, taskDir)).map(({ ref }) => ref)
-  if (unknown.length > 0) return { why: `答案引用了证据里没有的：${unknown.join('、')}` }
+  if (unknown.length > 0) {
+    return {
+      why:
+        language === 'zh'
+          ? `答案引用了证据里没有的：${unknown.join('、')}`
+          : `the answer cites what the evidence does not have: ${unknown.join(', ')}`,
+    }
+  }
   return {
     answer: {
       cause: given.cause as string,
@@ -257,6 +268,8 @@ export async function explain(input: ExplainInput): Promise<Explained> {
   const record = read(join(caseDir, 'case.json'))
   const lock = record === undefined ? undefined : (JSON.parse(record) as CaseRecord).lock
   const changed = md === undefined ? undefined : mdChanged(md, lock)
+  // What turtle says where no explanation came is in the md's language, as the AI's answer is
+  const language = (md === undefined ? null : parseCase(md).language) ?? 'en'
   writeFileSync(
     join(taskDir, 'failure.json'),
     `${JSON.stringify(
@@ -294,32 +307,44 @@ export async function explain(input: ExplainInput): Promise<Explained> {
   writeFileSync(join(taskDir, 'prompt.md'), prompt)
   const result = await runCommand(judge, { taskDir, out, project }, { prompt, timeoutMs })
 
-  const stderr = '见 explain/command.stderr.log'
+  const zh = language === 'zh'
+  const stderr = zh ? '见 explain/command.stderr.log' : 'see explain/command.stderr.log'
   let ended: Explained
   if (result.startError !== undefined) {
     ended = {
       status: 'error',
       startedAt,
       prompt: EXPLAIN_PROMPT,
-      reason: `judge 的命令没启动：${result.startError}，${stderr}`,
+      reason: zh
+        ? `judge 的命令没启动：${result.startError}，${stderr}`
+        : `the judge's command did not start: ${result.startError}, ${stderr}`,
     }
   } else if (result.timedOut) {
+    const seconds = timeoutMs / 1000
     ended = {
       status: 'error',
       startedAt,
       prompt: EXPLAIN_PROMPT,
-      reason: `judge 的命令超过 ${timeoutMs / 1000} 秒没答完，被停了，${stderr}`,
+      reason: zh
+        ? `judge 的命令超过 ${seconds} 秒没答完，被停了，${stderr}`
+        : `the judge's command did not answer within ${seconds} s and was stopped, ${stderr}`,
     }
   } else if (result.noAnswer !== undefined) {
-    const what = result.noAnswer === 'missing' ? '没写出答案' : '写出的答案不是 JSON'
+    const missing = result.noAnswer === 'missing'
+    const what = {
+      zh: missing ? '没写出答案' : '写出的答案不是 JSON',
+      en: missing ? 'wrote no answer' : 'wrote an answer that is no JSON',
+    }
     ended = {
       status: 'error',
       startedAt,
       prompt: EXPLAIN_PROMPT,
-      reason: `judge 的命令退出码 ${result.exitCode}，${what}，${stderr}`,
+      reason: zh
+        ? `judge 的命令退出码 ${result.exitCode}，${what.zh}，${stderr}`
+        : `the judge's command exited with code ${result.exitCode} and ${what.en}, ${stderr}`,
     }
   } else {
-    const checked = checkAnswer(result.answer, taskDir)
+    const checked = checkAnswer(result.answer, taskDir, language)
     ended =
       'why' in checked
         ? { status: 'inconclusive', startedAt, prompt: EXPLAIN_PROMPT, reason: checked.why }

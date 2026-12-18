@@ -136,10 +136,15 @@ export function batchOf(
   const [only] = cases
   if (only === undefined) return { batch: '', label: '', single: false }
   if (cases.length === 1) return { batch: `case:${only.id}`, label: only.id, single: true }
-  // A run from before turtle kept what it was given: the same cases are the same batch
+  // A run from before turtle kept what it was given: the same cases are the same batch. Its label
+  // is the one the page, in Chinese, says in Chinese
   const names = cases.map(({ id, project }) => `${id}/${project}`).sort()
   const hash = createHash('sha1').update(names.join('\n')).digest('hex').slice(0, 12)
-  return { batch: `set:${hash}`, label: `${cases.length} 条用例（没记下选法）`, single: false }
+  return {
+    batch: `set:${hash}`,
+    label: `${cases.length} cases (selection not recorded)`,
+    single: false,
+  }
 }
 
 /** A run whose results count: over, and no trial */

@@ -206,7 +206,7 @@ test('the index has the runs of the directory, the newest first, and nothing els
       totals: TOTALS,
       exitCode: 1,
       batch: '',
-      label: '2 条用例（没记下选法）',
+      label: '2 cases (selection not recorded)',
       single: false,
       partial: false,
       n: 1,
