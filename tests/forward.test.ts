@@ -8,9 +8,11 @@ import os, { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { startTunnel } from 'tunnel-use'
 import { macAddress } from '../src/engine/ios-device.ts'
 import { TurtleError } from '../src/errors.ts'
 import { cutSince, ensureForward, forwardHere, watchAddress } from '../src/forward.ts'
+import { phoneProxy } from '../src/proxy.ts'
 import { alive } from '../src/session/mobilecli.ts'
 import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import { tempDir } from './support/temp.ts'
@@ -244,6 +246,35 @@ test("a session's forward holds it from its own process: the file gone, as sessi
   assert.deepEqual(left!.args.slice(-2), ['--session-timeout', '60'])
   process.kill(left!.pid)
   rmSync(file)
+})
+
+test("a run's way to tunnel on a real iPhone, phoneProxy(), watches the address it launches the App at from then on, which cutSince() says the loss of (third review)", async (t) => {
+  const tunnel = await startTunnel({ proxyHost: '127.0.0.1' })
+  t.after(() => tunnel.stop())
+  // A watch of before, of this very address, has lost it already: the launch starts one anew
+  const lost = () => {
+    t.mock.method(os, 'networkInterfaces', () => ({}))
+    syncBuiltinESMExports()
+  }
+  const back = () => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+  watchAddress('::1')
+  lost()
+  await until(() => cutSince() !== undefined)
+  back()
+  // The iPhone's address on its tunnel, which this Mac's, ::1, shares a network with
+  const details = { connectionProperties: { tunnelIPAddress: '::9' } }
+  const { exec } = phoneExec(iphone(), { [`device info details --device ${PHONE}`]: details })
+
+  const launched = await phoneProxy(tunnel.adminUrl, PHONE, exec)
+
+  assert.match(launched[1] ?? '', /^::1:\d+$/)
+  assert.equal(cutSince(), undefined)
+  lost()
+  await until(() => cutSince() !== undefined)
+  back()
 })
 
 test('cutSince() is when this Mac lost the address the App was last launched with, its requests reaching nothing from then on: undefined while it has it, and again once a launch is at an address it has (ios-real-device)', async (t) => {

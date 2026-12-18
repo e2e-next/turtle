@@ -43,6 +43,7 @@ import { theMobilecli } from '../../src/engine/mobilewright.ts'
 import {
   AGENT,
   APP,
+  BUNDLE,
   buildOf,
   type DevicectlError,
   devicectlFailed,
@@ -122,6 +123,29 @@ test("appRuns() is one call of devicectl where this process has listed the App, 
   )
   phone.pid = 4321
   assert.equal(await appRuns(both, PHONE, APP), true)
+})
+
+test('appRuns() after restoreSnapshot() goes by where the install put the App: iOS gives the bundle another path at each install, and the one listed before has no process any more (I1 of the third review)', async () => {
+  const phone = iphone({ running: false })
+  const { exec } = phoneExec(phone)
+  const moved = BUNDLE.replace('-000000000001/', '-000000000002/')
+  let installed = false
+  // Once installed again, the App is at the other path: asked for by it, the fake answers by its
+  // own, and what it says has the other path
+  const moving: typeof exec = async (file, args, input) => {
+    const asked = installed ? args.map((arg) => arg.replaceAll(moved, BUNDLE)) : args
+    const said = await exec(file, asked, input)
+    if (args.includes('install')) installed = true
+    return installed ? said.replaceAll(BUNDLE, moved) : said
+  }
+  const files = filesOf('logged-in')
+  await saveSnapshot(moving, PHONE, APP, files, now)
+
+  await restoreSnapshot(moving, PHONE, APP, files, await build())
+  phone.pid = 4321
+
+  assert.equal(installed, true)
+  assert.equal(await appRuns(moving, PHONE, APP), true)
 })
 
 test('exec() ends the command where its signal is aborted, as phoneAppLog() ends a call of devicectl whose answer it does not wait for any more', async () => {
@@ -484,9 +508,10 @@ test("expiryOf() is when the App's profile runs out, by the profile whose name e
     on(2),
   )
   assert.equal(await expiry(profileOf(APP, on(-3)), profileOf(APP, on(-1))), on(-1))
-  // Not the App's: another's that has its id in it, and one for any App
+  // Not the App's: another's that has its id in it, at its end too, and one for any App
   const others = [
     profileOf(`${APP}.widget`, on(1)),
+    profileOf(`org.${APP}`, on(1)),
     { ...profileOf(APP, on(1)), name: 'iOS Team Provisioning Profile: *' },
   ]
   assert.equal(await expiry(...others), undefined)

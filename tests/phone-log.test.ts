@@ -370,6 +370,27 @@ test('phoneAppLog() asks again where a call of devicectl has not answered by hal
   assert.equal(waiting.size, 0)
 })
 
+test('phoneAppLog() ends the query of crash reports it gave up on, as one that has not answered by its time: none is left running (third review)', async () => {
+  const app = { udid: PHONE, bundleId: APP, entries: kept(...APPLE, OWN), exe: 'Example' }
+  const { exec } = dying(iphone({ running: false }), [crashes()])
+  let waiting = 0
+  const hanging: Exec = (file, args, _input, _env, signal) => {
+    if (!args.includes('crashes')) return exec(file, args)
+    waiting++
+    return new Promise((_done, fail) =>
+      signal?.addEventListener('abort', () => {
+        waiting--
+        fail(new Error('ended'))
+      }),
+    )
+  }
+
+  const log = await phoneAppLog({ run: hanging, binary: 'mobilecli' }, app, 0, undefined, 1_000)
+
+  assert.match(log, /cart saved\n/)
+  assert.equal(waiting, 0)
+})
+
 /** What logs.txt has, undefined for none, of a step in which the App died, each call to the iPhone
  *  taking `ms`: one that failed by itself, or that the case's timeout cut short */
 async function evidenceOf(

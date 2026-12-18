@@ -14,7 +14,8 @@ export const PHONE = '00008101-000000000000001E'
 /** What each call of devicectl starts with: its time limit, in seconds, is of the call's kind */
 export const DEVICECTL = /^xcrun devicectl --quiet --timeout (\d+) --json-output - /
 
-const BUNDLE =
+/** Where the App's bundle is on it */
+export const BUNDLE =
   'file:///private/var/containers/Bundle/Application/3D4E5F60-0000-4000-8000-000000000001/Example.app/'
 
 /** An error as devicectl nests them: its description, why, and the one under it */
