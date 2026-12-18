@@ -158,6 +158,14 @@ const NO_ANSWER = 'the iPhone did not answer'
 export const unanswered = (log: string | undefined): boolean =>
   log?.includes(` W turtle: ${NO_ANSWER}`) ?? false
 
+/** What the log says of the App's way to tunnel gone, at the time it went: triage looks for it */
+const CUT =
+  "this Mac's address on the iPhone's cable is gone, which the App's requests went to tunnel by: " +
+  'they reach nothing from then on'
+/** When the App's requests began to reach nothing, as its line has it: MM-DD HH:MM:SS */
+export const cutIn = (log: string | undefined): string | undefined =>
+  new RegExp(`^(\\S+ \\S{8})\\S* \\d+ \\d+ W turtle: ${CUT}$`, 'm').exec(log ?? '')?.[1]
+
 /** How long phoneAppLog() takes at most, unless told: the iPhone may be slow to answer, or not
  *  answer at all */
 const READ_MS = 15_000
@@ -273,10 +281,11 @@ interface Reach {
  *  turtle stopped in this process of its own did not die. It takes `within` ms at most: what was
  *  heard is in this process already, then whether the App runs is asked, then for a crash report,
  *  and what has not come by then is said not to have. `exe` is the name of the App's process, asked
- *  for where it is not given */
+ *  for where it is not given. `cut`, when this Mac lost the address the App's requests went to
+ *  tunnel by, is the last line, kept whatever the App said since */
 export async function phoneAppLog(
   { crashWait = CRASH_WAIT_MS, ...reach }: Reach,
-  app: { udid: string; bundleId: string; entries: readonly Kept[]; exe?: string },
+  app: { udid: string; bundleId: string; entries: readonly Kept[]; exe?: string; cut?: number },
   since: number,
   lines = LOG_LINES,
   within = READ_MS,
@@ -345,5 +354,12 @@ export async function phoneAppLog(
   }
   const all = said.flatMap(({ line }) => line.split('\n'))
   const kept = Number.isFinite(lines) ? all.slice(-lines) : all
+  if (app.cut !== undefined) {
+    const at = new Date(app.cut)
+    const time = `${localTime(at)}.${String(at.getMilliseconds()).padStart(3, '0')}`
+    const pid = (entries.findLast((each) => each.time <= time) ?? last)?.pid ?? 0
+    kept.push(`${time.slice(5)} ${pid} ${pid} W turtle: ${CUT}`)
+    if (kept.length > lines) kept.shift()
+  }
   return kept.length > 0 ? `${kept.join('\n')}\n` : ''
 }

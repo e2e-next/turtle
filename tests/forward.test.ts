@@ -1,17 +1,38 @@
 // The way of a real iPhone's App to tunnel over its cable (ios-real-device), with real sockets on
 // this Mac's own ::1 in place of its address on the iPhone's tunnel.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { type AddressInfo, connect, createServer, type Server } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import os, { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { macAddress } from '../src/engine/ios-device.ts'
 import { TurtleError } from '../src/errors.ts'
-import { ensureForward, forwardHere } from '../src/forward.ts'
+import { cutSince, ensureForward, forwardHere, watchAddress } from '../src/forward.ts'
 import { alive } from '../src/session/mobilecli.ts'
 import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
+
+// An xcrun that writes down each devicectl it is asked for, its pid and its arguments, and waits
+// TURTLE_TEST_HOLD_S, as one that waits on a notification does; a forward's process has it too
+const bin = mkdtempSync(join(tmpdir(), 'turtle-forward-'))
+const asked = join(bin, 'asked')
+writeFileSync(
+  join(bin, 'xcrun'),
+  `#!/bin/sh\necho "$$ $*" >> ${asked}\nexec sleep "\${TURTLE_TEST_HOLD_S:-2}"\n`,
+)
+chmodSync(join(bin, 'xcrun'), 0o755)
+process.env.PATH = `${bin}${delimiter}${process.env.PATH}`
+after(() => rmSync(bin, { recursive: true, force: true }))
+
+/** The devicectl each holder for the iPhone `udid` was, in the order they started */
+const holders = (udid: string): { pid: number; args: string[] }[] =>
+  (existsSync(asked) ? readFileSync(asked, 'utf8') : '')
+    .split('\n')
+    .map((line) => line.split(' '))
+    .filter((words) => words.includes(udid))
+    .map(([pid, ...args]) => ({ pid: Number(pid), args }))
 
 /** A server on 127.0.0.1, as tunnel's proxy is, that answers what it gets with its name before it */
 async function proxy(name: string): Promise<{ port: number; server: Server }> {
@@ -57,12 +78,12 @@ async function until(holds: () => boolean | Promise<boolean>): Promise<void> {
 test('forwardHere() listens at the address, on a port of its own, and hands each connection on to the port on 127.0.0.1, both ways; asked again for the same two it is the same one, and for another port a new one in its place', async () => {
   const [one, two] = [await proxy('one'), await proxy('two')]
 
-  const first = await forwardHere('::1', one.port)
+  const first = await forwardHere('::1', one.port, PHONE)
 
   assert.match(first, /^::1:\d+$/)
   assert.deepEqual(await Promise.all([said(first, 'a'), said(first, 'b')]), ['one:a', 'one:b'])
-  assert.equal(await forwardHere('::1', one.port), first)
-  const second = await forwardHere('::1', two.port)
+  assert.equal(await forwardHere('::1', one.port, PHONE), first)
+  const second = await forwardHere('::1', two.port, PHONE)
   assert.equal(await said(second, 'c'), 'two:c')
   await until(() => refused(first))
 })
@@ -71,7 +92,7 @@ test('a connection through the forward to a tunnel that is gone is closed, and t
   const gone = await proxy('gone')
   await new Promise((done) => gone.server.close(done))
 
-  const address = await forwardHere('::1', gone.port)
+  const address = await forwardHere('::1', gone.port, PHONE)
 
   assert.equal(await said(address, 'a').catch(() => ''), '')
   assert.equal(await refused(address).then(() => 'up'), 'up')
@@ -82,24 +103,24 @@ test('ensureForward() has a process of its own do it, which outlives the call, n
   const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
   const pid = () => (JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid
 
-  const first = await ensureForward(file, '::1', port)
+  const first = await ensureForward(file, '::1', port, PHONE)
 
   const started = pid()
   assert.notEqual(started, process.pid)
   assert.equal(await said(first, 'a'), 'session:a')
-  assert.equal(await ensureForward(file, '::1', port), first)
+  assert.equal(await ensureForward(file, '::1', port, PHONE), first)
   assert.equal(pid(), started)
 
   process.kill(started)
   await until(() => !alive(started, process.kill))
-  const again = await ensureForward(file, '::1', port)
+  const again = await ensureForward(file, '::1', port, PHONE)
   assert.notEqual(pid(), started)
   assert.equal(await said(again, 'b'), 'session:b')
 
   // Another tunnel's port: the one before ends
   const before = pid()
   const other = await proxy('other')
-  assert.equal(await said(await ensureForward(file, '::1', other.port), 'c'), 'other:c')
+  assert.equal(await said(await ensureForward(file, '::1', other.port, PHONE), 'c'), 'other:c')
   await until(() => !alive(before, process.kill))
 
   const last = pid()
@@ -111,8 +132,8 @@ test("an address that is not this Mac's is DEVICE_NOT_READY that says so, in thi
   const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
 
   for (const call of [
-    () => forwardHere('2001:db8::2', 1),
-    () => ensureForward(file, '2001:db8::2', 1),
+    () => forwardHere('2001:db8::2', 1, PHONE),
+    () => ensureForward(file, '2001:db8::2', 1, PHONE),
   ]) {
     await assert.rejects(call(), (error) => {
       assert.ok(error instanceof TurtleError, String(error))
@@ -153,6 +174,72 @@ test("a file whose pid is another process by now is started over, though somethi
   const taken = (other.address() as AddressInfo).port
   writeFileSync(file, JSON.stringify({ pid: process.pid, host: '::1', port: taken, to: port }))
 
-  assert.equal(await said(await ensureForward(file, '::1', port), 'a'), 'fresh:a')
+  assert.equal(await said(await ensureForward(file, '::1', port, PHONE), 'a'), 'fresh:a')
   rmSync(file)
+})
+
+test("while a forward lives, it holds the iPhone's cable network up, which macOS takes down some 10 s after the last call that needed it, and this Mac's address there with it: a devicectl that waits on a notification of turtle's, 60 s at most, started again as it ends; the forward of a worker stops its own as another takes its place (ios-real-device)", async () => {
+  const { port } = await proxy('held')
+  process.env.TURTLE_TEST_HOLD_S = '0.3'
+
+  await forwardHere('::1', port, 'PHONE-A')
+
+  await until(() => holders('PHONE-A').length >= 2)
+  assert.deepEqual(holders('PHONE-A')[0]!.args, [
+    ...['devicectl', '--quiet', '--timeout', '75', 'device', 'notification', 'observe'],
+    ...['--device', 'PHONE-A', '--name', 'io.github.e2e-next.turtle.hold'],
+    ...['--session-timeout', '60'],
+  ])
+  process.env.TURTLE_TEST_HOLD_S = '30'
+  await forwardHere('::1', port, 'PHONE-B')
+  await until(() => holders('PHONE-B').length === 1)
+  const before = holders('PHONE-A')
+  await until(() => before.every(({ pid }) => !alive(pid, process.kill)))
+  await sleep(1500)
+  assert.equal(holders('PHONE-A').length, before.length)
+})
+
+test("a session's forward holds it from its own process: the file gone, as session close has it, its holder ends at once; the process killed, the holder is left to end by its own 60 s (ios-real-device)", async () => {
+  const { port } = await proxy('session-held')
+  const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
+  const pid = () => (JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid
+  process.env.TURTLE_TEST_HOLD_S = '30'
+
+  await ensureForward(file, '::1', port, 'PHONE-C')
+
+  await until(() => holders('PHONE-C').length === 1)
+  const [held] = holders('PHONE-C')
+  assert.ok(alive(held!.pid, process.kill))
+  rmSync(file)
+  await until(() => !alive(held!.pid, process.kill))
+
+  await ensureForward(file, '::1', port, 'PHONE-D')
+  await until(() => holders('PHONE-D').length === 1)
+  const forward = pid()
+  process.kill(forward, 'SIGKILL')
+  await until(() => !alive(forward, process.kill))
+  const [left] = holders('PHONE-D')
+  assert.ok(alive(left!.pid, process.kill))
+  assert.deepEqual(left!.args.slice(-2), ['--session-timeout', '60'])
+  process.kill(left!.pid)
+  rmSync(file)
+})
+
+test('cutSince() is when this Mac lost the address the App was last launched with, its requests reaching nothing from then on: undefined while it has it, and again once a launch is at an address it has (ios-real-device)', async (t) => {
+  watchAddress('::1')
+  await sleep(700)
+  assert.equal(cutSince(), undefined)
+
+  const before = Date.now()
+  t.mock.method(os, 'networkInterfaces', () => ({}))
+  syncBuiltinESMExports()
+  await until(() => cutSince() !== undefined)
+  assert.ok(cutSince()! >= before && cutSince()! <= Date.now())
+  t.mock.restoreAll()
+  syncBuiltinESMExports()
+  await sleep(700)
+  assert.ok(cutSince() !== undefined)
+
+  watchAddress('::1')
+  assert.equal(cutSince(), undefined)
 })

@@ -29,7 +29,7 @@ import type { Exec, LaunchWith } from './engine/ios-app.ts'
 import { macAddress } from './engine/ios-device.ts'
 import { proxyLibrary } from './engine/ios-net.ts'
 import { TurtleError } from './errors.ts'
-import { ensureForward, forwardHere } from './forward.ts'
+import { ensureForward, forwardHere, watchAddress } from './forward.ts'
 import { deviceTunnel, type Health, PROXY_ARGUMENT, tunnelHealth } from './net.ts'
 import { type Holder, holderOf, type PutBack } from './settings.ts'
 
@@ -453,7 +453,8 @@ export async function phoneProxy(
   const host = await macAddress(run, udid)
   const at =
     file === undefined
-      ? await forwardHere(host, proxy.port)
-      : await ensureForward(file, host, proxy.port)
+      ? await forwardHere(host, proxy.port, udid)
+      : await ensureForward(file, host, proxy.port, udid)
+  watchAddress(host)
   return [PROXY_ARGUMENT, at]
 }

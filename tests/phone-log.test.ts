@@ -34,7 +34,7 @@ import {
   startPhoneLog,
   phoneAppLog,
 } from '../src/phone-log.ts'
-import { crashIn, goneIn } from '../src/report/triage.ts'
+import { crashIn, goneIn, triage } from '../src/report/triage.ts'
 import { sessionProcesses } from '../src/session/mobilecli.ts'
 import {
   APP,
@@ -305,6 +305,34 @@ test('phoneAppLog() of an iPhone out of reach, its cable out say, is what was he
   assert.match(last, /cart saved\n.* F turtle: \S+ is not running\b.*\n$/)
 })
 
+test("phoneAppLog() where this Mac lost the address the App's requests went to tunnel by has a last line that says so, at the time it went, kept whatever the App said since; a failure's triage puts it down to that, not to the App (ios-real-device)", async () => {
+  const { exec } = dying(iphone(), [])
+  const entries = kept(...APPLE, OWN)
+  const cut = new Date(2026, 11, 17, 17, 12, 13, 950).getTime()
+
+  const log = await phoneAppLog(
+    { run: exec, binary: 'mobilecli' },
+    { udid: PHONE, bundleId: APP, entries, cut },
+    0,
+    1,
+  )
+
+  assert.match(
+    log,
+    /^12-17 17:12:13\.950 4321 4321 W turtle: this Mac's address on the iPhone's cable is gone, which the App's requests went to tunnel by: they reach nothing from then on\n$/,
+  )
+  const dir = mkdtempSync(join(tmpdir(), 'turtle-triage-'))
+  writeFileSync(join(dir, 'logs.txt'), log)
+  const failure = { step: 2, code: 'ASSERTION_FAILED', message: 'nothing matched', expect: null }
+  const said = triage(failure as Parameters<typeof triage>[0], dir, 'ios', 'zh')
+  const english = triage(failure as Parameters<typeof triage>[0], dir, 'ios', 'en')
+  rmSync(dir, { recursive: true })
+  assert.deepEqual([said.category, said.code], ['environment', 'DEVICE_NOT_READY'])
+  assert.match(said.reason, /^App 到 tunnel 的路在 12-17 17:12:13 断了/)
+  assert.deepEqual([english.category, english.code], ['environment', 'DEVICE_NOT_READY'])
+  assert.match(english.reason, /^The App's way to tunnel was cut at 12-17 17:12:13 \(logs\.txt\)/)
+})
+
 test('phoneAppLog() asks again where a call of devicectl has not answered by half its time, as one in five did not after the App was aborted, and ends the one it gave up on; where none answers, what was heard, and that it is not known: no call is left running', async () => {
   const app = { udid: PHONE, bundleId: APP, entries: kept(...APPLE, OWN), exe: 'Example' }
   const waiting = new Set<number>()
@@ -537,7 +565,7 @@ async function opening(goesOn: boolean) {
     import { startPhoneLog } from ${src('phone-log.ts')}
     import { ensureForward } from ${src('forward.ts')}
     startPhoneLog(${file}, ${JSON.stringify(binary)}, '${PHONE}', 'Example')
-    await ensureForward(${JSON.stringify(join(dir, 'forward.json'))}, '::1', 9)
+    await ensureForward(${JSON.stringify(join(dir, 'forward.json'))}, '::1', 9, '${PHONE}')
     console.log('started')
     ${goesOn ? 'setInterval(() => {}, 1000)' : ''}`
   const opener = spawn(process.execPath, ['--input-type=module', '-e', script], {

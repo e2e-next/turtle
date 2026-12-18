@@ -85,7 +85,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from '../settings.ts'
-import { forwardFile } from '../forward.ts'
+import { forwardFile, onThisMac, readForward } from '../forward.ts'
 import {
   keptLogFile,
   phoneAppLog,
@@ -426,6 +426,16 @@ async function call(
         }
       }
     }
+    // On a real iPhone, this Mac's address on its cable gone, where the App was launched to reach
+    // tunnel: its requests reach nothing since, which no check is to put down to the App
+    const forward = readForward(forwardFile(sessionDir(deps.cwd, session.id)))
+    if (forward !== undefined && !onThisMac(forward.host)) {
+      if (failure instanceof TurtleError) {
+        Object.assign(failure, { message: `${failure.message}: ${CUT}`, hint: CUT_HINT })
+      } else if (failure === undefined) {
+        output = { ...output!, text: `${output!.text}net: ${CUT}. ${CUT_HINT}\n` }
+      }
+    }
     if (failure !== undefined) throw numberedFailure(failure, no)
     return numbered(output!, no)
   } finally {
@@ -474,6 +484,13 @@ function numberedFailure(failure: unknown, no: number): unknown {
   }
   return failure
 }
+
+/** What a call says once the App's way to tunnel is gone */
+const CUT =
+  "the App's requests reach nothing: this Mac's address on the iPhone's cable, which they went to " +
+  'tunnel by, is gone'
+const CUT_HINT =
+  'act launch starts the App with a new one; what failed since may be that, not the App'
 
 /** The calls that read the screen, after which the App not in front is said */
 const SCREEN_OPS: readonly string[] = ['observe', 'act', 'expect', 'screenshot']

@@ -24,7 +24,7 @@ import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
 import { L, type Lang, languageOf } from '../lang.ts'
 import { loadConfig } from '../load-config.ts'
-import { unanswered } from '../phone-log.ts'
+import { cutIn, unanswered } from '../phone-log.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import { writeOutputs } from './outputs.ts'
 import { count, shown, traceMd } from './trace.ts'
@@ -765,6 +765,21 @@ export function triage(
         `The App's process is gone, and ${why}. Its last lines are in logs.txt`,
         `App 的进程没了，${why}。它最后的日志在 logs.txt`,
       ),
+    )
+  }
+
+  // The App's way to tunnel cut on a real iPhone: what failed since may be that (ios-real-device)
+  const cutAt = cutIn(evidence.logs)
+  if (cutAt !== undefined) {
+    return verdict(
+      'environment',
+      L(
+        lang,
+        `The App's way to tunnel was cut at ${cutAt} (logs.txt): this Mac's address on the iPhone's cable went away, so none of the App's requests since reached tunnel, and the failure may not be the App's`,
+        `App 到 tunnel 的路在 ${cutAt} 断了：这台 Mac 在 iPhone 数据线上的地址没了，App 从那时起的请求都到不了，失败不一定是 App 的（logs.txt）`,
+      ),
+      null,
+      'DEVICE_NOT_READY',
     )
   }
 

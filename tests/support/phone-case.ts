@@ -33,7 +33,12 @@ const { exec } = phoneExec(phone, {
 /** A process that was never started, with the fake iPhone's answer */
 function answered(file: string, args: readonly string[]): ChildProcess {
   const [stdout, stderr] = [new PassThrough(), new PassThrough()]
-  const child = Object.assign(new EventEmitter(), { stdout, stderr })
+  const child = Object.assign(new EventEmitter(), {
+    stdout,
+    stderr,
+    unref: () => child,
+    kill: () => true,
+  })
   const end = (status: number, out: string, said = '') => {
     stdout.end(out)
     stderr.end(said)

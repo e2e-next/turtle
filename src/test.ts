@@ -39,7 +39,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from './settings.ts'
-import { forwardFile } from './forward.ts'
+import { cutSince, forwardFile } from './forward.ts'
 import { type Kept, logHere, phoneAppLog } from './phone-log.ts'
 import { mobilecliBinary } from './engine/mobilewright.ts'
 import { type CaseNet, deviceTunnel, type Net, openNet } from './net.ts'
@@ -539,7 +539,8 @@ export const playwright = mobilewright.extend<Fixtures>({
           ? iosAppLog(exec, id, bundleId!, since)
           : phoneAppLog(
               { run: exec, binary: mobilecliBinary() },
-              { udid: id, bundleId: bundleId!, ...own },
+              // Where the App's requests reach nothing, which the step's failure may be from
+              { udid: id, bundleId: bundleId!, ...own, cut: cutSince() },
               since,
               undefined,
               within,

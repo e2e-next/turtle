@@ -6026,3 +6026,25 @@ test("on a real iPhone, each launch of a session hands the App -TurtleProxy, thi
   assert.equal((await json(without.cwd, without.real, 'session', 'open')).code, 0)
   assert.doesNotMatch(without.launches().join('\n'), /TurtleProxy/)
 })
+
+test("on a real iPhone, a session's command once this Mac has lost the address its forward is at, the iPhone's cable network gone, says that the App's requests reach nothing, and that a launch gives it a new one; after that launch, nothing (ios-real-device)", async () => {
+  const { cwd, real } = iphoneSession([], { adminUrl: tunnel.adminUrl })
+  const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  const file = join(cwd, '.turtle', 'sessions', opened.data.sessionId, 'forward.json')
+  // As the forward has it, at an address the cable's network had before it went
+  const forward = JSON.parse(readFileSync(file, 'utf8')) as { host: string }
+  writeFileSync(file, JSON.stringify({ ...forward, host: '2001:db8::2' }))
+
+  const set = await turtle(cwd, real, 'settings', 'timeZone=Europe/Paris')
+
+  assert.equal(set.code, 0, set.err)
+  assert.match(
+    set.out,
+    /^net: the App's requests reach nothing: this Mac's address on the iPhone's cable, which they went to tunnel by, is gone\. act launch starts the App with a new one; what failed since may be that, not the App$/m,
+  )
+  const again = await turtle(cwd, real, 'act', 'launch')
+  assert.equal(again.code, 0, again.err)
+  assert.doesNotMatch(again.out, /^net: /m)
+  assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+})
