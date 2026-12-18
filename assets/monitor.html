@@ -1441,12 +1441,14 @@
       const nth = (row) =>
         row.n !== null ? L(`Run ${row.n}`, `第 ${row.n} 次`) : row.partial ? L('Trial', '试跑') : ''
 
-      /** A batch's label as the monitor sends it, in the page's language: the one of a run from
-       *  before turtle kept how its cases were chosen, which the monitor says in English; a case's
-       *  id, --all, --tags … are as they are */
+      /** A batch's label as the monitor sends it, in English, in the page's language: the one of
+       *  a run from before turtle kept how its cases were chosen, and the project a run named,
+       *  --all (demo), which in Chinese is in Chinese parentheses; a case's id is as it is */
       function labelOf(label) {
         const [, n] = /^(\d+) cases \(selection not recorded\)$/.exec(label) ?? []
-        return n === undefined ? label : L(label, `${n} 条用例（没记下选法）`)
+        if (n !== undefined) return L(label, `${n} 条用例（没记下选法）`)
+        const [, given, project] = /^(--all|--affected|--tags .*) \(([^()]*)\)$/.exec(label) ?? []
+        return given === undefined ? label : L(label, `${given}（${project}）`)
       }
 
       /** How a run went, in a few words */

@@ -57,7 +57,7 @@ test('a run is of the batch turtle run was given: its tags in one order, with th
   })
   assert.deepEqual(batchOf({ tags: 'p0,qa', project: 'android-emu' }, []), {
     batch: 'tags:p0,qa@android-emu',
-    label: '--tags p0,qa（android-emu）',
+    label: '--tags p0,qa (android-emu)',
     single: false,
   })
   assert.deepEqual(batchOf({ all: true, workers: '2' }, []), {
@@ -67,7 +67,7 @@ test('a run is of the batch turtle run was given: its tags in one order, with th
   })
   assert.deepEqual(batchOf({ affected: '-', project: 'android-emu' }, []), {
     batch: 'affected@android-emu',
-    label: '--affected（android-emu）',
+    label: '--affected (android-emu)',
     single: false,
   })
   assert.deepEqual(batchOf({ case: 'DEMO-001', project: 'android-emu', 'to-step': '2' }, []), {
@@ -75,6 +75,31 @@ test('a run is of the batch turtle run was given: its tags in one order, with th
     label: 'DEMO-001',
     single: true,
   })
+})
+
+test("a batch's label is English in every form, with and without a project: the project in plain parentheses, and no Chinese mark, which the page in Chinese puts back", () => {
+  const given = [{ case: 'DEMO-001' }, { tags: 'qa, p0' }, { all: true }, { affected: '-' }]
+  const labels = [
+    ...given.map((options) => batchOf(options, []).label),
+    ...given.map((options) => batchOf({ ...options, project: 'android-emu' }, []).label),
+    batchOf(null, [ran('DEMO-001')]).label,
+    batchOf(null, [ran('DEMO-001'), ran('DEMO-002')]).label,
+  ]
+  assert.deepEqual(labels, [
+    'DEMO-001',
+    '--tags p0,qa',
+    '--all',
+    '--affected',
+    'DEMO-001',
+    '--tags p0,qa (android-emu)',
+    '--all (android-emu)',
+    '--affected (android-emu)',
+    'DEMO-001',
+    '2 cases (selection not recorded)',
+  ])
+  for (const label of labels) {
+    assert.doesNotMatch(label, /[\p{Script=Han}\u3000-\u303f\uff00-\uffef]/u, label)
+  }
 })
 
 test('a run from before turtle kept what it was given is of the batch its cases make: one case alone is that case’s batch, as --case is; the same cases are one batch, in whatever order; and a run with no case is of none', () => {

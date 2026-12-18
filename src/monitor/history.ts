@@ -113,7 +113,8 @@ export function batchOf(
 ): Pick<RunRow, 'batch' | 'label' | 'single'> {
   if (options !== null) {
     const { project } = options
-    const on = typeof project === 'string' ? `（${project}）` : ''
+    // In English, as every label is: the page in Chinese puts its own parentheses back
+    const on = typeof project === 'string' ? ` (${project})` : ''
     const at = `@${typeof project === 'string' ? project : ''}`
     if (typeof options.case === 'string') {
       // Whatever the project: a case run alone is one batch, as a run that does not say is
