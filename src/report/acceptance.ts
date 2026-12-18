@@ -6,6 +6,7 @@
 // failed and an entry was jumped to by a deeplink or a launch, which is how a detour looks.
 import { existsSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { L, type Lang } from '../lang.ts'
 import type { Session } from '../session/state.ts'
 import type { Line } from '../session/transcript.ts'
 
@@ -115,24 +116,29 @@ function citedOf(span: Span, lines: readonly Line[]): Numbered[] {
 }
 
 /** A device as a person knows it, its name and its system, then mobilecli's id, which for a
- *  simulator is a udid that says nothing: iPhone 16，iOS 18.3（1B47…） (ios-ai-triage) */
-export function deviceSaid({
-  id,
-  name,
-  model,
-  platform,
-  osVersion,
-}: {
-  id: string
-  name?: string
-  model?: string
-  platform?: string
-  osVersion?: string
-}): string {
+ *  simulator is a udid that says nothing: iPhone 16, iOS 18.3 (1B47…) (ios-ai-triage) */
+export function deviceSaid(
+  {
+    id,
+    name,
+    model,
+    platform,
+    osVersion,
+  }: {
+    id: string
+    name?: string
+    model?: string
+    platform?: string
+    osVersion?: string
+  },
+  lang: Lang,
+): string {
   const system =
     osVersion === undefined ? undefined : `${platform === 'ios' ? 'iOS' : 'Android'} ${osVersion}`
   const known = [name || model, system].filter((part) => part)
-  return known.length === 0 ? id : `${known.join('，')}（${id}）`
+  return known.length === 0
+    ? id
+    : L(lang, `${known.join(', ')} (${id})`, `${known.join('，')}（${id}）`)
 }
 
 /** A call's time, HH:MM:SS by this machine's clock, in its time zone (iter-2) */
@@ -494,7 +500,7 @@ export function acceptanceReport(
   out.push(
     `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
     '',
-    `- 会话：${session.id}，${session.project}，设备 ${deviceSaid(session.device)}`,
+    `- 会话：${session.id}，${session.project}，设备 ${deviceSaid(session.device, 'zh')}`,
     `- App：${session.app.bundleId ?? ''} ${
       session.appVersion
         ? `${session.appVersion.versionName}（${session.appVersion.versionCode}），安装于 ${session.appVersion.installedAt}`

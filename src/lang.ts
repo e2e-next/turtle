@@ -16,3 +16,8 @@ export const of = (table: Record<string, [en: string, zh: string]>, key: unknown
 /** The language of a case in run.json. One from before turtle kept it is Chinese, as what turtle
  *  wrote then was */
 export const languageOf = ({ language }: Pick<CaseEntry, 'language'>): Lang => language ?? 'zh'
+
+/** The language of a run as a whole, its head and what is of no case: Chinese where every case is,
+ *  else English, as for a run with no case */
+export const languageOfRun = (cases: readonly Pick<CaseEntry, 'language'>[]): Lang =>
+  cases.length > 0 && cases.every((entry) => languageOf(entry) === 'zh') ? 'zh' : 'en'

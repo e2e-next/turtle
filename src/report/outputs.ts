@@ -2,19 +2,27 @@
 // case and the step each failure stopped in, in the md's sentence, with a link to its section of
 // trace.md; and junit.xml, a testcase a case, whose failure is the md's step and the error. Both
 // come from run.json, which the reporter writes them with, and turtle triage again. Not
-// Playwright's junit reporter: it writes the ts's tests, where these are the md's.
+// Playwright's junit reporter: it writes the ts's tests, where these are the md's. pr-comment.md is
+// in the run's language, a testcase in its case's (report-english).
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { L, type Lang, languageOf, languageOfRun } from '../lang.ts'
 import type { CaseEntry, RunRecord } from './reporter.ts'
-import { cell, QUARANTINED, RESULTS, retried, seconds } from './trace.ts'
+import {
+  cell,
+  quarantinedSaid,
+  RESULTS,
+  retried,
+  retriesSaid,
+  seconds,
+  totalsSaid,
+} from './trace.ts'
 
-/** The results the totals name: passed and failed always, the others where there are some */
-function totalsSaid({ totals }: RunRecord): string {
-  const results = (['passed', 'failed', 'skipped', 'passed-by-ai'] as const).filter(
-    (result) => result === 'passed' || result === 'failed' || totals[result] > 0,
-  )
-  return `${totals.cases} 条用例，${results.map((result) => `${RESULTS[result]} ${totals[result]}`).join('，')}`
-}
+/** Where a case failed: its step, in the md's sentence */
+const failedAt = ({ step, action }: NonNullable<CaseEntry['failure']>, lang: Lang): string =>
+  step === null
+    ? L(lang, 'Outside every step', '不在任何一步里')
+    : L(lang, `Step ${step}: ${action ?? ''}`, `第 ${step} 步：${action ?? ''}`)
 
 /** A heading's anchor as GitHub makes it: lower case, a space a -, no punctuation */
 const anchor = (heading: string) =>
@@ -26,6 +34,7 @@ const anchor = (heading: string) =>
 /** pr-comment.md: a row a case, the failed ones with their step and a link to their section of
  *  trace.md, which is beside it, and the totals last */
 export function prComment(run: RunRecord): string {
+  const lang = languageOfRun(run.cases)
   const projects = new Set(run.cases.map(({ project }) => project)).size > 1
   // trace.md has a section a failed case, in this order, whose heading GitHub numbers when it
   // has had it before
@@ -38,33 +47,37 @@ export function prComment(run: RunRecord): string {
   }
   const row = (entry: CaseEntry) => {
     const { id, title, project, result, status, failure } = entry
-    const where =
-      failure === null
-        ? ''
-        : failure.step === null
-          ? '不在任何一步里'
-          : `第 ${failure.step} 步：${failure.action ?? ''}`
     const marks = [
-      status === 'timedOut' ? '超时' : '',
-      !entry.retries ? '' : `重试 ${entry.retries} 次`,
-      entry.quarantined ? QUARANTINED : '',
+      status === 'timedOut' ? L(lang, 'timed out', '超时') : '',
+      !entry.retries ? '' : L(lang, retriesSaid(entry.retries), `重试 ${entry.retries} 次`),
+      entry.quarantined ? quarantinedSaid(lang) : '',
     ].filter((mark) => mark !== '')
+    const marked =
+      marks.length === 0 ? '' : L(lang, ` (${marks.join(', ')})`, `（${marks.join('，')}）`)
     return [
-      projects ? `${id}（${project}）` : id,
+      projects ? L(lang, `${id} (${project})`, `${id}（${project}）`) : id,
       title ?? '',
-      `${RESULTS[result]}${marks.length === 0 ? '' : `（${marks.join('，')}）`}`,
-      where,
+      L(lang, ...RESULTS[result]) + marked,
+      failure === null ? '' : failedAt(failure, lang),
       failure === null ? '' : link(entry),
     ]
       .map(cell)
       .join(' | ')
   }
   return [
-    '| 用例 | 标题 | 结果 | 失败在 | 详情 |',
+    L(
+      lang,
+      '| Case | Title | Result | Failed at | Details |',
+      '| 用例 | 标题 | 结果 | 失败在 | 详情 |',
+    ),
     '| --- | --- | --- | --- | --- |',
     ...run.cases.map((entry) => `| ${row(entry)} |`),
     '',
-    `合计：${totalsSaid(run)}，用时 ${seconds(run.durationMs)}`,
+    L(
+      lang,
+      `Total: ${totalsSaid(run, lang)}, took ${seconds(run.durationMs)}`,
+      `合计：${totalsSaid(run, lang)}，用时 ${seconds(run.durationMs)}`,
+    ),
     '',
   ].join('\n')
 }
@@ -90,29 +103,35 @@ const xmlSeconds = (ms: number) => (ms / 1000).toFixed(3)
  *  again says so in its system-out; a failure in quarantine is skipped, as it fails no CI, with
  *  why and where it failed (stage 2) */
 function testcase(entry: CaseEntry): string {
+  const lang = languageOf(entry)
   const { id, title, project, file, durationMs, result, failure } = entry
   const name = title === null ? id : `${id} ${title}`
   const open = `    <testcase classname="${attribute(project)}" name="${attribute(name)}" file="${attribute(file)}" time="${xmlSeconds(durationMs)}"`
-  const out = retried(entry) === '' ? [] : [`      <system-out>${xml(retried(entry))}</system-out>`]
+  const again = retried(entry, lang)
+  const out = again === '' ? [] : [`      <system-out>${xml(again)}</system-out>`]
   if (result === 'skipped') return `${open}>\n      <skipped/>\n    </testcase>`
   if (failure === null) {
     return out.length === 0 ? `${open}/>` : [`${open}>`, ...out, '    </testcase>'].join('\n')
   }
-  const step =
-    failure.step === null ? '不在任何一步里' : `第 ${failure.step} 步：${failure.action ?? ''}`
+  const step = failedAt(failure, lang)
   const error = failure.code === null ? failure.message : `${failure.code}: ${failure.message}`
   const body = [
     step,
-    ...(failure.expect === null ? [] : [`md 期望：${failure.expect}`]),
+    ...(failure.expect === null ? [] : [L(lang, 'md expectation: ', 'md 期望：') + failure.expect]),
     error,
   ].join('\n')
-  const message = `${step}：${error.split('\n')[0]}`
+  const message = step + L(lang, ': ', '：') + error.split('\n')[0]
   const type = failure.code ?? 'failure'
   if (entry.quarantined) {
-    const why = `${QUARANTINED}（${entry.quarantined.since} 起）：${entry.quarantined.reason}`
+    const { since, reason } = entry.quarantined
+    const why = L(
+      lang,
+      `Quarantined since ${since}: ${reason}; ${message}`,
+      `${quarantinedSaid(lang)}（${since} 起）：${reason}；${message}`,
+    )
     return [
       `${open}>`,
-      `      <skipped message="${attribute(`${why}；${message}`)}"/>`,
+      `      <skipped message="${attribute(why)}"/>`,
       ...out,
       '    </testcase>',
     ].join('\n')

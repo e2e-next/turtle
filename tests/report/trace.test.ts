@@ -6,7 +6,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
-import { screenDiff, traceMd } from '../../src/report/trace.ts'
+import { screenDiff, traceMd as written } from '../../src/report/trace.ts'
+import { chineseIn, textsIn } from '../support/english.ts'
+
+/** trace.md of a run, and of the same run with every case in English, which has no Chinese but what
+ *  the cases, their errors and their trees do (report-english) */
+function traceMd(run: RunRecord, root: string): string {
+  const cases = run.cases.map((entry) => ({ ...entry, language: 'en' as const }))
+  const en = written({ ...run, cases }, root)
+  assert.deepEqual(chineseIn(en, textsIn([run.cases, run.errors])), [], en)
+  return written(run, root)
+}
 
 /** The directory of turtle.config.ts, and a run's directory in it */
 function project(): { root: string; runDir: string } {
@@ -352,7 +362,8 @@ test('errors outside the cases have a section of their own, with their code and 
     },
   ]
 
-  const trace = traceMd(record(runDir, [], { errors, exitCode: 4 }), root)
+  const run = record(runDir, [passed('DEMO-001', '合成用例一')], { errors, exitCode: 4 })
+  const trace = traceMd(run, root)
 
   assert.ok(
     trace.includes(
@@ -440,4 +451,175 @@ test("a failure's category by its name in A§6.9, then why; its patch as code to
   const failure = { ...FAILED.failure!, triage: { category: 'test' as const, reason: 'r', patch } }
   const trace = traceMd(record(runDir, [{ ...FAILED, failure }]), root)
   assert.ok(trace.includes(`### 建议补丁\n\n\`\`\`ts\n${patch}\n\`\`\`\n\n### 复现`), trace)
+})
+
+/** A case in English, for what turtle writes of it */
+const english = (entry: CaseEntry, title: string): CaseEntry => ({
+  ...entry,
+  title,
+  language: 'en',
+  steps: entry.steps.map((step, i) => ({
+    ...step,
+    title: ['Cold-start the App', 'Tap the "Alpha" row'][i]!,
+  })),
+  failure: entry.failure && {
+    ...entry.failure,
+    action: 'Tap the "Alpha" row',
+    expect: 'the title is "Alpha"',
+    triage: { category: 'undecided', reason: 'The author decides', patch: null },
+  },
+})
+
+test('the head of a run whose cases are in English is in English (report-english)', () => {
+  const { root, runDir } = project()
+  const open = english(passed('DEMO-001', ''), 'Open the App')
+  const row = english(FAILED, 'Open a row')
+  const trace = written(
+    record(
+      runDir,
+      [
+        open,
+        row,
+        { ...open, id: 'DEMO-003', result: 'skipped', status: 'skipped', durationMs: 0 },
+        { ...open, id: 'DEMO-004', result: 'passed-by-ai', tsBehindMd: true, retries: 1 },
+        {
+          ...row,
+          id: 'DEMO-005',
+          status: 'timedOut',
+          retries: 2,
+          quarantined: { reason: 'the list is redone', since: '2026-11-19' },
+        },
+      ],
+      {
+        devices: {
+          'android-emu': {
+            platform: 'android',
+            osVersion: '15',
+            model: 'Pixel 8',
+            id: 'Pixel_8_API_35',
+          },
+          'ios-sim': { platform: 'ios', osVersion: '18.3', id: '1A2B', name: 'iPhone 16' },
+        },
+      },
+    ),
+    root,
+  )
+
+  assert.equal(
+    trace.slice(0, trace.indexOf('\n## ')),
+    [
+      '# turtle run',
+      '',
+      '- Started: 2026-11-10T08:00:00.000Z, took 84.2 s',
+      `- Directory: \`${join('runs', '2026-11-10T08-00-00')}\``,
+      '- Result: 5 cases, 1 passed, 2 failed, 1 skipped, 1 passed by AI',
+      '- Devices: android-emu Pixel 8, Android 15 (Pixel_8_API_35); ios-sim iPhone 16, iOS 18.3 (1A2B)',
+      '',
+      '| Case | Title | Project | Result | Duration | Notes | Execution path |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| DEMO-001 | Open the App | android-emu | Passed | 23.8 s |  |  |',
+      '| DEMO-002 | Open a row | android-emu | Failed | 18.3 s |  |  |',
+      '| DEMO-003 | Open the App | android-emu | Skipped | 0.0 s |  |  |',
+      '| DEMO-004 | Open the App | android-emu | Passed by AI | 23.8 s | ts behind its md, passed after 1 retry |  |',
+      '| DEMO-005 | Open a row | android-emu | Failed (timed out) | 18.3 s | still failing after 2 retries, quarantined |  |',
+      '',
+    ].join('\n'),
+  )
+  assert.match(
+    trace,
+    /^\*\*Quarantined\*\* since 2026-11-19, so this failure does not count in the exit code: the list is redone$/m,
+  )
+})
+
+test("a failure's section of a case in English is in English (report-english)", () => {
+  const { root, runDir } = project()
+  stepFiles(runDir, 'DEMO-002/android-emu/step-2', {
+    'tree.before.txt': `${TREE_BEFORE}\n`,
+    'tree.after.txt': `${TREE_AFTER}\n`,
+  })
+
+  const trace = written(record(runDir, [english(FAILED, 'Open a row')]), root)
+
+  assert.equal(
+    trace.slice(trace.indexOf('## DEMO-002')),
+    [
+      '## DEMO-002 Open a row',
+      '',
+      'Project: android-emu, ts: `tests/DEMO-002.test.ts`',
+      '',
+      '- Step: 2. Tap the "Alpha" row',
+      '- md expectation: the title is "Alpha"',
+      '- Classification: Undecided. The author decides',
+      '',
+      '### What happened',
+      '',
+      '1. ✓ Cold-start the App (15.2 s, handled the dialog rate-us)',
+      '2. ✗ Tap the "Alpha" row (5.4 s)',
+      '',
+      '- Code: `ASSERTION_FAILED`',
+      '- Kind: `mismatch`',
+      '- Matcher: `toHaveText`',
+      "- Locator: `getByTestId('title')`",
+      '- Expected: `"Alpha"`',
+      '- Actual: `"Beta"`',
+      '- Took: 5.0 s',
+      '',
+      '### Screen difference',
+      '',
+      'Lines on one side only: `-` from the screen as the step started (`tree.before.txt`), `+` from the last one read (`tree.after.txt`). The `#n` numbers are not compared:',
+      '',
+      '```diff',
+      '-   #n2 text "Home" id=title (0,100,1080,80)',
+      '+   #n2 button "Back" id=back (0,100,120,80)',
+      '+   #n3 text "Beta" id=title (0,100,1080,80)',
+      '```',
+      '',
+      '### Evidence',
+      '',
+      '- [tree.after.txt](DEMO-002/android-emu/step-2/tree.after.txt)',
+      '- [tree.before.txt](DEMO-002/android-emu/step-2/tree.before.txt)',
+      '',
+      '### Verdicts',
+      '',
+      'None',
+      '',
+      '### Suggested patch',
+      '',
+      'None',
+      '',
+      '### Reproduce',
+      '',
+      '```sh',
+      'turtle run --case DEMO-002 --to-step 2 --stop-at-failure',
+      '```',
+      '',
+    ].join('\n'),
+  )
+})
+
+test("a run of cases in both languages: the head and the errors outside the cases are in English, and each failure's section in its own case's; with no case at all it is in English; all in Chinese, it is in Chinese, as is a run.json from before turtle kept the language (report-english)", () => {
+  const { root, runDir } = project()
+  const errors = [{ code: null, message: 'a teardown', hint: 'read the log' }]
+  const zh: CaseEntry = { ...FAILED, language: 'zh' }
+  const en = english({ ...FAILED, id: 'DEMO-006' }, 'Open a row')
+
+  const mixed = written(record(runDir, [zh, en], { errors }), root)
+  const [head, outside, first, second] = mixed.split('\n## ')
+  assert.match(head!, /^- Result: 2 cases, 0 passed, 2 failed$/m)
+  assert.match(head!, /^\| DEMO-002 \| 合成用例二 \| android-emu \| Failed \|/m)
+  assert.deepEqual(chineseIn(head!, ['合成用例二']), [])
+  assert.match(outside!, /^Errors outside the cases\n\n- Code: none\n- Hint: read the log\n/)
+  assert.match(first!, /^DEMO-002 合成用例二\n/)
+  assert.match(first!, /^- 分类：待定。/m)
+  assert.match(second!, /^DEMO-006 Open a row\n/)
+  assert.deepEqual(chineseIn(second!), [])
+
+  const none = written(record(runDir, [], { errors }), root)
+  assert.match(none, /^- Result: 0 cases, 0 passed, 0 failed$/m)
+  assert.match(none, /^## Errors outside the cases$/m)
+
+  const all = written(record(runDir, [zh], { errors }), root)
+  assert.equal(written(record(runDir, [FAILED], { errors }), root), all)
+  assert.match(all, /^- 结果：1 条用例，通过 0，失败 1$/m)
+  assert.match(all, /^## 用例之外的错误$/m)
 })
