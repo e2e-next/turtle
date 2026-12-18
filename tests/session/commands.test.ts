@@ -60,6 +60,7 @@ import { avdName, devices, fakeAdb, stateful, tarBytes, topResumed } from '../su
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
 import { FakeProxy } from '../support/fake-proxy.ts'
 import { ownTunnelCa } from '../support/tunnel-ca.ts'
+import { tempDir } from '../support/temp.ts'
 
 const PKG = 'com.example.app'
 
@@ -5718,7 +5719,7 @@ function iphoneSession(
   net: { adminUrl: string } | false = false,
   named: { locale?: string; appPath?: string } = { locale: 'fr-FR' },
 ) {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const cwd = tempDir('turtle-session-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),

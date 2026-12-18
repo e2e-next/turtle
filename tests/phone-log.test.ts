@@ -7,15 +7,7 @@
 // write it.
 import assert from 'node:assert/strict'
 import childProcess, { type ChildProcess, spawn, spawnSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
@@ -45,6 +37,7 @@ import {
   PHONE,
   phoneExec,
 } from './support/fake-iphone.ts'
+import { tempDir } from './support/temp.ts'
 
 const entry = (time: string, message: string, more: object = {}) => ({
   timestamp: `2026-12-17 ${time}+0800`,
@@ -76,7 +69,7 @@ const FATAL = entry('17:12:15.200000', 'Example/Cart.swift:12: Fatal error: no c
 /** A mobilecli whose device logs writes these entries, then stays on till it is stopped, and
  *  notes how it ended */
 function logging(entries: object[]): { binary: string; ended: string; started: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-phone-log-'))
+  const dir = tempDir('turtle-phone-log-')
   const binary = join(dir, 'mobilecli.cjs')
   const [ended, started] = [join(dir, 'ended'), join(dir, 'started')]
   writeFileSync(
@@ -321,7 +314,7 @@ test("phoneAppLog() where this Mac lost the address the App's requests went to t
     log,
     /^12-17 17:12:13\.950 4321 4321 W turtle: this Mac's address on the iPhone's cable is gone, which the App's requests went to tunnel by: they reach nothing from then on\n$/,
   )
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-triage-'))
+  const dir = tempDir('turtle-triage-')
   writeFileSync(join(dir, 'logs.txt'), log)
   const failure = { step: 2, code: 'ASSERTION_FAILED', message: 'nothing matched', expect: null }
   const said = triage(failure as Parameters<typeof triage>[0], dir, 'ios', 'zh')
@@ -388,7 +381,7 @@ async function evidenceOf(
     await sleep(ms)
     return phone.exec(file, args)
   }
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-cut-'))
+  const dir = tempDir('turtle-cut-')
   const md = parseCase('---\nid: APP-001\ntitle: A\n---\n\n## Steps\n\n1. Open the App\n')
   const evidence = new CaseEvidence({ dir, id: 'APP-001', project: 'p', md })
   const entries = kept(...APPLE, OWN)
@@ -521,7 +514,7 @@ test("logHere() listens in this process to the App's process alone, and stopped,
 
 test('startPhoneLog() has a process of its own listen for a session, into a file its user alone can read, and ends by itself, mobilecli with it, once the file is gone', async () => {
   const { binary, ended } = logging([...APPLE, OWN])
-  const file = join(mkdtempSync(join(tmpdir(), 'turtle-session-')), 'phone-log.jsonl')
+  const file = join(tempDir('turtle-session-'), 'phone-log.jsonl')
 
   startPhoneLog(file, binary, PHONE, 'Example')
   await until(() => readKept(file).length === 2, 'two entries in the file')
@@ -536,7 +529,7 @@ test('startPhoneLog() has a process of its own listen for a session, into a file
 
 test('a kill of the process that listens for a session, as doctor says to, ends its mobilecli with it', async () => {
   const { binary, ended } = logging([...APPLE, OWN])
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-sessions-'))
+  const dir = tempDir('turtle-sessions-')
   const file = join(dir, 'phone-log.jsonl')
   startPhoneLog(file, binary, PHONE, 'Example')
   await until(() => readKept(file).length === 2, 'two entries in the file')
@@ -557,7 +550,7 @@ const processesOf = (dir: string) =>
  *  session with no session.json yet, and then goes on, or ends by itself */
 async function opening(goesOn: boolean) {
   const { binary, ended } = logging([...APPLE, OWN])
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-sessions-')), 'abc123')
+  const dir = join(tempDir('turtle-sessions-'), 'abc123')
   mkdirSync(dir)
   const src = (name: string) => JSON.stringify(new URL(`../src/${name}`, import.meta.url).href)
   const file = JSON.stringify(join(dir, 'phone-log.jsonl'))

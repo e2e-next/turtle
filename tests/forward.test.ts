@@ -13,6 +13,7 @@ import { TurtleError } from '../src/errors.ts'
 import { cutSince, ensureForward, forwardHere, watchAddress } from '../src/forward.ts'
 import { alive } from '../src/session/mobilecli.ts'
 import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
+import { tempDir } from './support/temp.ts'
 
 // An xcrun that writes down each devicectl it is asked for, its pid and its arguments, and waits
 // TURTLE_TEST_HOLD_S, as one that waits on a notification does; a forward's process has it too
@@ -100,7 +101,7 @@ test('a connection through the forward to a tunnel that is gone is closed, and t
 
 test('ensureForward() has a process of its own do it, which outlives the call, named in the file; the same one is found again, and one that is gone is started again; it ends once the file is gone', async () => {
   const { port } = await proxy('session')
-  const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
+  const file = join(tempDir('turtle-forward-'), 'forward.json')
   const pid = () => (JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid
 
   const first = await ensureForward(file, '::1', port, PHONE)
@@ -129,7 +130,7 @@ test('ensureForward() has a process of its own do it, which outlives the call, n
 })
 
 test("an address that is not this Mac's is DEVICE_NOT_READY that says so, in this process and in one of its own, which leaves no file and no process", async () => {
-  const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
+  const file = join(tempDir('turtle-forward-'), 'forward.json')
 
   for (const call of [
     () => forwardHere('2001:db8::2', 1, PHONE),
@@ -167,7 +168,7 @@ test("macAddress() is this Mac's address on the network of the iPhone's tunnel, 
 
 test("a file whose pid is another process by now is started over, though something listens at its port: the process tells, as this Mac cannot reach its own address on the iPhone's cable, where a connection to a forward that runs fails", async () => {
   const { port } = await proxy('fresh')
-  const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
+  const file = join(tempDir('turtle-forward-'), 'forward.json')
   const other = createServer((socket) => socket.end('not the forward'))
   await new Promise<void>((done) => other.listen(0, '::1', done))
   after(() => other.close())
@@ -201,7 +202,7 @@ test("while a forward lives, it holds the iPhone's cable network up, which macOS
 
 test("a session's forward holds it from its own process: the file gone, as session close has it, its holder ends at once; the process killed, the holder is left to end by its own 60 s (ios-real-device)", async () => {
   const { port } = await proxy('session-held')
-  const file = join(mkdtempSync(join(tmpdir(), 'turtle-forward-')), 'forward.json')
+  const file = join(tempDir('turtle-forward-'), 'forward.json')
   const pid = () => (JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid
   process.env.TURTLE_TEST_HOLD_S = '30'
 

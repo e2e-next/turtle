@@ -6,8 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import { prepareAgent, signingFile } from '../../src/engine/ios-agent.ts'
@@ -15,13 +14,14 @@ import { type Exec, ExecFailed } from '../../src/engine/ios-app.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { mac, RUNNER, sourceAt, TEAM, TRY, VERSION } from '../support/fake-agent-build.ts'
 import { devicectlFailed, PHONE, profileOf } from '../support/fake-iphone.ts'
+import { tempDir } from '../support/temp.ts'
 
 const URL_ = `https://github.com/mobile-next/mobilecli/archive/refs/tags/${VERSION}.tar.gz`
 
 let cache = ''
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
-  process.env.XDG_CACHE_HOME = cache = mkdtempSync(join(tmpdir(), 'turtle-cache-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
+  process.env.XDG_CACHE_HOME = cache = tempDir('turtle-cache-')
 })
 
 const prepare = (exec: Exec, given = {}, said: string[] = []) =>

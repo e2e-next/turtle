@@ -36,6 +36,7 @@ import { devicectlFailed, PHONE } from './support/fake-iphone.ts'
 import { APP, fakeExec, simulator, sql, trusted, UDID } from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { caDirectory, ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -539,7 +540,7 @@ function realIphone() {
 }
 
 test("device prepare on a real iPhone puts mobilecli's agent there, signed with --team and --prefix, the first time alone, and says till when it is signed and what is left to do on the iPhone, its CA too; one that does not start yet says why (ios-real-device)", async () => {
-  process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'turtle-cache-'))
+  process.env.XDG_CACHE_HOME = tempDir('turtle-cache-')
   const { cwd, real } = realIphone()
   const signing = ['--team', TEAM, '--prefix', 'com.example.me']
 

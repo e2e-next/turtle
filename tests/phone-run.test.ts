@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { APP, PHONE } from './support/fake-iphone.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -54,11 +54,12 @@ async function ranOn({ dies = false } = {}): Promise<{
   lines: string
   logs: string
 }> {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-phone-run-'))
+  const dir = tempDir('turtle-phone-run-')
   const [cases, runs, lines, listener] = ['cases', 'run', 'lines', 'mobilecli.cjs'].map((name) =>
     join(dir, name),
   ) as [string, string, string, string]
-  mkdirSync(cases)
+  const tmp = join(dir, 'tmp')
+  for (const each of [cases, tmp]) mkdirSync(each)
   writeFileSync(join(cases, 'DEMO-RUN.md'), MD)
   writeFileSync(listener, LISTENER, { mode: 0o755 })
   const turtle = {
@@ -91,6 +92,9 @@ async function ranOn({ dies = false } = {}): Promise<{
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        // What Playwright's processes make in the temp directory, the fake iPhone's data among
+        // it, goes in this one's: they end otherwise than by exiting, which tempDir() waits for
+        TMPDIR: tmp,
         XDG_CONFIG_HOME: join(dir, 'config'),
         TURTLE_CASES_DIR: cases,
         TURTLE_RUN_DIR: runs,

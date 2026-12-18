@@ -2,12 +2,12 @@
 // installed, its data container a temporary directory, its process there or not. The answers are
 // the JSON devicectl 699.4 wrote for an iPhone with iOS 27.2.1, the fields turtle does not read
 // left out, the ids and the names made up. tar and plutil are the Mac's own.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Exec, ExecFailed, exec as realExec } from '../../src/engine/ios-app.ts'
 import { theMobilecli } from '../../src/engine/mobilewright.ts'
 import { APP } from './fake-simulator.ts'
+import { tempDir } from './temp.ts'
 
 export { APP }
 export const PHONE = '00008101-000000000000001E'
@@ -98,7 +98,7 @@ export function buildOf({
   versionName = '2.11.0',
   versionCode = '1130',
 } = {}): string {
-  const app = join(mkdtempSync(join(tmpdir(), 'turtle-build-')), 'Example.app')
+  const app = join(tempDir('turtle-build-'), 'Example.app')
   mkdirSync(app)
   const strings = {
     CFBundleIdentifier: id,
@@ -123,7 +123,7 @@ export function buildOf({
 /** The iPhone with the App on it, signed in, at version 2.11.0 (1130), and running unless told
  *  otherwise */
 export function iphone({ running = true, accessible = true, installed = true } = {}) {
-  const data = mkdtempSync(join(tmpdir(), 'turtle-iphone-'))
+  const data = tempDir('turtle-iphone-')
   mkdirSync(join(data, 'Documents'))
   mkdirSync(join(data, 'Library', 'Preferences'), { recursive: true })
   writeFileSync(join(data, 'Documents', 'token.txt'), 'logged-in')

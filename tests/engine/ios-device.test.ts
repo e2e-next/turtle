@@ -6,15 +6,14 @@ import fs from 'node:fs'
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -54,9 +53,9 @@ import {
   profileOf,
 } from '../support/fake-iphone.ts'
 import { fakeExec, UDID, withKeychain } from '../support/fake-simulator.ts'
+import { tempDir } from '../support/temp.ts'
 
-const filesOf = (name: string) =>
-  iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), name)
+const filesOf = (name: string) => iosSnapshotFiles(tempDir('turtle-snapshots-'), name)
 /** The build of the App appPath names, as turtle reads it */
 const build = (path: string = buildOf()) => buildAt(phoneExec(iphone()).exec, path, APP)
 /** No wait for cfprefsd, which the fake phone has none of */
@@ -395,8 +394,9 @@ test('buildAt() is the build appPath names, read on this Mac alone: none named i
   }
 })
 
-test("a simulator's snapshot is put back on an iPhone, but for its keychain items, which is said, as is another version, and for the simulator's own record of the container", async () => {
+test("a simulator's snapshot is put back on an iPhone, but for its keychain items, which is said, as is another version, and for the simulator's own record of the container", async (t) => {
   const sim = await withKeychain()
+  t.after(() => rmSync(sim.root, { recursive: true, force: true }))
   writeFileSync(join(sim.data, CONTAINER_METADATA), "the simulator's")
   writeFileSync(join(sim.data, 'Documents', 'token.txt'), "the simulator's")
   const files = filesOf('logged-in')
@@ -415,12 +415,13 @@ test("a simulator's snapshot is put back on an iPhone, but for its keychain item
   ])
 })
 
-test("an iPhone's snapshot is put back on a simulator, which keeps its own record of the container, as the iPhone's has none", async () => {
+test("an iPhone's snapshot is put back on a simulator, which keeps its own record of the container, as the iPhone's has none", async (t) => {
   const files = filesOf('logged-in')
   const phone = iphone()
   writeFileSync(join(phone.data, 'Documents', 'token.txt'), "the phone's")
   await saveSnapshot(phoneExec(phone).exec, PHONE, APP, files, now)
   const sim = await withKeychain()
+  t.after(() => rmSync(sim.root, { recursive: true, force: true }))
   writeFileSync(join(sim.data, CONTAINER_METADATA), "the simulator's")
   writeFileSync(join(sim.data, 'Documents', 'later.txt'), 'later')
 
@@ -564,7 +565,8 @@ test('launch() that iOS refuses says why: the iPhone locked, the App of a develo
 /** A save of the App's data in a process of its own, with a temp directory of its own, that stands
  *  still with the data off the iPhone, or with it in the snapshot's tar as well */
 async function savingInAProcess(at: 'copy' | 'tar') {
-  const [temp, snapshots] = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'turtle-saving-'))) as [
+  const [temp, snapshots, data] = [0, 1, 2].map(() => tempDir('turtle-saving-')) as [
+    string,
     string,
     string,
   ]
@@ -573,6 +575,8 @@ async function savingInAProcess(at: 'copy' | 'tar') {
     import { saveSnapshot } from ${from('../../src/engine/ios-device.ts')}
     import { iosSnapshotFiles } from ${from('../../src/engine/ios-app.ts')}
     import { APP, iphone, PHONE, phoneExec } from ${from('../support/fake-iphone.ts')}
+    // The iPhone's data in a directory of the test's, which a signal leaves to it to remove
+    process.env.TMPDIR = ${JSON.stringify(data)}
     const phone = iphone()
     process.env.TMPDIR = ${JSON.stringify(temp)}
     const faked = phoneExec(phone)
@@ -649,7 +653,7 @@ test("a save and a restore have the App's data on its way in a directory of turt
   const { exec } = phoneExec(iphone())
   const files = filesOf('logged-in')
   const built = await build()
-  const temp = mkdtempSync(join(tmpdir(), 'turtle-passing-'))
+  const temp = tempDir('turtle-passing-')
   const before = process.env.TMPDIR
   const listed: string[] = []
   const list = fs.readdirSync
@@ -685,7 +689,7 @@ test("a turtle-snapshot in this Mac's temp directory that is a link, another use
   const before = process.env.TMPDIR
   const uid = process.getuid!()
   // What a process gone left, which turtle clears in its own
-  const elsewhere = mkdtempSync(join(tmpdir(), 'turtle-elsewhere-'))
+  const elsewhere = tempDir('turtle-elsewhere-')
   mkdirSync(join(elsewhere, '999999-abc'))
   for (const [what, make] of [
     ['a link', (root: string) => symlinkSync(elsewhere, root)],
@@ -699,7 +703,7 @@ test("a turtle-snapshot in this Mac's temp directory that is a link, another use
     ],
     ['no directory', (root: string) => writeFileSync(root, '')],
   ] as const) {
-    const temp = mkdtempSync(join(tmpdir(), 'turtle-passing-'))
+    const temp = tempDir('turtle-passing-')
     const root = join(temp, 'turtle-snapshot')
     make(root)
     process.env.TMPDIR = temp

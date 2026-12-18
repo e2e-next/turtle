@@ -3,12 +3,12 @@
 // plutil the Mac's own. The form of devicectl's list of profiles is NOT recorded: the fields are
 // devicectl 699.4's own names.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Exec } from '../../src/engine/ios-app.ts'
 import { mobilecliBinary, mobilecliVersion } from '../../src/engine/mobilewright.ts'
 import { iphone, PHONE, phoneExec, profileOf } from './fake-iphone.ts'
+import { tempDir } from './temp.ts'
 
 export const TEAM = 'ABCDE12345'
 export const RUNNER = 'com.example.me.turtle-agent.com.mobilenext.devicekit-iosUITests.xctrunner'
@@ -21,7 +21,7 @@ const APP_ON =
 
 /** mobilecli's source as GitHub has it, of its Xcode project the lines turtle changes alone */
 export function sourceAt(path: string, ids = ['devicekit-ios', 'devicekit-iosUITests']): void {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-source-'))
+  const dir = tempDir('turtle-source-')
   const project = join(`mobilecli-${VERSION}`, 'agents/ios/devicekit/devicekit-ios.xcodeproj')
   mkdirSync(join(dir, project), { recursive: true })
   const lines = ids.flatMap((id) =>

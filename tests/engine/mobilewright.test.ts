@@ -55,6 +55,7 @@ import {
   phoneExec,
 } from '../support/fake-iphone.ts'
 import { APP, fakeExec, simulator, UDID } from '../support/fake-simulator.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** wrap() with an adb that has no device online, as on a machine with none, and an iOS agent that
  *  is never busy: the tests reach no real device, whatever is plugged in (engine-tests-real-adb).
@@ -1808,7 +1809,7 @@ async function appOnPhone(
     return said
   }
   const run: RunSync = () => assert.fail('it asked simctl')
-  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const snapshots = tempDir('turtle-snapshots-')
   const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, {
     exec,
     run,

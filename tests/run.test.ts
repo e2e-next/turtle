@@ -32,6 +32,7 @@ import {
 import { FakeDriver } from './support/fake-driver.ts'
 import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import { APP, fakeExec, simulator, UDID } from './support/fake-simulator.ts'
+import { tempDir } from './support/temp.ts'
 
 /** A second simulator */
 const SIM_2 = '1A2B3C4D-0000-4000-8000-000000000003'
@@ -1073,7 +1074,7 @@ test("an iOS simulator's App is run.json's as well, as its bundle says it, read 
 })
 
 test("a real iPhone's App is run.json's as well, as devicectl lists it; it has no tunnel of its own for the run's setup (ios-real-device)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const cwd = tempDir('turtle-run-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
   const use = { platform: 'ios', deviceType: 'real', bundleId: APP }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')

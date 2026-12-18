@@ -25,6 +25,7 @@ import {
 import type { TurtleError } from '../src/errors.ts'
 import { runSettings, setInSession } from '../src/session/settings.ts'
 import { createSession, findSession, saveSession } from '../src/session/state.ts'
+import { tempDir } from './support/temp.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
@@ -406,7 +407,7 @@ test("a case's settings on a simulator, its settings: and its steps' together: t
 
 test("on a real iPhone a case sets the zone and the hours, the App's own, which its launch takes, and nothing runs and nothing is kept; timeFormat in a project with no locale is USAGE that says to give it one, in a run and in a run in a session (ios-real-device)", async () => {
   const udid = '00008101-000000000000001E'
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const cwd = tempDir('turtle-project-')
   const adb = () => assert.fail('no Android here')
   const exec = () => assert.fail('it ran a command')
   const on = { id: udid, platform: 'ios' as const, simulator: false, adb, exec }

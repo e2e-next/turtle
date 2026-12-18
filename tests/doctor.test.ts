@@ -55,6 +55,7 @@ import {
 } from './support/fake-simulator.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -2277,7 +2278,7 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
 
 /** A project of one real iPhone, named by its udid, with a case */
 function phoneProject(named: { appPath?: string } = {}): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
