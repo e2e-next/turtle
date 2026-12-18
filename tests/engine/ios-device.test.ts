@@ -2,6 +2,7 @@
 // tests/support/fake-iphone.ts, which answers as devicectl did.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -562,6 +564,79 @@ test("what a save that was killed outright left of the App's data goes as the ne
     )
   }
   goesOn.child.kill('SIGKILL')
+})
+
+test("a save and a restore have the App's data on its way in a directory of turtle's own in this Mac's temp directory, and list that alone, not the temp directory, which may have hundreds of thousands of entries, a minute's reading", async (t) => {
+  const { exec } = phoneExec(iphone())
+  const files = filesOf('logged-in')
+  const built = await build()
+  const temp = mkdtempSync(join(tmpdir(), 'turtle-passing-'))
+  const before = process.env.TMPDIR
+  const listed: string[] = []
+  const list = fs.readdirSync
+  t.mock.method(fs, 'readdirSync', (...args: Parameters<typeof list>) => {
+    listed.push(String(args[0]))
+    return list(...args)
+  })
+  // The engine's import of it as well
+  syncBuiltinESMExports()
+  const passed: string[] = []
+  const watched: typeof exec = async (file, args, input) => {
+    passed.push(...args.filter((arg) => arg.startsWith(temp)).map((arg) => dirname(arg)))
+    return exec(file, args, input)
+  }
+  process.env.TMPDIR = temp
+  try {
+    await saveSnapshot(watched, PHONE, APP, files, now)
+    await restoreSnapshot(watched, PHONE, APP, files, built)
+  } finally {
+    process.env.TMPDIR = before
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+
+  assert.deepEqual([...new Set(passed)], [join(temp, 'turtle-snapshot')])
+  assert.ok(!listed.includes(temp), listed.join('\n'))
+  assert.deepEqual(readdirSync(join(temp, 'turtle-snapshot')), [])
+})
+
+test("a turtle-snapshot in this Mac's temp directory that is a link, another user's, as /tmp is shared on Linux, or no directory, is not used, nor is anything in it cleared: a save is DEVICE_NOT_READY that says so", async (t) => {
+  const { exec, lines } = phoneExec(iphone())
+  const files = filesOf('logged-in')
+  const before = process.env.TMPDIR
+  const uid = process.getuid!()
+  // What a process gone left, which turtle clears in its own
+  const elsewhere = mkdtempSync(join(tmpdir(), 'turtle-elsewhere-'))
+  mkdirSync(join(elsewhere, '999999-abc'))
+  for (const [what, make] of [
+    ['a link', (root: string) => symlinkSync(elsewhere, root)],
+    [
+      "another user's",
+      (root: string) => {
+        mkdirSync(root)
+        mkdirSync(join(root, '999999-abc'))
+        t.mock.method(process as { getuid: () => number }, 'getuid', () => uid + 1)
+      },
+    ],
+    ['no directory', (root: string) => writeFileSync(root, '')],
+  ] as const) {
+    const temp = mkdtempSync(join(tmpdir(), 'turtle-passing-'))
+    const root = join(temp, 'turtle-snapshot')
+    make(root)
+    process.env.TMPDIR = temp
+    try {
+      const error = await failure(saveSnapshot(exec, PHONE, APP, files, now))
+      assert.equal(error.code, 'DEVICE_NOT_READY', what)
+      assert.match(error.message, /turtle-snapshot is not a directory of this user's$/)
+      assert.match(error.hint ?? '', /set TMPDIR to a directory of your own/)
+    } finally {
+      process.env.TMPDIR = before
+      t.mock.restoreAll()
+    }
+    if (what === "another user's") assert.deepEqual(readdirSync(root), ['999999-abc'])
+  }
+  assert.deepEqual(readdirSync(elsewhere), ['999999-abc'])
+  assert.ok(!lines.some((line) => line.startsWith('device copy ')), lines.join('\n'))
 })
 
 test("a save whose tar fails, this Mac's disk full say, leaves no half of one (S10 of the review)", async () => {

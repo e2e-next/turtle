@@ -5,6 +5,7 @@
 // keeps for people. Seen with the devicectl of Xcode 27.3 on an iPhone with iOS 27.
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -529,24 +530,38 @@ function watchExit(): void {
   }
 }
 
-const PASSING = 'turtle-snapshot-'
+/** Where the App's data is on its way, in a directory of each process's: one of turtle's own in this
+ *  Mac's temp directory, which it reads alone, as the temp directory may have hundreds of thousands
+ *  of entries, a minute's reading. One of another user's there, as /tmp is shared on Linux, or a
+ *  link, would let someone else at the data */
+function passingRoot(): string {
+  const root = join(tmpdir(), 'turtle-snapshot')
+  try {
+    mkdirSync(root, { mode: 0o700 })
+  } catch {
+    // There already: whose, it says next
+  }
+  const there = lstatSync(root)
+  if (there.isDirectory() && there.uid === process.getuid?.()) return root
+  throw new TurtleError('DEVICE_NOT_READY', `${root} is not a directory of this user's`, {
+    hint: "turtle puts the App's data there on its way: remove it, or set TMPDIR to a directory of your own",
+  })
+}
 
-/** The directories of processes gone, which had no time to clear them, or whose devicectl went on
- *  writing after them */
-const abandoned = () =>
-  readdirSync(tmpdir())
-    .filter((name) => {
-      const pid = name.startsWith(PASSING) ? Number.parseInt(name.slice(PASSING.length), 10) : NaN
-      return !Number.isNaN(pid) && !alive(pid, process.kill)
-    })
-    .map((name) => join(tmpdir(), name))
+/** The directories there of processes gone, which had no time to clear them, or whose devicectl went
+ *  on writing after them */
+const abandoned = (root: string) =>
+  readdirSync(root)
+    .filter((name) => !alive(Number.parseInt(name, 10), process.kill))
+    .map((name) => join(root, name))
 
 /** `work` with a directory for the App's data on its way, gone after it, and `part`, the file
  *  `work` writes it to, where that is still there */
 async function passing<T>(work: (dir: string) => Promise<T>, part?: string): Promise<T> {
-  clear(abandoned())
+  const root = passingRoot()
+  clear(abandoned(root))
   watchExit()
-  const dir = mkdtempSync(join(tmpdir(), `${PASSING}${process.pid}-`))
+  const dir = mkdtempSync(join(root, `${process.pid}-`))
   const mine = part === undefined ? [dir] : [dir, part]
   for (const path of mine) underWay.add(path)
   try {
