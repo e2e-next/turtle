@@ -955,12 +955,13 @@ npx turtle device restore [--project p] [--device id]
   reads the one open, else the one closed last.
 - **The monitor** is how a person watches the runs, in a browser: every case of the run, how many
   have passed and failed, and the step each one is at, in the md's sentence. Above a run it has
-  the run's batch, `批次`, the runs one selection of cases has had (`--tags qa`, `--all`, a case
-  alone), numbered as they started, `第 3 次`, with each case's result in each; and every case of
-  the directory with its last result. Of a case it has each step with what the md expects of it, what
+  the run's batch, the runs one selection of cases has had (`--tags qa`, `--all`, a case alone),
+  numbered as they started, `Run 3`, with each case's result in each; and every case of the
+  directory with its last result. Of a case it has each step with what the md expects of it, what
   the step did, a sentence an action, made by rule from its `action.log`, and the md. A run under
-  `--to-step` is a trial there, `试跑`, with no number, and counts in none of it. `turtle run`
-  starts the directory's monitor where none is up, and says where on stderr:
+  `--to-step` is a trial there, `Trial`, with no number, and counts in none of it. The page is in
+  English, and in Chinese once the person switches it in its bar. `turtle run` starts the
+  directory's monitor where none is up, and says where on stderr:
   `turtle: the run is live at http://127.0.0.1:8878`. That line is no error. Tell the person the
   address the first time a run prints it; you read `run.json` and `trace.md`, as ever, and nothing
   of the page. Never run `npx turtle monitor` yourself: it stays up till it is interrupted, and a
@@ -969,10 +970,10 @@ npx turtle device restore [--project p] [--device id]
   takes nothing from the run: go on.
 - **`names.json`**, beside `turtle.config.ts` and in git, is what those sentences call an element:
   `{ "tab_cart": "Cart tab", "POST:api.example.com/v1/orders": "Place order" }`, by its testID, or
-  a request by its key as the ts writes it. One with no name there goes by its testID, `Tap
-  tab_cart`. Once a case's run passes, add each testID and key its ts uses that has none: the few
-  words a person would call it by, from the screen you saw or the md, never a guess from the id.
-  The sentences are English, and Chinese on a page switched to Chinese; write the names in the
+  a request by its key as the ts writes it. One with no name there goes by its testID,
+  `Tap tab_cart`. Once a case's run passes, add each testID and key its ts uses that has none: the
+  few words a person would call it by, from the screen you saw or the md, never a guess from the
+  id. The sentences are English, and Chinese on a page switched to Chinese; write the names in the
   language the team reads. It changes nothing of a run.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
@@ -1188,7 +1189,7 @@ When `turtle run` fails:
    judge's command why that case failed, from the evidence of the step it failed in, and writes
    `explain.json` beside the case's `case.json`: a cause, a category, the evidence it rests on
    (`net:<seq>`, `tree.after:#n<k>`, `action.log:<line>` …) and what to do next. The person gets the
-   same from the monitor's `AI 分析`. It is an inference, and may be wrong: read what it cites before
+   same from the monitor's `AI analysis`. It is an inference, and may be wrong: read what it cites before
    you repeat it, and report it as the AI's. turtle checks that each place it cites is there, and an
    answer that cites anything else is `inconclusive`, with no cause. Its category changes neither
    triage's category nor the exit code. Without a judge in `turtle.config.ts` it does nothing; with

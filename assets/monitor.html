@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,8 +8,9 @@
       The page of turtle monitor (run-monitor). It draws what the monitor sends and decides nothing:
       every case of the directory with its last result, and the batches; a batch, each time it ran
       and each of its cases in each; and one run as it goes, where each case stands. One file, with
-      nothing loaded from anywhere else: it works with no network. Its words are Chinese, as
-      trace.md's are; a case's are its md's.
+      nothing loaded from anywhere else: it works with no network. Its words are English, or Chinese
+      where this browser chose it with the switch in the bar, each written in both where it is
+      used; a case's are its md's.
     -->
     <style>
       :root {
@@ -140,6 +141,13 @@
         display: flex;
         align-items: center;
         gap: 6px;
+      }
+      .bar .lang {
+        padding: 3px 8px;
+        background: none;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        cursor: pointer;
       }
 
       .notice {
@@ -771,6 +779,10 @@
         align-items: baseline;
         padding: 5px 0;
       }
+      /* The word before them is longer in English */
+      html[lang='en'] .did li {
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+      }
       .did li + li {
         border-top: 1px solid var(--line);
       }
@@ -1103,34 +1115,47 @@
   <body>
     <header class="bar">
       <h1>turtle monitor</h1>
-      <nav class="crumbs" aria-label="在看什么">
-        <a href="#/" id="home">总览</a>
+      <!-- The page's own words: English, and in data-zh and data-zh-label the Chinese, which the
+           script puts in their place where the page is in Chinese -->
+      <nav class="crumbs" aria-label="Where you are" data-zh-label="在看什么">
+        <a href="#/" id="home" data-zh="总览">Overview</a>
         <span class="sep" id="sep-batch" aria-hidden="true">›</span>
-        <select id="batches" aria-label="批次"></select>
+        <select id="batches" aria-label="Batch" data-zh-label="批次"></select>
         <span class="sep" id="sep-run" aria-hidden="true">›</span>
-        <select id="runs" aria-label="第几次"></select>
+        <select id="runs" aria-label="Run" data-zh-label="第几次"></select>
       </nav>
       <div class="pick">
         <a class="live" id="live" hidden></a>
+        <button type="button" class="lang" id="lang"></button>
         <label id="follow-label"
-          ><input type="checkbox" id="follow" checked />有新的一次就跟过去</label
+          ><input type="checkbox" id="follow" checked /><span data-zh="有新的一次就跟过去"
+            >Follow new runs</span
+          ></label
         >
       </div>
     </header>
-    <p class="notice" id="notice" hidden>
-      连不上 monitor：它可能已经停了。再跑一次 <code>npx turtle monitor</code>，或者等下一次
-      <code>turtle run</code> 把它起起来，这个页面会自己接上。
+    <p
+      class="notice"
+      id="notice"
+      hidden
+      data-zh="连不上 monitor：它可能已经停了。再跑一次 <code>npx turtle monitor</code>，或者等下一次 <code>turtle run</code> 把它起起来，这个页面会自己接上。"
+    >
+      Cannot reach the monitor: it may have stopped. Run <code>npx turtle monitor</code> again, or
+      wait for the next <code>turtle run</code> to start it, and this page reconnects by itself.
     </p>
     <div class="empty" id="empty" hidden>
-      <p>这个目录还没有跑过。</p>
-      <p>
-        跑一次，比如 <code>npx turtle run --all</code>，这里就会出现它，并且随着它往下跑实时更新。
+      <p data-zh="这个目录还没有跑过。">Nothing has run in this directory yet.</p>
+      <p
+        data-zh="跑一次，比如 <code>npx turtle run --all</code>，这里就会出现它，并且随着它往下跑实时更新。"
+      >
+        Run something, <code>npx turtle run --all</code> say, and it shows up here, updated live as
+        it goes.
       </p>
     </div>
     <main id="page" hidden>
       <!-- Every case of the directory, and the batches: what there is to look into -->
       <section id="view-overview" hidden>
-        <section class="hero" aria-label="这个目录的用例">
+        <section class="hero" aria-label="Cases of this directory" data-zh-label="这个目录的用例">
           <div>
             <p class="figure" id="o-figure"></p>
             <p class="figure-label" id="o-figure-label"></p>
@@ -1141,17 +1166,23 @@
             <p class="said" id="o-said"></p>
           </div>
         </section>
-        <section class="panel" aria-label="批次">
+        <section class="panel" aria-label="Batches" data-zh-label="批次">
           <div class="head">
-            <h2>批次</h2>
+            <h2 data-zh="批次">Batches</h2>
             <label><input type="checkbox" id="singles" /><span id="singles-said"></span></label>
           </div>
           <div id="o-batches"></div>
         </section>
-        <section class="panel" aria-label="用例">
+        <section class="panel" aria-label="Cases" data-zh-label="用例">
           <div class="head">
-            <h2>用例</h2>
-            <div class="filters" id="o-filters" role="group" aria-label="只看"></div>
+            <h2 data-zh="用例">Cases</h2>
+            <div
+              class="filters"
+              id="o-filters"
+              role="group"
+              aria-label="Show only"
+              data-zh-label="只看"
+            ></div>
           </div>
           <div id="o-cases"></div>
         </section>
@@ -1159,7 +1190,11 @@
 
       <!-- A batch: each time it ran, and each of its cases in each -->
       <section id="view-batch" hidden>
-        <section class="hero" aria-label="这个批次最近一次">
+        <section
+          class="hero"
+          aria-label="Latest run of this batch"
+          data-zh-label="这个批次最近一次"
+        >
           <div>
             <p class="figure" id="b-figure"></p>
             <p class="figure-label" id="b-figure-label"></p>
@@ -1170,14 +1205,20 @@
             <p class="said" id="b-said"></p>
           </div>
         </section>
-        <section class="panel" aria-label="每一次">
-          <div class="head"><h2>每一次</h2></div>
+        <section class="panel" aria-label="Runs" data-zh-label="每一次">
+          <div class="head"><h2 data-zh="每一次">Runs</h2></div>
           <div id="b-runs"></div>
         </section>
-        <section class="panel" aria-label="用例在每一次的结果">
+        <section class="panel" aria-label="Cases in each run" data-zh-label="用例在每一次的结果">
           <div class="head">
-            <h2>用例在每一次的结果</h2>
-            <div class="filters" id="b-filters" role="group" aria-label="只看"></div>
+            <h2 data-zh="用例在每一次的结果">Cases in each run</h2>
+            <div
+              class="filters"
+              id="b-filters"
+              role="group"
+              aria-label="Show only"
+              data-zh-label="只看"
+            ></div>
           </div>
           <div class="scroll" id="b-grid"></div>
         </section>
@@ -1185,7 +1226,7 @@
 
       <!-- One run, as it goes -->
       <section id="view-run" hidden>
-        <section class="hero" aria-label="这一次的进度">
+        <section class="hero" aria-label="Progress of this run" data-zh-label="这一次的进度">
           <div>
             <p class="figure" id="r-figure"></p>
             <p class="figure-label" id="r-figure-label"></p>
@@ -1197,19 +1238,36 @@
           </div>
         </section>
         <pre class="errors" id="errors" hidden></pre>
-        <section class="now" id="now" aria-label="正在跑的用例" hidden></section>
+        <section
+          class="now"
+          id="now"
+          aria-label="Cases running"
+          data-zh-label="正在跑的用例"
+          hidden
+        ></section>
         <div class="work">
-          <section class="cases" aria-label="这一次的用例">
+          <section class="cases" aria-label="Cases of this run" data-zh-label="这一次的用例">
             <div class="head">
-              <h2>用例</h2>
-              <div class="filters" id="filters" role="group" aria-label="只看"></div>
+              <h2 data-zh="用例">Cases</h2>
+              <div
+                class="filters"
+                id="filters"
+                role="group"
+                aria-label="Show only"
+                data-zh-label="只看"
+              ></div>
             </div>
             <div id="cases"></div>
           </section>
-          <section class="detail" id="detail" aria-label="一条用例的步骤"></section>
+          <section
+            class="detail"
+            id="detail"
+            aria-label="Steps of a case"
+            data-zh-label="一条用例的步骤"
+          ></section>
         </div>
         <details class="log">
-          <summary id="log-title">日志</summary>
+          <summary id="log-title" data-zh="日志">Log</summary>
           <ol id="log"></ol>
         </details>
       </section>
@@ -1218,19 +1276,41 @@
     <script>
       'use strict'
 
+      /** The page's language: English, or Chinese where this browser chose it with the switch */
+      const LANG = localStorage.getItem('turtle.lang') === 'zh' ? 'zh' : 'en'
+      /** A text of the page's own in its language: each is written in both where it is used */
+      const L = (en, zh) => (LANG === 'zh' ? zh : en)
+      document.documentElement.lang = L('en', 'zh-CN')
+      // The words the HTML has are English: the Chinese beside them is ours, <code> and all
+      if (LANG === 'zh') {
+        for (const one of document.querySelectorAll('[data-zh]')) one.innerHTML = one.dataset.zh
+        for (const one of document.querySelectorAll('[data-zh-label]')) {
+          one.setAttribute('aria-label', one.dataset.zhLabel)
+        }
+      }
+      /** A count and what of, in English: 1 case, 2 cases */
+      const many = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
       const NAMES = {
-        passed: '通过',
-        'passed-by-ai': 'AI 判定通过',
-        failed: '失败',
-        running: '正在跑',
-        pending: '还没跑',
-        skipped: '没跑',
-        never: '没跑过',
+        passed: L('Passed', '通过'),
+        'passed-by-ai': L('Passed by AI', 'AI 判定通过'),
+        failed: L('Failed', '失败'),
+        running: L('Running', '正在跑'),
+        pending: L('Pending', '还没跑'),
+        skipped: L('Skipped', '没跑'),
+        never: L('Never run', '没跑过'),
       }
       // In the order a case goes through them, as the bar splits
       const ORDER = ['passed', 'passed-by-ai', 'failed', 'running', 'pending', 'skipped', 'never']
-      const CATEGORIES = { environment: '环境', app: 'App', test: '测试', undecided: '待定' }
+      const CATEGORIES = {
+        environment: L('Environment', '环境'),
+        app: 'App',
+        test: L('Test', '测试'),
+        undecided: L('Undecided', '待定'),
+      }
       const LOG_LINES = 1000
+      /** What the page puts between the parts of a line */
+      const GAP = L(' · ', '　')
 
       const $ = (id) => document.getElementById(id)
 
@@ -1334,15 +1414,19 @@
       }
       /** 8.1 s, and 1:05 from a minute on */
       const took = (ms) => (ms < 60_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : clock(ms))
-      const timeOf = (iso) => new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
-      /** 11/30 17:58 */
+      /** The time as the page's language writes it, on a 24-hour clock: in English h23, as
+       *  hour12: false would write midnight 24:00 */
+      const LOCALE = L('en-US', 'zh-CN')
+      const HOURS = L({ hourCycle: 'h23' }, { hour12: false })
+      const timeOf = (iso) => new Date(iso).toLocaleTimeString(LOCALE, HOURS)
+      /** 11/30 17:58, 11/30, 17:58 in English */
       const dayOf = (iso) =>
-        new Date(iso).toLocaleString('zh-CN', {
+        new Date(iso).toLocaleString(LOCALE, {
           month: '2-digit',
           day: '2-digit',
           hour: '2-digit',
           minute: '2-digit',
-          hour12: false,
+          ...HOURS,
         })
 
       /** How long since a time, which the ticker keeps up to date */
@@ -1354,16 +1438,29 @@
       // ---- what a run is called ----
 
       /** Which run of its batch a run is: the 3rd; a trial, under --to-step, has no number */
-      const nth = (row) => (row.n !== null ? `第 ${row.n} 次` : row.partial ? '试跑' : '')
+      const nth = (row) =>
+        row.n !== null ? L(`Run ${row.n}`, `第 ${row.n} 次`) : row.partial ? L('Trial', '试跑') : ''
+
+      /** A batch's label as the monitor sends it, in the page's language: the one of a run from
+       *  before turtle kept how its cases were chosen, which the monitor says in English; a case's
+       *  id, --all, --tags … are as they are */
+      function labelOf(label) {
+        const [, n] = /^(\d+) cases \(selection not recorded\)$/.exec(label) ?? []
+        return n === undefined ? label : L(label, `${n} 条用例（没记下选法）`)
+      }
 
       /** How a run went, in a few words */
       function runSaid(row) {
-        if (row.state === 'running') return '正在跑'
-        if (row.state === 'aborted') return '没跑完'
+        if (row.state === 'running') return L('Running', '正在跑')
+        if (row.state === 'aborted') return L('Cut short', '没跑完')
         const { totals } = row
         const passed = totals.passed + totals['passed-by-ai']
-        const skipped = totals.skipped > 0 ? `，${totals.skipped} 没跑` : ''
-        return `${passed} 通过，${totals.failed} 失败${skipped}`
+        const skipped =
+          totals.skipped > 0 ? L(`, ${totals.skipped} skipped`, `，${totals.skipped} 没跑`) : ''
+        return L(
+          `${passed} passed, ${totals.failed} failed${skipped}`,
+          `${passed} 通过，${totals.failed} 失败${skipped}`,
+        )
       }
 
       const runHref = (id, one) =>
@@ -1383,14 +1480,17 @@
             h('i', {
               class: state,
               style: `flex-grow:${count}`,
-              title: `${NAMES[state]} ${count} 条，${share(count)}`,
+              title: L(
+                `${NAMES[state]} ${count}, ${share(count)}`,
+                `${NAMES[state]} ${count} 条，${share(count)}`,
+              ),
             }),
           ),
         )
         $(`${prefix}-split`).setAttribute(
           'aria-label',
-          `${total} 条用例：` +
-            there.map(({ state, count }) => `${NAMES[state]} ${count}`).join('，'),
+          L(`${many(total, 'case')}: `, `${total} 条用例：`) +
+            there.map(({ state, count }) => `${NAMES[state]} ${count}`).join(L(', ', '，')),
         )
         // Passed and failed always, the others where there are some
         const listed = parts.filter(
@@ -1490,23 +1590,31 @@
         const at = route.name === 'run' ? rowOf(route.run)?.batch : route.batch
         const seen = new Set()
         const all = runs.filter(({ batch }) => batch !== '' && !seen.has(batch) && seen.add(batch))
-        const option = ({ batch, label }) => h('option', { value: batch, text: label })
+        const option = ({ batch, label }) => h('option', { value: batch, text: labelOf(label) })
         $('home').setAttribute('aria-current', route.name === 'overview' ? 'page' : 'false')
         $('batches').replaceChildren(
-          h('option', { value: '', text: '选一个批次' }),
-          h('optgroup', { label: '一次跑多条的' }, all.filter(({ single }) => !single).map(option)),
-          h('optgroup', { label: '单条跑的' }, all.filter(({ single }) => single).map(option)),
+          h('option', { value: '', text: L('Pick a batch', '选一个批次') }),
+          h(
+            'optgroup',
+            { label: L('Several cases at once', '一次跑多条的') },
+            all.filter(({ single }) => !single).map(option),
+          ),
+          h(
+            'optgroup',
+            { label: L('One case alone', '单条跑的') },
+            all.filter(({ single }) => single).map(option),
+          ),
         )
         $('batches').value = at ?? ''
 
         const inBatch = at ? runs.filter(({ batch }) => batch === at) : []
         $('sep-run').hidden = $('runs').hidden = inBatch.length === 0
         $('runs').replaceChildren(
-          h('option', { value: '', text: '选一次' }),
+          h('option', { value: '', text: L('Pick a run', '选一次') }),
           ...inBatch.map((row) =>
             h('option', {
               value: row.id,
-              text: [nth(row), dayOf(row.startedAt), runSaid(row)].filter(Boolean).join('　'),
+              text: [nth(row), dayOf(row.startedAt), runSaid(row)].filter(Boolean).join(GAP),
             }),
           ),
         )
@@ -1517,7 +1625,8 @@
         $('live').hidden = !under || watching
         if (under) {
           $('live').href = runHref(under.id)
-          $('live').textContent = `▶ 正在跑：${under.label || dayOf(under.startedAt)}`
+          const called = labelOf(under.label) || dayOf(under.startedAt)
+          $('live').textContent = L(`▶ Running: ${called}`, `▶ 正在跑：${called}`)
         }
         $('follow-label').hidden = route.name !== 'run'
       }
@@ -1552,7 +1661,7 @@
           cases.filter(({ last }) => (last ? last.result : 'never') === state).length
         const ran = cases.length - count('never')
         $('o-figure').textContent = `${ran} / ${cases.length}`
-        $('o-figure-label').textContent = '条用例跑过'
+        $('o-figure-label').textContent = L('cases have run', '条用例跑过')
         drawSplit(
           'o',
           ['passed', 'passed-by-ai', 'failed', 'never'].map((state) => ({
@@ -1561,33 +1670,47 @@
           })),
         )
         $('o-said').replaceChildren(
-          h('span', { text: '每条用例算它最近一次跑完的结果，试跑的不算' }),
+          h('span', {
+            text: L(
+              'Each case counts the last run it finished; trials do not count',
+              '每条用例算它最近一次跑完的结果，试跑的不算',
+            ),
+          }),
           h('code', { text: cwd }),
         )
 
         const singles = batches.filter(({ single }) => single)
-        $('singles-said').textContent = `也列出单条跑的 ${singles.length} 个`
+        $('singles-said').textContent = L(
+          `Also list single-case batches (${singles.length})`,
+          `也列出单条跑的 ${singles.length} 个`,
+        )
         const listed = batches.filter(({ single }) => !single || $('singles').checked)
         $('o-batches').replaceChildren(
           ...(listed.length === 0
             ? [
                 h('p', {
                   class: 'quiet',
-                  text: '还没有一次跑多条的：turtle run --tags 或 --all 跑过之后，这里按批次列出',
+                  text: L(
+                    'No run of several cases yet: once turtle run --tags or --all has run, they are listed here by batch',
+                    '还没有一次跑多条的：turtle run --tags 或 --all 跑过之后，这里按批次列出',
+                  ),
                 }),
               ]
             : listed.map(({ key, label, runs: times, cases: of, last }) =>
                 h(
                   'a',
                   { class: 'row brow', href: batchHref(key) },
-                  h('span', { class: 'label', text: label }),
-                  h('span', { class: 'muted num', text: `${of} 条用例` }),
-                  h('span', { class: 'muted num', text: `跑完 ${times} 次` }),
+                  h('span', { class: 'label', text: labelOf(label) }),
+                  h('span', { class: 'muted num', text: L(many(of, 'case'), `${of} 条用例`) }),
+                  h('span', {
+                    class: 'muted num',
+                    text: L(many(times, 'run'), `跑完 ${times} 次`),
+                  }),
                   h('span', { class: 'muted num', text: dayOf(last.startedAt) }),
                   miniSplit(last),
                   h('span', {
                     class: 'num',
-                    text: [nth(last), runSaid(last)].filter(Boolean).join('　'),
+                    text: [nth(last), runSaid(last)].filter(Boolean).join(GAP),
                   }),
                 ),
               )),
@@ -1595,7 +1718,13 @@
 
         drawFilters(
           'o-filters',
-          { all: '全部', failed: '失败', passed: '通过', unstable: '不稳定', never: '没跑过' },
+          {
+            all: L('All', '全部'),
+            failed: L('Failed', '失败'),
+            passed: L('Passed', '通过'),
+            unstable: L('Flaky', '不稳定'),
+            never: L('Never run', '没跑过'),
+          },
           overviewFilter,
           (name) => cases.filter(OVERVIEW_FILTERS[name]).length,
           (name) => {
@@ -1606,7 +1735,7 @@
         const rows = cases.filter(OVERVIEW_FILTERS[overviewFilter])
         $('o-cases').replaceChildren(
           ...(rows.length === 0
-            ? [h('p', { class: 'quiet', text: '没有这样的用例' })]
+            ? [h('p', { class: 'quiet', text: L('No such case', '没有这样的用例') })]
             : rows.map((one) => {
                 const name = [
                   h('span', { class: 'id', text: one.id }),
@@ -1620,7 +1749,10 @@
                     ? h('a', { class: 'name', href: runHref(one.last.run, one) }, name)
                     : h('span', { class: 'name' }, name),
                   h('span', { class: 'muted', text: one.project ?? '' }),
-                  h('span', { class: 'muted num', text: one.last ? dayOf(one.last.at) : '没跑过' }),
+                  h('span', {
+                    class: 'muted num',
+                    text: one.last ? dayOf(one.last.at) : L('Never run', '没跑过'),
+                  }),
                   h(
                     'span',
                     { class: 'strip' },
@@ -1629,13 +1761,16 @@
                         'a',
                         {
                           href: runHref(past.run, one),
-                          title: `${dayOf(past.at)}　${NAMES[past.result]}`,
+                          title: `${dayOf(past.at)}${GAP}${NAMES[past.result]}`,
                         },
                         mark(past.result),
                       ),
                     ),
                   ),
-                  h('span', { class: 'muted num', text: one.runs > 0 ? `${one.runs} 次` : '' }),
+                  h('span', {
+                    class: 'muted num',
+                    text: one.runs > 0 ? L(many(one.runs, 'run'), `${one.runs} 次`) : '',
+                  }),
                 )
               })),
         )
@@ -1665,7 +1800,10 @@
       function renderBatch() {
         if (batchData === null) {
           $('b-figure').textContent = ''
-          $('b-figure-label').textContent = '没有这个批次：它的每一次可能都被删了'
+          $('b-figure-label').textContent = L(
+            'No such batch: its runs may all have been deleted',
+            '没有这个批次：它的每一次可能都被删了',
+          )
           drawSplit('b', [])
           $('b-said').replaceChildren()
           $('b-runs').replaceChildren()
@@ -1678,12 +1816,14 @@
         if (latest) {
           const { totals } = latest
           $('b-figure').textContent = `${totals.passed + totals['passed-by-ai']} / ${totals.cases}`
-          $('b-figure-label').textContent =
-            `条用例在最近一次通过：${nth(latest)}，${dayOf(latest.startedAt)}`
+          $('b-figure-label').textContent = L(
+            `cases passed in the latest run: ${nth(latest)}, ${dayOf(latest.startedAt)}`,
+            `条用例在最近一次通过：${nth(latest)}，${dayOf(latest.startedAt)}`,
+          )
           drawSplit('b', partsOf(totals))
         } else {
-          $('b-figure').textContent = '0 次'
-          $('b-figure-label').textContent = '还没有跑完的一次'
+          $('b-figure').textContent = L('0 runs', '0 次')
+          $('b-figure-label').textContent = L('No run has finished yet', '还没有跑完的一次')
           drawSplit('b', [])
         }
         const counted = all.filter(({ n, state }) => n !== null && state === 'ended').length
@@ -1692,10 +1832,16 @@
         // Only what there is: replaceChildren writes a false out as text
         $('b-said').replaceChildren(
           ...[
-            h('span', { text: label }),
-            h('span', { text: `跑完 ${counted} 次` }),
-            trials > 0 && h('span', { text: `试跑 ${trials} 次，不计入` }),
-            cut > 0 && h('span', { text: `${cut} 次没跑完，不计入` }),
+            h('span', { text: labelOf(label) }),
+            h('span', { text: L(`${many(counted, 'run')} finished`, `跑完 ${counted} 次`) }),
+            trials > 0 &&
+              h('span', {
+                text: L(`${many(trials, 'trial')}, not counted`, `试跑 ${trials} 次，不计入`),
+              }),
+            cut > 0 &&
+              h('span', {
+                text: L(`${cut} cut short, not counted`, `${cut} 次没跑完，不计入`),
+              }),
           ].filter(Boolean),
         )
 
@@ -1718,7 +1864,12 @@
 
         drawFilters(
           'b-filters',
-          { all: '全部', failed: '失败', passed: '通过', unstable: '不稳定' },
+          {
+            all: L('All', '全部'),
+            failed: L('Failed', '失败'),
+            passed: L('Passed', '通过'),
+            unstable: L('Flaky', '不稳定'),
+          },
           batchFilter,
           (name) => cases.filter(BATCH_FILTERS[name]).length,
           (name) => {
@@ -1728,7 +1879,13 @@
         )
         if (columns.length === 0) {
           $('b-grid').replaceChildren(
-            h('p', { class: 'quiet', text: '还没有跑完的一次，所以还没有结果可列' }),
+            h('p', {
+              class: 'quiet',
+              text: L(
+                'No run has finished yet, so there are no results to list',
+                '还没有跑完的一次，所以还没有结果可列',
+              ),
+            }),
           )
           return
         }
@@ -1747,7 +1904,13 @@
                 h('th', {
                   class: 'name',
                   scope: 'col',
-                  text: counted > columns.length ? `用例（列出最近 ${columns.length} 次）` : '用例',
+                  text:
+                    counted > columns.length
+                      ? L(
+                          `Cases (the last ${columns.length} runs)`,
+                          `用例（列出最近 ${columns.length} 次）`,
+                        )
+                      : L('Cases', '用例'),
                 }),
                 columns.map((row) =>
                   h(
@@ -1770,7 +1933,11 @@
                 h(
                   'tr',
                   {},
-                  h('td', { class: 'name', colspan: columns.length + 1, text: '没有这样的用例' }),
+                  h('td', {
+                    class: 'name',
+                    colspan: columns.length + 1,
+                    text: L('No such case', '没有这样的用例'),
+                  }),
                 ),
               rows.map((one) =>
                 h(
@@ -1799,7 +1966,9 @@
                             href: runHref(past.run, one),
                             title:
                               NAMES[past.result] +
-                              (past.step === null ? '' : `在第 ${past.step} 步`),
+                              (past.step === null
+                                ? ''
+                                : L(` in step ${past.step}`, `在第 ${past.step} 步`)),
                           },
                           mark(past.result),
                         ),
@@ -1822,9 +1991,10 @@
       function whereAt(one) {
         const total = one.steps.length
         const at = stepRunning(one)
-        if (at) return `第 ${at.n}/${total} 步`
+        if (at) return L(`Step ${at.n}/${total}`, `第 ${at.n}/${total} 步`)
         const done = stepsDone(one).at(-1)
-        return done ? `第 ${done.n}/${total} 步已结束` : '还没到第 1 步'
+        if (done) return L(`Step ${done.n}/${total} over`, `第 ${done.n}/${total} 步已结束`)
+        return L('Before step 1', '还没到第 1 步')
       }
 
       /** The case the detail shows: the person's, else the one that started last and still runs, else
@@ -1915,7 +2085,9 @@
         const over = counts.passed + counts['passed-by-ai'] + counts.failed
         $('r-figure').textContent = `${over} / ${counts.cases}`
         $('r-figure-label').textContent =
-          run.state === 'starting' ? '还在准备：用例还没载入' : '条用例跑完了'
+          run.state === 'starting'
+            ? L('Getting ready: the cases are not loaded yet', '还在准备：用例还没载入')
+            : L('cases done', '条用例跑完了')
         drawSplit(
           'r',
           ORDER.filter((state) => state !== 'never').map((state) => ({
@@ -1927,22 +2099,44 @@
         const row = rowOf(run.id)
         const said = []
         if (row?.label)
-          said.push(h('span', { text: [row.label, nth(row)].filter(Boolean).join('　') }))
-        if (run.state === 'starting') said.push(h('span', { text: '准备中' }))
+          said.push(h('span', { text: [labelOf(row.label), nth(row)].filter(Boolean).join(GAP) }))
+        if (run.state === 'starting') said.push(h('span', { text: L('Getting ready', '准备中') }))
         if (run.state === 'running') {
-          said.push(h('span', {}, '正在跑，已用 ', since(run.startedAt, 'clock')))
+          said.push(
+            h('span', {}, L('Running for ', '正在跑，已用 '), since(run.startedAt, 'clock')),
+          )
         }
         if (run.state === 'ended') {
           const ms = Date.parse(run.endedAt) - Date.parse(run.startedAt)
-          said.push(h('span', { text: `已结束，用时 ${took(ms)}，退出码 ${run.exitCode}` }))
+          said.push(
+            h('span', {
+              text: L(
+                `Ended after ${took(ms)}, exit code ${run.exitCode}`,
+                `已结束，用时 ${took(ms)}，退出码 ${run.exitCode}`,
+              ),
+            }),
+          )
           said.push(
             h('a', { href: `/files/${enc(run.id)}/trace.md`, target: '_blank', text: 'trace.md' }),
           )
         }
         if (run.state === 'aborted') {
-          said.push(h('span', { text: '没跑完就停了：turtle run 的进程不在了' }))
+          said.push(
+            h('span', {
+              text: L(
+                'Stopped before its end: the process of turtle run is gone',
+                '没跑完就停了：turtle run 的进程不在了',
+              ),
+            }),
+          )
         }
-        if (run.workers > 1) said.push(h('span', { text: `${run.workers} 台设备同时跑` }))
+        if (run.workers > 1) {
+          said.push(
+            h('span', {
+              text: L(`${run.workers} devices at once`, `${run.workers} 台设备同时跑`),
+            }),
+          )
+        }
         const flags = Object.entries(run.options ?? {})
           .filter(([, value]) => value !== false && value !== undefined)
           .map(([name, value]) => (value === true ? `--${name}` : `--${name} ${value}`))
@@ -1966,14 +2160,24 @@
           .sort((a, b) => (a.worker ?? 0) - (b.worker ?? 0))
         section.hidden = run.state !== 'running'
         if (running.length === 0) {
-          section.replaceChildren(h('p', { class: 'quiet', text: '两条用例之间：下一条还没开始' }))
+          section.replaceChildren(
+            h('p', {
+              class: 'quiet',
+              text: L(
+                'Between two cases: the next has not started yet',
+                '两条用例之间：下一条还没开始',
+              ),
+            }),
+          )
           return
         }
         section.replaceChildren(
           ...running.map((one) => {
             const at = stepRunning(one)
             // The device is known once a try of the case is over: till then, which of the devices
-            const on = one.device ?? (run.workers > 1 ? `第 ${one.worker + 1} 台` : '')
+            const on =
+              one.device ??
+              (run.workers > 1 ? L(`Device ${one.worker + 1}`, `第 ${one.worker + 1} 台`) : '')
             return h(
               'button',
               { class: 'nowrow', type: 'button', onclick: () => pick(one.key) },
@@ -1981,7 +2185,12 @@
               h('span', { class: 'id', text: one.id }),
               h('span', { class: 'at num', text: whereAt(one) }),
               h('span', { class: 'sentence', text: at ? at.title : (one.title ?? '') }),
-              h('span', { class: 'on' }, on && `${on}　`, since(at ? at.startedAt : one.startedAt)),
+              h(
+                'span',
+                { class: 'on' },
+                on && `${on}${GAP}`,
+                since(at ? at.startedAt : one.startedAt),
+              ),
             )
           }),
         )
@@ -1997,7 +2206,12 @@
       function renderCases() {
         drawFilters(
           'filters',
-          { all: '全部', failed: '失败', passed: '通过', running: '正在跑' },
+          {
+            all: L('All', '全部'),
+            failed: L('Failed', '失败'),
+            passed: L('Passed', '通过'),
+            running: L('Running', '正在跑'),
+          },
           filter,
           (name) => run.cases.filter(FILTERS[name]).length,
           (name) => {
@@ -2012,7 +2226,10 @@
             ? [
                 h('p', {
                   class: 'quiet',
-                  text: run.cases.length === 0 ? '用例还没载入' : '没有这样的用例',
+                  text:
+                    run.cases.length === 0
+                      ? L('The cases are not loaded yet', '用例还没载入')
+                      : L('No such case', '没有这样的用例'),
                 }),
               ]
             : listed.map((one) => caseRow(one, one.key === looked))),
@@ -2021,18 +2238,22 @@
 
       function caseRow(one, looked) {
         const tags = [
-          one.retry > 0 && `重跑 ${one.retry} 次`,
-          one.again && '失败了，等重跑',
-          one.timedOut && '超时',
-          one.quarantined && '隔离中',
-          laterOf(one) && `之后重跑：${laterSaid(laterOf(one))}`,
+          one.retry > 0 && L(`Retried ${one.retry}×`, `重跑 ${one.retry} 次`),
+          one.again && L('Failed, to run again', '失败了，等重跑'),
+          one.timedOut && L('Timed out', '超时'),
+          one.quarantined && L('Quarantined', '隔离中'),
+          laterOf(one) && L(`Rerun since: `, `之后重跑：`) + laterSaid(laterOf(one)),
         ].filter(Boolean)
         const failure = one.failure
+        const where = (step) =>
+          step === null
+            ? L('Outside every step', '不在任何一步里')
+            : L(`Failed in step ${step}`, `失败在第 ${step} 步`)
         const sub =
           one.state === 'running'
-            ? `${whereAt(one)}：${stepRunning(one)?.title ?? ''}`
+            ? `${whereAt(one)}${L(': ', '：')}${stepRunning(one)?.title ?? ''}`
             : failure && (one.state === 'failed' || one.again)
-              ? `${failure.step === null ? '不在任何一步里' : `失败在第 ${failure.step} 步`}：` +
+              ? `${where(failure.step)}${L(': ', '：')}` +
                 (failure.code ?? failure.message.split('\n')[0])
               : ''
         const duration =
@@ -2059,7 +2280,13 @@
           ),
           h(
             'span',
-            { class: 'track', title: `${stepsDone(one).length} / ${one.steps.length} 步` },
+            {
+              class: 'track',
+              title: L(
+                `${stepsDone(one).length} / ${many(one.steps.length, 'step')}`,
+                `${stepsDone(one).length} / ${one.steps.length} 步`,
+              ),
+            },
             one.steps.map(({ state }) => h('i', { class: state })),
           ),
           h('span', { class: 'dur num' }, duration),
@@ -2079,7 +2306,12 @@
         const one = current()
         const detail = $('detail')
         if (!one) {
-          detail.replaceChildren(h('p', { class: 'quiet', text: '用例载入后，这里是它的每一步' }))
+          detail.replaceChildren(
+            h('p', {
+              class: 'quiet',
+              text: L('Once a case is loaded, its steps are here', '用例载入后，这里是它的每一步'),
+            }),
+          )
           return
         }
         if (one.key !== detailKey) {
@@ -2089,12 +2321,12 @@
         }
         const step = stepShown(one)
         const on = [
-          ['项目', one.project],
-          one.device && ['设备', one.device],
-          one.retry > 0 && ['第几次', `重跑第 ${one.retry} 次`],
+          [L('Project', '项目'), one.project],
+          one.device && [L('Device', '设备'), one.device],
+          one.retry > 0 && [L('Try', '第几次'), L(`Retry ${one.retry}`, `重跑第 ${one.retry} 次`)],
           one.state === 'running'
-            ? ['已用', since(one.startedAt)]
-            : one.durationMs !== null && ['用时', took(one.durationMs)],
+            ? [L('Running for', '已用'), since(one.startedAt)]
+            : one.durationMs !== null && [L('Took', '用时'), took(one.durationMs)],
         ].filter(Boolean)
         const failure = one.failure
         const parts = [
@@ -2110,7 +2342,9 @@
                 'div',
                 {},
                 mark(one.state),
-                h('dd', { text: one.again ? '失败了，等重跑' : NAMES[one.state] }),
+                h('dd', {
+                  text: one.again ? L('Failed, to run again', '失败了，等重跑') : NAMES[one.state],
+                }),
               ),
               on.map(([name, value]) => h('div', {}, h('dt', { text: name }), h('dd', {}, value))),
             ),
@@ -2119,7 +2353,7 @@
               h('button', {
                 class: 'link',
                 type: 'button',
-                text: '回到正在跑的用例',
+                text: L('Back to the case running', '回到正在跑的用例'),
                 onclick: () => {
                   pinned = null
                   renderCases()
@@ -2133,16 +2367,26 @@
               'div',
               { class: 'failure' },
               h('p', {
-                text:
+                text: L(
+                  (failure.step === null
+                    ? 'Failed outside every step'
+                    : `Failed in step ${failure.step}`) +
+                    (failure.code ? `, ${failure.code}` : '') +
+                    `, category: ${CATEGORIES[failure.category] ?? failure.category}`,
                   (failure.step === null ? '失败不在任何一步里' : `失败在第 ${failure.step} 步`) +
-                  (failure.code ? `，${failure.code}` : '') +
-                  `，分类：${CATEGORIES[failure.category] ?? failure.category}`,
+                    (failure.code ? `，${failure.code}` : '') +
+                    `，分类：${CATEGORIES[failure.category] ?? failure.category}`,
+                ),
               }),
               h('pre', { text: failure.message }),
             ),
           failure &&
             failure.step !== null &&
-            h('section', { class: 'explain', id: 'explain', 'aria-label': 'AI 分析' }),
+            h('section', {
+              class: 'explain',
+              id: 'explain',
+              'aria-label': L('AI analysis', 'AI 分析'),
+            }),
           h(
             'div',
             { class: 'body' },
@@ -2153,7 +2397,13 @@
                 'ol',
                 { class: 'steps' },
                 one.steps.length === 0 &&
-                  h('li', { class: 'quiet', text: '这条用例没有 md 的步骤可列' }),
+                  h('li', {
+                    class: 'quiet',
+                    text: L(
+                      'This case has no steps of an md to list',
+                      '这条用例没有 md 的步骤可列',
+                    ),
+                  }),
                 one.steps.map((each) =>
                   h(
                     'li',
@@ -2209,9 +2459,9 @@
                         localStorage.setItem('turtle.code', withCode ? '1' : '')
                       },
                     }),
-                    '显示代码',
+                    L('Show code', '显示代码'),
                   ),
-                  h('a', { id: 'actions-log', target: '_blank', text: '原始日志' }),
+                  h('a', { id: 'actions-log', target: '_blank', text: L('Raw log', '原始日志') }),
                 ),
                 h('div', { id: 'did' }),
               ),
@@ -2239,7 +2489,7 @@
                 localStorage.setItem('turtle.md', withMd ? '1' : '')
               },
             },
-            h('summary', {}, '用例原文', h('span', { id: 'md-said' })),
+            h('summary', {}, L('The case md', '用例原文'), h('span', { id: 'md-said' })),
             h('pre', { id: 'md-text', tabindex: '0' }),
           ),
         ]
@@ -2260,7 +2510,8 @@
 
       /** What came of a case of the run after it: a later run's result, or one under way */
       const laterOf = (one) => (laterData.run === run?.id ? laterData.map[one.key] : undefined)
-      const laterSaid = ({ result }) => (result === 'running' ? '进行中' : NAMES[result])
+      const laterSaid = ({ result }) =>
+        result === 'running' ? L('Under way', '进行中') : NAMES[result]
 
       /** What came of the run's cases after it, which a run that ended has, and again as the
        *  runs change */
@@ -2293,18 +2544,21 @@
             h('button', {
               class: 'act',
               type: 'button',
-              text: '重跑',
+              text: L('Rerun', '重跑'),
               disabled: busy || asked?.waiting,
               title: busy
-                ? '有运行在进行中，等它跑完再重跑'
-                : '新开一次运行，只跑这条用例，用这次的项目和设备',
+                ? L('A run is under way: rerun once it ends', '有运行在进行中，等它跑完再重跑')
+                : L(
+                    "Start a new run of this case alone, on this run's project and device",
+                    '新开一次运行，只跑这条用例，用这次的项目和设备',
+                  ),
               onclick: () => askRerun(one),
             }),
           asked && h('span', { text: asked.said }),
           after &&
             h('a', {
               href: runHref(after.run, one),
-              text: `之后重跑：${laterSaid(after)} →`,
+              text: L(`Rerun since: ${laterSaid(after)} →`, `之后重跑：${laterSaid(after)} →`),
             }),
         )
       }
@@ -2315,13 +2569,20 @@
           rerunAsked = { key, said, waiting }
           if (run && `${run.id} ${current()?.key}` === key) renderDetail()
         }
-        say('正在开始…', true)
+        say(L('Starting…', '正在开始…'), true)
         fetch(`/api/rerun/${caseApi(one)}`, { method: 'POST' })
           .then(async (response) => {
-            if (response.status === 409) return say('有运行在进行中，等它跑完再重跑')
-            if (!response.ok) return say(`没能重跑：${(await response.text()).trim()}`)
+            if (response.status === 409) {
+              return say(
+                L('A run is under way: rerun once it ends', '有运行在进行中，等它跑完再重跑'),
+              )
+            }
+            if (!response.ok) {
+              const why = (await response.text()).trim()
+              return say(L(`Could not rerun: ${why}`, `没能重跑：${why}`))
+            }
             const { startedAt, log } = await response.json()
-            say('已开始，等新的运行出现…', true)
+            say(L('Started, waiting for the new run…', '已开始，等新的运行出现…'), true)
             // The runs come every second: the new one is the first of this case alone since then
             const deadline = Date.now() + 30_000
             const look = () => {
@@ -2332,12 +2593,17 @@
                 rerunAsked = null
                 location.hash = runHref(found.id, one)
               } else if (Date.now() > deadline) {
-                say(`30 秒内没看到新的运行：turtle run 说了什么，看 ${logAt(log)}`)
+                say(
+                  L(
+                    `No new run in 30 s: what turtle run said is in ${logAt(log)}`,
+                    `30 秒内没看到新的运行：turtle run 说了什么，看 ${logAt(log)}`,
+                  ),
+                )
               } else setTimeout(look, 500)
             }
             look()
           })
-          .catch(() => say('没连上 monitor'))
+          .catch(() => say(L('Could not reach the monitor', '没连上 monitor')))
       }
 
       /** The file of explain/ a place the AI cites is in */
@@ -2384,7 +2650,10 @@
             else if (waiting && Date.now() - waiting.at > 30_000) {
               Object.assign(explainShown, {
                 waiting: null,
-                said: `30 秒内没开始分析：turtle explain 说了什么，看 ${logAt(waiting.log ?? '')}`,
+                said: L(
+                  `No analysis started in 30 s: what turtle explain said is in ${logAt(waiting.log ?? '')}`,
+                  `30 秒内没开始分析：turtle explain 说了什么，看 ${logAt(waiting.log ?? '')}`,
+                ),
               })
             }
             const going =
@@ -2419,11 +2688,17 @@
               return loadExplain(one)
             }
             const said = (await response.text()).trim()
-            Object.assign(explainShown, { waiting: null, said: `没能开始分析：${said}` })
+            Object.assign(explainShown, {
+              waiting: null,
+              said: L(`Could not start the analysis: ${said}`, `没能开始分析：${said}`),
+            })
             drawExplain(one)
           })
           .catch(() => {
-            Object.assign(explainShown, { waiting: null, said: '没连上 monitor' })
+            Object.assign(explainShown, {
+              waiting: null,
+              said: L('Could not reach the monitor', '没连上 monitor'),
+            })
             drawExplain(one)
           })
       }
@@ -2431,16 +2706,27 @@
       function drawExplain(one) {
         const box = $('explain')
         if (box === null) return
-        const head = h('h3', { text: 'AI 分析' })
+        const head = h('h3', { text: L('AI analysis', 'AI 分析') })
         const quiet = (text) => h('p', { class: 'quiet', text })
         if (run.state !== 'ended') {
-          return box.replaceChildren(head, quiet('这次运行结束后，可以让 AI 分析失败的原因'))
+          return box.replaceChildren(
+            head,
+            quiet(
+              L(
+                'Once this run is over, an AI can tell why the case failed',
+                '这次运行结束后，可以让 AI 分析失败的原因',
+              ),
+            ),
+          )
         }
         if (!canExplain) {
-          return box.replaceChildren(head, quiet('没配 judge，不能 AI 分析'))
+          return box.replaceChildren(
+            head,
+            quiet(L('No judge in the config: no AI analysis', '没配 judge，不能 AI 分析')),
+          )
         }
         const { data, waiting, said } = explainShown
-        if (data === undefined) return box.replaceChildren(head, quiet('读取中…'))
+        if (data === undefined) return box.replaceChildren(head, quiet(L('Loading…', '读取中…')))
         const button = (text) =>
           h('button', { class: 'act', type: 'button', text, onclick: () => askExplain(one) })
         const evidence = (ref) =>
@@ -2455,8 +2741,9 @@
             h(
               'p',
               { class: 'guess' },
-              '分析中，大约要一分钟',
-              data?.status === 'running' && !waiting && ['，已用 ', since(data.startedAt)],
+              L('Analyzing… it takes about a minute', '分析中，大约要一分钟'),
+              data?.status === 'running' &&
+                !waiting && [L(', running for ', '，已用 '), since(data.startedAt)],
             ),
           )
         } else if (data === null) {
@@ -2464,22 +2751,35 @@
             h(
               'p',
               { class: 'guess' },
-              '让 AI 读失败那一步的证据，说出失败的原因：在后台跑，页面开着会自动刷出结果。',
+              L(
+                'An AI reads the evidence of the step that failed and says why it failed. It runs in the background, and its answer shows here while the page is open.',
+                '让 AI 读失败那一步的证据，说出失败的原因：在后台跑，页面开着会自动刷出结果。',
+              ),
             ),
-            button('AI 分析原因'),
+            button(L('AI analysis', 'AI 分析原因')),
           )
         } else if (data.status === 'running') {
-          parts.push(h('p', { class: 'guess', text: '上次的分析没做完就停了' }), button('重新分析'))
+          parts.push(
+            h('p', {
+              class: 'guess',
+              text: L('The last analysis stopped before it was done', '上次的分析没做完就停了'),
+            }),
+            button(L('Analyze again', '重新分析')),
+          )
         } else if (data.status === 'done') {
           const { cause, category, evidence: cites, next } = data.answer
           const rule = one.failure.category
           parts.push(
             h('p', {
               class: 'guess',
-              text:
+              text: L(
+                "The AI's inference, which may be wrong: look at the evidence it cites. " +
+                  `The AI's category: ${CATEGORIES[category] ?? category}, ` +
+                  `the rules': ${CATEGORIES[rule] ?? rule}`,
                 'AI 推断，不一定对：按它给的出处去看证据。' +
-                `AI 认为的分类：${CATEGORIES[category] ?? category}，` +
-                `规则分类：${CATEGORIES[rule] ?? rule}`,
+                  `AI 认为的分类：${CATEGORIES[category] ?? category}，` +
+                  `规则分类：${CATEGORIES[rule] ?? rule}`,
+              ),
             }),
             h('p', { class: 'cause', text: cause }),
             h(
@@ -2487,26 +2787,31 @@
               {},
               cites.map(({ ref, says }) => h('li', {}, evidence(ref), h('span', { text: says }))),
             ),
-            h('p', {}, h('b', { text: '下一步：' }), next),
+            h('p', {}, h('b', { text: L('Next: ', '下一步：') }), next),
             h(
               'div',
               { class: 'acts' },
-              button('重新分析'),
-              h('span', { text: `分析于 ${dayOf(data.endedAt)}` }),
+              button(L('Analyze again', '重新分析')),
+              h('span', {
+                text: L(`Analyzed ${dayOf(data.endedAt)}`, `分析于 ${dayOf(data.endedAt)}`),
+              }),
             ),
           )
         } else {
-          const what = data.status === 'inconclusive' ? '无结论' : '分析出错'
+          const what =
+            data.status === 'inconclusive'
+              ? L('Inconclusive', '无结论')
+              : L('The analysis failed', '分析出错')
           parts.push(
-            h('p', { class: 'problem', text: `${what}：${data.reason}` }),
+            h('p', { class: 'problem', text: `${what}${L(': ', '：')}${data.reason}` }),
             h(
               'div',
               { class: 'acts' },
-              button('重新分析'),
+              button(L('Analyze again', '重新分析')),
               h('a', {
                 href: `/files/${caseApi(one)}/explain/command.stderr.log`,
                 target: '_blank',
-                text: 'AI 命令的输出',
+                text: L("The AI command's output", 'AI 命令的输出'),
               }),
             ),
           )
@@ -2541,14 +2846,21 @@
         for (const line of $('detail').querySelectorAll('.expect')) {
           const { expect, changed: other } = steps[Number(line.dataset.n) - 1] ?? {}
           line.hidden = !expect && !other
-          line.textContent = other ? '这一步的 md 在这次运行之后改过' : `期望：${expect}`
+          line.textContent = other
+            ? L("This step's md changed after this run", '这一步的 md 在这次运行之后改过')
+            : L(`Expect: ${expect}`, `期望：${expect}`)
         }
         $('md').hidden = false
-        $('md-said').textContent = `${file}${changed ? '，这次运行之后改过' : ''}`
+        $('md-said').textContent =
+          file + (changed ? L(', changed after this run', '，这次运行之后改过') : '')
         $('md-text').textContent = text
       }
 
-      const KINDS = { act: '操作', expect: '期望', interrupt: '弹窗' }
+      const KINDS = {
+        act: L('Action', '操作'),
+        expect: L('Expect', '期望'),
+        interrupt: L('Popup', '弹窗'),
+      }
 
       /** What a step did: a sentence an action, with its code where the person asks for it, or where
        *  the monitor has no sentence for it */
@@ -2563,7 +2875,13 @@
               {},
               said !== null && h('p', { class: 'words', text: said }),
               error !== null &&
-                h('p', { class: 'instead', text: instead === null ? `没做成：${error}` : `实际：${instead}` }),
+                h('p', {
+                  class: 'instead',
+                  text:
+                    instead === null
+                      ? L(`Did not work: ${error}`, `没做成：${error}`)
+                      : L(`Actual: ${instead}`, `实际：${instead}`),
+                }),
               code !== null && h('code', { class: said === null ? '' : 'more', text: code }),
               detail !== null && h('code', { class: 'more read', text: detail }),
             ),
@@ -2572,7 +2890,7 @@
         return [
           ...(problem === null ? [] : [h('p', { class: 'problem', text: problem })]),
           actions.length === 0
-            ? h('p', { class: 'quiet', text: '这一步没有操作' })
+            ? h('p', { class: 'quiet', text: L('No action in this step', '这一步没有操作') })
             : h('ol', { class: 'did' }, actions.map(row)),
         ]
       }
@@ -2586,10 +2904,14 @@
         if (!step || !one.dir) {
           Object.assign(shown, { key: null, shot: false, log: false, image: null, did: [] })
           shot.replaceChildren(
-            said(one.state === 'pending' ? '这条用例还没开始' : '第 1 步结束后，这里是它的截图'),
+            said(
+              one.state === 'pending'
+                ? L('This case has not started yet', '这条用例还没开始')
+                : L('Once step 1 is over, its screenshot is here', '第 1 步结束后，这里是它的截图'),
+            ),
           )
           $('shot-said').textContent = ''
-          $('actions-title').textContent = '这一步做了什么'
+          $('actions-title').textContent = L('What this step did', '这一步做了什么')
           $('actions-log').hidden = true
           $('did').replaceChildren()
           return
@@ -2599,18 +2921,36 @@
         if (shown.key !== key) {
           Object.assign(shown, { key, shot: false, log: false, image: null, did: [] })
         }
-        $('shot-said').textContent = `第 ${step.n} 步结束时的屏幕`
-        $('actions-title').textContent = `第 ${step.n} 步做了什么`
+        $('shot-said').textContent = L(
+          `The screen as step ${step.n} ended`,
+          `第 ${step.n} 步结束时的屏幕`,
+        )
+        $('actions-title').textContent = L(`What step ${step.n} did`, `第 ${step.n} 步做了什么`)
         // What came already is put back as it was: the detail is drawn again at each change
-        shot.replaceChildren(shown.image ?? said('截图还没写出来'))
+        shot.replaceChildren(
+          shown.image ?? said(L('The screenshot is not written yet', '截图还没写出来')),
+        )
         $('actions-log').href = `${key}/action.log`
         $('actions-log').hidden = !shown.log
         $('did').replaceChildren(
-          ...(shown.log ? shown.did : [h('p', { class: 'quiet', text: '这一步结束后，这里是它做了什么' })]),
+          ...(shown.log
+            ? shown.did
+            : [
+                h('p', {
+                  class: 'quiet',
+                  text: L(
+                    'Once this step is over, what it did is here',
+                    '这一步结束后，这里是它做了什么',
+                  ),
+                }),
+              ]),
         )
         if (!shown.shot) {
           const image = new Image()
-          image.alt = `第 ${step.n} 步结束时的屏幕截图`
+          image.alt = L(
+            `A screenshot of the screen as step ${step.n} ended`,
+            `第 ${step.n} 步结束时的屏幕截图`,
+          )
           image.onload = () => {
             if (shown.key !== key) return
             Object.assign(shown, { shot: true, image })
@@ -2618,13 +2958,15 @@
           }
           image.onerror = () => {
             if (shown.key === key && !shown.shot) {
-              $('shot')?.replaceChildren(said('这一步没有留截图'))
+              $('shot')?.replaceChildren(
+                said(L('This step left no screenshot', '这一步没有留截图')),
+              )
             }
           }
           image.src = `${key}/screenshot.png`
         }
         if (!shown.log) {
-          fetch(`/api/actions/${dir}`)
+          fetch(`/api/actions/${dir}?lang=${LANG}`)
             .then((response) => (response.ok ? response.json() : null))
             .then((answer) => {
               if (shown.key !== key || answer === null) return
@@ -2643,7 +2985,7 @@
       function clearLog() {
         logged = 0
         $('log').replaceChildren()
-        $('log-title').textContent = '日志'
+        $('log-title').textContent = L('Log', '日志')
       }
 
       /** An event as a line: the case it is of, and what happened, in the md's sentence */
@@ -2655,28 +2997,47 @@
         const sentence = (n) => one?.steps[n - 1]?.title ?? ''
         switch (event.type) {
           case 'run-start':
-            return 'turtle run 开始'
+            return L('turtle run started', 'turtle run 开始')
           case 'begin':
-            return `载入了 ${event.cases.length} 条用例`
+            return L(
+              `Loaded ${many(event.cases.length, 'case')}`,
+              `载入了 ${event.cases.length} 条用例`,
+            )
           case 'case-begin':
-            return event.retry > 0 ? `开始，重跑第 ${event.retry} 次` : '开始'
+            return event.retry > 0
+              ? L(`Started, retry ${event.retry}`, `开始，重跑第 ${event.retry} 次`)
+              : L('Started', '开始')
           case 'step-begin':
-            return `第 ${event.n}/${total} 步　${sentence(event.n)}`
+            return L(
+              `Step ${event.n}/${total}: ${sentence(event.n)}`,
+              `第 ${event.n}/${total} 步　${sentence(event.n)}`,
+            )
           case 'step-end':
-            return `第 ${event.n} 步${event.ok ? '过了' : '没过'}，${took(event.durationMs)}`
+            return L(
+              `Step ${event.n} ${event.ok ? 'passed' : 'failed'}, ${took(event.durationMs)}`,
+              `第 ${event.n} 步${event.ok ? '过了' : '没过'}，${took(event.durationMs)}`,
+            )
           case 'case-end': {
             const failure = event.failure
-            const why = failure
-              ? `，${failure.step === null ? '不在任何一步里' : `在第 ${failure.step} 步`}` +
-                `：${failure.code ?? failure.message.split('\n')[0]}`
-              : ''
-            const again = event.again ? '；会再跑一次' : ''
-            return `${NAMES[event.result]}，${took(event.durationMs)}${why}${again}`
+            const said = failure ? (failure.code ?? failure.message.split('\n')[0]) : ''
+            const why = !failure
+              ? ''
+              : L(
+                  `, ${failure.step === null ? 'outside every step' : `in step ${failure.step}`}: ${said}`,
+                  `，${failure.step === null ? '不在任何一步里' : `在第 ${failure.step} 步`}：${said}`,
+                )
+            const again = event.again ? L('; it runs again', '；会再跑一次') : ''
+            return `${NAMES[event.result]}${L(', ', '，')}${took(event.durationMs)}${why}${again}`
           }
-          case 'error':
-            return `用例之外出错：${event.code ? `${event.code}: ` : ''}${event.message.split('\n')[0]}`
+          case 'error': {
+            const what = `${event.code ? `${event.code}: ` : ''}${event.message.split('\n')[0]}`
+            return L(`An error outside the cases: ${what}`, `用例之外出错：${what}`)
+          }
           case 'end':
-            return `这一次结束，退出码 ${event.exitCode}`
+            return L(
+              `The run ended, exit code ${event.exitCode}`,
+              `这一次结束，退出码 ${event.exitCode}`,
+            )
           default:
             return event.type
         }
@@ -2699,7 +3060,7 @@
         logged += events.length
         while (list.children.length > LOG_LINES) list.firstChild.remove()
         if (atEnd) list.scrollTop = list.scrollHeight
-        $('log-title').textContent = `日志，${logged} 行`
+        $('log-title').textContent = L(`Log, ${many(logged, 'line')}`, `日志，${logged} 行`)
       }
 
       function renderAll() {
@@ -2721,6 +3082,13 @@
         if (target.checked && runs[0]) location.hash = runHref(runs[0].id)
       })
       $('singles').addEventListener('change', () => overviewData && renderOverview())
+      // The switch names the other language, in it, and this browser keeps what it chose
+      $('lang').textContent = L('中文', 'English')
+      $('lang').lang = L('zh-CN', 'en')
+      $('lang').addEventListener('click', () => {
+        localStorage.setItem('turtle.lang', LANG === 'zh' ? '' : 'zh')
+        location.reload()
+      })
       window.addEventListener('hashchange', show)
 
       setInterval(() => {

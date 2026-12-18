@@ -462,7 +462,10 @@ test("the monitor answers on this machine alone, and only reads: its page, what 
   ])
   const page = await fetch(up.url)
   assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8')
-  assert.match(await page.text(), /<title>turtle monitor<\/title>/)
+  const source = await page.text()
+  assert.match(source, /<title>turtle monitor<\/title>/)
+  // English, but where this browser chose Chinese, which the page's script sees to
+  assert.match(source, /<html lang="en">/)
 
   const file = (path: string) => fetch(`${up.url}/files/${path}`)
   const step = `${run}/DEMO-001/android-emu/step-1`
