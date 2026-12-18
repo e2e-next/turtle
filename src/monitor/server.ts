@@ -31,7 +31,7 @@ import {
   type ServerResponse,
 } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { extname, join, relative, resolve, sep } from 'node:path'
+import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import type { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Explained } from '../ai/explain.ts'
@@ -503,8 +503,8 @@ function listen(server: Server, port: number): Promise<number> {
 /** Starts the monitor of `cwd`, whose runs are in `runs` and whose mds in `cases`: on `port`, or
  *  one the system gives when it is taken. With idleMs, it stops once no run has been under way
  *  and no page open for as long. `explain`: the config has a judge, which explains a failure.
- *  `start` starts a turtle command for the page's buttons, and returns the file its output goes
- *  to. A directory that has a monitor already is USAGE */
+ *  `start` starts a turtle command for the page's buttons, its output going to the file `log`.
+ *  A directory that has a monitor already is USAGE */
 export async function startMonitor({
   cwd,
   runs,
@@ -522,7 +522,7 @@ export async function startMonitor({
   idleMs?: number
   kill?: typeof process.kill
   explain?: boolean
-  start?: (args: string[], cwd: string) => string
+  start?: (args: string[], cwd: string, log: string) => void
 }): Promise<Monitor> {
   // Read once, as it starts: the page asks this server what it knows to answer, and the page of
   // a newer turtle, put in its place while it runs, would ask it what it does not
@@ -593,14 +593,14 @@ export async function startMonitor({
     const { status, pid } = explained
     return { ...explained, alive: status === 'running' && pid !== undefined && alive(pid, kill) }
   }
-  /** What the page's buttons start: 202 once it is started, with when, to the second, as a run's
-   *  directory is named, and the file its output goes to, from the directory. Returns when */
-  const started = (response: ServerResponse, args: string[]): string => {
+  /** What the page's buttons start, its output going to `log`: 202 once it is started, with when,
+   *  to the second, as a run's directory is named, and the log, from the directory. Returns when */
+  const started = (response: ServerResponse, args: string[], log: string): string => {
     // Before it starts: the run's directory is named by a time no earlier
     const startedAt = `${new Date().toISOString().slice(0, 19)}Z`
-    const log = relative(cwd, start(args, cwd))
+    start(args, cwd, log)
     response.writeHead(202, { 'content-type': TYPES['.json'], 'cache-control': 'no-store' })
-    response.end(JSON.stringify({ startedAt, log }))
+    response.end(JSON.stringify({ startedAt, log: relative(cwd, log) }))
     return startedAt
   }
   /** The run of a case again started last, till the index has a run that started since: before
@@ -627,7 +627,12 @@ export async function startMonitor({
       if (explanation(id, entry.dir)?.alive) {
         return refuse(response, 409, `the explanation of ${entry.dir} is under way already`)
       }
-      started(response, ['explain', join(runs, id), '--case', entry.dir])
+      // The case's own, beside its explain.json: two cases explained at once write two
+      started(
+        response,
+        ['explain', join(runs, id), '--case', entry.dir],
+        join(runs, id, entry.dir, 'explain.log'),
+      )
       return
     }
     const all = index()
@@ -639,14 +644,19 @@ export async function startMonitor({
       return refuse(response, 409, 'a run is under way here: a case runs again once it is over')
     }
     const device = record.devices?.[entry.project]?.id
-    const startedAt = started(response, [
-      'run',
-      '--case',
-      entry.id,
-      '--project',
-      entry.project,
-      ...(device === undefined ? [] : ['--device', device]),
-    ])
+    // One at a time, as the runs are
+    const startedAt = started(
+      response,
+      [
+        'run',
+        '--case',
+        entry.id,
+        '--project',
+        entry.project,
+        ...(device === undefined ? [] : ['--device', device]),
+      ],
+      join(cwd, '.turtle', 'run.log'),
+    )
     rerun = { startedAt, until: Date.now() + RERUN_START_MS }
   }
 
@@ -833,12 +843,11 @@ export async function monitor(
 const CLI = join(import.meta.dirname, '..', `cli${extname(import.meta.filename)}`)
 
 /** Starts the turtle command with `args` in `cwd`, detached, as the monitor is started below: it
- *  outlives the monitor, which may stop once idle. What it says goes to .turtle/<command>.log,
- *  which the next one of the command writes over: where it fails before it writes anything else,
- *  that says why. Returns the log's path */
-export function startDetached(args: string[], cwd: string): string {
-  mkdirSync(join(cwd, '.turtle'), { recursive: true })
-  const log = join(cwd, '.turtle', `${args[0]}.log`)
+ *  outlives the monitor, which may stop once idle. What it says goes to `log`, which the next one
+ *  given it writes over: where it fails before it writes anything else, that says why. A log
+ *  that cannot be opened is thrown, and the request that asked is answered 500 */
+export function startDetached(args: string[], cwd: string, log: string): void {
+  mkdirSync(dirname(log), { recursive: true })
   const fd = openSync(log, 'w')
   try {
     const child = spawn(process.execPath, [CLI, ...args], {
@@ -852,7 +861,6 @@ export function startDetached(args: string[], cwd: string): string {
   } finally {
     closeSync(fd)
   }
-  return log
 }
 
 /** The address of the directory's monitor, which is started where there is none: detached, so that

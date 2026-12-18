@@ -547,10 +547,9 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
     }),
     '2026-11-10T08-10-00/run.json': report(TOTALS, 0, [entry('DEMO-001')]),
   })
-  const started: { args: string[]; cwd: string }[] = []
-  const start = (args: string[], at: string) => {
-    started.push({ args, cwd: at })
-    return join(at, '.turtle', `${args[0]}.log`)
+  const started: { args: string[]; cwd: string; log: string }[] = []
+  const start = (args: string[], at: string, log: string) => {
+    started.push({ args, cwd: at, log })
   }
   const up = await startMonitor({ cwd, runs, port: 0, kill, explain: true, start })
   t.after(() => up.close())
@@ -561,8 +560,15 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   assert.equal(explained.status, 202)
   const { startedAt, log } = JSON.parse(explained.body) as { startedAt: string; log: string }
   assert.match(startedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
-  // Where what it says goes, from the directory: the page names it, should nothing come
-  assert.equal(log, join('.turtle', 'explain.log'))
+  // Where what it says goes, from the directory: the page names it, should nothing come. The
+  // case's own, beside its explain.json: another case explained at once has another
+  assert.equal(log, join('runs', run, 'DEMO-001', 'android-emu', 'explain.log'))
+  const other = await post(up.url, `/api/explain/${run}/DEMO-004/android-phone`)
+  assert.equal(other.status, 202)
+  assert.equal(
+    (JSON.parse(other.body) as { log: string }).log,
+    join('runs', run, 'DEMO-004', 'android-phone', 'explain.log'),
+  )
   const rerun = await post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
   assert.equal(rerun.status, 202)
   assert.equal((JSON.parse(rerun.body) as { log: string }).log, join('.turtle', 'run.log'))
@@ -570,7 +576,7 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   const again = await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)
   assert.equal(again.status, 409)
   assert.match(again.body, /under way/)
-  assert.equal(started.length, 2)
+  assert.equal(started.length, 3)
   // Once the run started is in the index, and over, another may start
   const { startedAt: rerunAt } = JSON.parse(rerun.body) as { startedAt: string }
   const made = rerunAt.slice(0, -1).replaceAll(':', '-')
@@ -578,13 +584,24 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   writeFileSync(join(runs, made, 'run.json'), report(TOTALS, 0))
   // A project the run had no device of runs on the one its config picks
   assert.equal((await post(up.url, `/api/rerun/${run}/DEMO-004/android-phone`)).status, 202)
+  const runLog = join(cwd, '.turtle', 'run.log')
   assert.deepEqual(started, [
-    { args: ['explain', join(runs, run), '--case', 'DEMO-001/android-emu'], cwd },
+    {
+      args: ['explain', join(runs, run), '--case', 'DEMO-001/android-emu'],
+      cwd,
+      log: join(runs, run, 'DEMO-001', 'android-emu', 'explain.log'),
+    },
+    {
+      args: ['explain', join(runs, run), '--case', 'DEMO-004/android-phone'],
+      cwd,
+      log: join(runs, run, 'DEMO-004', 'android-phone', 'explain.log'),
+    },
     {
       args: ['run', '--case', 'DEMO-001', '--project', 'android-emu', '--device', 'emulator-5554'],
       cwd,
+      log: runLog,
     },
-    { args: ['run', '--case', 'DEMO-004', '--project', 'android-phone'], cwd },
+    { args: ['run', '--case', 'DEMO-004', '--project', 'android-phone'], cwd, log: runLog },
   ])
   started.length = 0
 
@@ -656,7 +673,7 @@ test("the monitor's two buttons: from its own page alone, for a case of a run it
   assert.deepEqual(started, [])
 })
 
-test('what the monitor starts for its page says what it says in a log of its kind in .turtle/, which the next one of that kind writes over: a command that fails before it writes anything leaves why there', async () => {
+test('what the monitor starts for its page says what it says in the log it is given, its directory made where there is none, which the next one there writes over: a command that fails before it writes anything leaves why there', async () => {
   const { cwd } = project()
   /** The log once it has the line, 10 s at most */
   const said = async (line: RegExp) => {
@@ -667,15 +684,15 @@ test('what the monitor starts for its page says what it says in a log of its kin
     }
     return text
   }
-  const log = startDetached(['explain', '--case', 'DEMO-001/android-emu'], cwd)
-  assert.equal(log, join(cwd, '.turtle', 'explain.log'))
+  const log = join(cwd, 'runs', '2026-11-10T08-00-00', 'DEMO-001', 'android-emu', 'explain.log')
+  startDetached(['explain', '--case', 'DEMO-001/android-emu'], cwd, log)
   assert.match(
     await said(/^USAGE: /m),
     /^USAGE: turtle explain takes a run directory, or --last, and --case/m,
   )
 
   writeFileSync(log, 'an older one\n')
-  startDetached(['explain', '--last'], cwd)
+  startDetached(['explain', '--last'], cwd, log)
   const again = await said(/^USAGE: /m)
   assert.match(again, /^USAGE: turtle explain takes a run directory, or --last, and --case/m)
   assert.doesNotMatch(again, /an older one/)
@@ -688,7 +705,6 @@ test('a run of a case again that has not got to its directory stops another for 
   const started: string[][] = []
   const start = (args: string[]) => {
     started.push(args)
-    return join(cwd, '.turtle', `${args[0]}.log`)
   }
   const up = await startMonitor({ cwd, runs, port: 0, kill, start })
   t.after(() => up.close())
@@ -703,6 +719,28 @@ test('a run of a case again that has not got to its directory stops another for 
   assert.equal(started.length, 2)
 })
 
+test('a button whose command the monitor cannot start, its log not to be opened, answers 500 with why: the monitor stays up, and a run it did not start stands in no one’s way', async (t) => {
+  const run = '2026-11-10T08-00-00'
+  const { cwd, runs } = project({ [`${run}/run.json`]: report(TOTALS, 0, [entry('DEMO-001')]) })
+  let failing = true
+  const started: string[][] = []
+  const start = (args: string[], _: string, log: string) => {
+    if (failing) throw new Error(`EACCES: permission denied, open '${log}'`)
+    started.push(args)
+  }
+  const up = await startMonitor({ cwd, runs, port: 0, kill, start })
+  t.after(() => up.close())
+  const rerun = () => post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
+
+  const refused = await rerun()
+  assert.equal(refused.status, 500)
+  assert.match(refused.body, /EACCES: permission denied, open '.*run\.log'/)
+  assert.equal((await fetch(`${up.url}/api/info`)).status, 200)
+  failing = false
+  assert.equal((await rerun()).status, 202)
+  assert.equal(started.length, 1)
+})
+
 test('a monitor of a directory whose config has no judge starts no explanation', async (t) => {
   const run = '2026-11-10T08-00-00'
   const { cwd, runs } = project({
@@ -713,7 +751,6 @@ test('a monitor of a directory whose config has no judge starts no explanation',
   const started: string[][] = []
   const start = (args: string[]) => {
     started.push(args)
-    return join(cwd, '.turtle', `${args[0]}.log`)
   }
   const up = await startMonitor({ cwd, runs, port: 0, kill, start })
   t.after(() => up.close())
