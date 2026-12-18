@@ -137,6 +137,9 @@ and one iPhone at a time.
    Settings > Developer > Enable UI Automation, and keep it unlocked while turtle drives it.
 5. `npx turtle doctor` says what is missing, and till when the agent and the App are signed.
 
+A fill on iOS checks that its field took the focus before it types, and returns once the keyboard is
+back, which typing on an iPhone puts away for about 2 s.
+
 Use a test phone. On a person's own, AutoFill may show their phone number, or other details of
 theirs, over a field: a screenshot then has it, and so do a run's report and what an AI step gives
 its model. Or turn AutoFill off in Settings. Reports name an iPhone by its model and its udid, not by

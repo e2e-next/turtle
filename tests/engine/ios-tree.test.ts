@@ -480,6 +480,95 @@ test("on iOS, a fill whose point a disabled button drawn over the field holds fa
   assert.deepEqual(taps(beside.driver.calls)[0], ['tap', 171, 513])
 })
 
+/** A form as Pond's checkout lays it out on a real iPhone, two fields over a button: the
+ *  keyboard put away, as typing leaves it there, the button at the foot; or `up`, the keyboard back
+ *  and the page moved 48 pt for it, the button where the second field was. `focus` has the focus */
+function form(up: boolean, focus: 'field_a' | 'field_b') {
+  const field = (id: string, y: number) =>
+    node({
+      type: 'TextField',
+      identifier: id,
+      bounds: { x: 24, y: up ? y - 48 : y, width: 380, height: 52 },
+      ...(focus === id && { isFocused: true }),
+    })
+  const button = node({
+    type: 'Button',
+    identifier: 'button_a',
+    isEnabled: false,
+    bounds: { x: 24, y: up ? 502 : 816, width: 380, height: 52 },
+  })
+  const page = { x: 0, y: 0, width: 428, height: 926 }
+  return [
+    node({
+      type: 'Other',
+      bounds: page,
+      children: [field('field_a', 434), field('field_b', 498), button],
+    }),
+  ]
+}
+
+test("on iOS, a fill whose tap the page moved away from, another field keeping the focus, aims again and taps the field where it is now before it types: typing then would put the text in that other field (Pond's checkout on a real iPhone, its keyboard back after the field before was typed into)", async () => {
+  const { driver, screen } = await iphone(form(false, 'field_a'))
+  let tapped = 0
+  driver.onTap = () => {
+    tapped += 1
+    driver.show(form(true, tapped === 1 ? 'field_a' : 'field_b'))
+  }
+
+  await screen.getByTestId('field_b').fill('97214')
+
+  assert.deepEqual(taps(driver.calls), [
+    ['tap', 214, 524],
+    ['tap', 214, 476],
+    ['fill', '97214'],
+  ])
+})
+
+test("on iOS, a fill whose tap never gives its field the focus, another field keeping it, types nothing and fails as the action's timeout ends, naming the field that has it and the field's frames, where it was tapped and where it is now", async () => {
+  const { driver, screen } = await iphone(form(false, 'field_a'))
+  driver.onTap = () => driver.show(form(true, 'field_a'))
+
+  const error = await failure(screen.getByTestId('field_b').fill('97214', { timeout: 300 }))
+
+  assert.equal(error.code, 'ASSERTION_FAILED')
+  assert.equal(
+    error.message,
+    "getByTestId('field_b').fill(): the tap did not give it the focus: id=field_a (24,386,380,52) has it; it was tapped at (24,450,380,52), and is at (24,450,380,52) now",
+  )
+  assert.match(error.hint ?? '', /Nothing was typed/)
+  assert.ok(taps(driver.calls).length > 1)
+  assert.ok(!driver.calls.some(([call]) => call === 'fill'))
+  // Missed once, where it was before the page moved: its frames then and now
+  const once = await iphone(form(false, 'field_a'))
+  once.driver.onTap = () => once.driver.show(form(true, 'field_a'))
+  const first = await failure(once.screen.getByTestId('field_b').fill('97214', { timeout: 0 }))
+  assert.match(
+    first.message,
+    /; it was tapped at \(24,498,380,52\), and is at \(24,450,380,52\) now$/,
+  )
+})
+
+test('on iOS, a fill with the keyboard up returns only once the keyboard is in the tree again: on a real iPhone the typing puts it away for about 2 s, and the page moves when it comes back, under the next tap. With the keyboard down as it typed, it reads nothing more (Comments, its field focused; the keyboard taken out of the tree)', async () => {
+  const away = COMMENTS_KEYBOARD.filter(
+    (root) => !iosKeyboard(COMMENTS_KEYBOARD)!.roots.includes(root),
+  )
+  assert.equal(iosKeyboard(away), null)
+  const { driver, screen, hook } = await iphone(COMMENTS_KEYBOARD)
+  driver.onFill = () => driver.show(away, away, COMMENTS_KEYBOARD)
+
+  await screen.getByTestId('comments_input').fill('Hello')
+
+  // Its own two reads, the one before the typing, and three till the keyboard is back
+  assert.equal(driver.reads, 6)
+  assert.notEqual(iosKeyboard(hook.lastTree!), null)
+  assert.deepEqual(taps(driver.calls).at(-1), ['fill', 'Hello'])
+
+  const down = await iphone(away)
+  down.driver.onFill = () => down.driver.show(away)
+  await down.screen.getByTestId('comments_input').fill('Hello')
+  assert.equal(down.driver.reads, 3)
+})
+
 test('on iOS, toHaveSize compares in points, which a size on iOS is in, as dp on Android: a tab of 75 by 61 pt is 44 pt wide and high, not 80 wide', async () => {
   const { screen } = await iphone(TABS)
   const expect = createExpect({

@@ -591,6 +591,8 @@ neither of which holds the other are both counted.
 - **A tap is covered** under the status bar, a navigation bar, a tab bar or a toolbar, as it is
   under the keyboard: `covered: …` names it, and the tap is not sent. An action waits till its
   timeout for its element to come out, as Playwright's does, before it fails so.
+- **A fill checks that its field took the focus** before it types, and returns once the keyboard
+  is back, which typing on an iPhone puts away for about 2 s.
 
 **Locators are strict.** An action, or a matcher that reads one element, on a locator that matches
 more than one visible element fails with `AMBIGUOUS_LOCATOR`; turtle never takes the first one for

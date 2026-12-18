@@ -16,6 +16,8 @@ export class FakeDriver {
   onTap: (() => void) | undefined
   /** What a swipe does to the screen: show() the next screen of a list, say */
   onSwipe: (() => void) | undefined
+  /** What typing does to the screen: show() it with the keyboard put away, say */
+  onFill: (() => void) | undefined
   /** What connect() was given */
   connected: { platform?: string; deviceId?: string; deviceType?: string } | undefined
   /** The device's type, as Mobilewright's driver keeps it once connected */
@@ -77,6 +79,7 @@ export class FakeDriver {
 
   async fill(text: string) {
     this.calls.push(['fill', text])
+    this.onFill?.()
   }
 
   async swipe(direction: string, opts?: object) {

@@ -611,14 +611,15 @@ export interface Wrapped {
 }
 
 /** The driver's methods the façade replaces: the hook's read, the swipe kept on the screen, the
- *  taps checked for what covers their point, and on iOS the double tap, and the RPC every call goes
- *  through */
+ *  taps checked for what covers their point, and on iOS the double tap and the fill, and the RPC
+ *  every call goes through */
 const REPLACED = [
   'getViewHierarchy',
   'swipe',
   'tap',
   'doubleTap',
   'longPress',
+  'fill',
   'pressButton',
   'call',
 ] as const
@@ -695,6 +696,7 @@ export function wrap({
           return null
         })),
     })
+    fillOnIos(device.driver, hook)
   }
   const screen = new TurtleScreen(device.screen, '', hook)
   const facade = {
@@ -769,6 +771,62 @@ function doubleTapOnIos(driver: MobilewrightDriver): void {
   }
   driver.doubleTap = async (x, y) => {
     await rpc.call('device.io.doubletap', { x: Math.round(x), y: Math.round(y) })
+  }
+}
+
+/** How long a fill on iOS waits for the keyboard to come back once it has typed */
+const KEYBOARD_BACK = 3_000
+
+/** A fill or a clear on iOS reads the screen once between its tap and its typing, and that read
+ *  serves two ends (ios-real-device). Where another field has the focus and the field does not, the
+ *  tap missed it: the page moved between the read the tap was aimed by and the tap, and typing would
+ *  put the text in that other field, a wrong result passed off as right. The action aims again, as
+ *  it does at a covered tap. And where the keyboard was up, the fill returns only once it is in the
+ *  tree again: on a real iPhone the typing puts it away for about 2 s, then iOS brings it back for
+ *  the field and the page moves, under the next action's tap (Pond's checkout, where Postcode's tap
+ *  went to Place order). Our reading of mobilecli's driver is that it types with HID keys, which
+ *  iOS takes for a hardware keyboard. On a simulator we expect the keyboard to stay, which the one
+ *  read after the typing then finds: not seen yet. A keyboard that does not come back, as with a
+ *  hardware one, is waited for KEYBOARD_BACK */
+function fillOnIos(driver: MobilewrightDriver, hook: Hook): void {
+  const fill = driver.fill.bind(driver)
+  driver.fill = async (text) => {
+    const tapping = hook.tapping
+    // The tree the tap was aimed by, which the hook read last
+    const aimed = hook.lastTree && tapping?.node(hook.lastTree)
+    const tree = await driver.getViewHierarchy()
+    const field = tapping?.node(tree)
+    const focused = focusedIn(tree)
+    if (
+      tapping &&
+      aimed &&
+      field &&
+      focused &&
+      !inside(field, focused) &&
+      !inside(focused, field)
+    ) {
+      const frame = ({ x, y, width, height }: Bounds) => `(${x},${y},${width},${height})`
+      const said = `${nodeSaid(focused)} ${frame(focused.bounds)} has it`
+      const error = new TurtleError(
+        'ASSERTION_FAILED',
+        `${tapping.code}: the tap did not give it the focus: ${said}; it was tapped at ${frame(aimed.bounds)}, and is at ${frame(field.bounds)} now`,
+        {
+          hint:
+            'Nothing was typed. The page moved as it was tapped, and the tap fell beside the field; ' +
+            'or the field takes no focus from a tap',
+          data: { kind: 'mismatch', action: tapping.code, reason: said },
+        },
+      )
+      COVERS.add(error)
+      throw error
+    }
+    const keyboard = iosKeyboard(tree) !== null
+    await fill(text)
+    if (!keyboard) return
+    const until = performance.now() + KEYBOARD_BACK
+    while (iosKeyboard(await driver.getViewHierarchy()) === null && performance.now() < until) {
+      await sleep(MW_POLL)
+    }
   }
 }
 
@@ -915,7 +973,7 @@ const TAPS: readonly string[] = ['tap', 'fill', 'clear', 'longPress']
 const MW_TIMEOUT = 5_000
 const MW_POLL = 100
 
-/** The errors of a tap found covered, which the action waits out */
+/** The errors of a tap found covered, or of one that missed its field, which the action waits out */
 const COVERS = new WeakSet<object>()
 
 /** Those of them that type into the element after the tap */
@@ -1139,9 +1197,16 @@ function tapUncovered(
 
 /** Whether a text field has focus, which the keyboard shows for */
 function focusedField(tree: ViewNode[]): boolean {
-  return tree.some(
-    (node) => (node.isFocused === true && isTextField(node)) || focusedField(node.children),
-  )
+  return focusedIn(tree) !== undefined
+}
+
+/** The text field with the focus, the first in the tree */
+function focusedIn(tree: ViewNode[]): ViewNode | undefined {
+  for (const node of tree) {
+    const found = node.isFocused === true && isTextField(node) ? node : focusedIn(node.children)
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /** A node as a covered tap names it: its text, its label, its id, or its type */
