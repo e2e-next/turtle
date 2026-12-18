@@ -785,9 +785,10 @@ const KEYBOARD_BACK = 3_000
  *  tree again: on a real iPhone the typing puts it away for about 2 s, then iOS brings it back for
  *  the field and the page moves, under the next action's tap (Pond's checkout, where Postcode's tap
  *  went to Place order). Our reading of mobilecli's driver is that it types with HID keys, which
- *  iOS takes for a hardware keyboard. On a simulator we expect the keyboard to stay, which the one
- *  read after the typing then finds: not seen yet. A keyboard that does not come back, as with a
- *  hardware one, is waited for KEYBOARD_BACK */
+ *  iOS takes for a hardware keyboard. On a simulator we expect the keyboard to stay, which the
+ *  first read after the typing then finds: a fill there costs two reads, the one before its typing
+ *  and that one; not seen yet. A keyboard that does not come back, as with a hardware one, is
+ *  waited for KEYBOARD_BACK */
 function fillOnIos(driver: MobilewrightDriver, hook: Hook): void {
   const fill = driver.fill.bind(driver)
   driver.fill = async (text) => {

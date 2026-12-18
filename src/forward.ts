@@ -64,8 +64,13 @@ const HOLD_NAME = 'io.github.e2e-next.turtle.hold'
 /** How long each holder waits, and so the longest one outlives a process killed that started it */
 const HOLD_S = 60
 
-/** Till the next holder, once one has ended: well within the 10 s */
+/** Till the next holder, once one has ended: well within the 10 s. One that ends as it starts, as
+ *  where the iPhone is off its cable, has the next wait twice as long, to HOLD_AGAIN_MAX_MS, rather
+ *  than a devicectl a second for as long as the run or session goes on; once one has held a while,
+ *  HELD_MS, it is 1 s again */
 const HOLD_AGAIN_MS = 1000
+const HOLD_AGAIN_MAX_MS = 30_000
+const HELD_MS = 10_000
 
 /** Holds the iPhone's network over the cable up, this Mac's address there with it, till stopped or
  *  this process ends. macOS takes it down some 10 s after the last call that needed it, and the
@@ -75,7 +80,9 @@ const HOLD_AGAIN_MS = 1000
 export function holdNetwork(udid: string): () => void {
   let holder: ChildProcess | undefined
   let stopped = false
+  let wait = HOLD_AGAIN_MS
   const start = () => {
+    const began = Date.now()
     holder = spawn(
       'xcrun',
       [
@@ -86,7 +93,10 @@ export function holdNetwork(udid: string): () => void {
     )
     holder.on('error', () => {})
     holder.once('exit', () => {
-      if (!stopped) setTimeout(start, HOLD_AGAIN_MS).unref()
+      if (stopped) return
+      if (Date.now() - began >= HELD_MS) wait = HOLD_AGAIN_MS
+      setTimeout(start, wait).unref()
+      wait = Math.min(wait * 2, HOLD_AGAIN_MAX_MS)
     })
     // It is no reason for this process to go on
     holder.unref()

@@ -200,6 +200,26 @@ test("while a forward lives, it holds the iPhone's cable network up, which macOS
   assert.equal(holders('PHONE-A').length, before.length)
 })
 
+test('a holder that ends as it starts, as where the iPhone is off its cable, is started again after 1 s, then 2, 4 and so on to 30 s, and after 1 s again once one has held a while, 10 s (third review)', async (t) => {
+  const { port } = await proxy('backing-off')
+  // The clock the holders' lives are told by, which stands till it is moved: each lives no time
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  process.env.TURTLE_TEST_HOLD_S = '0'
+
+  await forwardHere('::1', port, 'PHONE-E')
+
+  // Started at 0, 1 and 3 s, and not at 2, 4 or 5
+  await until(() => holders('PHONE-E').length === 3)
+  await sleep(2500)
+  assert.equal(holders('PHONE-E').length, 3)
+  // The fourth, at 7 s, holds 10 s by the clock: the fifth comes 1 s after it, not 8
+  process.env.TURTLE_TEST_HOLD_S = '0.5'
+  await until(() => holders('PHONE-E').length === 4)
+  t.mock.timers.tick(10_000)
+  await until(() => holders('PHONE-E').length === 5)
+  process.env.TURTLE_TEST_HOLD_S = '30'
+})
+
 test("a session's forward holds it from its own process: the file gone, as session close has it, its holder ends at once; the process killed, the holder is left to end by its own 60 s (ios-real-device)", async () => {
   const { port } = await proxy('session-held')
   const file = join(tempDir('turtle-forward-'), 'forward.json')
