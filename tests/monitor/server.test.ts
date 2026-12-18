@@ -721,17 +721,25 @@ test('a run of a case again that has not got to its directory stops another for 
 
 test('a button whose command the monitor cannot start, its log not to be opened, answers 500 with why: the monitor stays up, and a run it did not start stands in no one’s way', async (t) => {
   const run = '2026-11-10T08-00-00'
-  const { cwd, runs } = project({ [`${run}/run.json`]: report(TOTALS, 0, [entry('DEMO-001')]) })
+  const { cwd, runs } = project({
+    [`${run}/run.json`]: report(TOTALS, 1, [
+      entry('DEMO-001', { result: 'failed', failure: { step: 2 } }),
+    ]),
+  })
   let failing = true
   const started: string[][] = []
   const start = (args: string[], _: string, log: string) => {
     if (failing) throw new Error(`EACCES: permission denied, open '${log}'`)
     started.push(args)
   }
-  const up = await startMonitor({ cwd, runs, port: 0, kill, start })
+  const up = await startMonitor({ cwd, runs, port: 0, kill, explain: true, start })
   t.after(() => up.close())
   const rerun = () => post(up.url, `/api/rerun/${run}/DEMO-001/android-emu`)
 
+  // A case directory, or .turtle/, that cannot be written
+  const explained = await post(up.url, `/api/explain/${run}/DEMO-001/android-emu`)
+  assert.equal(explained.status, 500)
+  assert.match(explained.body, /EACCES: permission denied, open '.*android-emu\/explain\.log'/)
   const refused = await rerun()
   assert.equal(refused.status, 500)
   assert.match(refused.body, /EACCES: permission denied, open '.*run\.log'/)

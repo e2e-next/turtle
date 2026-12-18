@@ -2251,7 +2251,8 @@
 
       // ---- the two buttons: run a case again, and the AI's explanation of a failure ----
 
-      /** Where a command a button started wrote what it said, the monitor's log of it */
+      /** Where a command a button started wrote what it said: the case's explain.log, or the
+       *  monitor's run.log */
       const logAt = (log) => (cwd ? `${cwd}/${log}` : log)
 
       /** A case's address in the monitor's API: the run, then its directory in it */

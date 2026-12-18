@@ -2,8 +2,9 @@
 // machine alone, which reads the runs' directories: the runs, in their batches, and every case of the
 // directory with its last result (history.ts); each run's events as they are added to its
 // events.jsonl; what a step did, in words (said.ts); and the evidence its page links, a step's
-// action.log and screenshot. It writes nothing in them itself: its page's two buttons start, detached,
-// turtle explain on a case that failed, which writes the case's explain.json, and turtle run of one
+// action.log and screenshot. It writes nothing else in them itself: its page's two buttons start,
+// detached, turtle explain on a case that failed, which writes the case's explain.json, what it says
+// going to the case's explain.log beside it, which the monitor opens for it, and turtle run of one
 // case again, a run of its own (ai-failure-explain). It takes those POSTs from its own page alone,
 // for a case of a run it has. A directory has one monitor, which .turtle/monitor.json names: a second
 // one is refused, and turtle run starts one, detached, where there is none.
