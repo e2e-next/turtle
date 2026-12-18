@@ -785,12 +785,12 @@ test("a step's actions are sent in words, an element by the name names.json besi
     return { said: actions.map(({ said }) => said), problem }
   }
 
-  assert.deepEqual(await get(), { said: ['点击 tab_one'], problem: null })
-  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签" }')
-  assert.deepEqual(await get(), { said: ['点击第一个标签'], problem: null })
-  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签", }')
+  assert.deepEqual(await get(), { said: ['Tap tab_one'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "Tab One" }')
+  assert.deepEqual(await get(), { said: ['Tap Tab One'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "Tab One", }')
   const broken = await get()
-  assert.deepEqual(broken.said, ['点击 tab_one'])
+  assert.deepEqual(broken.said, ['Tap tab_one'])
   assert.match(broken.problem!, /^names\.json /)
   writeFileSync(join(cwd, 'names.json'), '{ "tab_one": 1 }')
   assert.match((await get()).problem!, /^names\.json /)
@@ -798,6 +798,38 @@ test("a step's actions are sent in words, an element by the name names.json besi
   for (const path of [`${run}/DEMO-001/android-emu/step-9`, `${run}/..%2F..%2F`, run]) {
     assert.equal((await fetch(`${up.url}/api/actions/${path}`)).status, 404, path)
   }
+})
+
+test("a step's actions, and what is wrong with names.json, are said in English unless the page asks for Chinese", async (t) => {
+  const step = '2026-11-10T08-00-00/DEMO-001/android-emu/step-1'
+  const { cwd, runs } = project({
+    [`${step}/action.log`]:
+      "1. Tap Tab One\n  +0.003s    0.800s  ok      screen.getByTestId('tab_one').tap()\nstep 1: 0.812s\n",
+  })
+  const up = await startMonitor({ cwd, runs, port: 0, kill })
+  t.after(() => up.close())
+  const get = async (query: string) => {
+    const answer = await fetch(`${up.url}/api/actions/${step}${query}`)
+    const { actions, problem } = (await answer.json()) as {
+      actions: { said: string }[]
+      problem: string | null
+    }
+    return { said: actions.map(({ said }) => said), problem }
+  }
+
+  for (const query of ['', '?lang=en', '?lang=fr', '?lang=ZH']) {
+    assert.deepEqual(await get(query), { said: ['Tap tab_one'], problem: null }, query)
+  }
+  assert.deepEqual(await get('?lang=zh'), { said: ['点击 tab_one'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签" }')
+  assert.deepEqual(await get(''), { said: ['Tap 第一个标签'], problem: null })
+  assert.deepEqual(await get('?lang=zh'), { said: ['点击第一个标签'], problem: null })
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": "第一个标签", }')
+  assert.match((await get('')).problem!, /^names\.json is not valid JSON: /)
+  assert.match((await get('?lang=zh')).problem!, /^names\.json 不是合法的 JSON：/)
+  writeFileSync(join(cwd, 'names.json'), '{ "tab_one": 1 }')
+  assert.equal((await get('')).problem, 'names.json must be { "<testID>": "<name>" }')
+  assert.equal((await get('?lang=zh')).problem, 'names.json 要写成 { "<testID>": "<名字>" }')
 })
 
 test("a case's md is sent whole, with what each of its steps expects: none for a step the md has had changed since the run, by the hashes the run's case.json kept, and the md as it is for a case with no case.json yet", async (t) => {

@@ -55,7 +55,7 @@ import {
   overview,
   type RunRow,
 } from './history.ts'
-import { actionsOf, type Names } from './said.ts'
+import { actionsOf, type Lang, type Names } from './said.ts'
 import { abort, type CaseState, counts, eventsOf, fold, initial, type RunState } from './state.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -325,22 +325,30 @@ export function follow(
  *  names.json beside turtle.config.ts, in git, which a person or an agent writes */
 const NAMES = 'names.json'
 
-/** names.json of the directory: none is no name, and so is one that does not read, with why */
-function readNames(cwd: string): { names: Names; problem: string | null } {
+/** names.json of the directory: none is no name, and so is one that does not read, with why in
+ *  the page's language */
+function readNames(cwd: string, lang: Lang): { names: Names; problem: string | null } {
   const file = join(cwd, NAMES)
   if (!existsSync(file)) return { names: {}, problem: null }
   let names: unknown
   try {
     names = JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
-    return { names: {}, problem: `${NAMES} 不是合法的 JSON：${(error as Error).message}` }
+    const why = (error as Error).message
+    const problem =
+      lang === 'zh' ? `${NAMES} 不是合法的 JSON：${why}` : `${NAMES} is not valid JSON: ${why}`
+    return { names: {}, problem }
   }
   if (
     typeof names !== 'object' ||
     names === null ||
     !Object.values(names).every((name) => typeof name === 'string')
   ) {
-    return { names: {}, problem: `${NAMES} 要写成 { "<testID>": "<名字>" }` }
+    const problem =
+      lang === 'zh'
+        ? `${NAMES} 要写成 { "<testID>": "<名字>" }`
+        : `${NAMES} must be { "<testID>": "<name>" }`
+    return { names: {}, problem }
   }
   return { names: names as Names, problem: null }
 }
@@ -668,7 +676,8 @@ export async function startMonitor({
     if (host !== `${HOST}:${bound}` && host !== `localhost:${bound}`) {
       return refuse(response, 403, 'turtle monitor answers on this machine alone')
     }
-    const path = new URL(request.url ?? '/', `http://${HOST}`).pathname
+    const url = new URL(request.url ?? '/', `http://${HOST}`)
+    const path = url.pathname
     let segments: string[]
     try {
       segments = path.split('/').filter(Boolean).map(decodeURIComponent)
@@ -734,8 +743,13 @@ export async function startMonitor({
     if (first === 'api' && second === 'actions') {
       const file = fileOf(runs, [...segments.slice(2), 'action.log'])
       if (file === undefined) return refuse(response, 404, 'no such step in the runs')
-      const { names, problem } = readNames(cwd)
-      return json(response, { actions: actionsOf(readFileSync(file, 'utf8'), names), problem })
+      // The page's language: English but where it asks for Chinese
+      const lang = url.searchParams.get('lang') === 'zh' ? 'zh' : 'en'
+      const { names, problem } = readNames(cwd, lang)
+      return json(response, {
+        actions: actionsOf(readFileSync(file, 'utf8'), names, lang),
+        problem,
+      })
     }
     if (first === 'api' && second === 'md' && third !== undefined) {
       const kept = fileOf(runs, [...segments.slice(3), 'case.json'])

@@ -968,11 +968,12 @@ npx turtle device restore [--project p] [--device id]
   itself, 30 minutes after the last run and the last page. `turtle: no monitor for the run: …`
   takes nothing from the run: go on.
 - **`names.json`**, beside `turtle.config.ts` and in git, is what those sentences call an element:
-  `{ "tab_cart": "购物车标签", "POST:api.example.com/v1/orders": "提交订单" }`, by its testID, or a
-  request by its key as the ts writes it. One with no name there goes by its testID, `点击 tab_cart`.
-  Once a case's run passes, add each testID and key its ts uses that has none: the few words a
-  person would call it by, from the screen you saw or the md, never a guess from the id. The
-  sentences are Chinese, and so are the names. It changes nothing of a run.
+  `{ "tab_cart": "Cart tab", "POST:api.example.com/v1/orders": "Place order" }`, by its testID, or
+  a request by its key as the ts writes it. One with no name there goes by its testID, `Tap
+  tab_cart`. Once a case's run passes, add each testID and key its ts uses that has none: the few
+  words a person would call it by, from the screen you saw or the md, never a guess from the id.
+  The sentences are English, and Chinese on a page switched to Chinese; write the names in the
+  language the team reads. It changes nothing of a run.
 - **One call at a time.** A session, and a run, use the one device: never start a call before the
   last one has returned, and do not observe while a run is going.
 - **`session open`** without `--snapshot` cold-starts the App on its current data; `--attach`
