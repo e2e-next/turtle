@@ -11,7 +11,8 @@
 // the App's on a screen with no dialog: a dialog is often another package's, a permission prompt.
 // A dialog that came up decides a failure that found nothing, and not one about the dialog itself,
 // which the step opened and looked into. In a step that launched the App first, one on the first
-// screen it read came up as well: the launch replaced the screen the step started on.
+// screen it read came up as well: the launch replaced the screen the step started on. The sentence
+// is in the language of the case's md (report-english).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { FullResult } from '@playwright/test/reporter'
@@ -21,10 +22,11 @@ import { bareTypeName, hasRole, isTextField, roleName, suggest } from '../engine
 import type { Role, ViewNode } from '../engine/types.ts'
 import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
+import { L, type Lang, languageOf } from '../lang.ts'
 import { loadConfig } from '../load-config.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import { writeOutputs } from './outputs.ts'
-import { shown, traceMd } from './trace.ts'
+import { count, shown, traceMd } from './trace.ts'
 
 export type Category = 'app' | 'test' | 'environment' | 'undecided'
 
@@ -244,7 +246,7 @@ const STOPPED = new Set(['SIGKILL', 'SIGTERM'])
 /** A crash in an iOS App's log, as appLog() of an iOS simulator writes it: launchd's line of the
  *  App's process ending on a signal, with what Swift's runtime or an uncaught exception said last
  *  before it (ios-logs-locale-settings) */
-function iosCrashIn(lines: readonly string[], lang: 'zh' | 'en'): string | undefined {
+function iosCrashIn(lines: readonly string[], lang: Lang): string | undefined {
   const at = lines.findIndex((line) => {
     const signal = / F launchd: \S+ exited due to (SIG[A-Z]+)/.exec(line)?.[1]
     return signal !== undefined && !STOPPED.has(signal)
@@ -268,8 +270,8 @@ function iosCrashIn(lines: readonly string[], lang: 'zh' | 'en'): string | undef
 
 /** A crash in the App's log, which has the App's lines alone, by its uid: Java's, the exception on
  *  the line after FATAL EXCEPTION and its process, or a native one, the signal it died of. Said in
- *  Chinese, as triage's reasons are, or in English, as a session's output is */
-export function crashIn(logs: string | undefined, lang: 'zh' | 'en' = 'zh'): string | undefined {
+ *  the language of triage's reason, or in English, as a session's output is */
+export function crashIn(logs: string | undefined, lang: Lang): string | undefined {
   const lines = logs?.split('\n') ?? []
   const ios = iosCrashIn(lines, lang)
   if (ios !== undefined) return ios
@@ -369,8 +371,13 @@ const barsAlone = ({ roots }: Screen): boolean =>
 
 /** What triage says of a tree with the system's bars alone: the step ended with no App on the
  *  screen it read, where a page that is loading has none either, and the screenshot tells */
-const BARS_ALONE =
-  '树里没有 App 的节点（tree.after.txt 只有系统栏）：App 可能还在加载，也可能屏幕上不是 App，看 screenshot.png'
+const barsAloneSaid = (lang: Lang) =>
+  L(
+    lang,
+    'tree.after.txt has no node of the App, only the system bars: the App may still be loading, ' +
+      'or something else is on the screen. See screenshot.png',
+    '树里没有 App 的节点（tree.after.txt 只有系统栏）：App 可能还在加载，也可能屏幕上不是 App，看 screenshot.png',
+  )
 
 function dialogsIn({ roots }: Screen, platform: Platform = 'android'): Dialog[] {
   // iOS's tree has no windows, the page's elements its roots: a dialog is an Alert, the system's
@@ -493,16 +500,23 @@ function entryFor(
 }
 
 /** What a dialog says, for the reason: its title, its body and its buttons */
-function dialogText({ texts, buttons }: Dialog): string {
+function dialogText({ texts, buttons }: Dialog, lang: Lang): string {
   const quote = (text: string) =>
     escapeInvisible(JSON.stringify(text.length > 120 ? `${text.slice(0, 120)}…` : text))
   const [title, ...body] = texts.map((node) => words(node)!)
   const parts = [
-    ...(title === undefined ? [] : [`标题 ${quote(title)}`]),
-    ...(body.length === 0 ? [] : [`正文 ${quote(body.join(' '))}`]),
-    ...(buttons.length === 0 ? [] : [`按钮 ${buttons.map(({ text }) => quote(text)).join('、')}`]),
+    ...(title === undefined ? [] : [L(lang, 'title ', '标题 ') + quote(title)]),
+    ...(body.length === 0 ? [] : [L(lang, 'body ', '正文 ') + quote(body.join(' '))]),
+    ...(buttons.length === 0
+      ? []
+      : [
+          L(lang, buttons.length === 1 ? 'button ' : 'buttons ', '按钮 ') +
+            buttons.map(({ text }) => quote(text)).join(L(lang, ', ', '、')),
+        ]),
   ]
-  return parts.length === 0 ? '里面没有能读的文字' : parts.join('，')
+  return parts.length === 0
+    ? L(lang, 'it has no text to read', '里面没有能读的文字')
+    : parts.join(L(lang, ', ', '，'))
 }
 
 // Similar nodes: what a locator that found nothing was after, and the nodes on the screen like it
@@ -548,47 +562,61 @@ function distance(a: string, b: string): number {
  *  off; an id, which is a name someone gave, a letter in three. A node of the role the target
  *  names is compared by its name as well, as getByRole compares it, which is other than what the
  *  node says only where it is the text inside it, a Compose button's caption */
-function likeness(target: Target, node: ViewNode): { distance: number; how: string } | undefined {
+function likeness(
+  target: Target,
+  node: ViewNode,
+  lang: Lang,
+): { distance: number; how: string } | undefined {
   const loose = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim()
   if (target.by === 'id') {
     const id = node.identifier
     if (id === undefined) return undefined
-    if (id === target.value) return { distance: 0, how: 'id 相同' }
+    if (id === target.value) return { distance: 0, how: L(lang, 'same id', 'id 相同') }
     const bare = (text: string) => text.toLowerCase().replace(/[_-]/g, '')
-    if (bare(id) === bare(target.value)) return { distance: 0, how: 'id 只差大小写或下划线' }
+    if (bare(id) === bare(target.value)) {
+      const how = L(lang, 'same id except for case or underscores', 'id 只差大小写或下划线')
+      return { distance: 0, how }
+    }
     const d = distance(id.toLowerCase(), target.value.toLowerCase())
     const most = Math.floor(Math.max(id.length, target.value.length) / 3)
-    return d <= most ? { distance: d, how: `id 的编辑距离是 ${d}` } : undefined
+    return d <= most
+      ? { distance: d, how: L(lang, `id edit distance ${d}`, `id 的编辑距离是 ${d}`) }
+      : undefined
   }
   const own = [node.text, node.label, node.value, node.placeholder].flatMap((text) => text || [])
   const { role } = target
   const name = role !== undefined && hasRole(node, role) ? roleName(node, role) : ''
   const said = [
-    ...own.map((text) => ({ what: '文字', text })),
-    ...(name !== '' && !own.includes(name) ? [{ what: '里面的文字', text: name }] : []),
+    ...own.map((text) => ({ what: L(lang, 'text', '文字'), text })),
+    ...(name !== '' && !own.includes(name)
+      ? [{ what: L(lang, 'inner text', '里面的文字'), text: name }]
+      : []),
   ]
   let best: { distance: number; how: string } | undefined
   for (const { what, text } of said) {
-    if (text === target.value) return { distance: 0, how: `${what}相同` }
+    if (text === target.value) {
+      return { distance: 0, how: L(lang, `same ${what}`, `${what}相同`) }
+    }
     if (loose(text) === loose(target.value)) {
-      best = { distance: 0, how: `${what}只差大小写或空白` }
+      const how = L(lang, `same ${what} except for case or spaces`, `${what}只差大小写或空白`)
+      best = { distance: 0, how }
       continue
     }
     const d = distance(loose(text), loose(target.value))
     const most = Math.floor(Math.max(text.length, target.value.length) / 5)
     if (d <= most && (best === undefined || d < best.distance)) {
-      best = { distance: d, how: `${what}的编辑距离是 ${d}` }
+      best = { distance: d, how: L(lang, `${what} edit distance ${d}`, `${what}的编辑距离是 ${d}`) }
     }
   }
   return best
 }
 
 /** The visible node most like the target: of its role first, if it names one */
-function mostLike(target: Target, roots: ViewNode[]) {
+function mostLike(target: Target, roots: ViewNode[], lang: Lang) {
   const ranked = preorder(roots)
     .filter((node) => node.isVisible)
     .flatMap((node, order) => {
-      const like = likeness(target, node)
+      const like = likeness(target, node, lang)
       if (like === undefined) return []
       const role = target.role === undefined || hasRole(node, target.role) ? 0 : 1
       return [{ node, like, rank: [role, like.distance, order] }]
@@ -608,16 +636,31 @@ const CHECKABLE: Role[] = ['switch', 'checkbox', 'radio']
  *  a checkable role nor shown checked; for fill or clear, no text field. The tree says checked
  *  only when it is on, so a switch Compose draws as a plain view is told from one only then.
  *  undefined for a node that is a patch */
-function unfit(node: ViewNode, { role }: Target, { tier0, data }: Failure): string | undefined {
-  if (role !== undefined && !hasRole(node, role)) return `不是 ${role}`
+function unfit(
+  node: ViewNode,
+  { role }: Target,
+  { tier0, data }: Failure,
+  lang: Lang,
+): string | undefined {
+  if (role !== undefined && !hasRole(node, role)) {
+    return L(lang, `does not have the role ${role}`, `不是 ${role}`)
+  }
   const matcher = tier0?.matcher ?? ''
   const checkable = node.isChecked || CHECKABLE.some((one) => hasRole(node, one))
   if (matcher.replace(/^not\./, '') === 'toBeChecked' && !checkable) {
-    return `看不出能勾选（不是 ${CHECKABLE.join('、')}，也没有 checked），而 ${matcher} 读的是勾选状态`
+    return L(
+      lang,
+      `does not look checkable (not a switch, checkbox or radio, and not shown checked), while ${matcher} reads the checked state`,
+      `看不出能勾选（不是 ${CHECKABLE.join('、')}，也没有 checked），而 ${matcher} 读的是勾选状态`,
+    )
   }
   const action = data?.action
   if ((action === 'fill' || action === 'clear') && !isTextField(node)) {
-    return `不是 textfield，而 ${action}() 要的是输入框`
+    return L(
+      lang,
+      `is not a text field, which ${action}() needs`,
+      `不是 textfield，而 ${action}() 要的是输入框`,
+    )
   }
   return undefined
 }
@@ -642,7 +685,8 @@ function terms(text: string): string[] {
 /** Whether what a locator that found nothing was after is in the dialog: a node in it is like the
  *  target, or, for a text, says part of it, as a title the App reworded does */
 function targetIn(target: Target, dialog: Dialog): boolean {
-  if (mostLike(target, [dialog.node]) !== undefined) return true
+  // Whether there is one, and not the words for how it is like it, whose language is of no account
+  if (mostLike(target, [dialog.node], 'en') !== undefined) return true
   if (target.by !== 'text') return false
   const wanted = new Set(terms(target.value))
   return [...dialog.texts.map((node) => words(node)!), ...dialog.buttons.map(({ text }) => text)]
@@ -657,31 +701,42 @@ const verdict = (
   code?: ErrorCode,
 ): Triage => ({ category, reason, patch, ...(code !== undefined && { code }) })
 
+/** How a reason that leaves it to the author ends, in English */
+const AUTHOR_DECIDES = 'The author decides whether the App changed or the md is out of date'
+
 /** The rules of A§5.7, in order: the first that holds decides */
 export function triage(
   failure: Failure,
   stepDir: string | undefined,
   /** The device's, which its dialogs are found by: Android's where it is not known */
-  platform: Platform = 'android',
+  platform: Platform,
+  /** The case's, which the reason and the patch's comment are in */
+  lang: Lang,
 ): Triage {
   const { code, message, tier0, data } = failure
   const evidence = readEvidence(stepDir)
   const { exchanges, after } = evidence
 
   // A crash: the App's, whatever failed with it
-  const crash = crashIn(evidence.logs)
+  const crash = crashIn(evidence.logs, lang)
   if (crash !== undefined) {
+    const said = escapeInvisible(crash)
     return verdict(
       'app',
-      `App 崩溃了：logs.txt 里有 ${escapeInvisible(crash)}`,
+      L(lang, `The App crashed: logs.txt has ${said}`, `App 崩溃了：logs.txt 里有 ${said}`),
       null,
       'APP_CRASHED',
     )
   }
 
+  const error = firstLine(message)
   // The environment
   if (code !== null && ENVIRONMENT.has(code)) {
-    const reason = `失败码是 ${code}（run.json），属于环境：${firstLine(message)}`
+    const reason = L(
+      lang,
+      `${code} (run.json) is an environment failure: ${error}`,
+      `失败码是 ${code}（run.json），属于环境：${error}`,
+    )
     return verdict('environment', reason, null, code)
   }
   // On iOS, a call the device's agent took and did not answer in time, waiting on the App
@@ -689,7 +744,11 @@ export function triage(
   if (code === 'APP_NOT_RESPONDING') {
     return verdict(
       'app',
-      `失败码是 APP_NOT_RESPONDING（run.json）：设备上的代理接了调用、等 App 超时了：App 卡住了，也可能是设备太慢：${firstLine(message)}`,
+      L(
+        lang,
+        `The device's agent took the call and timed out waiting for the App: the App is frozen, or the device is too slow. APP_NOT_RESPONDING (run.json): ${error}`,
+        `失败码是 APP_NOT_RESPONDING（run.json）：设备上的代理接了调用、等 App 超时了：App 卡住了，也可能是设备太慢：${error}`,
+      ),
       null,
       'APP_NOT_RESPONDING',
     )
@@ -700,13 +759,21 @@ export function triage(
     return evidence.logs !== undefined
       ? verdict(
           'app',
-          `设备上的代理等 App 超时了，adb 还读得到 App 的日志（logs.txt），设备在线：App 卡住了，也可能是设备太慢：${firstLine(message)}（run.json）`,
+          L(
+            lang,
+            `The device's agent timed out waiting for the App: ${error} (run.json). adb still read the App's log (logs.txt), so the device is online: the App is frozen, or the device is too slow`,
+            `设备上的代理等 App 超时了，adb 还读得到 App 的日志（logs.txt），设备在线：App 卡住了，也可能是设备太慢：${error}（run.json）`,
+          ),
           null,
           'APP_NOT_RESPONDING',
         )
       : verdict(
           'environment',
-          `设备上的代理超时了，这一步也没读到 App 的日志，设备可能掉线了：${firstLine(message)}（run.json）`,
+          L(
+            lang,
+            `The device's agent timed out: ${error} (run.json). The step could not read the App's log either, so the device may be offline`,
+            `设备上的代理超时了，这一步也没读到 App 的日志，设备可能掉线了：${error}（run.json）`,
+          ),
           null,
           'DEVICE_NOT_READY',
         )
@@ -715,26 +782,41 @@ export function triage(
   if (NOT_IN_FOREGROUND.test(message.replace(/^\w*Error: /, ''))) {
     return verdict(
       'environment',
-      `App 没有进到前台，logs.txt 里也没有它崩溃，是设备的问题：${firstLine(message)}（run.json）`,
+      L(
+        lang,
+        `The App did not come to the foreground: ${error} (run.json). logs.txt has no crash of it, so the device is at fault`,
+        `App 没有进到前台，logs.txt 里也没有它崩溃，是设备的问题：${error}（run.json）`,
+      ),
       null,
       'DEVICE_NOT_READY',
     )
   }
   const read = tier0 && requestRead(tier0.locator, exchanges)
   if (read?.unmatched) {
+    const { matcher } = tier0!
+    const request = where(read)
+    const status = read.response?.status
     return verdict(
       'environment',
-      `${tier0!.matcher} 读的请求 ${where(read)}（seq ${read.seq}）没有规则也没有录制，tunnel 回了 ${read.response?.status}（net.jsonl）`,
+      L(
+        lang,
+        `No rule or recording answers ${request} (seq ${read.seq}), the request ${matcher} read: tunnel returned ${status} (net.jsonl)`,
+        `${matcher} 读的请求 ${request}（seq ${read.seq}）没有规则也没有录制，tunnel 回了 ${status}（net.jsonl）`,
+      ),
       null,
       'UNMATCHED_REQUEST',
     )
   }
   const cut = exchanges.filter(unreachable)
   if (cut.length > 0) {
-    const hosts = [...new Set(cut.map(({ request }) => request.host))].join('、')
+    const hosts = [...new Set(cut.map(({ request }) => request.host))].join(L(lang, ', ', '、'))
     return verdict(
       'environment',
-      `tunnel 连不上上游 ${hosts}：这一步有 ${cut.length} 个请求回了 502 "Could not reach"（net.jsonl）`,
+      L(
+        lang,
+        `tunnel could not reach ${hosts}: ${count(cut.length, 'request')} in this step got 502 "Could not reach" (net.jsonl)`,
+        `tunnel 连不上上游 ${hosts}：这一步有 ${cut.length} 个请求回了 502 "Could not reach"（net.jsonl）`,
+      ),
       null,
       'TUNNEL_UNREACHABLE',
     )
@@ -747,17 +829,31 @@ export function triage(
   for (const dialog of dialogs) {
     const kind = systemError(dialog)
     if (kind === undefined) continue
-    const said = `这一步结束时屏幕上是系统报 App ${kind === 'anr' ? '无响应' : '屡次停止运行'}的弹窗（tree.after.txt）：${dialogText(dialog)}；`
+    const said = L(
+      lang,
+      `The step ended on the system's dialog that the App ${kind === 'anr' ? 'is not responding' : 'keeps stopping'} (tree.after.txt): ${dialogText(dialog, lang)}. `,
+      `这一步结束时屏幕上是系统报 App ${kind === 'anr' ? '无响应' : '屡次停止运行'}的弹窗（tree.after.txt）：${dialogText(dialog, lang)}；`,
+    )
     return kind === 'anr'
       ? verdict(
           'app',
-          `${said}可能是 App 卡住了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死就都被藏起来了`,
+          said +
+            L(
+              lang,
+              'The App may be frozen, or the device too slow. Do not register the dialog: the registry would close it, and hide every freeze after this one',
+              '可能是 App 卡住了，也可能是设备太慢，不要登记它：登记表关掉它，以后的卡死就都被藏起来了',
+            ),
           null,
           'APP_NOT_RESPONDING',
         )
       : verdict(
           'app',
-          `${said}App 崩溃了，不要登记它：登记表关掉它，以后的崩溃就都被藏起来了`,
+          said +
+            L(
+              lang,
+              'The App crashed. Do not register the dialog: the registry would close it, and hide every crash after this one',
+              'App 崩溃了，不要登记它：登记表关掉它，以后的崩溃就都被藏起来了',
+            ),
           null,
           'APP_CRASHED',
         )
@@ -773,7 +869,11 @@ export function triage(
   ) {
     return verdict(
       'app',
-      `失败时前台是 ${foreground}，不是被测的 ${bundleId}（run.json）：App 退到了后台，或者进程没了`,
+      L(
+        lang,
+        `${foreground} was in the foreground as the step failed, not the App under test, ${bundleId} (run.json): the App went to the background, or its process is gone`,
+        `失败时前台是 ${foreground}，不是被测的 ${bundleId}（run.json）：App 退到了后台，或者进程没了`,
+      ),
     )
   }
   // No rule, and the global mode is not replay: the real backend answered, where replay answers
@@ -786,9 +886,14 @@ export function triage(
       !detailOf(exchange).startsWith('Failed to answer '),
   )
   if (failing !== undefined) {
+    const { status } = failing.response!
     return verdict(
       'app',
-      `${where(failing)} 回了 ${failing.response!.status}，是真实后端的回应，不是规则造的，也不是回放的录制（net.jsonl，seq ${failing.seq}）`,
+      L(
+        lang,
+        `${where(failing)} returned ${status}, and it was the real backend that answered, not a rule or a replayed recording (net.jsonl, seq ${failing.seq})`,
+        `${where(failing)} 回了 ${status}，是真实后端的回应，不是规则造的，也不是回放的录制（net.jsonl，seq ${failing.seq}）`,
+      ),
     )
   }
 
@@ -811,72 +916,129 @@ export function triage(
       target !== undefined &&
       targetIn(target, dialog)
     ) {
-      const wanted = failure.expect === null ? '' : `，md 期望 ${failure.expect}`
+      const said = dialogText(dialog, lang)
+      const { expect } = failure
+      // The md's words last: they may end in a full stop of their own
       return verdict(
         'undecided',
-        `${locator} 没找到，这一步结束时屏幕上是一个弹窗，要找的像是在它里面（tree.after.txt）：${dialogText(dialog)}${wanted}，是 App 改了还是 md 过时，由作者判断`,
+        L(
+          lang,
+          `${locator} matched nothing. The step ended on a dialog, and what the locator looks for seems to be in it (tree.after.txt): ${said}. ${AUTHOR_DECIDES}${expect === null ? '' : `; the md expects: ${expect}`}`,
+          `${locator} 没找到，这一步结束时屏幕上是一个弹窗，要找的像是在它里面（tree.after.txt）：${said}${expect === null ? '' : `，md 期望 ${expect}`}，是 App 改了还是 md 过时，由作者判断`,
+        ),
       )
     }
     if (dialog !== undefined) {
       return verdict(
         'test',
-        `这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：${dialogText(dialog)}`,
+        L(
+          lang,
+          `The step ended with a dialog that was not there at its start and that the registry did not handle (tree.after.txt): ${dialogText(dialog, lang)}`,
+          `这一步结束时屏幕上有一个开始时没有、登记表也没有处理的弹窗（tree.after.txt）：${dialogText(dialog, lang)}`,
+        ),
         entryFor(dialog, after, platform),
       )
     }
   }
   if (code === 'STEP_MISMATCH' || code === 'AMBIGUOUS_LOCATOR') {
-    return verdict('test', `失败码是 ${code}（run.json），是用例自己的问题：${firstLine(message)}`)
+    return verdict(
+      'test',
+      L(
+        lang,
+        `${code} (run.json) is the test's own fault: ${error}`,
+        `失败码是 ${code}（run.json），是用例自己的问题：${error}`,
+      ),
+    )
   }
   if (kind === 'not-found' && locator !== undefined && !locator.startsWith('net.')) {
-    const like = target && after && mostLike(target, after.roots)
-    const why = like && unfit(like.node, target!, failure)
+    const like = target && after && mostLike(target, after.roots, lang)
+    const why = like && unfit(like.node, target!, failure, lang)
+    const node =
+      like &&
+      `${after!.said.get(like.node)}${L(lang, ` (${like.like.how})`, `（${like.like.how}）`)}`
     if (like && why) {
       return verdict(
         'undecided',
-        `${locator} 没找到，tree.after.txt 里相似的节点 ${after!.said.get(like.node)}（${like.like.how}）${why}，不拿它当补丁：要找的控件可能没有名字或 id，得 App 加 testID 才找得到，也可能是 App 删了它，由作者判断`,
+        L(
+          lang,
+          `${locator} matched nothing. tree.after.txt has a similar node, ${node}, but it ${why}, so it is no patch. The control may have no name or id and need a testID from the App, or the App may have removed it: the author decides`,
+          `${locator} 没找到，tree.after.txt 里相似的节点 ${node}${why}，不拿它当补丁：要找的控件可能没有名字或 id，得 App 加 testID 才找得到，也可能是 App 删了它，由作者判断`,
+        ),
       )
     }
     if (like) {
       const suggestion = suggest(after!.roots, like.node)
       return verdict(
         'test',
-        `${locator} 没找到，tree.after.txt 里有相似的节点 ${after!.said.get(like.node)}（${like.like.how}）`,
-        suggestion && `// 原来：screen.${locator}\nscreen.${suggestion.code}`,
+        L(
+          lang,
+          `${locator} matched nothing, but tree.after.txt has a similar node: ${node}`,
+          `${locator} 没找到，tree.after.txt 里有相似的节点 ${node}`,
+        ),
+        suggestion &&
+          `// ${L(lang, 'was: ', '原来：')}screen.${locator}\nscreen.${suggestion.code}`,
       )
     }
     return verdict(
       'undecided',
       after !== undefined && barsAlone(after)
-        ? `${locator} 没找到，${BARS_ALONE}`
-        : `${locator} 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断`,
+        ? L(lang, `${locator} matched nothing. `, `${locator} 没找到，`) + barsAloneSaid(lang)
+        : L(
+            lang,
+            `${locator} matched nothing, and tree.after.txt has no similar node: the App may have removed it, or the md may be out of date. The author decides`,
+            `${locator} 没找到，tree.after.txt 里也没有相似的节点：可能是 App 删了它，也可能是 md 过时，由作者判断`,
+          ),
     )
   }
 
   // Undecided. A step that read no screen left no tree, of a dialog or of anything
   const noScreen =
     stepDir !== undefined && existsSync(stepDir) && after === undefined
-      ? '；这一步没有读过屏幕，没有 tree.after.txt'
+      ? L(
+          lang,
+          '. This step never read the screen, so there is no tree.after.txt',
+          '；这一步没有读过屏幕，没有 tree.after.txt',
+        )
       : after !== undefined && barsAlone(after)
-        ? `；${BARS_ALONE}`
+        ? L(lang, '. ', '；') + barsAloneSaid(lang)
         : ''
   if (tier0?.kind === 'mismatch') {
     const { matcher, expected, actual } = tier0
     const seen = tier0.locator.startsWith('net.')
-      ? `请求 ${tier0.locator} 实际是 ${shown(actual)}`
-      : `屏幕上是 ${shown(actual)}`
+      ? L(
+          lang,
+          `${tier0.locator} gave ${shown(actual)}`,
+          `请求 ${tier0.locator} 实际是 ${shown(actual)}`,
+        )
+      : L(lang, `On the screen it is ${shown(actual)}`, `屏幕上是 ${shown(actual)}`)
     const wanted =
       failure.expect === null
-        ? `${matcher} 期望 ${shown(expected)}（见 run.json 的 tier0）`
-        : `md 期望 ${failure.expect}（${matcher} 比的是 ${shown(expected)}，见 run.json 的 tier0）`
+        ? L(
+            lang,
+            `${matcher} expected ${shown(expected)} (see tier0 in run.json)`,
+            `${matcher} 期望 ${shown(expected)}（见 run.json 的 tier0）`,
+          )
+        : L(
+            lang,
+            `the md expects: ${failure.expect} (${matcher} compared it with ${shown(expected)}, see tier0 in run.json)`,
+            `md 期望 ${failure.expect}（${matcher} 比的是 ${shown(expected)}，见 run.json 的 tier0）`,
+          )
     return verdict(
       'undecided',
-      `${seen}，${wanted}，是 App 改了还是 md 过时，由作者判断${noScreen}`,
+      L(
+        lang,
+        `${seen}; ${wanted}. ${AUTHOR_DECIDES}${noScreen}`,
+        `${seen}，${wanted}，是 App 改了还是 md 过时，由作者判断${noScreen}`,
+      ),
     )
   }
   return verdict(
     'undecided',
-    `规则判断不了：${code ?? '没有失败码'}，${firstLine(message)}（run.json），由作者看证据${noScreen}`,
+    L(
+      lang,
+      `No rule fits this failure: ${code ?? 'no code'}, ${error} (run.json). The author decides from the evidence${noScreen}`,
+      `规则判断不了：${code ?? '没有失败码'}，${error}（run.json），由作者看证据${noScreen}`,
+    ),
   )
 }
 
@@ -975,10 +1137,12 @@ export async function triageRun(
     })
   }
   const run = JSON.parse(readFileSync(file, 'utf8')) as RunRecord
-  for (const { dir, project, failure } of run.cases) {
+  for (const entry of run.cases) {
+    const { dir, project, failure } = entry
     if (failure !== null) {
       const platform = run.devices[project]?.platform === 'ios' ? 'ios' : 'android'
-      failure.triage = triage(failure, stepDirOf(runDir, dir, failure.step), platform)
+      const stepDir = stepDirOf(runDir, dir, failure.step)
+      failure.triage = triage(failure, stepDir, platform, languageOf(entry))
     }
   }
   // Playwright's status, as far as the exit code it gave tells

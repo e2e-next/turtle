@@ -2,7 +2,8 @@
 // of names.json and without, and a log's lines read back. English unless the page asks for Chinese.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { actionsOf, type Lang, say } from '../../src/monitor/said.ts'
+import type { Lang } from '../../src/lang.ts'
+import { actionsOf, say } from '../../src/monitor/said.ts'
 
 const NAMES = {
   tab_one: 'Tab One',

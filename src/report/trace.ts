@@ -42,6 +42,9 @@ const DIFF_LINES = 20
 /** Seconds, to a tenth: 15.2 s */
 export const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
 
+/** How many of what, in English: 1 case, 2 cases */
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
 /** Text in a table cell, where a | would end it */
 export const cell = (text: string) => text.replaceAll('|', '\\|')
 

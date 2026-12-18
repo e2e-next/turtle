@@ -39,6 +39,7 @@ import type { Explained } from '../ai/explain.ts'
 import { parseCase, readCase } from '../case/load.ts'
 import { TurtleError } from '../errors.ts'
 import type { CaseRecord } from '../evidence.ts'
+import type { Lang } from '../lang.ts'
 import { loadConfig } from '../load-config.ts'
 import { EVENTS, type Logged } from '../report/events.ts'
 import type { RunRecord } from '../report/reporter.ts'
@@ -55,7 +56,7 @@ import {
   overview,
   type RunRow,
 } from './history.ts'
-import { actionsOf, type Lang, type Names } from './said.ts'
+import { actionsOf, type Names } from './said.ts'
 import { abort, type CaseState, counts, eventsOf, fold, initial, type RunState } from './state.ts'
 
 /** What the command ends with, as cli.ts prints it */

@@ -3,7 +3,7 @@
 // exchanges; an App's log. Each rule has a case it decides and one it leaves to the next, and they
 // are tried in order.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -20,9 +20,11 @@ import {
   type Category,
   exitCodeOf,
   networkExpect,
+  type Platform,
   type Triage,
-  triage,
+  triage as triageIn,
 } from '../../src/report/triage.ts'
+import { chineseIn, textsIn } from '../support/english.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]) =>
@@ -293,6 +295,30 @@ const NOT_IN_FRONT: Failure = {
   code: null,
   message: 'launchApp: timed out waiting for "com.example.app" to be in foreground',
   expect: '底部出现 Tab One 标签',
+}
+
+/** Triage in Chinese, which these tests read, and of the same failure in English, which says as
+ *  much: one category, one code and one patch, its comment aside, with no Chinese but what the
+ *  failure and the trees have (report-english) */
+function triage(
+  failure: Failure,
+  stepDir: string | undefined,
+  platform: Platform = 'android',
+): Triage {
+  const zh = triageIn(failure, stepDir, platform, 'zh')
+  const en = triageIn(failure, stepDir, platform, 'en')
+  const was = (patch: string | null) => patch?.replace(/^\/\/ (原来：|was: )/, '// ') ?? null
+  assert.deepEqual([en.category, en.code, was(en.patch)], [zh.category, zh.code, was(zh.patch)])
+  const trees = ['tree.before.txt', 'tree.after.txt']
+    .map((name) => join(stepDir ?? '', name))
+    .flatMap((path) => (stepDir && existsSync(path) ? readFileSync(path, 'utf8') : []))
+  const given = [
+    ...textsIn(failure),
+    ...trees.flatMap((text) => text.match(/"(?:[^"\\]|\\.)*"/g) ?? []),
+  ]
+  assert.deepEqual(chineseIn(en.reason, given), [], en.reason)
+  assert.deepEqual(chineseIn(en.patch ?? '', given), [], en.patch ?? '')
+  return zh
 }
 
 const category = (result: Triage) => result.category
@@ -1488,6 +1514,30 @@ test("turtle triage <run> triages each failure again from the evidence alone: ru
   // And what the run hands on, from the new run.json (stage 2)
   assert.equal(readFileSync(join(runDir, 'pr-comment.md'), 'utf8'), prComment(run))
   assert.equal(readFileSync(join(runDir, 'junit.xml'), 'utf8'), junitXml(run))
+})
+
+test("turtle triage writes each failure in its case's language, which run.json has: English for en, in run.json and on the console; Chinese for a run.json from before turtle kept one, as it was written then (report-english)", async () => {
+  const root = project()
+  const failure = { ...STALE, expect: 'the Delta tab is shown at the bottom' }
+  const runDir = runDirectory(join(root, 'runs'), 'a', failure)
+  const old = await cli(['triage', join('runs', 'a')], root)
+  assert.match(old.out, /这一步结束时屏幕上有一个开始时没有/)
+  assert.equal('language' in runJson(runDir).cases[0]!, false)
+
+  const run = runJson(runDir)
+  run.cases[0]!.language = 'en'
+  writeFileSync(join(runDir, 'run.json'), JSON.stringify(run))
+  const { out } = await cli(['triage', join('runs', 'a')], root)
+
+  const { reason } = runJson(runDir).cases[0]!.failure!.triage
+  assert.equal(
+    reason,
+    'The step ended with a dialog that was not there at its start and that the registry did not ' +
+      'handle (tree.after.txt): title "Enjoying Demo?", body "Tell us what you think.", ' +
+      'buttons "Rate now", "Not now"',
+  )
+  assert.ok(out.includes(reason), out)
+  assert.deepEqual(chineseIn(out), [])
 })
 
 test('turtle triage --last takes the newest run that has a run.json; --json is each failure in brief', async () => {

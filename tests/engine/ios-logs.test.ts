@@ -138,7 +138,7 @@ test("crashIn() finds an iOS App's crash in its log: launchd's line of its proce
   const log = await appLog(exec, UDID, APP, since)
 
   assert.equal(
-    crashIn(log),
+    crashIn(log, 'zh'),
     'SIGTRAP（Swift/ContiguousArrayBuffer.swift:675: Fatal error: Index out of range）',
   )
   assert.equal(
@@ -154,10 +154,10 @@ test("crashIn() finds an iOS App's crash in its log: launchd's line of its proce
     "SIGABRT (*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: 'bad')",
   )
   const alone = `12-08 19:27:46.967 70793 50010530 F launchd: ${APP} exited due to SIGSEGV | sent by exc handler[70793], ran for 59897ms`
-  assert.equal(crashIn(alone), 'SIGSEGV（没有说原因）')
+  assert.equal(crashIn(alone, 'zh'), 'SIGSEGV（没有说原因）')
   assert.equal(crashIn(alone, 'en'), 'SIGSEGV (no reason said)')
   const killed = `12-08 19:27:46.967 70793 50010530 F launchd: ${APP} exited due to SIGKILL | sent by launchd_sim[1], ran for 5ms`
-  assert.equal(crashIn(killed), undefined)
+  assert.equal(crashIn(killed, 'zh'), undefined)
 })
 
 test('launch() gives simctl launch the arguments and, as SIMCTL_CHILD_ variables, the environment the App starts with', async () => {

@@ -4,20 +4,11 @@
 // sentences are English, or Chinese where the page is: a name is as names.json writes it.
 import { parseExpression } from '@babel/parser'
 import type { Node } from '@babel/types'
+import { L, type Lang, of } from '../lang.ts'
 import type { RequestFilter } from '../net.ts'
 
 /** What names.json gives: an element's name by its testID, a request's by its key */
 export type Names = Record<string, string>
-
-/** The language of the page that asks */
-export type Lang = 'en' | 'zh'
-
-/** The words in the language asked for */
-const L = (lang: Lang, en: string, zh: string): string => (lang === 'zh' ? zh : en)
-
-/** A table's words for a key, in the language asked for: undefined for a key it does not have */
-const of = (table: Record<string, [en: string, zh: string]>, key: unknown, lang: Lang) =>
-  Object.hasOwn(table, String(key)) ? table[String(key)]![lang === 'zh' ? 1 : 0] : undefined
 
 /** A line of action.log, as the page shows it */
 export interface Action {

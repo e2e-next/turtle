@@ -18,7 +18,7 @@ import type {
   TestResult,
   TestStep,
 } from '@playwright/test/reporter'
-import { readCase } from '../case/load.ts'
+import { type ParsedCase, readCase } from '../case/load.ts'
 import { type AiUsage, aiUsage } from '../ai/command.ts'
 import type { SyncState } from '../case/sync.ts'
 import type { TurtleMetadata } from '../config.ts'
@@ -26,6 +26,7 @@ import type { CaseResult, Gate } from '../contracts.ts'
 import { deviceNotReady, NOT_IN_FOREGROUND } from '../engine/mobilewright.ts'
 import type { ErrorCode } from '../errors.ts'
 import type { CaseFailure, CaseRecord, StepRecord } from '../evidence.ts'
+import type { Lang } from '../lang.ts'
 import { SETUP_FAILURE } from '../net-setup.ts'
 import { type Quarantined, readQuarantine } from '../quarantine.ts'
 import { redaction } from '../redact.ts'
@@ -33,7 +34,7 @@ import type { RunInfo, Selection } from '../run.ts'
 import { CASE } from '../test.ts'
 import { appendEvent, type RunEvent } from './events.ts'
 import { writeOutputs } from './outputs.ts'
-import { seconds, traceMd } from './trace.ts'
+import { count, seconds, traceMd } from './trace.ts'
 import { exitCodeOf, networkExpect, stepDirOf, type Triage, triage } from './triage.ts'
 
 /** A case in run.json */
@@ -41,6 +42,10 @@ export interface CaseEntry {
   id: string
   /** The md's */
   title: string | null
+  /** The language of the md, by its steps heading, which what turtle writes of the case is in:
+   *  en for a test with no md to tell by. languageOf() reads it, as a run.json from before turtle
+   *  kept it has none (report-english) */
+  language?: Lang
   project: string
   /** The device it ran on, by mobilecli's id, as Mobilewright's fixture annotates the test: null
    *  for one that got none (stage 2) */
@@ -113,8 +118,6 @@ const errorText = (error: TestError | undefined) => plain(error?.message ?? erro
 /** What redacts a message Playwright hands over, as the evidence redacts case.json's: here is where
  *  turtle first keeps it, and run.json, trace.md and the console have it from here */
 const redact = redaction()
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
 
 /** Text for the console, which ends in its own newline */
 const text = (lines: string[]) => lines.map((line) => `${line}\n`).join('')
@@ -454,9 +457,12 @@ export default class TurtleReporter implements Reporter {
     const status = result?.status ?? 'skipped'
     const steps = record?.steps ?? []
     const sync = this.#sync[id]?.[project] ?? null
+    const md = this.#md(declared)
+    const language = md?.language ?? 'en'
     return {
       id,
       title,
+      language,
       project,
       device: result?.annotations.find(({ type }) => type === 'device.id')?.description ?? null,
       file: relative(this.#root, fileOf(test, this.#config.rootDir)),
@@ -485,8 +491,19 @@ export default class TurtleReporter implements Reporter {
         status === 'skipped' ||
         status === 'interrupted'
           ? null
-          : this.#failure(declared, result, record, dir),
+          : this.#failure(md, language, result, record, dir),
       dir,
+    }
+  }
+
+  /** The md of a case: undefined for a test test.case did not declare, and where it cannot be read,
+   *  which costs the report no more than its sentences */
+  #md(id: string | undefined): ParsedCase | undefined {
+    const { cases } = this.#config.metadata.turtle as TurtleMetadata
+    try {
+      return id === undefined ? undefined : readCase(cases, id)
+    } catch {
+      return undefined
     }
   }
 
@@ -495,7 +512,8 @@ export default class TurtleReporter implements Reporter {
    *  them, the device gone say, is not why. A case whose case.json has no failure gets
    *  Playwright's */
   #failure(
-    id: string | undefined,
+    parsed: ParsedCase | undefined,
+    language: Lang,
     result: TestResult,
     record: CaseRecord | undefined,
     dir: string,
@@ -506,8 +524,7 @@ export default class TurtleReporter implements Reporter {
       code: null,
       message: redact.text(errorText(result.errors[0])),
     }
-    const { cases } = this.#config.metadata.turtle as TurtleMetadata
-    const md = id === undefined || failure.step === null ? undefined : readCase(cases, id)
+    const md = failure.step === null ? undefined : parsed
     const step = md?.steps[(failure.step ?? 0) - 1]
     // A request's failure is checked against the network expectations, not the step's screen
     const locator = failure.tier0?.locator ?? failure.data?.locator
@@ -524,6 +541,7 @@ export default class TurtleReporter implements Reporter {
     const runDir = this.#runDir
     const stepDir = runDir === undefined ? undefined : stepDirOf(runDir, dir, found.step)
     const platform = result.annotations.find(({ type }) => type === 'device.platform')?.description
-    return { ...found, triage: triage(found, stepDir, platform === 'ios' ? 'ios' : 'android') }
+    const on = platform === 'ios' ? 'ios' : 'android'
+    return { ...found, triage: triage(found, stepDir, on, language) }
   }
 }

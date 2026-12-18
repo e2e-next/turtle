@@ -2,7 +2,14 @@
 // run's workers would have left in its directory, all of it synthetic. What it writes: the console,
 // run.json and trace.md, which tests/report/trace.test.ts reads closely.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -26,6 +33,7 @@ import setup from '../../src/net-setup.ts'
 import { junitXml, prComment } from '../../src/report/outputs.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
 import type { RunInfo, Selection } from '../../src/run.ts'
+import { chineseIn } from '../support/english.ts'
 
 const MDS: Record<string, string> = {
   'DEMO-001': `---
@@ -65,6 +73,16 @@ title: 合成用例三
 ---
 ## 步骤
 1. 冷启动 App
+`,
+  'DEMO-005': `---
+id: DEMO-005
+title: Open a row
+---
+## Steps
+1. Cold-start the App
+   Expect: the Home tab is at the bottom
+2. Tap the "Alpha" row
+   Expect: the title is "Alpha"
 `,
 }
 
@@ -304,6 +322,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
       {
         id: 'DEMO-001',
         title: '合成用例一',
+        language: 'zh',
         project: 'android-emu',
         device: 'Pixel_8_API_35',
         file: join('tests', 'DEMO-001.test.ts'),
@@ -325,6 +344,7 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
       {
         id: 'DEMO-002',
         title: '合成用例二',
+        language: 'zh',
         project: 'android-emu',
         device: 'Pixel_8_API_35',
         file: join('tests', 'DEMO-002.test.ts'),
@@ -363,6 +383,67 @@ test('run.json: the config in brief, the device, the tunnel; each case with its 
   // Beside them, what the run hands on, from run.json (stage 2)
   assert.equal(readFileSync(join(runDir, 'pr-comment.md'), 'utf8'), prComment(run!))
   assert.equal(readFileSync(join(runDir, 'junit.xml'), 'utf8'), junitXml(run!))
+})
+
+test("run.json has each case's language, by the steps heading of its md, and triage's reason is in it: en under ## Steps, as for a test with no md and an md with no steps heading (report-english)", async () => {
+  const { root, runDir } = project()
+  mixedRun(runDir)
+  caseJson(runDir, {
+    id: 'DEMO-005',
+    result: 'failed',
+    steps: [step(1, 'Cold-start the App'), step(2, 'Tap the "Alpha" row', { ok: false })],
+    failure: {
+      step: 2,
+      code: 'ASSERTION_FAILED',
+      message:
+        "expect(screen.getByTestId('title')).toHaveText('Alpha'): got \"Beta\" after 5000 ms",
+      tier0: TIER0,
+    },
+  })
+  writeFileSync(join(root, 'cases', 'DEMO-003.md'), '---\nid: DEMO-003\n---\n')
+  const plain = { ...declared('DEMO-004'), annotations: [], title: 'a plain test' } as TestCase
+
+  const { run } = await report(root, runDir, [
+    [declared('DEMO-001'), outcome('passed')],
+    [declared('DEMO-002'), outcome('failed')],
+    [declared('DEMO-005'), outcome('failed')],
+    [declared('DEMO-003'), outcome('passed')],
+    [plain, outcome('passed')],
+  ])
+
+  assert.deepEqual(
+    run!.cases.map(({ language }) => language),
+    ['zh', 'zh', 'en', 'en', 'en'],
+  )
+  assert.match(run!.cases[1]!.failure!.triage.reason, /^屏幕上是 "Beta"/)
+  const { reason } = run!.cases[2]!.failure!.triage
+  assert.equal(
+    reason,
+    'On the screen it is "Beta"; the md expects: the title is "Alpha" (toHaveText compared it ' +
+      'with "Alpha", see tier0 in run.json). The author decides whether the App changed or the ' +
+      'md is out of date',
+  )
+  assert.deepEqual(chineseIn(reason), [])
+})
+
+test('an md gone by the time its case ends costs the report nothing but its sentences: the failure has none, and is said in English (report-english)', async () => {
+  const { root, runDir } = project()
+  const reporter = new TurtleReporter({
+    runDir,
+    out: new Writable({ write: (_, __, done) => done() }),
+  })
+  const test = declared('DEMO-003')
+  reporter.onBegin(fullConfig(root), { allTests: () => [test] } as unknown as Suite)
+  unlinkSync(join(root, 'cases', 'DEMO-003.md'))
+  const steps = [
+    { title: '1. 冷启动 App', category: 'test.step', duration: -1, steps: [] },
+  ] as unknown as TestResult['steps']
+  reporter.onTestEnd(test, outcome('failed', { errors: [{ message: 'Error: boom' }], steps }))
+  await reporter.onEnd({ status: 'failed', startTime: START, duration: 1 })
+
+  const [entry] = (JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as RunRecord).cases
+  assert.deepEqual([entry!.language, entry!.failure!.step, entry!.failure!.action], ['en', 1, null])
+  assert.deepEqual(chineseIn(entry!.failure!.triage.reason), [])
 })
 
 test("a request that fails its matcher is set against the md's network expectations, not the step's expect of the screen: its item where one names the request, the matcher's value alone where none does (triage-net-expect-text)", async () => {
@@ -518,6 +599,7 @@ test('a case that left no case.json, as one that fails before turtle has its evi
   assert.deepEqual(run?.cases[0], {
     id: 'DEMO-003',
     title: '合成用例三',
+    language: 'zh',
     project: 'android-emu',
     // No device annotation: it got none
     device: null,
