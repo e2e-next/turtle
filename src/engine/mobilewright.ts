@@ -1222,6 +1222,23 @@ export interface Simulator {
   proxy?: () => Promise<string[]>
 }
 
+/** What a launch with the snapshot `name` refuses for the config and the files alone, nothing on
+ *  the device read: a snapshot this platform has none of, and on a real iPhone no build to put it
+ *  back with. session open asks before it starts anything, which a refusal then leaves none of */
+export async function refuseSnapshot(
+  exec: iosApp.Exec,
+  device: { platform: 'android' | 'ios'; type?: string },
+  { snapshots, appPath, bundleId }: { snapshots: string; appPath?: string; bundleId: string },
+  name: string,
+): Promise<void> {
+  const ios = device.platform === 'ios'
+  const { tar } = ios
+    ? iosApp.iosSnapshotFiles(snapshots, name)
+    : android.snapshotFiles(snapshots, name)
+  if (!existsSync(tar)) throw noSnapshot(snapshots, name, device.platform)
+  if (ios && device.type !== 'simulator') await iosDevice.buildAt(exec, appPath, bundleId)
+}
+
 /** A snapshot of the name that this platform has none of: USAGE, which says so where the other
  *  platform has one of that name, since each keeps its own (ios-app-snapshot) */
 function noSnapshot(dir: string, name: string, platform: 'android' | 'ios'): TurtleError {

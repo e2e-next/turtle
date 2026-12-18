@@ -45,6 +45,7 @@ import {
   reportedName,
   literal,
   mobilecliBinary,
+  refuseSnapshot,
   theMobilecli,
 } from '../engine/mobilewright.ts'
 import {
@@ -787,6 +788,13 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
   const simulator = device.platform === 'ios' && device.type === 'simulator'
   const { locale: cases } = turtle.projects[project.name] ?? {}
   const phone = device.platform === 'ios' && !simulator
+  // Before anything is read on the device, set or started: what the config and the files alone
+  // refuse leaves nothing to undo, a mobilecli server neither
+  if (snapshot !== undefined) {
+    const { appPath } = turtle.projects[project.name] ?? {}
+    const app = { snapshots: turtle.snapshots, bundleId: project.use.bundleId!, appPath }
+    await refuseSnapshot(deps.exec ?? realExec, device, app, snapshot)
+  }
   if (phone) {
     if (settings !== null) needLocale(settings, cases !== undefined)
     // Before anything is set or started: what mobilecli says of each is that it timed out

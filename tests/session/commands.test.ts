@@ -5946,6 +5946,34 @@ test('on a real iPhone, act launch --snapshot and session open --snapshot put a 
   }
 })
 
+test('session open --snapshot that the config and the files alone refuse, a snapshot of that name not there, or on a real iPhone no appPath or one of another App, refuses before it starts anything: no mobilecli server, nothing listening, nothing on the device (ios-real-device)', async () => {
+  const refused = async (named: { appPath?: string }, snapshot: string) => {
+    const { cwd, on, real, lines } = iphoneSession([], false, { locale: 'fr-FR', ...named })
+    const files = iosSnapshotFiles(join(cwd, '.turtle', 'snapshots'), 'logged-in')
+    await saveOffPhone(real.deps.exec!, IPHONE, PKG, files, { settle: 0 })
+    lines.length = 0
+    const { code, error } = await json(cwd, real, 'session', 'open', '--snapshot', snapshot)
+    assert.deepEqual(on.state.server.ensured, [], error.message)
+    assert.deepEqual(lines, [], error.message)
+    assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+    return [code, error.code]
+  }
+
+  assert.deepEqual(await refused({}, 'logged-in'), [2, 'USAGE'])
+  assert.deepEqual(await refused({ appPath: buildOf({ id: 'com.example.other' }) }, 'logged-in'), [
+    2,
+    'CONFIG_INVALID',
+  ])
+  assert.deepEqual(await refused({ appPath: buildOf({ id: PKG }) }, 'gone'), [2, 'USAGE'])
+
+  const cwd = project()
+  const on = phone()
+  const { code, error } = await json(cwd, on, 'session', 'open', '--snapshot', 'gone')
+  assert.deepEqual([code, error.code], [2, 'USAGE'])
+  assert.deepEqual(on.state.server.ensured, [])
+  assert.equal(existsSync(join(cwd, '.turtle', 'sessions')), false)
+})
+
 test("on a real iPhone, a case's timeFormat is the App's own, by the hours of its launch's AppleLocale, and turtle settings changes it for the next launch; in a project with no locale it is USAGE before the session reaches the phone (ios-real-device)", async () => {
   const { cwd, real, launches } = iphoneSession(['timeFormat: 24h'])
   const launched = (hours: string) =>
