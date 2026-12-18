@@ -140,6 +140,11 @@ and one iPhone at a time.
 A fill on iOS checks that its field took the focus before it types, and returns once the keyboard is
 back, which typing on an iPhone puts away for about 2 s.
 
+On an iPhone sold in mainland China, iOS asks whether the App may use wireless data the first time
+it goes online after a fresh install, and every case stops at that alert till it is answered on the
+phone. An install over the App, as putting a snapshot back with `appPath` does, keeps the answer.
+turtle does not answer it for you: granting a permission is yours to do.
+
 Use a test phone. On a person's own, AutoFill may show their phone number, or other details of
 theirs, over a field: a screenshot then has it, and so do a run's report and what an AI step gives
 its model. Or turn AutoFill off in Settings. Reports name an iPhone by its model and its udid, not by

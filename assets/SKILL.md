@@ -211,6 +211,12 @@ BACK, of a double tap and of what is visible holds here too. What differs:
   differs from the md's by that alone is turtle's doing, and no bug.
 - **Permissions**: `app.grantPermissions()` is `USAGE`. The App's alert is an interrupt's
   (Interrupts), and is in the iPhone's language, not the project's.
+- **Wireless data**: on an iPhone sold in mainland China, iOS asks whether the App may use wireless
+  data (WLAN and cellular, WLAN only, or not) the first time it goes online after a fresh install.
+  Till it is answered on the phone, every case stops at that alert, which a failure's triage names
+  as one nothing handled. An install over the App, as putting a snapshot back with `appPath` does,
+  keeps the answer. Add no interrupt for it: granting a permission is the person's, so ask them to
+  answer it on the phone.
 - **Logs**: the iPhone keeps none to read later, so turtle listens from the session's or the run's
   start: `logs` has nothing from before. Where the App's process is gone, the failure says so, with
   the id of its crash report, or that there is none, or, where the case's time was up, that turtle
