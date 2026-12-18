@@ -8,6 +8,7 @@ import type { DeviceTime } from '../engine/android.ts'
 import type { AppTarget, DeviceSpec } from '../engine/mobilewright.ts'
 import type { Suggestion } from '../engine/tree.ts'
 import { TurtleError } from '../errors.ts'
+import type { Lang } from '../lang.ts'
 import type { Touched } from '../net.ts'
 import type { Previous, Settings } from '../settings.ts'
 
@@ -95,6 +96,9 @@ export interface Session {
     /** How many more open questions its coverage.md has, which no behavior of the intent waits on:
      *  where coverage.md says which wait on which, only those are listed (iter-3) */
     moreQuestions?: number
+    /** The language of its headings, which the acceptance report is in: none in a session from
+     *  before turtle kept it, whose report is in Chinese as it was (report-english) */
+    language?: Lang
   }
 }
 

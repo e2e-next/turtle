@@ -3,26 +3,47 @@
 // the session did and no agent's account of it. A behavior's evidence is the calls since the
 // verdict or finding before its verdict; turtle points out a verdict the evidence does not carry: a
 // behavior with none, `holds` with no check that passed, and `holds` after a check or an action
-// failed and an entry was jumped to by a deeplink or a launch, which is how a detour looks.
+// failed and an entry was jumped to by a deeplink or a launch, which is how a detour looks. It is in
+// the intent's language, or the findings' where there is no intent (report-english).
 import { existsSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import { L, type Lang } from '../lang.ts'
+import { L, type Lang, languageOf } from '../lang.ts'
 import type { Session } from '../session/state.ts'
 import type { Line } from '../session/transcript.ts'
 
-const RESULTS = { holds: '成立', fails: '不成立', unchecked: '没查到' } as const
+const RESULTS: Record<'holds' | 'fails' | 'unchecked', [en: string, zh: string]> = {
+  holds: ['holds', '成立'],
+  fails: ['fails', '不成立'],
+  unchecked: ['unchecked', '没查到'],
+}
 
 /** The system's dialog a call's screen had (iter-1) */
-const APP_SAID = {
-  anr: '屏幕上是系统报 App 无响应的弹窗',
-  crash: '屏幕上是系统报 App 屡次停止运行的弹窗',
-} as const
+const APP_SAID: Record<NonNullable<Line['app']>, [en: string, zh: string]> = {
+  anr: ["the system's dialog says the App is not responding", '屏幕上是系统报 App 无响应的弹窗'],
+  crash: [
+    "the system's dialog says the App keeps stopping",
+    '屏幕上是系统报 App 屡次停止运行的弹窗',
+  ],
+}
 
 /** What a weak check says less than it seems to (iter-2) */
-const WEAK = {
-  self: '弱：按这段文字找到元素，又验同一段文字，只说明屏幕上有这段文字',
-  unseen: '弱：会话里之前没有调用匹配到过这个定位器，从没匹配过的定位器 hidden 也会通过',
-} as const
+const WEAK: Record<'self' | 'unseen', [en: string, zh: string]> = {
+  self: [
+    'weak: it finds the element by the text it checks, so it holds wherever that text is on the screen',
+    '弱：按这段文字找到元素，又验同一段文字，只说明屏幕上有这段文字',
+  ],
+  unseen: [
+    'weak: no call of this session matched this locator before, and hidden holds as well for a locator that never matches',
+    '弱：会话里之前没有调用匹配到过这个定位器，从没匹配过的定位器 hidden 也会通过',
+  ],
+}
+
+/** A count of English things: 1 rule, 2 rules */
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+/** Calls by their numbers in the transcript */
+const numbered = (calls: readonly { no: number }[], lang: Lang) =>
+  calls.map(({ no }) => `#${no}`).join(L(lang, ', ', '、'))
 
 /** Code in Markdown, with a backtick in it fenced by two */
 const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``)
@@ -73,15 +94,17 @@ function remarksOn(
   lines: readonly Line[],
   on: { behavior: number } | { finding: number },
   cwd: string,
+  lang: Lang,
 ): string[] {
   const said = lines.flatMap((line, index) => {
     const note = isRemark(line) && line.ok ? line.note! : undefined
     const mine = 'behavior' in on ? note?.behavior === on.behavior : note?.finding === on.finding
     if (!mine) return []
-    const file = note!.file === undefined ? '' : `（文件 ${code(relative(cwd, note!.file))}）`
-    return [`- #${index + 1} ${note!.text}${file}`]
+    const file = note!.file === undefined ? undefined : code(relative(cwd, note!.file))
+    const attached = file === undefined ? '' : L(lang, ` (file ${file})`, `（文件 ${file}）`)
+    return [`- #${index + 1} ${note!.text}${attached}`]
   })
-  return said.length === 0 ? [] : ['备注：', ...said, '']
+  return said.length === 0 ? [] : [L(lang, 'Notes:', '备注：'), ...said, '']
 }
 
 const isEntry = ({ line }: Numbered) =>
@@ -156,45 +179,65 @@ function zoneOf(ts: string): string {
 }
 
 /** The seqs of requests a call listed or read: a long list as how many and their range (iter-2) */
-function seqsSaid(seqs: readonly number[]): string {
-  if (seqs.length <= 10) return `seq ${seqs.join('、')}`
-  return `${seqs.length} 条，seq ${Math.min(...seqs)}–${Math.max(...seqs)}`
+function seqsSaid(seqs: readonly number[], lang: Lang): string {
+  if (seqs.length <= 10) return `seq ${seqs.join(L(lang, ', ', '、'))}`
+  const range = `seq ${Math.min(...seqs)}–${Math.max(...seqs)}`
+  return L(lang, `${seqs.length}, ${range}`, `${seqs.length} 条，${range}`)
 }
 
 /** One call as a line of evidence: its number, its time, what it did, and the dialogs the registry
  *  closed during it (iter-2) */
-function evidence(call: Numbered, cwd: string, lines: readonly Line[]): string {
+function evidence(call: Numbered, cwd: string, lines: readonly Line[], lang: Lang): string {
   const { no, line } = call
-  const closed = line.interrupts?.length
-    ? `；登记表关掉了 ${line.interrupts.map((name) => code(name)).join('、')}`
+  const registry = line.interrupts?.map((name) => code(name)).join(L(lang, ', ', '、'))
+  const closed = registry
+    ? L(lang, `; the registry closed ${registry}`, `；登记表关掉了 ${registry}`)
     : ''
   // A popup alone in the tree, which left the screen behind it out (iter-3)
+  const at = line.popup && `(${line.popup.x},${line.popup.y})`
   const popup = line.popup
-    ? `；只读得到一个弹出窗口（${line.popup.width}×${line.popup.height}，在 (${line.popup.x},${line.popup.y})），它后面的界面不在树里`
+    ? L(
+        lang,
+        `; only a popup could be read (${line.popup.width}×${line.popup.height} at ${at}): the screen behind it is not in the tree`,
+        `；只读得到一个弹出窗口（${line.popup.width}×${line.popup.height}，在 ${at}），它后面的界面不在树里`,
+      )
     : ''
-  const said = evidenceOf(call, cwd, lines)
+  const said = evidenceOf(call, cwd, lines, lang)
   const time = timeOf(line.ts)
   return `- #${no} ${time === '' ? '' : `${time} `}${said.slice(`- #${no} `.length)}${closed}${popup}`
 }
 
 /** One call as a line of evidence, what it did */
-function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[]): string {
+function evidenceOf(
+  { no, line }: Numbered,
+  cwd: string,
+  lines: readonly Line[],
+  lang: Lang,
+): string {
   const where = (path: string) => code(relative(cwd, path))
+  const next = L(lang, '; ', '；')
   const app =
     line.app === undefined
       ? ''
-      : `；${APP_SAID[line.app]}${line.log ? `，日志 ${where(line.log)}` : ''}`
-  const mark = (line.ok ? '' : `：失败${line.code === null ? '' : `（${line.code}）`}`) + app
+      : `${next}${L(lang, ...APP_SAID[line.app])}${line.log ? L(lang, `, log ${where(line.log)}`, `，日志 ${where(line.log)}`) : ''}`
+  const failed =
+    L(lang, ': failed', '：失败') +
+    (line.code === null ? '' : L(lang, ` (${line.code})`, `（${line.code}）`))
+  const mark = (line.ok ? '' : failed) + app
   if (line.op === 'act')
     return `- #${no} ${code(line.act?.code ?? `act ${JSON.stringify(line.args)}`)}${mark}`
   if (line.op === 'expect') {
     const parts = [
-      `- #${no} ${line.expect ? code(line.expect.code) : code(`expect ${JSON.stringify(line.args)}`)}${line.ok ? '：通过' : mark}`,
+      `- #${no} ${line.expect ? code(line.expect.code) : code(`expect ${JSON.stringify(line.args)}`)}${line.ok ? L(lang, ': passed', '：通过') : mark}`,
     ]
-    if (line.expect?.weak) parts.push(WEAK[line.expect.weak])
-    if (line.expect?.seqs?.length) parts.push(`请求 ${seqsSaid(line.expect.seqs)}`)
-    if (line.expect?.taskDir) parts.push(`裁决 ${where(line.expect.taskDir)}`)
-    return parts.join('；')
+    if (line.expect?.weak) parts.push(L(lang, ...WEAK[line.expect.weak]))
+    if (line.expect?.seqs?.length) {
+      parts.push(L(lang, 'requests: ', '请求 ') + seqsSaid(line.expect.seqs, lang))
+    }
+    if (line.expect?.taskDir) {
+      parts.push(L(lang, 'AI verdict ', '裁决 ') + where(line.expect.taskDir))
+    }
+    return parts.join(next)
   }
   if (line.op === 'observe') {
     // The screen it read, by its hash, and when it was one an observe read before, which (iter-2)
@@ -204,66 +247,107 @@ function evidenceOf({ no, line }: Numbered, cwd: string, lines: readonly Line[])
         : lines
             .slice(0, no - 1)
             .findLastIndex(({ op, treeHash }) => op === 'observe' && treeHash === line.treeHash)
+    const same =
+      before >= 0 ? L(lang, ` (the same as #${before + 1})`, `（和 #${before + 1} 相同）`) : ''
     const parts = [
-      `- #${no} observe${line.treeHash === null ? '' : `：屏幕 ${code(line.treeHash)}${before >= 0 ? `（和 #${before + 1} 相同）` : ''}`}`,
-      ...(line.outline ? [`大纲 ${where(line.outline)}`] : []),
-      ...(line.screenshot ? [`截图 ${where(line.screenshot)}`] : []),
+      `- #${no} observe${line.treeHash === null ? '' : `${L(lang, ': screen ', '：屏幕 ')}${code(line.treeHash)}${same}`}`,
+      ...(line.outline ? [L(lang, 'outline ', '大纲 ') + where(line.outline)] : []),
+      ...(line.screenshot ? [L(lang, 'screenshot ', '截图 ') + where(line.screenshot)] : []),
     ]
-    return `${parts.join('；')}${mark}`
+    return `${parts.join(next)}${mark}`
   }
   if (line.op === 'screenshot') {
-    return `- #${no} 截图 ${line.screenshot ? where(line.screenshot) : '（没有）'}${mark}`
+    const shot = line.screenshot ? where(line.screenshot) : L(lang, '(none)', '（没有）')
+    return `- #${no} ${L(lang, 'screenshot', '截图')} ${shot}${mark}`
   }
   if (line.op === 'requests' && line.requests) {
     const { seqs, saved, path } = line.requests
+    const which = `seq ${seqs.join(L(lang, ', ', '、'))}`
     if (saved !== undefined && path !== undefined) {
-      return `- #${no} 请求 seq ${seqs.join('、')} 的 ${code(path)}：${where(saved)}${mark}`
+      return `- #${no} ${L(lang, `${code(path)} of request ${which}: `, `请求 ${which} 的 ${code(path)}：`)}${where(saved)}${mark}`
     }
-    if (saved !== undefined) return `- #${no} 请求 seq ${seqs.join('、')}：${where(saved)}${mark}`
-    return `- #${no} 列出请求：${seqs.length === 0 ? '没有' : seqsSaid(seqs)}${mark}`
+    if (saved !== undefined) {
+      return `- #${no} ${L(lang, `request ${which}: `, `请求 ${which}：`)}${where(saved)}${mark}`
+    }
+    const listed = seqs.length === 0 ? L(lang, 'none', '没有') : seqsSaid(seqs, lang)
+    return `- #${no} ${L(lang, 'listed requests: ', '列出请求：')}${listed}${mark}`
   }
   if (line.op === 'fault' && line.fault) {
     const { key, kind, code: made } = line.fault
     // clear has net.unfault's line since net-fault-undo, and none before
     return made && kind !== 'clear'
-      ? `- #${no} 故障 ${code(made)}${mark}`
-      : `- #${no} 撤掉 ${code(key)} 的故障（${kind}）${mark}`
+      ? `- #${no} ${L(lang, 'fault', '故障')} ${code(made)}${mark}`
+      : `- #${no} ${L(lang, `cleared the fault on ${code(key)}`, `撤掉 ${code(key)} 的故障（${kind}）`)}${mark}`
   }
   if (line.op === 'settings' && line.settings) {
-    return `- #${no} 设置 ${code(line.settings.code)}${mark}`
+    return `- #${no} ${L(lang, 'settings', '设置')} ${code(line.settings.code)}${mark}`
   }
   if (line.op === 'logs' && line.logs) {
     const { saved, lines, grep, waited } = line.logs
     const what =
-      grep === undefined ? '' : `（--grep ${code(grep)}${waited ? `，等了最多 ${waited} ms` : ''}）`
-    return `- #${no} App 的日志${what}：${lines} 行 ${where(saved)}${mark}`
+      grep === undefined
+        ? ''
+        : L(
+            lang,
+            ` (--grep ${code(grep)}${waited ? `, waited up to ${waited} ms` : ''})`,
+            `（--grep ${code(grep)}${waited ? `，等了最多 ${waited} ms` : ''}）`,
+          )
+    return `- #${no} ${L(lang, `App log${what}: ${count(lines, 'line')}`, `App 的日志${what}：${lines} 行`)} ${where(saved)}${mark}`
   }
   if (line.op === 'note' && line.note) {
     const { text, file } = line.note
-    return `- #${no} 备注：${text}${file === undefined ? '' : `（文件 ${where(file)}）`}${mark}`
+    const attached = file === undefined ? undefined : where(file)
+    return `- #${no} ${L(
+      lang,
+      `note${attached === undefined ? '' : ` (file ${attached})`}: ${text}`,
+      `备注：${text}${attached === undefined ? '' : `（文件 ${attached}）`}`,
+    )}${mark}`
   }
   if (line.op === 'scenario' && line.scenario) {
     const { file, rules } = line.scenario
-    return `- #${no} 换场景 ${code(file)}：${rules.length} 条规则，tunnel 的状态从头开始${mark}`
+    return `- #${no} ${L(
+      lang,
+      `switched to the scenario ${code(file)}: ${count(rules.length, 'rule')}, tunnel's state started over`,
+      `换场景 ${code(file)}：${rules.length} 条规则，tunnel 的状态从头开始`,
+    )}${mark}`
   }
-  if (line.op === 'interrupts' && !line.registry) return `- #${no} 列出登记表的条目${mark}`
+  if (line.op === 'interrupts' && !line.registry) {
+    return `- #${no} ${L(lang, "listed the registry's entries", '列出登记表的条目')}${mark}`
+  }
   if (line.op === 'interrupts' && line.registry) {
     const { action, name } = line.registry
-    return `- #${no} 登记表的 ${code(name)}：${action === 'off' ? '关掉，之后的调用不再处理它' : '重新打开'}${mark}`
+    return `- #${no} ${
+      action === 'off'
+        ? L(
+            lang,
+            `turned off ${code(name)} in the registry: later calls do not handle it`,
+            `登记表的 ${code(name)}：关掉，之后的调用不再处理它`,
+          )
+        : L(
+            lang,
+            `turned on ${code(name)} in the registry again`,
+            `登记表的 ${code(name)}：重新打开`,
+          )
+    }${mark}`
   }
   if (line.op === 'run') return `- #${no} run${line.runDir ? ` ${where(line.runDir)}` : ''}${mark}`
   return `- #${no} ${line.op}${mark}`
 }
 
 /** The span's evidence: its calls, each observe with the screen it read (iter-2) */
-function body(span: Span, cwd: string, lines: readonly Line[]): string[] {
+function body(span: Span, cwd: string, lines: readonly Line[], lang: Lang): string[] {
   const entries = span.calls.filter(isEntry)
   return [
     ...(span.calls.length === 0
-      ? ['- 没有调用']
-      : span.calls.map((call) => evidence(call, cwd, lines))),
+      ? [L(lang, '- No calls', '- 没有调用')]
+      : span.calls.map((call) => evidence(call, cwd, lines, lang))),
     ...(entries.length > 0
-      ? [`- 入口：${entries.map(({ no, line }) => `#${no} ${code(line.act!.code)}`).join('；')}`]
+      ? [
+          L(lang, '- Entry: ', '- 入口：') +
+            entries
+              .map(({ no, line }) => `#${no} ${code(line.act!.code)}`)
+              .join(L(lang, '; ', '；')),
+        ]
       : []),
   ]
 }
@@ -298,39 +382,58 @@ function scenariosOf(session: Session, lines: readonly Line[]): OnScenario[] {
   return [{ file: initial ?? null, at: null }, ...calls]
 }
 
-const scenarioName = (file: string | null) => (file === null ? '无' : code(file))
+const scenarioName = (file: string | null, lang: Lang) =>
+  file === null ? L(lang, 'none', '无') : code(file)
+
+/** A scenario from the call that changed to it */
+const scenarioFrom = ({ file, at }: OnScenario, lang: Lang) =>
+  L(lang, `from #${at} ${scenarioName(file, lang)}`, `#${at} 起 ${scenarioName(file, lang)}`)
 
 /** The device's time as the session opened (iter-2): what a time on its screen is read against */
-function deviceTimeSaid({ timeZone, hours, behindMs }: NonNullable<Session['deviceTime']>): string {
+function deviceTimeSaid(
+  { timeZone, hours, behindMs }: NonNullable<Session['deviceTime']>,
+  lang: Lang,
+): string {
+  const off = behindMs === null ? '' : `${(Math.abs(behindMs) / 1000).toFixed(1)} s`
   const clock =
     behindMs === null
-      ? '钟和本机差多少不知道'
+      ? L(lang, 'its clock unknown', '钟和本机差多少不知道')
       : Math.abs(behindMs) < 500
-        ? '钟和本机一致'
-        : `钟比本机${behindMs > 0 ? '慢' : '快'} ${(Math.abs(behindMs) / 1000).toFixed(1)} s`
+        ? L(lang, "its clock with this machine's", '钟和本机一致')
+        : L(
+            lang,
+            `its clock ${off} ${behindMs > 0 ? 'behind' : 'ahead of'} this machine's`,
+            `钟比本机${behindMs > 0 ? '慢' : '快'} ${off}`,
+          )
   return [
-    `时区 ${timeZone ?? '不知道'}`,
-    hours === null ? '12 还是 24 小时制跟语言走' : `${hours} 小时制`,
+    L(lang, timeZone ?? 'time zone unknown', `时区 ${timeZone ?? '不知道'}`),
+    hours === null
+      ? L(lang, "the language's 12 or 24 hours", '12 还是 24 小时制跟语言走')
+      : L(lang, `${hours}-hour`, `${hours} 小时制`),
     clock,
-  ].join('，')
+  ].join(L(lang, ', ', '，'))
 }
 
 /** Where the scenario an intent's session opened on came from (iter-2): the intent, or the command
  *  line, in place of what the intent names, if it names one */
-function openedOn(session: Session, lines: readonly Line[]): string {
+function openedOn(session: Session, lines: readonly Line[], lang: Lang): string {
   const { intent } = session
   if (intent === undefined) return ''
   const given = lines.find(({ op }) => op === 'open')?.args['scenario']
   if (typeof given === 'string' && given !== intent.network) {
     return intent.network === undefined
-      ? '（命令行给的）'
-      : `（命令行给的；意图写的是 ${code(intent.network)}）`
+      ? L(lang, ' (from the command line)', '（命令行给的）')
+      : L(
+          lang,
+          ` (from the command line; the intent names ${code(intent.network)})`,
+          `（命令行给的；意图写的是 ${code(intent.network)}）`,
+        )
   }
-  return intent.network === undefined ? '' : '（意图的）'
+  return intent.network === undefined ? '' : L(lang, " (the intent's)", '（意图的）')
 }
 
 /** The scenarios of a span: the one on as it started, then the calls in it that changed it */
-function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
+function spanScenarios(span: Span, timeline: readonly OnScenario[], lang: Lang): string {
   const from = span.calls[0]?.no ?? span.end?.no ?? Number.POSITIVE_INFINITY
   // The changes among its own calls: a corrected try's span joins two windows, with other
   // behaviors' calls between them (review 7)
@@ -339,12 +442,13 @@ function spanScenarios(span: Span, timeline: readonly OnScenario[]): string {
   // A span that starts with a change ran nothing on the scenario before it
   const first = changed[0]?.at === from ? [] : [on]
   return [...first, ...changed]
-    .map(({ file, at }, index) =>
-      index === 0 && first.length > 0
-        ? `${scenarioName(file)}${at === null ? '' : `（#${at} 起的那次）`}`
-        : `#${at} 起 ${scenarioName(file)}`,
-    )
-    .join('，')
+    .map((scenario, index) => {
+      if (index > 0 || first.length === 0) return scenarioFrom(scenario, lang)
+      const { file, at } = scenario
+      const since = at === null ? '' : L(lang, ` (since #${at})`, `（#${at} 起的那次）`)
+      return `${scenarioName(file, lang)}${since}`
+    })
+    .join(L(lang, ', ', '，'))
 }
 
 /** One try of a behavior (iter-2): the span of the verdict that counts for it, with the calls of
@@ -385,35 +489,50 @@ function tries(verdicts: readonly Span[]): Try[] {
 
 /** What a behavior comes to over its tries (iter-2): a failure that comes and goes is a failure,
  *  and says how often; tries that could not be checked count for nothing while one could */
-function overall(given: readonly Try[]): string {
+function overall(given: readonly Try[], lang: Lang): string {
   const verdicts = given.map(({ span }) => span.end!.line.verdict!)
   const checked = verdicts.filter(({ result }) => result !== 'unchecked')
   const failing = checked.filter(({ result }) => result === 'fails').length
   const unchecked = verdicts.length - checked.length
   const word =
     checked.length === 0
-      ? RESULTS.unchecked
+      ? L(lang, ...RESULTS.unchecked)
       : failing > 0 && failing < checked.length
-        ? `${RESULTS.fails}（偶发：${checked.length} 次里 ${failing} 次）`
-        : `${failing > 0 ? RESULTS.fails : RESULTS.holds}${checked.length > 1 ? `（${checked.length} 次）` : ''}`
+        ? L(
+            lang,
+            `fails (intermittent: ${failing} of ${checked.length} tries)`,
+            `${RESULTS.fails[1]}（偶发：${checked.length} 次里 ${failing} 次）`,
+          )
+        : L(lang, ...RESULTS[failing > 0 ? 'fails' : 'holds']) +
+          (checked.length > 1
+            ? L(lang, ` (${checked.length} tries)`, `（${checked.length} 次）`)
+            : '')
   const part = checked.some(({ uncheckedPart }) => uncheckedPart !== undefined)
   return [
     word,
-    ...(unchecked > 0 && checked.length > 0 ? [`另有 ${unchecked} 次没查到`] : []),
-    ...(part ? ['部分没查到'] : []),
-  ].join('，')
+    ...(unchecked > 0 && checked.length > 0
+      ? [L(lang, `${unchecked} more unchecked`, `另有 ${unchecked} 次没查到`)]
+      : []),
+    ...(part ? [partly(lang)] : []),
+  ].join(L(lang, ', ', '，'))
 }
+
+/** A verdict with a part that could not be checked */
+const partly = (lang: Lang) => L(lang, 'partly unchecked', '部分没查到')
 
 /** At most this many tags or keys a line of the window names, the rest counted */
 const WINDOW_SHOWN = 5
 
-/** Names, `A ×2、B ×1`, the first WINDOW_SHOWN of them, and how many more */
-function named(entries: readonly [string, number][], quote = false): string {
+/** How many of a window's tags or keys are not shown, if any */
+const restSaid = (all: number, lang: Lang): string =>
+  all > WINDOW_SHOWN ? L(lang, `, and ${all - WINDOW_SHOWN} more`, ` 等 ${all} 种`) : ''
+
+/** Names, `A ×2, B ×1`, the first WINDOW_SHOWN of them, and how many more */
+function named(entries: readonly [string, number][], lang: Lang, quote = false): string {
   const shown = entries
     .slice(0, WINDOW_SHOWN)
-    .map(([name, count]) => `${quote ? code(name) : name} ×${count}`)
-  const more = entries.length - shown.length
-  return `${shown.join('、')}${more > 0 ? ` 等 ${entries.length} 种` : ''}`
+    .map(([name, times]) => `${quote ? code(name) : name} ×${times}`)
+  return `${shown.join(L(lang, ', ', '、'))}${restSaid(entries.length, lang)}`
 }
 
 /** The keys of the requests tunnel could not answer that no window before `line`'s had */
@@ -430,56 +549,87 @@ function newUnmatched(line: Line, lines: readonly Line[]): [string, number][] {
 /** The errors of the App's log and the requests tunnel could not answer in a verdict's or a
  *  finding's window, which it read as it was given (iter-2): those new in the session first, with
  *  an example, then how many of the ones it had before */
-function windowOf(line: Line): string[] {
+function windowOf(line: Line, lang: Lang): string[] {
   const { errors, unmatched, errorTotal } = line.window ?? {}
   const fresh = (errors ?? []).filter((error) => error.new)
   const known = (errors ?? []).filter((error) => !error.new)
   const total = errorTotal ?? (errors ?? []).reduce((sum, { count }) => sum + count, 0)
+  const next = L(lang, '; ', '；')
+  const examples = fresh.slice(0, WINDOW_SHOWN).map(({ tag, count: times, example }) => {
+    const such = cell(example ?? '')
+    return `${code(tag)} ×${times}${L(lang, ` (e.g. ${such})`, `（例：${such}）`)}`
+  })
   return [
     ...(errors?.length
       ? [
-          `- App 的报错：${total} 次` +
+          L(lang, `- App errors: ${total}`, `- App 的报错：${total} 次`) +
             (fresh.length > 0
-              ? `；会话里新出现的：${fresh
-                  .slice(0, WINDOW_SHOWN)
-                  .map(
-                    ({ tag, count, example }) =>
-                      `${code(tag)} ×${count}（例：${cell(example ?? '')}）`,
-                  )
-                  .join('；')}${fresh.length > WINDOW_SHOWN ? ` 等 ${fresh.length} 种` : ''}`
+              ? L(lang, '; new in this session: ', '；会话里新出现的：') +
+                examples.join(next) +
+                restSaid(fresh.length, lang)
               : '') +
             (known.length > 0
-              ? `；之前出现过的：${named(
+              ? L(lang, '; seen before: ', '；之前出现过的：') +
+                named(
                   known.map(({ tag, count }) => [tag, count]),
+                  lang,
                   true,
-                )}`
+                )
               : ''),
         ]
       : []),
     ...(unmatched
-      ? [`- tunnel 没有规则也没有录制、答了 404 的请求：${named(Object.entries(unmatched), true)}`]
+      ? [
+          L(
+            lang,
+            '- Requests tunnel had no rule and no recording for, and answered with 404: ',
+            '- tunnel 没有规则也没有录制、答了 404 的请求：',
+          ) + named(Object.entries(unmatched), lang, true),
+        ]
       : []),
   ]
 }
 
 /** The reminders of a verdict's window: what the App said and tunnel could not answer while the
  *  behavior was checked, the first time the session had it, which a check of it may not have seen */
-function windowWarnings(which: string, line: Line, lines: readonly Line[]): string[] {
+function windowWarnings(which: string, line: Line, lines: readonly Line[], lang: Lang): string[] {
   const fresh = (line.window?.errors ?? []).filter((error) => error.new)
   const unanswered = newUnmatched(line, lines)
+  const errors = named(
+    fresh.map(({ tag, count }) => [tag, count]),
+    lang,
+  )
+  const requests = named(unanswered, lang)
   return [
     ...(fresh.length > 0
       ? [
-          `${which} 的窗口里，App 第一次打出这些报错（${named(fresh.map(({ tag, count }) => [tag, count]))}）：` +
-            '看看和这条行为有没有关系',
+          L(
+            lang,
+            `${which}: the App logged these errors for the first time in the session (${errors}): see whether they have to do with this behavior`,
+            `${which} 的窗口里，App 第一次打出这些报错（${errors}）：看看和这条行为有没有关系`,
+          ),
         ]
       : []),
     ...(unanswered.length > 0
       ? [
-          `${which} 的窗口里有 tunnel 第一次答不了的请求（${named(unanswered)}）：App 的表现可能受它们左右`,
+          L(
+            lang,
+            `${which}: tunnel could not answer these requests, for the first time in the session (${requests}): the App may have behaved differently because of them`,
+            `${which} 的窗口里有 tunnel 第一次答不了的请求（${requests}）：App 的表现可能受它们左右`,
+          ),
         ]
       : []),
   ]
+}
+
+/** The report's language: the intent's, a session from before turtle kept it being in Chinese;
+ *  with no intent, Chinese where a finding has Chinese in it, else English */
+function reportLanguage({ intent }: Session, findings: readonly Span[]): Lang {
+  if (intent !== undefined) return languageOf(intent)
+  const said = findings.map(({ end }) => end!.line.finding!)
+  return said.some(({ title, reason }) => /\p{Script=Han}/u.test(`${title}${reason ?? ''}`))
+    ? 'zh'
+    : 'en'
 }
 
 /** acceptance.md of a session with an intent, or with findings: null for one with neither */
@@ -491,132 +641,211 @@ export function acceptanceReport(
   const all = spans(lines)
   const findings = all.filter(({ end }) => end?.line.finding !== undefined)
   if (session.intent === undefined && findings.length === 0) return null
+  const lang = reportLanguage(session, findings)
   const out: string[] = []
   const warnings: string[] = []
   const { intent } = session
   const timeline = scenariosOf(session, lines)
   // Each behavior says its scenario once the session changed it (iter-2)
   const changed = timeline.length > 1
+  const { bundleId = '' } = session.app
+  const version = session.appVersion
+  const transcript = code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))
+  const zone = zoneOf(session.startedAt)
+  const none = L(lang, 'None', '无')
+  const cites = (cited: readonly Numbered[]) =>
+    cited.length === 0
+      ? []
+      : [
+          L(lang, '- Cited:', '- 引用：'),
+          ...cited.map((call) => `  ${evidence(call, cwd, lines, lang)}`),
+        ]
   out.push(
-    `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
+    L(
+      lang,
+      `# Acceptance: ${intent?.id ?? `session ${session.id}`}`,
+      `# 验收：${intent?.id ?? `会话 ${session.id}`}`,
+    ),
     '',
-    `- 会话：${session.id}，${session.project}，设备 ${deviceSaid(session.device, 'zh')}`,
-    `- App：${session.app.bundleId ?? ''} ${
-      session.appVersion
-        ? `${session.appVersion.versionName}（${session.appVersion.versionCode}），安装于 ${session.appVersion.installedAt}`
-        : '不知道版本'
-    }`,
-    ...(session.deviceTime ? [`- 设备的时间：${deviceTimeSaid(session.deviceTime)}`] : []),
-    `- 开始：${session.startedAt}${session.closedAt === null ? '，还开着' : `，结束：${session.closedAt}`}`,
+    L(
+      lang,
+      `- Session: ${session.id}, ${session.project}, device ${deviceSaid(session.device, lang)}`,
+      `- 会话：${session.id}，${session.project}，设备 ${deviceSaid(session.device, lang)}`,
+    ),
+    version
+      ? L(
+          lang,
+          `- App: ${bundleId} ${version.versionName} (${version.versionCode}), installed ${version.installedAt}`,
+          `- App：${bundleId} ${version.versionName}（${version.versionCode}），安装于 ${version.installedAt}`,
+        )
+      : L(lang, `- App: ${bundleId} (version unknown)`, `- App：${bundleId} 不知道版本`),
+    ...(session.deviceTime
+      ? [L(lang, '- Device time: ', '- 设备的时间：') + deviceTimeSaid(session.deviceTime, lang)]
+      : []),
+    L(lang, '- Started: ', '- 开始：') +
+      session.startedAt +
+      (session.closedAt === null
+        ? L(lang, ', still open', '，还开着')
+        : L(lang, `, closed ${session.closedAt}`, `，结束：${session.closedAt}`)),
     ...(intent
       ? [
-          `- 意图：${code(relative(cwd, resolve(cwd, intent.file)))}${intent.status === 'draft' ? '，草稿' : ''}`,
+          L(lang, '- Intent: ', '- 意图：') +
+            code(relative(cwd, resolve(cwd, intent.file))) +
+            (intent.status === 'draft' ? L(lang, ', draft', '，草稿') : ''),
         ]
       : []),
     // What a draft left open as the session opened (iter-2)
     ...(intent?.questions?.length || intent?.moreQuestions
       ? [
-          '- 待确认（打开会话时）：',
+          L(lang, '- Open questions as the session opened:', '- 待确认（打开会话时）：'),
           ...(intent.questions ?? []).map(
-            ({ from, text }) => `  - ${from === 'coverage' ? 'coverage.md：' : ''}${text}`,
+            ({ from, text }) =>
+              `  - ${from === 'coverage' ? L(lang, 'coverage.md: ', 'coverage.md：') : ''}${text}`,
           ),
           // Those no behavior of the intent waits on, as coverage.md says (iter-3)
           ...(intent.moreQuestions
             ? [
-                `  - coverage.md 里还有 ${intent.moreQuestions} 个待确认问题，这条意图的预期行为都不依赖它们`,
+                L(
+                  lang,
+                  `  - coverage.md: ${intent.moreQuestions} more, which no behavior of this intent waits on`,
+                  `  - coverage.md 里还有 ${intent.moreQuestions} 个待确认问题，这条意图的预期行为都不依赖它们`,
+                ),
               ]
             : []),
         ]
       : []),
-    `- 场景：${timeline
-      .map(({ file, at }) =>
-        at === null
-          ? `${scenarioName(file)}${openedOn(session, lines)}`
-          : `#${at} 起 ${scenarioName(file)}`,
-      )
-      .join('；')}`,
+    L(lang, '- Scenario: ', '- 场景：') +
+      timeline
+        .map((scenario) =>
+          scenario.at === null
+            ? `${scenarioName(scenario.file, lang)}${openedOn(session, lines, lang)}`
+            : scenarioFrom(scenario, lang),
+        )
+        .join(L(lang, '; ', '；')),
     ...(existsSync(join(cwd, '.turtle', 'sessions', session.id, 'logs.txt'))
-      ? [`- App 的日志：${code(`.turtle/sessions/${session.id}/logs.txt`)}`]
+      ? [L(lang, '- App log: ', '- App 的日志：') + code(`.turtle/sessions/${session.id}/logs.txt`)]
       : []),
-    `- 证据的编号是 ${code(relative(cwd, `${cwd}/.turtle/sessions/${session.id}/transcript.jsonl`))} 的行号，时刻是本机时间（${zoneOf(session.startedAt)}）`,
+    L(
+      lang,
+      `- \`#n\` is line n of ${transcript}; times are this machine's (${zone})`,
+      `- 证据的编号是 ${transcript} 的行号，时刻是本机时间（${zone}）`,
+    ),
     '',
   )
 
   if (intent) {
     const verdicts = all.filter(({ end }) => end?.line.verdict !== undefined)
     const triesOf = (n: number) => tries(verdicts.filter(({ end }) => end!.line.verdict!.n === n))
-    out.push('## 结论', '', '| 预期行为 | 结论 | 理由 |', '| --- | --- | --- |')
+    out.push(
+      L(lang, '## Verdicts', '## 结论'),
+      '',
+      L(lang, '| Expected behavior | Verdict | Reason |', '| 预期行为 | 结论 | 理由 |'),
+      '| --- | --- | --- |',
+    )
     for (const { n, text } of intent.behaviors) {
       const given = triesOf(n)
       const last = given.at(-1)?.span.end?.line.verdict
-      out.push(
-        `| ${n}. ${cell(text)} | ${last ? overall(given) : '**没有结论**'} | ${cell(gist(last?.reason ?? ''))} |`,
-      )
+      const verdict = last ? overall(given, lang) : L(lang, '**no verdict**', '**没有结论**')
+      out.push(`| ${n}. ${cell(text)} | ${verdict} | ${cell(gist(last?.reason ?? ''))} |`)
     }
     out.push('')
     for (const { n, text } of intent.behaviors) {
       const given = triesOf(n)
       if (given.length === 0) {
-        warnings.push(`预期行为 ${n} 没有结论`)
+        warnings.push(L(lang, `Behavior ${n} has no verdict`, `预期行为 ${n} 没有结论`))
         continue
       }
-      out.push(`## ${n}. ${text}：${overall(given)}`, '')
+      out.push(`## ${n}. ${text}${L(lang, ': ', '：')}${overall(given, lang)}`, '')
       // A failure that comes and goes is one, and says how often (iter-2)
       const results = given.map(({ span }) => span.end!.line.verdict!.result)
       const failing = given.filter(({ span }) => span.end!.line.verdict!.result === 'fails')
       if (failing.length > 0 && results.includes('holds')) {
         const checked = results.filter((result) => result !== 'unchecked').length
+        const nos = numbered(
+          failing.map(({ span }) => span.end!),
+          lang,
+        )
         warnings.push(
-          `预期行为 ${n} 偶发：${checked} 次里 ${failing.length} 次不成立（${failing.map(({ span }) => `#${span.end!.no}`).join('、')}）`,
+          L(
+            lang,
+            `Behavior ${n} is intermittent: it fails in ${failing.length} of ${checked} tries (${nos})`,
+            `预期行为 ${n} 偶发：${checked} 次里 ${failing.length} 次不成立（${nos}）`,
+          ),
         )
       }
       for (const [index, attempt] of given.entries()) {
         const { span } = attempt
         const { result, reason, uncheckedPart } = span.end!.line.verdict!
         // A behavior tried once reads as it did before there were tries
-        const which = given.length === 1 ? `预期行为 ${n}` : `预期行为 ${n} 第 ${index + 1} 次`
+        const which =
+          given.length === 1
+            ? L(lang, `Behavior ${n}`, `预期行为 ${n}`)
+            : L(lang, `Behavior ${n}, try ${index + 1}`, `预期行为 ${n} 第 ${index + 1} 次`)
         if (given.length > 1) {
           out.push(
-            `### 第 ${index + 1} 次：${RESULTS[result]}${uncheckedPart === undefined ? '' : '，部分没查到'}`,
+            L(lang, `### Try ${index + 1}: `, `### 第 ${index + 1} 次：`) +
+              L(lang, ...RESULTS[result]) +
+              (uncheckedPart === undefined ? '' : `${L(lang, ', ', '，')}${partly(lang)}`),
             '',
           )
         }
-        out.push(`理由：${reason}`, '')
+        out.push(L(lang, 'Reason: ', '理由：') + reason, '')
         if (uncheckedPart !== undefined) {
-          out.push(`没查到的部分：${uncheckedPart}`, '')
-          warnings.push(`${which} 有没查到的部分（#${span.end!.no}）：${uncheckedPart}`)
-        }
-        if (changed) out.push(`场景：${spanScenarios(span, timeline)}`, '')
-        if (attempt.earlier.length > 0) {
-          const before = attempt.earlier.map(
-            ({ no, line }) => `${RESULTS[line.verdict!.result]}（#${no}）`,
+          out.push(L(lang, 'Not checked: ', '没查到的部分：') + uncheckedPart, '')
+          warnings.push(
+            L(
+              lang,
+              `${which} has a part that was not checked (#${span.end!.no}): ${uncheckedPart}`,
+              `${which} 有没查到的部分（#${span.end!.no}）：${uncheckedPart}`,
+            ),
           )
-          out.push(`之前的结论：${before.join('，')}`, '')
+        }
+        if (changed) {
+          out.push(L(lang, 'Scenario: ', '场景：') + spanScenarios(span, timeline, lang), '')
+        }
+        const was = ({ no, line }: Numbered) => {
+          const word = L(lang, ...RESULTS[line.verdict!.result])
+          return L(lang, `${word} (#${no})`, `${word}（#${no}）`)
+        }
+        if (attempt.earlier.length > 0) {
+          out.push(
+            L(lang, 'Earlier verdicts: ', '之前的结论：') +
+              attempt.earlier.map(was).join(L(lang, ', ', '，')),
+            '',
+          )
         }
         if (attempt.amended.length > 0) {
           // The latest first; their reasons are in the transcript (review 8)
-          const before = [...attempt.amended]
-            .reverse()
-            .map(({ no, line }) => `${RESULTS[line.verdict!.result]}（#${no}）`)
-          out.push(`改过：原来是 ${before.join('，再之前是 ')}`, '')
+          out.push(
+            L(lang, 'Corrected: it was ', '改过：原来是 ') +
+              [...attempt.amended]
+                .reverse()
+                .map(was)
+                .join(L(lang, ', and before that ', '，再之前是 ')),
+            '',
+          )
         }
-        out.push(...body(span, cwd, lines))
+        out.push(...body(span, cwd, lines, lang))
         // Earlier calls the verdicts cite as their evidence too (iter-1), a corrected one's as well
         const verdicts = [...attempt.amended, span.end!]
         const cited = verdicts
           .flatMap((end) => citedOf({ calls: [], end }, lines))
           // A call two of them cite is one piece of evidence (review 12)
           .filter((call, index, all) => all.findIndex(({ no }) => no === call.no) === index)
-        if (cited.length > 0) {
-          out.push('- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`))
-        }
+        out.push(...cites(cited))
         // The window of each verdict of the try, a corrected one's too (review 2)
-        out.push(...verdicts.flatMap(({ line }) => windowOf(line)), '')
-        warnings.push(...verdicts.flatMap(({ line }) => windowWarnings(which, line, lines)))
+        out.push(...verdicts.flatMap(({ line }) => windowOf(line, lang)), '')
+        warnings.push(...verdicts.flatMap(({ line }) => windowWarnings(which, line, lines, lang)))
         const evidenceOf = [...span.calls, ...cited]
         const passed = evidenceOf.filter(passedCheck)
         if (result === 'holds' && passed.length === 0) {
-          warnings.push(`${which} 判了成立，但证据里没有一条通过的检查`)
+          warnings.push(
+            L(
+              lang,
+              `${which} holds, but no check in its evidence passed`,
+              `${which} 判了成立，但证据里没有一条通过的检查`,
+            ),
+          )
         }
         // A holds that rests on weak checks alone (iter-2)
         if (
@@ -624,40 +853,56 @@ export function acceptanceReport(
           passed.length > 0 &&
           passed.every(({ line }) => line.expect?.weak)
         ) {
+          const nos = numbered(passed, lang)
           warnings.push(
-            `${which} 判了成立，但通过的检查都是弱的（${passed.map(({ no }) => `#${no}`).join('、')}）：` +
-              '它们证明不了这条行为，理由里要说明靠什么判的',
+            L(
+              lang,
+              `${which} holds, but every check that passed is weak (${nos}): weak checks do not prove the behavior, so the reason has to say what the verdict rests on`,
+              `${which} 判了成立，但通过的检查都是弱的（${nos}）：它们证明不了这条行为，理由里要说明靠什么判的`,
+            ),
           )
         }
         const failedChecks = evidenceOf.filter(
           (call) => call.line.op === 'expect' && failedOnApp(call),
         )
         if (result === 'holds' && failedChecks.length > 0) {
+          const nos = numbered(failedChecks, lang)
           warnings.push(
-            `${which} 判了成立，但证据里有失败的检查（${failedChecks.map(({ no }) => `#${no}`).join('、')}）：` +
-              '理由里要说明它为什么不算',
+            L(
+              lang,
+              `${which} holds, but a check in its evidence failed (${nos}): the reason has to say why it does not count`,
+              `${which} 判了成立，但证据里有失败的检查（${nos}）：理由里要说明它为什么不算`,
+            ),
           )
         }
         // The verdict's evidence, its own calls and those it cites (review 5)
         const troubled = evidenceOf.filter(({ line }) => line.app !== undefined)
         if (troubled.length > 0) {
+          const nos = numbered(troubled, lang)
           warnings.push(
-            `${which} 的证据里，App 没有响应或崩溃了（${troubled.map(({ no }) => `#${no}`).join('、')}）：` +
-              '这条结论可能是环境造成的，不是 App 的行为',
+            L(
+              lang,
+              `${which}: in its evidence the App was not responding or had crashed (${nos}), so the verdict may be about the environment rather than the App's behavior`,
+              `${which} 的证据里，App 没有响应或崩溃了（${nos}）：这条结论可能是环境造成的，不是 App 的行为`,
+            ),
           )
         }
         if (result === 'holds' && detour(span.calls)) {
           warnings.push(
-            `${which} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
+            L(
+              lang,
+              `${which} holds, but a deeplink or a launch came after a check or an action that failed: this may be a detour`,
+              `${which} 判了成立，但证据里先有检查或操作失败，后面又用了 deeplink 或 launch：可能绕路`,
+            ),
           )
         }
       }
-      out.push(...remarksOn(lines, { behavior: n }, cwd))
+      out.push(...remarksOn(lines, { behavior: n }, cwd, lang))
     }
   }
 
   if (findings.length > 0) {
-    out.push('## 发现', '')
+    out.push(L(lang, '## Findings', '## 发现'), '')
     for (const [index, span] of findings.entries()) {
       const { title, reason } = span.end!.line.finding!
       // Its evidence, its own calls and those it cites, a one-off action's say (iter-2)
@@ -666,17 +911,19 @@ export function acceptanceReport(
         `### F${index + 1}. ${title}`,
         '',
         ...(reason === undefined ? [] : [reason, '']),
-        ...body(span, cwd, lines),
-        ...(cited.length > 0
-          ? ['- 引用：', ...cited.map((call) => `  ${evidence(call, cwd, lines)}`)]
-          : []),
-        ...windowOf(span.end!.line),
+        ...body(span, cwd, lines, lang),
+        ...cites(cited),
+        ...windowOf(span.end!.line, lang),
         '',
-        ...remarksOn(lines, { finding: index + 1 }, cwd),
+        ...remarksOn(lines, { finding: index + 1 }, cwd, lang),
       )
       if (span.calls.length === 0 && cited.length === 0) {
         warnings.push(
-          `发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次，或者用 --cite 引用之前的调用`,
+          L(
+            lang,
+            `Finding F${index + 1} has no evidence: reproduce it with an observe or a check before you record it, or cite the earlier calls with --cite`,
+            `发现 F${index + 1} 没有证据：记发现之前，先用 observe 或检查把它再现一次，或者用 --cite 引用之前的调用`,
+          ),
         )
       }
     }
@@ -685,42 +932,69 @@ export function acceptanceReport(
   // A key that matched several requests read the newest, which may not be the one meant (iter-1)
   for (const [index, { expect }] of lines.entries()) {
     if (!expect?.matched) continue
+    const matched = expect.matched.join(L(lang, ', ', '、'))
+    const read = expect.seqs?.join(L(lang, ', ', '、')) ?? ''
     warnings.push(
-      `#${index + 1} 的 key 匹配了 ${expect.matched.length} 条请求（seq ${expect.matched.join('、')}），` +
-        `读的是最新的 seq ${expect.seqs?.join('、') ?? ''}：要验的是另一条，就用它的 seq 再查一次`,
+      L(
+        lang,
+        `The key of #${index + 1} matched ${count(expect.matched.length, 'request')} (seq ${matched}), and the newest, seq ${read}, was read: if you meant another, check that one by its seq`,
+        `#${index + 1} 的 key 匹配了 ${expect.matched.length} 条请求（seq ${matched}），` +
+          `读的是最新的 seq ${read}：要验的是另一条，就用它的 seq 再查一次`,
+      ),
     )
   }
 
   // The dialogs the registry closed on the way, which no screenshot shows (iter-2)
-  const closedBy = new Map<string, number[]>()
+  const closedBy = new Map<string, { no: number }[]>()
   for (const [index, line] of lines.entries()) {
     for (const name of line.interrupts ?? []) {
-      closedBy.set(name, [...(closedBy.get(name) ?? []), index + 1])
+      closedBy.set(name, [...(closedBy.get(name) ?? []), { no: index + 1 }])
     }
   }
   if (closedBy.size > 0) {
+    const dialogs = [...closedBy]
+      .map(([name, calls]) => {
+        const nos = numbered(calls, lang)
+        return L(lang, `${code(name)} (${nos})`, `${code(name)}（${nos}）`)
+      })
+      .join(L(lang, ', ', '、'))
     warnings.push(
-      `登记表在会话里关掉了弹窗：${[...closedBy]
-        .map(([name, nos]) => `${code(name)}（${nos.map((no) => `#${no}`).join('、')}）`)
-        .join('、')}：它们出现在用户的路径上，被关掉的那一屏没有截图`,
+      L(
+        lang,
+        `The registry closed dialogs during the session: ${dialogs}. They appeared on the user's path, and no screenshot shows the screens they were closed on`,
+        `登记表在会话里关掉了弹窗：${dialogs}：它们出现在用户的路径上，被关掉的那一屏没有截图`,
+      ),
     )
   }
 
   // A crash the App's log has, which close found (iter-1)
   for (const [index, line] of lines.entries()) {
     if (line.op === 'close' && line.app === 'crash') {
-      warnings.push(`会话里 App 崩溃过：#${index + 1} 关闭会话时，App 的日志里有崩溃（logs.txt）`)
+      warnings.push(
+        L(
+          lang,
+          `The App crashed during the session: as #${index + 1} closed it, the App's log had a crash (logs.txt)`,
+          `会话里 App 崩溃过：#${index + 1} 关闭会话时，App 的日志里有崩溃（logs.txt）`,
+        ),
+      )
     }
   }
 
   const rest = all.find(({ end }) => end === null)
   if (rest !== undefined) {
-    warnings.push(`最后一条结论或发现之后还有 ${rest.calls.length} 个调用，没有归到任何一条`)
+    const { length } = rest.calls
+    warnings.push(
+      L(
+        lang,
+        `The last verdict or finding is followed by ${count(length, 'call')} that ${length === 1 ? 'belongs' : 'belong'} to no verdict or finding`,
+        `最后一条结论或发现之后还有 ${length} 个调用，没有归到任何一条`,
+      ),
+    )
   }
   out.push(
-    '## 提醒',
+    L(lang, '## Reminders', '## 提醒'),
     '',
-    ...(warnings.length === 0 ? ['无'] : warnings.map((each) => `- ${each}`)),
+    ...(warnings.length === 0 ? [none] : warnings.map((each) => `- ${each}`)),
     '',
   )
   return out.join('\n')

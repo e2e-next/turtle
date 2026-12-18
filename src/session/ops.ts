@@ -668,6 +668,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
     ...(read.network !== null && { network: read.network }),
     ...(questions.length > 0 && { questions }),
     ...(open.more > 0 && { moreQuestions: open.more }),
+    language: read.language,
   }
   // The intent's scenario as much as --scenario's
   const given = params.scenario ?? read?.network ?? undefined

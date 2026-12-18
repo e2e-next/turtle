@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import { isMap, isScalar } from 'yaml'
 import { TurtleError } from '../errors.ts'
 import { map, readFront, text } from './front.ts'
+import type { TemplateLanguage } from './load.ts'
 
 /** One behavior expected, by its number, on one line however it was wrapped */
 export interface Behavior {
@@ -40,6 +41,9 @@ export interface ParsedIntent {
   objective: string | null
   behaviors: Behavior[]
   openQuestions: OpenQuestion[]
+  /** By the heading of its behaviors, the one section it must have: the language of its acceptance
+   *  report (report-english) */
+  language: TemplateLanguage
   /** The line of each front matter field it has, by its name */
   lines: Record<string, number>
 }
@@ -111,12 +115,14 @@ export function parseIntent(
   const openQuestions: OpenQuestion[] = []
   let section: Section | undefined
   let behavior: Behavior | undefined
+  let language: TemplateLanguage | null = null
   for (const [index, line] of source.entries()) {
     if (index < head.end) continue
     const heading = HEADING.exec(line)?.[1]
     if (heading !== undefined) {
       section = SECTIONS.get(heading)
       behavior = undefined
+      if (section === 'behaviors') language ??= heading === '预期行为' ? 'zh' : 'en'
       if (section === 'scenario' || section === 'objective') bodies[section] ??= []
       continue
     }
@@ -148,7 +154,7 @@ export function parseIntent(
     const more = line.trim()
     if (behavior && more) behavior.text = `${behavior.text} ${more}`
   }
-  if (behaviors.length === 0) {
+  if (language === null || behaviors.length === 0) {
     const message =
       'there is no behavior expected: a numbered list under ## 预期行为 or ## Expected behavior'
     return { intent: null, problem: { line: 1, message } }
@@ -167,6 +173,7 @@ export function parseIntent(
       objective: body('objective'),
       behaviors,
       openQuestions,
+      language,
       lines: head.lines,
     },
     problem: null,

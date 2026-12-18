@@ -13,9 +13,9 @@ export const L = (lang: Lang, en: string, zh: string): string => (lang === 'zh' 
 export const of = (table: Record<string, [en: string, zh: string]>, key: unknown, lang: Lang) =>
   Object.hasOwn(table, String(key)) ? table[String(key)]![lang === 'zh' ? 1 : 0] : undefined
 
-/** The language of a case in run.json. One from before turtle kept it is Chinese, as what turtle
- *  wrote then was */
-export const languageOf = ({ language }: Pick<CaseEntry, 'language'>): Lang => language ?? 'zh'
+/** The language of a case in run.json, or of a session's intent. One from before turtle kept it is
+ *  Chinese, as what turtle wrote then was */
+export const languageOf = ({ language }: { language?: Lang }): Lang => language ?? 'zh'
 
 /** The language of a run as a whole, its head and what is of no case: Chinese where every case is,
  *  else English, as for a run with no case */

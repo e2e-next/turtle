@@ -46,6 +46,7 @@ test('an intent md gives its front matter, scenario, objective and each behavior
       { n: 3, text: '资料填完后进入首页， 并且处于已登录状态', line: 15 },
     ],
     openQuestions: [],
+    language: 'zh',
     lines: { id: 2, priority: 3, source: 4 },
   })
 })
@@ -77,6 +78,8 @@ test('the English headings mean the same, and one intent may mix them; priority,
     objective: null,
     behaviors: [{ n: 1, text: 'The code field takes six digits', line: 5 }],
     openQuestions: [],
+    // By the heading of its behaviors (report-english)
+    language: 'en',
     lines: { id: 2 },
   })
 })

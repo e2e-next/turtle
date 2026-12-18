@@ -45,6 +45,7 @@ import { type Launch, run } from '../../src/run.ts'
 import { act as actOp, closeExecutor, openExecutor } from '../../src/session/ops.ts'
 import { createSession, type Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
+import { chineseIn } from '../support/english.ts'
 import { avdName, devices, fakeAdb, stateful, tarBytes, topResumed } from '../support/fake-adb.ts'
 import { FakeDriver, node, screenOf } from '../support/fake-driver.ts'
 import { FakeProxy } from '../support/fake-proxy.ts'
@@ -652,7 +653,7 @@ test('turtle settings changes device settings in a session, echoing the line a c
   const inSession = structuredClone(state)
   const kept = keptSettings(PIXEL.id)
   const { changed, settings } = sessionFile(cwd, id)
-  await json(cwd, on, 'finding', 'the time follows the zone')
+  await json(cwd, on, 'finding', '时间跟着时区变')
   const closed = await json(cwd, on, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
@@ -1785,7 +1786,7 @@ test("turtle interrupts lists the registry's entries; off turns one off for the 
   const back = await turtle(cwd, on, 'interrupts', 'on', 'rate-us')
   const closed = await json(cwd, on, 'observe')
   const wrong = await json(cwd, on, 'interrupts', 'off', 'nope')
-  await json(cwd, on, 'finding', 'the dialog that asks for a rating')
+  await json(cwd, on, 'finding', '请用户评分的弹窗')
   await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
@@ -1848,7 +1849,7 @@ test("a popup alone in the tree is said: observe's popup line, a check that foun
   const missed = await json(cwd, on, 'expect', 'visible', '--id', 'tab_cart', '--timeout', '100')
   on.state.screen = CONVERSATIONS
   const plain = await json(cwd, on, 'observe')
-  await json(cwd, on, 'finding', 'the menu hides the list')
+  await json(cwd, on, 'finding', '菜单挡住了列表')
   await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
@@ -3299,7 +3300,7 @@ test("the system's dialog for the App frozen is said by observe, and fails a che
   )
   on.state.screen = systemDialog(true)
   const crashed = await json(cwd, logged, 'observe')
-  await json(cwd, logged, 'finding', 'frozen after pass')
+  await json(cwd, logged, 'finding', '点了之后卡住')
   const closed = await turtle(cwd, logged, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, logged, 'session', 'report', '-s', id)).data.acceptance,
@@ -4646,7 +4647,7 @@ test('a key that matches more than one request reads the newest and says which i
   assert.equal(alone.data.matched, undefined)
   assert.equal(counted.error.code, 'USAGE')
 
-  await json(cwd, on, 'finding', 'two sends of one phone')
+  await json(cwd, on, 'finding', '同一个号码发了两次')
   const { data } = await json(cwd, on, 'session', 'report')
   const report = readFileSync(data.acceptance, 'utf8')
   assert.match(
@@ -4753,7 +4754,7 @@ test("requests <seq> --path prints that field of the response's body whole, reda
   const dotted = await json(cwd, on, 'requests', String(seq), '--path', 'tabs.0.picked.total')
   const nowhere = await json(cwd, on, 'requests', String(seq), '--path', 'tabs[0].hidden')
   const noSeq = await json(cwd, on, 'requests', '--path', 'tabs')
-  await json(cwd, on, 'finding', 'the server gave five')
+  await json(cwd, on, 'finding', '服务端给了五个')
   await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
@@ -4821,7 +4822,7 @@ test('turtle fault makes an endpoint go wrong in a session, echoing the net.faul
     'clear',
   )
   const phoneAgain = await tunnel.listRules(PHONE)
-  await json(cwd, on, 'finding', 'items down')
+  await json(cwd, on, 'finding', '列表接口挂了')
   const closed = await turtle(cwd, on, 'session', 'close')
   const report = readFileSync(
     (await json(cwd, on, 'session', 'report', '-s', id)).data.acceptance,
@@ -5265,7 +5266,7 @@ test('finding takes --reason, what was found at length under its title, and --ci
 
   await json(cwd, on, 'observe')
   await json(cwd, on, 'act', 'tap', CART_TAB)
-  await json(cwd, on, 'finding', 'the list opens')
+  await json(cwd, on, 'finding', '列表打开了')
   const late = await json(cwd, on, 'finding', 'x', '--cite', '9')
   const cited = await turtle(
     cwd,
@@ -5366,6 +5367,7 @@ test('session open --intent keeps the intent in the session, its behaviors by nu
       { n: 1, text: '号码格式不对时不能继续' },
       { n: 2, text: '输入正确验证码后进入资料页' },
     ],
+    language: 'zh',
   })
   assert.deepEqual(transcript(cwd, data.sessionId)[0]?.args, { intent: 'intents/APP-REG-I01.md' })
 })
@@ -5567,6 +5569,26 @@ test('session report of a session that verified an intent writes acceptance.md f
   assert.match(report, /- 预期行为 2 没有结论/)
   assert.equal(none.data.acceptance, undefined)
   assert.equal(existsSync(join(plain.cwd, '.turtle', 'sessions', plain.id, 'acceptance.md')), false)
+})
+
+test("the acceptance.md of an intent in English, by the heading of its behaviors, is in English, as the session keeps the intent's language (report-english)", async () => {
+  const cwd = project()
+  write(cwd, {
+    'intents/APP-REG-I02.md':
+      '---\nid: APP-REG-I02\n---\n## Expected behavior\n1. The title is shown\n',
+  })
+  const on = phone()
+  const { data } = await json(cwd, on, 'session', 'open', '--intent', 'intents/APP-REG-I02.md')
+  await turtle(cwd, on, 'expect', 'visible', TITLE)
+  await turtle(cwd, on, 'verdict', '1', 'holds', 'the title is shown')
+  await turtle(cwd, on, 'session', 'close')
+  const reported = await json(cwd, on, 'session', 'report', '-s', data.sessionId)
+
+  assert.equal(sessionFile(cwd, data.sessionId).intent?.language, 'en')
+  const report = readFileSync(reported.data.acceptance, 'utf8')
+  assert.match(report, /^# Acceptance: APP-REG-I02\n/)
+  assert.match(report, /\| 1\. The title is shown \| holds \| the title is shown \|/)
+  assert.deepEqual(chineseIn(report), [])
 })
 
 // ---- Review M1 of intent-acceptance: the paths it found untested

@@ -1,11 +1,23 @@
 // acceptance.md from a session and its transcript (intent-acceptance, step 5)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { acceptanceReport } from '../../src/report/acceptance.ts'
+import { acceptanceReport as written } from '../../src/report/acceptance.ts'
 import type { Session } from '../../src/session/state.ts'
 import type { Line } from '../../src/session/transcript.ts'
+import { chineseIn, textsIn } from '../support/english.ts'
 
 const CWD = '/p'
+
+/** acceptance.md of a session, and where it verified an intent, of the same one with the intent in
+ *  English, which has no Chinese but what the intent and the transcript do (report-english) */
+function acceptanceReport(session: Session, lines: readonly Line[], cwd: string): string | null {
+  const { intent } = session
+  if (intent !== undefined) {
+    const en = written({ ...session, intent: { ...intent, language: 'en' } }, lines, cwd)!
+    assert.deepEqual(chineseIn(en, textsIn([session, lines])), [], en)
+  }
+  return written(session, lines, cwd)
+}
 
 const SESSION: Session = {
   id: 'abc123',
@@ -370,6 +382,7 @@ test('findings come under their own heading with their evidence; a session with 
     line('open'),
     act("await screen.getByText('Tab Three').tap()"),
     line('finding', { finding: { title: 'the badge stays after the chat is read' } }),
+    line('finding', { finding: { title: '红点还在' } }),
   ]
 
   const report = acceptanceReport(plain, lines, CWD)!
@@ -517,4 +530,287 @@ test('a launch that resumed the App, after a check failed, is no detour and no e
 
   assert.doesNotMatch(report, /可能绕路/)
   assert.doesNotMatch(report, /- 入口：/)
+})
+
+/** The report with each call's time, and this machine's time zone, as 00:00:00 and UTC+00:00 */
+const timeless = (report: string | null) =>
+  report!
+    .replace(/(- #\d+) \d\d:\d\d:\d\d /g, '$1 00:00:00 ')
+    .replace(/UTC[+-]\d\d:\d\d/, 'UTC+00:00')
+
+test('the report of a session on an intent in English is in English: its head, the table, each behavior with its tries and evidence, the findings and the reminders (report-english)', () => {
+  const session: Session = {
+    ...SESSION,
+    network: { ...SESSION.network!, initial: 'a.json', scenario: 'b.json' },
+    appVersion: { versionName: '2.12.0', versionCode: 1140, installedAt: '2026-11-12T08:00:00Z' },
+    deviceTime: { timeZone: 'Europe/Paris', hours: '24', behindMs: 2000 },
+    intent: {
+      ...SESSION.intent!,
+      language: 'en',
+      status: 'draft',
+      network: 'a.json',
+      questions: [{ from: 'coverage', text: 'Q1: how long is a code valid?' }],
+      moreQuestions: 1,
+      behaviors: [
+        { n: 1, text: 'A phone number that is not valid goes no further' },
+        { n: 2, text: 'The right code opens the profile' },
+        { n: 3, text: 'A complete profile opens Home' },
+      ],
+    },
+  }
+  const frozen = line('observe', { app: 'anr', log: '/p/.turtle/sessions/abc123/logs-anr-1.txt' })
+  const tap = act("await screen.getByTestId('next').tap()")
+  tap.interrupts = ['rate-us']
+  const lines = [
+    line('open'),
+    line('observe', { treeHash: 'aaaaaaaaaaaa', outline: '/p/o.txt', screenshot: '/p/s.png' }),
+    check("await expect(screen.getByTestId('next')).toBeDisabled()", 'ASSERTION_FAILED'),
+    verdictOf(1, 'fails', 'Next can be tapped.'),
+    check("await expect(screen.getByTestId('next')).toBeDisabled()"),
+    verdictOf(1, 'holds', 'Next stays disabled. It did so twice.', {
+      again: true,
+      uncheckedPart: 'a number from another country',
+    }),
+    tap,
+    line('scenario', { scenario: { file: 'b.json', rules: ['GET:api.x/b'] } }),
+    line('requests', { requests: { seqs: [7, 8] } }),
+    check("await expect(screen.getByText('Profile')).toHaveText('Profile')", undefined, {
+      weak: 'self',
+    }),
+    line('verdict', {
+      verdict: { n: 2, result: 'holds', reason: 'The profile opened.', cite: [5] },
+      window: {
+        errors: [
+          { tag: 'ProfileRepo', count: 2, new: true, example: 'no photo' },
+          { tag: 'Net', count: 1 },
+        ],
+        errorTotal: 3,
+        unmatched: { 'GET:api.x/photo': 2 },
+      },
+    }),
+    line('note', { args: { behavior: 2 }, note: { text: 'The design says so too.', behavior: 2 } }),
+    frozen,
+    line('finding', { finding: { title: 'the App froze on Profile', reason: 'It came back.' } }),
+    line('finding', { finding: { title: 'the badge stays' } }),
+    act("await app.deeplink('app://home')", 'deeplink'),
+  ]
+
+  assert.equal(
+    timeless(written(session, lines, CWD)),
+    [
+      '# Acceptance: APP-REG-I01',
+      '',
+      '- Session: abc123, android-emu, device Pixel_8_API_35',
+      '- App: com.example.app 2.12.0 (1140), installed 2026-11-12T08:00:00Z',
+      "- Device time: Europe/Paris, 24-hour, its clock 2.0 s behind this machine's",
+      '- Started: 2026-11-13T00:00:00.000Z, closed 2026-11-13T00:10:00.000Z',
+      '- Intent: `intents/APP-REG-I01.md`, draft',
+      '- Open questions as the session opened:',
+      '  - coverage.md: Q1: how long is a code valid?',
+      '  - coverage.md: 1 more, which no behavior of this intent waits on',
+      "- Scenario: `a.json` (the intent's); from #8 `b.json`",
+      "- `#n` is line n of `.turtle/sessions/abc123/transcript.jsonl`; times are this machine's (UTC+00:00)",
+      '',
+      '## Verdicts',
+      '',
+      '| Expected behavior | Verdict | Reason |',
+      '| --- | --- | --- |',
+      '| 1. A phone number that is not valid goes no further | fails (intermittent: 1 of 2 tries), partly unchecked | Next stays disabled. |',
+      '| 2. The right code opens the profile | holds | The profile opened. |',
+      '| 3. A complete profile opens Home | **no verdict** |  |',
+      '',
+      '## 1. A phone number that is not valid goes no further: fails (intermittent: 1 of 2 tries), partly unchecked',
+      '',
+      '### Try 1: fails',
+      '',
+      'Reason: Next can be tapped.',
+      '',
+      'Scenario: `a.json`',
+      '',
+      '- #2 00:00:00 observe: screen `aaaaaaaaaaaa`; outline `o.txt`; screenshot `s.png`',
+      "- #3 00:00:00 `await expect(screen.getByTestId('next')).toBeDisabled()`: failed (ASSERTION_FAILED)",
+      '',
+      '### Try 2: holds, partly unchecked',
+      '',
+      'Reason: Next stays disabled. It did so twice.',
+      '',
+      'Not checked: a number from another country',
+      '',
+      'Scenario: `a.json`',
+      '',
+      "- #5 00:00:00 `await expect(screen.getByTestId('next')).toBeDisabled()`: passed",
+      '',
+      '## 2. The right code opens the profile: holds',
+      '',
+      'Reason: The profile opened.',
+      '',
+      'Scenario: `a.json`, from #8 `b.json`',
+      '',
+      "- #7 00:00:00 `await screen.getByTestId('next').tap()`; the registry closed `rate-us`",
+      "- #8 00:00:00 switched to the scenario `b.json`: 1 rule, tunnel's state started over",
+      '- #9 00:00:00 listed requests: seq 7, 8',
+      "- #10 00:00:00 `await expect(screen.getByText('Profile')).toHaveText('Profile')`: passed; weak: it finds the element by the text it checks, so it holds wherever that text is on the screen",
+      '- Cited:',
+      "  - #5 00:00:00 `await expect(screen.getByTestId('next')).toBeDisabled()`: passed",
+      '- App errors: 3; new in this session: `ProfileRepo` ×2 (e.g. no photo); seen before: `Net` ×1',
+      '- Requests tunnel had no rule and no recording for, and answered with 404: `GET:api.x/photo` ×2',
+      '',
+      'Notes:',
+      '- #12 The design says so too.',
+      '',
+      '## Findings',
+      '',
+      '### F1. the App froze on Profile',
+      '',
+      'It came back.',
+      '',
+      "- #13 00:00:00 observe; the system's dialog says the App is not responding, log `.turtle/sessions/abc123/logs-anr-1.txt`",
+      '',
+      '### F2. the badge stays',
+      '',
+      '- No calls',
+      '',
+      '## Reminders',
+      '',
+      '- Behavior 1 is intermittent: it fails in 1 of 2 tries (#4)',
+      '- Behavior 1, try 2 has a part that was not checked (#6): a number from another country',
+      '- Behavior 2: the App logged these errors for the first time in the session (ProfileRepo ×2): see whether they have to do with this behavior',
+      '- Behavior 2: tunnel could not answer these requests, for the first time in the session (GET:api.x/photo ×2): the App may have behaved differently because of them',
+      '- Behavior 3 has no verdict',
+      '- Finding F2 has no evidence: reproduce it with an observe or a check before you record it, or cite the earlier calls with --cite',
+      "- The registry closed dialogs during the session: `rate-us` (#7). They appeared on the user's path, and no screenshot shows the screens they were closed on",
+      '- The last verdict or finding is followed by 1 call that belongs to no verdict or finding',
+      '',
+    ].join('\n'),
+  )
+})
+
+test("the report's other lines in English: a scenario from the command line, a verdict corrected or given twice, every kind of call, a key that matched several requests, a crash, and each thing turtle points out about a holds (report-english)", () => {
+  const on = (more: Partial<Session>, lines: Line[]) =>
+    timeless(
+      written({ ...SESSION, ...more, intent: { ...SESSION.intent!, language: 'en' } }, lines, CWD),
+    )
+  const says = (report: string, ...said: string[]) => {
+    for (const each of said) assert.ok(report.includes(each), `${each}\n\n${report}`)
+  }
+  const many = Array.from({ length: 30 }, (_, i) => 1000 + i)
+
+  says(
+    on(
+      {
+        appVersion: null,
+        deviceTime: { timeZone: null, hours: null, behindMs: null },
+        closedAt: null,
+      },
+      [
+        line('open', { args: { scenario: 'scenarios/reg.json' } }),
+        verdict(1, 'fails', 'no'),
+        line('observe', { treeHash: 'a', popup: { x: 10, y: 20, width: 400, height: 300 } }),
+        line('observe', { treeHash: 'a' }),
+        line('screenshot'),
+        line('requests', { requests: { seqs: [] } }),
+        line('requests', { requests: { seqs: many } }),
+        line('requests', { requests: { seqs: [7], saved: '/p/r.json' } }),
+        line('requests', { requests: { seqs: [7], saved: '/p/v.json', path: 'a.b' } }),
+        line('fault', { fault: { key: 'GET:/x', kind: 'drop', code: 'await net.fault()' } }),
+        line('fault', { fault: { key: 'GET:/x', kind: 'clear' } }),
+        line('settings', {
+          settings: { applied: {}, code: "await device.setting('fontScale', 1.3)" },
+        }),
+        line('logs', { logs: { saved: '/p/l.txt', lines: 2, grep: 'err', waited: 500 } }),
+        line('logs', { logs: { saved: '/p/l.txt', lines: 1 } }),
+        line('note', { note: { text: 'The server was slow.', file: '/p/n.txt' } }),
+        line('interrupts'),
+        line('interrupts', { registry: { action: 'off', name: 'rate-us' } }),
+        line('interrupts', { registry: { action: 'on', name: 'rate-us' } }),
+        line('run', { runDir: '/p/runs/1' }),
+        check("await expect.ai('the list is in order')", undefined, { taskDir: '/p/ai-1' }),
+        check("await expect(net.request('GET:/x')).toHaveStatus(200)", undefined, {
+          seqs: [9],
+          matched: [7, 8, 9],
+        }),
+        verdict(1, 'unchecked', 'not reached'),
+      ],
+    ),
+    '- App: com.example.app (version unknown)\n',
+    "- Device time: time zone unknown, the language's 12 or 24 hours, its clock unknown\n",
+    '- Started: 2026-11-13T00:00:00.000Z, still open\n',
+    '- Scenario: `scenarios/reg.json` (from the command line)\n',
+    '- #3 00:00:00 observe: screen `a`; only a popup could be read (400×300 at (10,20)): the screen behind it is not in the tree\n',
+    '- #4 00:00:00 observe: screen `a` (the same as #3)\n',
+    '- #5 00:00:00 screenshot (none)\n',
+    '- #6 00:00:00 listed requests: none\n',
+    '- #7 00:00:00 listed requests: 30, seq 1000–1029\n',
+    '- #8 00:00:00 request seq 7: `r.json`\n',
+    '- #9 00:00:00 `a.b` of request seq 7: `v.json`\n',
+    '- #10 00:00:00 fault `await net.fault()`\n',
+    '- #11 00:00:00 cleared the fault on `GET:/x`\n',
+    "- #12 00:00:00 settings `await device.setting('fontScale', 1.3)`\n",
+    '- #13 00:00:00 App log (--grep `err`, waited up to 500 ms): 2 lines `l.txt`\n',
+    '- #14 00:00:00 App log: 1 line `l.txt`\n',
+    '- #15 00:00:00 note (file `n.txt`): The server was slow.\n',
+    "- #16 00:00:00 listed the registry's entries\n",
+    '- #17 00:00:00 turned off `rate-us` in the registry: later calls do not handle it\n',
+    '- #18 00:00:00 turned on `rate-us` in the registry again\n',
+    '- #19 00:00:00 run `runs/1`\n',
+    '`: passed; AI verdict `ai-1`\n',
+    '`: passed; requests: seq 9\n',
+    '\nEarlier verdicts: fails (#2)\n',
+    '- The key of #21 matched 3 requests (seq 7, 8, 9), and the newest, seq 9, was read: if you meant another, check that one by its seq\n',
+  )
+
+  const weak = { weak: 'unseen' as const }
+  says(
+    on({}, [
+      line('open', { args: { scenario: 'other.json' } }),
+      verdict(1, 'holds', 'looked right'),
+      check("await expect(screen.getByText('Ada')).toBeHidden()", undefined, weak),
+      check("await expect(screen.getByText('Bo')).toBeVisible()", 'ASSERTION_FAILED'),
+      act("await app.deeplink('app://profile')", 'deeplink'),
+      line('observe', { app: 'crash' }),
+      verdict(2, 'fails', 'no'),
+      verdictOf(2, 'unchecked', 'not reached', { amend: true }),
+      verdictOf(2, 'holds', 'shown', { amend: true }),
+      verdict(3, 'holds', 'home'),
+      verdictOf(3, 'holds', 'home', { again: true }),
+      verdictOf(3, 'unchecked', 'no data', { again: true }),
+      line('close', { app: 'crash' }),
+    ]),
+    '\nCorrected: it was unchecked (#8), and before that fails (#7)\n',
+    'passed; weak: no call of this session matched this locator before, and hidden holds as well for a locator that never matches\n',
+    "- #6 00:00:00 observe; the system's dialog says the App keeps stopping\n",
+    '- Entry: #5 `await app.deeplink(',
+    ': holds (2 tries), 1 more unchecked\n',
+    '- Behavior 1 holds, but no check in its evidence passed\n',
+    '- Behavior 2 holds, but every check that passed is weak (#3): weak checks do not prove the behavior, so the reason has to say what the verdict rests on\n',
+    '- Behavior 2 holds, but a check in its evidence failed (#4): the reason has to say why it does not count\n',
+    "- Behavior 2: in its evidence the App was not responding or had crashed (#6), so the verdict may be about the environment rather than the App's behavior\n",
+    '- Behavior 2 holds, but a deeplink or a launch came after a check or an action that failed: this may be a detour\n',
+    "- The App crashed during the session: as #13 closed it, the App's log had a crash (logs.txt)\n",
+  )
+})
+
+test('a session from before turtle kept the language of its intent has its report in Chinese; one with no intent has it in the language of its findings: Chinese where one has Chinese in it, English otherwise (report-english)', () => {
+  const lines = [line('open'), verdict(1, 'holds', 'Next stays disabled')]
+  const { intent } = SESSION
+  const zh: Session = { ...SESSION, intent: { ...intent!, language: 'zh' } }
+  assert.equal(written(SESSION, lines, CWD), written(zh, lines, CWD))
+  assert.match(written(SESSION, lines, CWD)!, /^# 验收：APP-REG-I01\n/)
+
+  const plain: Session = { ...SESSION, intent: undefined }
+  const found = (title: string, reason?: string) =>
+    line('finding', { finding: { title, ...(reason !== undefined && { reason }) } })
+  const english = written(plain, [line('open'), act('await x'), found('the badge stays')], CWD)!
+  assert.match(english, /^# Acceptance: session abc123\n/)
+  assert.match(english, /\n- Scenario: `scenarios\/reg\.json`\n/)
+  assert.match(
+    english,
+    /\n## Findings\n\n### F1\. the badge stays\n\n- #2 \d\d:\d\d:\d\d `await x`\n/,
+  )
+  assert.match(english, /\n## Reminders\n\nNone\n$/)
+  assert.deepEqual(chineseIn(english), [])
+  for (const one of [found('红点还在'), found('the badge stays', '聊天读完后还在')]) {
+    const report = written(plain, [line('open'), found('a crash'), one], CWD)!
+    assert.match(report, /^# 验收：会话 abc123\n/)
+  }
 })
