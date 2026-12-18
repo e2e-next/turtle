@@ -10,7 +10,7 @@ import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { type Exec, LEVEL, LOG_LINES, localTime, UNCAUGHT } from './engine/ios-app.ts'
-import { appRunning, ended, executableOf } from './engine/ios-device.ts'
+import { appRuns, ended, executableOf } from './engine/ios-device.ts'
 
 /** What is kept of an entry: when this Mac had it, which a time of a step or a session is compared
  *  with, as the phone's clock is its own; its process and its time by the phone's clock; and the
@@ -175,6 +175,28 @@ async function by<T>(end: number, work: Promise<T>): Promise<T | undefined> {
   }
 }
 
+/** A run whose commands end once `signal` is aborted */
+const signalled =
+  (run: Exec, signal: AbortSignal): Exec =>
+  (file, args, input, env) =>
+    run(file, args, input, env, signal)
+
+/** What `ask` answers by `end`, undefined where it did not, or failed. One call of devicectl in a
+ *  few, after the App died, did not answer at all, where the next answered at once: one not
+ *  answered by half the time left is ended and asked again. Neither is left running (ios-real-device) */
+async function askedBy<T>(run: Exec, end: number, ask: (run: Exec) => Promise<T>) {
+  for (const until of [Date.now() + (end - Date.now()) / 2, end]) {
+    const given = new AbortController()
+    const answer = await by(
+      until,
+      ask(signalled(run, given.signal)).catch(() => undefined),
+    )
+    given.abort()
+    if (answer !== undefined) return answer
+  }
+  return undefined
+}
+
 /** A crash report, and when it was written, ms since the epoch */
 interface Report {
   id: string
@@ -268,10 +290,7 @@ export async function phoneAppLog(
   const runs =
     last === undefined ||
     ended.has(last.pid) ||
-    (await by(
-      end,
-      appRunning(reach.run, udid, bundleId).catch(() => undefined),
-    ))
+    (await askedBy(reach.run, end, (run) => appRuns(run, udid, bundleId)))
   const gone = runs === false
   const add = (time: string, what: string, level = 'F') => {
     const second = time.slice(0, 19)
@@ -287,10 +306,12 @@ export async function phoneAppLog(
     const written = () => reports.some(({ at }) => at >= due)
     // Whether iOS had the time to write it
     let waited = false
+    const given = new AbortController()
+    const asking = { ...reach, run: signalled(reach.run, given.signal) }
     const reading = async () => {
-      const exe = app.exe ?? (await executableOf(reach.run, udid, bundleId))
+      const exe = app.exe ?? (await executableOf(asking.run, udid, bundleId))
       while (Date.now() < end) {
-        reports = await crashesSince(reach, udid, exe, from)
+        reports = await crashesSince(asking, udid, exe, from)
         if (!gone || written()) return
         if (Date.now() >= full) {
           waited = true
@@ -303,6 +324,8 @@ export async function phoneAppLog(
       end,
       reading().catch(() => {}),
     )
+    // What it gave up on
+    given.abort()
     // Its time is to the second: at the end of it, after what the App said last
     for (const { id, at } of reports) {
       add(`${localTime(new Date(at))}.999`, `${bundleId} crashed: crash report ${id}`)

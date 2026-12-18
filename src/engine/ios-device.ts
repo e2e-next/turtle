@@ -144,6 +144,10 @@ interface Listed {
   containerAccessible: boolean
 }
 
+/** Where each App's bundle is on each iPhone, by udid and bundle id, as devicectl listed it last in
+ *  this process: an install may move it */
+const bundles = new Map<string, string>()
+
 /** The App, asked for by its id alone: undefined where it is not on the iPhone */
 export async function listed(
   run: Exec,
@@ -154,6 +158,8 @@ export async function listed(
     const { apps } = await devicectl<{ apps: Listed[] }>(run, [
       ...['device', 'info', 'apps', '--device', udid, '--bundle-id', bundleId],
     ])
+    if (apps[0] === undefined) bundles.delete(`${udid} ${bundleId}`)
+    else bundles.set(`${udid} ${bundleId}`, apps[0].url)
     return apps[0]
   } catch (error) {
     throw failed(error, `devicectl could not look for ${bundleId} on device ${udid}`)
@@ -183,14 +189,19 @@ async function withData(run: Exec, udid: string, bundleId: string): Promise<List
  *  undefined for none, and where the App is not there */
 async function pidOf(run: Exec, udid: string, bundleId: string): Promise<number | undefined> {
   const app = await listed(run, udid, bundleId)
-  if (app === undefined) return undefined
+  return app === undefined ? undefined : pidAt(run, udid, app.url)
+}
+
+/** The process of the App whose bundle is at `url`: another App's, of the same executable's name
+ *  as its build for another server may have, is not */
+async function pidAt(run: Exec, udid: string, url: string): Promise<number | undefined> {
   try {
     const { runningProcesses } = await devicectl<{
       runningProcesses: { executable?: string; processIdentifier: number }[]
-    }>(run, ['device', 'info', 'processes', '--device', udid, '--search', app.url])
+    }>(run, ['device', 'info', 'processes', '--device', udid, '--search', url])
     return runningProcesses.find(
       ({ executable = '' }) =>
-        executable.startsWith(app.url) && !executable.slice(app.url.length).includes('/'),
+        executable.startsWith(url) && !executable.slice(url.length).includes('/'),
     )?.processIdentifier
   } catch (error) {
     throw failed(error, `devicectl could not list the processes of device ${udid}`)
@@ -208,6 +219,14 @@ export async function executableOf(run: Exec, udid: string, bundleId: string): P
 /** Whether the App's process runs */
 export async function appRunning(run: Exec, udid: string, bundleId: string): Promise<boolean> {
   return (await pidOf(run, udid, bundleId)) !== undefined
+}
+
+/** The same, by one call where this process has listed the App, as a run's has: a step that the
+ *  case's timeout cut short has 1.7 s for it and its log */
+export async function appRuns(run: Exec, udid: string, bundleId: string): Promise<boolean> {
+  const url = bundles.get(`${udid} ${bundleId}`)
+  if (url === undefined) return appRunning(run, udid, bundleId)
+  return (await pidAt(run, udid, url)) !== undefined
 }
 
 /** Puts an .app on the iPhone, over the one of its id there, whose data stays; `hint` is for one that
@@ -684,6 +703,8 @@ export async function restoreSnapshot(
     "appPath's build has to be signed for this iPhone, by the team of the App it is installed " +
       'over, and the iPhone on its cable and unlocked',
   )
+  // Where the install put it
+  await listed(run, udid, bundleId)
   await passing(async (dir) => {
     await run('tar', ['-x', '-f', files.tar, '-C', dir])
     // A simulator's own record of the container, which its snapshots have: not the App's

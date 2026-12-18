@@ -1,7 +1,7 @@
 // What turtle does to the App on a real iPhone (ios-real-device), on the fake one of
 // tests/support/fake-iphone.ts, which answers as devicectl did.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import {
   existsSync,
@@ -28,6 +28,7 @@ import {
 import {
   agentTrouble,
   appRunning,
+  appRuns,
   appVersion,
   buildAt,
   connectedPhones,
@@ -98,6 +99,41 @@ test("launch() is devicectl's, the App's id and its arguments after --, its envi
     `device process launch --device ${PHONE} -- ${APP}`,
     `device process launch --device ${PHONE} --environment-variables {"TZ":"Asia/Tokyo"} -- ${APP} -AppleLanguages (fr)`,
   ])
+})
+
+test("appRuns() is one call of devicectl where this process has listed the App, as a run's has, and goes by the whole path of the App's bundle: another App with the same executable's name, its build for another server say, running is not it", async () => {
+  const phone = iphone({ running: false })
+  const { exec, lines } = phoneExec(phone)
+  const other =
+    'file:///private/var/containers/Bundle/Application/3D4E5F60-0000-4000-8000-000000000009/Example.app/'
+  const both: typeof exec = async (file, args, input) => {
+    const said = await exec(file, args, input)
+    if (!args.includes('processes')) return said
+    const answer = JSON.parse(said) as { result: { runningProcesses: object[] } }
+    answer.result.runningProcesses.push({ executable: `${other}Example`, processIdentifier: 5000 })
+    return JSON.stringify(answer)
+  }
+  await appVersion(both, PHONE, APP)
+
+  lines.length = 0
+  assert.equal(await appRuns(both, PHONE, APP), false)
+  assert.deepEqual(
+    lines.map((line) => line.split(' ', 3).join(' ')),
+    ['device info processes'],
+  )
+  phone.pid = 4321
+  assert.equal(await appRuns(both, PHONE, APP), true)
+})
+
+test('exec() ends the command where its signal is aborted, as phoneAppLog() ends a call of devicectl whose answer it does not wait for any more', async () => {
+  const given = new AbortController()
+  const mark = `3.${Date.now() % 100_000}`
+  const running = realExec('sleep', [mark], undefined, undefined, given.signal)
+  await new Promise((done) => setTimeout(done, 200))
+  given.abort()
+
+  await assert.rejects(running)
+  assert.equal(spawnSync('pgrep', ['-f', `sleep ${mark}`], { encoding: 'utf8' }).stdout, '')
 })
 
 test('terminate() of a process that ends before the signal reaches it is done', async () => {

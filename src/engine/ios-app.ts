@@ -43,15 +43,18 @@ export type Exec = (
   input?: string,
   /** Variables the command gets besides this process's own */
   env?: Record<string, string>,
+  /** Ends the command, where its answer is not waited for any more */
+  signal?: AbortSignal,
 ) => Promise<string>
 
-export const exec: Exec = (file, args, input, env) =>
+export const exec: Exec = (file, args, input, env, signal) =>
   new Promise((done, fail) => {
     // stdin for the input alone: written to a command that ends without reading it, as tar and
     // plutil do, it fails with EPIPE now and then
     const child = spawn(file, args, {
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       ...(env !== undefined && { env: { ...process.env, ...env } }),
+      ...(signal !== undefined && { signal }),
     })
     const out: Buffer[] = []
     const err: Buffer[] = []

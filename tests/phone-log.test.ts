@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { type TestContext, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseCase } from '../src/case/load.ts'
-import { ExecFailed } from '../src/engine/ios-app.ts'
+import { type Exec, ExecFailed } from '../src/engine/ios-app.ts'
 import { terminate } from '../src/engine/ios-device.ts'
 import { CaseEvidence, type StepSources } from '../src/evidence.ts'
 import {
@@ -303,6 +303,50 @@ test('phoneAppLog() of an iPhone out of reach, its cable out say, is what was he
   }
   const last = await phoneAppLog({ run: half, binary: 'mobilecli', crashWait: 0 }, app, 0)
   assert.match(last, /cart saved\n.* F turtle: \S+ is not running\b.*\n$/)
+})
+
+test('phoneAppLog() asks again where a call of devicectl has not answered by half its time, as one in five did not after the App was aborted, and ends the one it gave up on; where none answers, what was heard, and that it is not known: no call is left running', async () => {
+  const app = { udid: PHONE, bundleId: APP, entries: kept(...APPLE, OWN), exe: 'Example' }
+  const waiting = new Set<number>()
+  let hung = 0
+  /** The iPhone, the App gone, whose first `count` calls that list its processes do not answer */
+  const hanging = (count: number): Exec => {
+    const { exec } = dying(iphone({ running: false }), [crashes()])
+    hung = 0
+    return (file, args, _input, _env, signal) => {
+      if (!args.includes('processes') || hung >= count) return exec(file, args)
+      const call = ++hung
+      waiting.add(call)
+      return new Promise((_done, fail) =>
+        signal?.addEventListener('abort', () => {
+          waiting.delete(call)
+          fail(new Error('ended'))
+        }),
+      )
+    }
+  }
+
+  const once = await phoneAppLog(
+    { run: hanging(1), binary: 'mobilecli', crashWait: 0 },
+    app,
+    0,
+    undefined,
+    1_700,
+  )
+  assert.match(once, /cart saved\n.* F turtle: \S+ is not running\b/)
+  assert.equal(hung, 1)
+  assert.equal(waiting.size, 0)
+
+  const never = await phoneAppLog(
+    { run: hanging(Number.POSITIVE_INFINITY), binary: 'mobilecli', crashWait: 0 },
+    app,
+    0,
+    undefined,
+    1_000,
+  )
+  assert.match(never, /cart saved\n.* W turtle: the iPhone did not answer\b/)
+  assert.equal(hung, 2)
+  assert.equal(waiting.size, 0)
 })
 
 /** What logs.txt has, undefined for none, of a step in which the App died, each call to the iPhone
