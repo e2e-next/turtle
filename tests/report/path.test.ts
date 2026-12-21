@@ -172,7 +172,7 @@ test("path.md of an English md is in English: its head, each step's result, acti
       '- Actions:',
       "  - `await screen.getByText('Alpha').tap()`: failed",
       '- Assertions: none',
-      '- Failure: no code: no match',
+      '- Failure (no code): no match',
       '- Screenshot: none',
       '',
       '## 4. Tap Back: not reached',

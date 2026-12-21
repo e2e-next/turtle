@@ -33,7 +33,7 @@ const WEAK: Record<'self' | 'unseen', [en: string, zh: string]> = {
     '弱：按这段文字找到元素，又验同一段文字，只说明屏幕上有这段文字',
   ],
   unseen: [
-    'weak: no call of this session matched this locator before, and hidden holds as well for a locator that never matches',
+    'weak: no call of this session matched this locator before, and toBeHidden passes for a locator that matches nothing',
     '弱：会话里之前没有调用匹配到过这个定位器，从没匹配过的定位器 hidden 也会通过',
   ],
 }
@@ -399,7 +399,7 @@ function deviceTimeSaid(
     behindMs === null
       ? L(lang, 'its clock unknown', '钟和本机差多少不知道')
       : Math.abs(behindMs) < 500
-        ? L(lang, "its clock with this machine's", '钟和本机一致')
+        ? L(lang, "its clock in step with this machine's", '钟和本机一致')
         : L(
             lang,
             `its clock ${off} ${behindMs > 0 ? 'behind' : 'ahead of'} this machine's`,
@@ -408,7 +408,7 @@ function deviceTimeSaid(
   return [
     L(lang, timeZone ?? 'time zone unknown', `时区 ${timeZone ?? '不知道'}`),
     hours === null
-      ? L(lang, "the language's 12 or 24 hours", '12 还是 24 小时制跟语言走')
+      ? L(lang, '12- or 24-hour by its language', '12 还是 24 小时制跟语言走')
       : L(lang, `${hours}-hour`, `${hours} 小时制`),
     clock,
   ].join(L(lang, ', ', '，'))
@@ -582,7 +582,7 @@ function windowOf(line: Line, lang: Lang): string[] {
       ? [
           L(
             lang,
-            '- Requests tunnel had no rule and no recording for, and answered with 404: ',
+            '- Requests tunnel answered with 404, having no rule or recording for them: ',
             '- tunnel 没有规则也没有录制、答了 404 的请求：',
           ) + named(Object.entries(unmatched), lang, true),
         ]
@@ -707,7 +707,7 @@ export function acceptanceReport(
             ? [
                 L(
                   lang,
-                  `  - coverage.md: ${intent.moreQuestions} more, which no behavior of this intent waits on`,
+                  `  - coverage.md: ${count(intent.moreQuestions, 'more open question')}, which no behavior of this intent waits on`,
                   `  - coverage.md 里还有 ${intent.moreQuestions} 个待确认问题，这条意图的预期行为都不依赖它们`,
                 ),
               ]
@@ -817,11 +817,11 @@ export function acceptanceReport(
         if (attempt.amended.length > 0) {
           // The latest first; their reasons are in the transcript (review 8)
           out.push(
-            L(lang, 'Corrected: it was ', '改过：原来是 ') +
+            L(lang, 'Corrected from ', '改过：原来是 ') +
               [...attempt.amended]
                 .reverse()
                 .map(was)
-                .join(L(lang, ', and before that ', '，再之前是 ')),
+                .join(L(lang, ', and before that from ', '，再之前是 ')),
             '',
           )
         }

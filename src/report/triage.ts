@@ -1036,7 +1036,7 @@ export function triage(
     'undecided',
     L(
       lang,
-      `No rule fits this failure, so the author decides from the evidence${noScreen}. The error${code === null ? ', with no code' : `, ${code}`} (run.json): ${error}`,
+      `No rule fits this failure, so the author decides from the evidence${noScreen}. The error in run.json: ${code === null ? '' : `${code}: `}${error}`,
       `规则判断不了：${code ?? '没有失败码'}，${error}（run.json），由作者看证据${noScreen}`,
     ),
   )

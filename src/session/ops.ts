@@ -939,7 +939,7 @@ async function opening(params: OpenParams, deps: Deps): Promise<Output> {
           // Those coverage.md says no behavior of this intent waits on (iter-3)
           ...((intent?.moreQuestions ?? 0) > 0
             ? [
-                `- coverage.md: ${intent!.moreQuestions} more, which no behavior of this intent waits on`,
+                `- coverage.md: ${intent!.moreQuestions} more open question${intent!.moreQuestions === 1 ? '' : 's'}, which no behavior of this intent waits on`,
               ]
             : []),
         ]
@@ -991,11 +991,11 @@ function timeSaid({ timeZone, hours, behindMs }: DeviceTime): string {
     behindMs === null
       ? 'its clock unknown'
       : Math.abs(behindMs) < 500
-        ? "its clock with this machine's"
+        ? "its clock in step with this machine's"
         : `its clock ${(Math.abs(behindMs) / 1000).toFixed(1)} s ${behindMs > 0 ? 'behind' : 'ahead of'} this machine's`
   return [
     timeZone ?? 'time zone unknown',
-    hours === null ? "the language's 12 or 24 hours" : `${hours}-hour`,
+    hours === null ? '12- or 24-hour by its language' : `${hours}-hour`,
     clock,
   ].join(', ')
 }

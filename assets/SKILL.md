@@ -332,7 +332,7 @@ A session at work:
 $ npx turtle session open --case SHOP-CART-001 --snapshot logged-in
 session 3fa9c1: android-emu on Pixel_8_API_35 (emulator-5554)
 app: com.example.shop 2.4.0 (240), installed 2026-11-16 09:12:03
-device time: America/Los_Angeles, 12-hour, its clock with this machine's
+device time: America/Los_Angeles, 12-hour, its clock in step with this machine's
 $ npx turtle observe
 e1 framelayout id=content (0,0,1080,2400)
   e2 textview "Home" id=title (42,97,272,79)

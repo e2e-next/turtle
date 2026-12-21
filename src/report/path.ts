@@ -181,8 +181,13 @@ function ran(
   }
   if (record.failure?.step === n) {
     const { code: failed, message } = record.failure
-    const what = failed ?? L(lang, 'no code', '没有失败码')
-    lines.push(`${L(lang, '- Failure: ', '- 失败：')}${what}${colon}${cell(message)}`)
+    lines.push(
+      L(
+        lang,
+        failed === null ? '- Failure (no code): ' : `- Failure: ${failed}: `,
+        `- 失败：${failed ?? '没有失败码'}：`,
+      ) + cell(message),
+    )
   }
   const shot = join(`step-${n}`, 'screenshot.png')
   const taken = existsSync(join(dir, shot)) ? `[${shot}](${shot})` : none

@@ -892,7 +892,7 @@ test("session open says the device's time zone, its 12 or 24 hours and how far i
 
   assert.match(
     opened.out,
-    /\ndevice time: America\/Chicago, the language's 12 or 24 hours, its clock 10\.\d s behind this machine's\n/,
+    /\ndevice time: America\/Chicago, 12- or 24-hour by its language, its clock 10\.\d s behind this machine's\n/,
   )
   const { deviceTime } = sessionFile(cwd, id)
   assert.equal(deviceTime?.timeZone, 'America/Chicago')
@@ -5252,7 +5252,7 @@ test("session open --intent on a draft lists of coverage.md's questions those it
 
   assert.match(
     draft.out,
-    /\nopen questions:\n- coverage\.md: Q3 计数有上限吗\n- coverage\.md: 2 more, which no behavior of this intent waits on\n$/,
+    /\nopen questions:\n- coverage\.md: Q3 计数有上限吗\n- coverage\.md: 2 more open questions, which no behavior of this intent waits on\n$/,
   )
   assert.equal(sessionFile(cwd, id).intent?.moreQuestions, 2)
   assert.match(
