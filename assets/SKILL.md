@@ -1158,26 +1158,28 @@ npx turtle device restore [--project p] [--device id]
 When `turtle run` fails:
 
 1. **Read `trace.md` first.** The run prints its directory and `trace.md: runs/<time>/trace.md`.
-   Its framework text is Chinese. For each failure it gives the step and the md's expectation; the
-   classification (`分类`) with its reason; what happened (`发生了什么`): the steps and the error;
-   the screen's difference (`屏幕差异`); the evidence (`证据`): `tree.before.txt` and
-   `tree.after.txt`, the screenshot, `net.jsonl`, `logs.txt`, `action.log`; a patch to try
-   (`建议补丁`); and the command that reproduces it (`复现`).
+   What turtle writes there is in the language of the case's md, English under `## Steps`,
+   Chinese under `## 步骤`; its head and table are Chinese only where every case's md is. For each
+   failure it gives the step and the md's expectation; `Classification` (`分类`), with its reason;
+   `What happened` (`发生了什么`): the steps and the error; `Screen difference` (`屏幕差异`);
+   `Evidence` (`证据`): `tree.before.txt` and `tree.after.txt`, the screenshot, `net.jsonl`,
+   `logs.txt`, `action.log`; `Suggested patch` (`建议补丁`), a patch to try; and `Reproduce`
+   (`复现`), the command that runs it again.
 2. **The classification** is one of four:
    - **App**: the App did what the md says it must not: it crashed, or the system's dialog says it
      keeps stopping (`APP_CRASHED`, exit 1), or that it isn't responding (`APP_NOT_RESPONDING`, exit
      4), and neither dialog ever goes in the registry; on iOS, which has no such dialogs, its log
      says it crashed, or the device's agent waited on it; it left the foreground, with no dialog on
      the screen; or its real backend answered 5xx. Report it; fix nothing in the ts.
-   - **测试, the test**: the ts's own: a locator that finds nothing while a node like it that can
+   - **Test** (`测试`): the ts's own: a locator that finds nothing while a node like it that can
      take its place is there (of its role, checkable for `toBeChecked`, a text field for `fill`
      and `clear`; the patch names it), a dialog the registry does not know, a permission prompt
      in front of the App included, `STEP_MISMATCH`, `AMBIGUOUS_LOCATOR`. Fix the ts, or report
      the dialog.
-   - **环境, the environment**: the device, the tunnel or its recordings, `DEVICE_NOT_READY`,
+   - **Environment** (`环境`): the device, the tunnel or its recordings, `DEVICE_NOT_READY`,
      `TUNNEL_UNREACHABLE`, `UNMATCHED_REQUEST`, exit 4. Nothing of yours: report it under
      `environment and preconditions`, and do not repair it.
-   - **待定, undecided**: the screen, or the request, is not what the md says, an element is gone
+   - **Undecided** (`待定`): the screen, or the request, is not what the md says, an element is gone
      with nothing like it, or with nothing like it that can take its place (a label beside a
      switch: the control may need a testID), or it is behind a dialog the step itself opened. The
      author decides whether the md or the App is wrong: report it under `md and screen disagree`.
@@ -1332,7 +1334,8 @@ The English headings, `## Scenario`, `## Objective` (`## 目标`, where an inten
 4. **Close and report**: `npx turtle session close`, then `npx turtle session report`, which writes
    `acceptance.md` and prints where. Hand it over as it is; what you add goes in your reply. A
    correction or a remark that comes after it closed, from another session say: `npx turtle note -s
-   <id> "<text>" --behavior <n>` or `--finding <k>`, then `session report` again.
+   <id> "<text>" --behavior <n>` or `--finding <k>`, then `session report` again. The report is in
+   the language of the intent: English under `## Expected behavior`, Chinese under `## 预期行为`.
 
 The rules:
 
@@ -1360,7 +1363,8 @@ The rules:
   "Qn: …"`; a behavior the question decides as a whole is `unchecked`, naming the question.
 - **A failure that comes and goes**: try the behavior again, from the same state, with `verdict <n>
   … --again` each time, as many times as it takes to say how often. The report gives each try and
-  what they come to, in the report's Chinese `不成立（偶发：n 次里 k 次）`: fails, k of the n tries.
+  what they come to: `fails (intermittent: k of n tries)`, in a report in Chinese
+  `不成立（偶发：n 次里 k 次）`.
 - **A behavior that names several paths**: take each path as a try of its own, from a fresh
   state (`turtle scenario` and `act launch`), its verdict `--again` from the second on, and name
   the path first in each reason. The report then gives each path's result, and a path that fails

@@ -18,9 +18,11 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { lintCase } from '../src/case/lint.ts'
+import { parseCase } from '../src/case/load.ts'
 import { main } from '../src/cli.ts'
 import type { TurtleError } from '../src/errors.ts'
 import { type LoadedConfig, loadConfig } from '../src/load-config.ts'
+import { chineseIn } from './support/english.ts'
 
 const template = (name: string) =>
   readFileSync(new URL(`../assets/templates/${name}`, import.meta.url), 'utf8')
@@ -527,6 +529,12 @@ test("the example case passes lint against the config's project, with no warning
     }),
     [],
   )
+})
+
+test('the example case is in English, as everything else init writes is, and so are the results of a run of it (report-english)', () => {
+  const example = template('EXAMPLE-001.md')
+  assert.deepEqual(chineseIn(example), [])
+  assert.equal(parseCase(example).language, 'en')
 })
 
 /** A turtle Skill of `version`, a pointer or the guide */

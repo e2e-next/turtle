@@ -12,6 +12,8 @@ import { lintCase } from '../src/case/lint.ts'
 import { COMMANDS, main } from '../src/cli.ts'
 import { escapeInvisible } from '../src/engine/mobilewright.ts'
 import { EXIT_CODES } from '../src/errors.ts'
+import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
+import { traceMd } from '../src/report/trace.ts'
 import { SETTINGS } from '../src/settings.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
@@ -943,4 +945,63 @@ test("the guide's Triage says what turtle explain's explain.json is: an inferenc
   ]) {
     assert.match(item, said)
   }
+})
+
+test("the guide's Triage names the parts of a failure in trace.md, and its classifications, as trace.md has them in each language, and says that they go by the md (report-english)", () => {
+  const triage = section('Triage').text.join('\n')
+  const trace = (language: 'en' | 'zh') => {
+    const categories = ['app', 'test', 'environment', 'undecided'] as const
+    const cases = categories.map((category): CaseEntry => ({
+      id: 'DEMO-001',
+      title: null,
+      project: 'android-emu',
+      device: null,
+      file: 'tests/DEMO-001.test.ts',
+      language,
+      result: 'failed',
+      status: 'failed',
+      durationMs: 0,
+      dir: 'DEMO-001/android-emu',
+      interrupts: 0,
+      sync: null,
+      tsBehindMd: false,
+      retries: 0,
+      quarantined: null,
+      steps: [],
+      failure: {
+        step: null,
+        action: null,
+        expect: null,
+        code: null,
+        message: '',
+        triage: { category, reason: '', patch: null },
+      },
+    }))
+    const run = { cases, runDir: '/p/runs/1', totals: {}, errors: [] } as unknown as RunRecord
+    return traceMd(run, '/p')
+  }
+  const [en, zh] = [trace('en'), trace('zh')]
+
+  for (const [english, chinese, as] of [
+    ['Classification', '分类', (word: string) => `- ${word}`],
+    ['What happened', '发生了什么', (word: string) => `### ${word}`],
+    ['Screen difference', '屏幕差异', (word: string) => `### ${word}`],
+    ['Evidence', '证据', (word: string) => `### ${word}`],
+    ['Suggested patch', '建议补丁', (word: string) => `### ${word}`],
+    ['Reproduce', '复现', (word: string) => `### ${word}`],
+  ] as const) {
+    assert.ok(en.includes(`\n${as(english)}`), english)
+    assert.ok(zh.includes(`\n${as(chinese)}`), chinese)
+    assert.match(triage, new RegExp(`\`${english}\`\\s+\\(\`${chinese}\`\\)`))
+  }
+  for (const [english, chinese] of [
+    ['Test', '测试'],
+    ['Environment', '环境'],
+    ['Undecided', '待定'],
+  ]) {
+    assert.ok(en.includes(`\n- Classification: ${english}. `), english)
+    assert.ok(zh.includes(`\n- 分类：${chinese}。`), chinese)
+    assert.ok(triage.includes(`- **${english}** (\`${chinese}\`)`), english)
+  }
+  assert.match(triage, /English\s+under\s+`## Steps`,\s+Chinese\s+under\s+`## 步骤`/)
 })
