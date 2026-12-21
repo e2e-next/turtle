@@ -784,7 +784,7 @@ export function triage(
       'environment',
       L(
         lang,
-        `The App did not come to the foreground: ${error} (run.json). logs.txt has no crash of it, so the device is at fault`,
+        `The App did not come to the foreground: ${error} (run.json). logs.txt shows no crash, so the device is at fault`,
         `App 没有进到前台，logs.txt 里也没有它崩溃，是设备的问题：${error}（run.json）`,
       ),
       null,
@@ -831,7 +831,7 @@ export function triage(
     if (kind === undefined) continue
     const said = L(
       lang,
-      `The step ended on the system's dialog that the App ${kind === 'anr' ? 'is not responding' : 'keeps stopping'} (tree.after.txt): ${dialogText(dialog, lang)}. `,
+      `The step ended on the system's dialog saying the App ${kind === 'anr' ? 'is not responding' : 'keeps stopping'} (tree.after.txt): ${dialogText(dialog, lang)}. `,
       `这一步结束时屏幕上是系统报 App ${kind === 'anr' ? '无响应' : '屡次停止运行'}的弹窗（tree.after.txt）：${dialogText(dialog, lang)}；`,
     )
     return kind === 'anr'
@@ -961,7 +961,7 @@ export function triage(
         'undecided',
         L(
           lang,
-          `${locator} matched nothing. tree.after.txt has a similar node, ${node}, but it ${why}, so it is no patch. The control may have no name or id and need a testID from the App, or the App may have removed it: the author decides`,
+          `${locator} matched nothing. tree.after.txt has a similar node, ${node}, but it ${why}, so turtle does not offer it as a patch. The control may have no name or id and need a testID from the App, or the App may have removed it: the author decides`,
           `${locator} 没找到，tree.after.txt 里相似的节点 ${node}${why}，不拿它当补丁：要找的控件可能没有名字或 id，得 App 加 testID 才找得到，也可能是 App 删了它，由作者判断`,
         ),
       )
@@ -1010,7 +1010,7 @@ export function triage(
           `${tier0.locator} gave ${shown(actual)}`,
           `请求 ${tier0.locator} 实际是 ${shown(actual)}`,
         )
-      : L(lang, `On the screen it is ${shown(actual)}`, `屏幕上是 ${shown(actual)}`)
+      : L(lang, `The screen shows ${shown(actual)}`, `屏幕上是 ${shown(actual)}`)
     const wanted =
       failure.expect === null
         ? L(
@@ -1036,7 +1036,7 @@ export function triage(
     'undecided',
     L(
       lang,
-      `No rule fits this failure: ${code ?? 'no code'}, ${error} (run.json). The author decides from the evidence${noScreen}`,
+      `No rule fits this failure, so the author decides from the evidence${noScreen}. The error${code === null ? ', with no code' : `, ${code}`} (run.json): ${error}`,
       `规则判断不了：${code ?? '没有失败码'}，${error}（run.json），由作者看证据${noScreen}`,
     ),
   )

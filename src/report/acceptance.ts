@@ -973,7 +973,7 @@ export function acceptanceReport(
       warnings.push(
         L(
           lang,
-          `The App crashed during the session: as #${index + 1} closed it, the App's log had a crash (logs.txt)`,
+          `The App crashed during the session: when #${index + 1} closed it, the App's log had a crash (logs.txt)`,
           `会话里 App 崩溃过：#${index + 1} 关闭会话时，App 的日志里有崩溃（logs.txt）`,
         ),
       )

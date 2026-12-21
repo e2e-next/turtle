@@ -419,7 +419,7 @@ test("run.json has each case's language, by the steps heading of its md, and tri
   const { reason } = run!.cases[2]!.failure!.triage
   assert.equal(
     reason,
-    'On the screen it is "Beta"; the md expects: the title is "Alpha" (toHaveText compared it ' +
+    'The screen shows "Beta"; the md expects: the title is "Alpha" (toHaveText compared it ' +
       'with "Alpha", see tier0 in run.json). The author decides whether the App changed or the ' +
       'md is out of date',
   )

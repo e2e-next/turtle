@@ -786,7 +786,7 @@ test("the report's other lines in English: a scenario from the command line, a v
     '- Behavior 2 holds, but a check in its evidence failed (#4): the reason has to say why it does not count\n',
     "- Behavior 2: in its evidence the App was not responding or had crashed (#6), so the verdict may be about the environment rather than the App's behavior\n",
     '- Behavior 2 holds, but a deeplink or a launch came after a check or an action that failed: this may be a detour\n',
-    "- The App crashed during the session: as #13 closed it, the App's log had a crash (logs.txt)\n",
+    "- The App crashed during the session: when #13 closed it, the App's log had a crash (logs.txt)\n",
   )
 })
 
