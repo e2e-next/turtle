@@ -1,15 +1,7 @@
 // What turtle does to the App on an iOS simulator (ios-app-snapshot), on the fake simulator of
 // tests/support/fake-simulator.ts.
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -43,6 +35,7 @@ import {
   UDID,
   withKeychain,
 } from '../support/fake-simulator.ts'
+import { tempDir } from '../support/temp.ts'
 
 test('sectionText() reads the section otool writes, and groupsOf() the keychain groups in it: the ones the App names, its App identifier and its App groups, once each', () => {
   const text = sectionText(otoolSection(ENTITLEMENTS))
@@ -55,7 +48,7 @@ test('sectionText() reads the section otool writes, and groupsOf() the keychain 
 
 test("saveSnapshot() saves the App's data container as a tar and the rows of its keychain groups as SQL, the App left running, after cfprefsd writes what it holds; the json says the version and the simulator", async () => {
   const sim = await withKeychain()
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const dir = tempDir('turtle-snapshots-')
   const files = iosSnapshotFiles(dir, 'logged-in')
   const { exec, lines } = fakeExec(sim)
 
@@ -100,7 +93,7 @@ test("saveSnapshot() saves the App's data container as a tar and the rows of its
 
 test('saveSnapshot() over a snapshot of that name is USAGE, unless given { force: true }', async () => {
   const sim = await withKeychain()
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const dir = tempDir('turtle-snapshots-')
   const files = iosSnapshotFiles(dir, 'logged-in')
   mkdirSync(join(dir, 'ios'))
   writeFileSync(files.tar, 'before')
@@ -120,7 +113,7 @@ test('saveSnapshot() over a snapshot of that name is USAGE, unless given { force
 
 test("restoreSnapshot() on the simulator it was saved on puts back the container as it was, what came since gone, and the rows of the App's keychain groups, the other Apps' left be: cfprefsd writes what it holds first", async () => {
   const sim = await withKeychain()
-  const files = iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), 'logged-in')
+  const files = iosSnapshotFiles(tempDir('turtle-snapshots-'), 'logged-in')
   await saveSnapshot(fakeExec(sim).exec, UDID, APP, files)
   const before = await items(sim.db)
   // What the case did since: logged out, wrote a file, changed its item and added one
@@ -154,7 +147,7 @@ test("restoreSnapshot() on the simulator it was saved on puts back the container
 
 test("restoreSnapshot() on another simulator than the one it was saved on puts back the container, takes the rows of the App's keychain groups out and puts none in, which open on that simulator alone, and says so", async () => {
   const sim = await withKeychain()
-  const files = iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), 'logged-in')
+  const files = iosSnapshotFiles(tempDir('turtle-snapshots-'), 'logged-in')
   await saveSnapshot(fakeExec(sim).exec, OTHER, APP, files)
   writeFileSync(join(sim.data, 'Documents', 'token.txt'), 'logged-out')
 
@@ -173,7 +166,7 @@ test("restoreSnapshot() on another simulator than the one it was saved on puts b
 
 test('restoreSnapshot() of a snapshot saved from another version of the App says so, and puts it back all the same', async () => {
   const sim = await withKeychain()
-  const files = iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), 'logged-in')
+  const files = iosSnapshotFiles(tempDir('turtle-snapshots-'), 'logged-in')
   await saveSnapshot(fakeExec(sim).exec, UDID, APP, files)
   const meta = JSON.parse(readFileSync(files.json, 'utf8'))
   writeFileSync(files.json, JSON.stringify({ ...meta, versionName: '2.10.0', versionCode: '1000' }))
@@ -187,7 +180,7 @@ test('restoreSnapshot() of a snapshot saved from another version of the App says
 
 test('an App with no keychain groups, a build with no entitlements, has its container saved and put back, and the keychain is not read', async () => {
   const sim = simulator()
-  const files = iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), 'fresh')
+  const files = iosSnapshotFiles(tempDir('turtle-snapshots-'), 'fresh')
   const none = {
     [`xcrun otool -X -arch ${process.arch === 'arm64' ? 'arm64' : 'x86_64'} -s __TEXT __entitlements ${join(sim.app, 'Example')}`]: `${sim.app}/Example:\n`,
   }
@@ -221,7 +214,7 @@ test('an App not installed is DEVICE_NOT_READY that says so, where simctl says "
     [`xcrun simctl get_app_container ${UDID} ${APP} app`]: gone,
     [`xcrun simctl launch ${UDID} ${APP}`]: notThere,
   })
-  const files = iosSnapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-snapshots-')), 'fresh')
+  const files = iosSnapshotFiles(tempDir('turtle-snapshots-'), 'fresh')
 
   for (const call of [
     () => saveSnapshot(exec, UDID, APP, files),

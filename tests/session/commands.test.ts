@@ -4,18 +4,9 @@
 // adb and the mobilecli server are fakes too.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, beforeEach, test } from 'node:test'
@@ -97,7 +88,7 @@ const REGISTRY = fileURLToPath(new URL('../fixtures/interrupts.ts', import.meta.
  *  written for the locale given, if one is, and the interrupt registry of tests/fixtures, or the one
  *  given; net: false, or the tunnel given */
 function project(net: unknown = false, interrupts = REGISTRY, locale?: string): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const cwd = tempDir('turtle-session-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -394,7 +385,7 @@ after(() => tunnel.stop())
 // What a session keeps of a device, its proxy while it is open and tunnel's CA as it closes: not in
 // the user's own directory, and none of another test's
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 // net in turtle.config.ts with the device's tunnel named in net.devices: tunnel itself, which these
 // tests read as the session's. By default the device has an instance of tunnel's (per-device-tunnel)
@@ -1367,7 +1358,7 @@ test("a session on each of two devices is on the instance of the project's tunne
 })
 
 test("session close keeps that the device trusts tunnel's CA where tunnel decrypted an HTTPS request since the session opened, with or without a scenario; a session that saw none keeps nothing (ca-management)", async () => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   const cwd = project(ON_TUNNEL)
   write(cwd, LIST_SCENARIO)
   await tunnel.decrypt('api.example.test')
@@ -1381,7 +1372,7 @@ test("session close keeps that the device trusts tunnel's CA where tunnel decryp
 
   const { ca_fingerprint: fingerprint } = await tunnelHealth(tunnel.adminUrl)
   for (const open of [[], ['--case', 'DEMO-NET']]) {
-    process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+    process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
     const on = phone()
     await turtle(cwd, on, 'session', 'open', ...open)
     await tunnel.check('GET', 'https://api.example.test/mine')
@@ -1533,7 +1524,7 @@ test('session open takes --case or --scenario, not both; --scenario with no tunn
 })
 
 test('an interrupt registry Node cannot load is CONFIG_INVALID, which says why: session open opens nothing, and a call records it', async () => {
-  const broken = join(mkdtempSync(join(tmpdir(), 'turtle-registry-')), 'interrupts.ts')
+  const broken = join(tempDir('turtle-registry-'), 'interrupts.ts')
   writeFileSync(broken, 'enum Kind { Dialog }\nexport const interrupts = [Kind.Dialog]\n')
   const cwd = project(false, broken)
   const on = phone()
@@ -1971,7 +1962,7 @@ test("observe --screenshot with no path saves it in the session's screens/; at a
 
   const bare = await json(cwd, on, 'observe', '--screenshot', '--full')
   const last = await json(cwd, on, 'observe', '--full', '--screenshot')
-  const outside = join(mkdtempSync(join(tmpdir(), 'turtle-shot-')), 'screen.png')
+  const outside = join(tempDir('turtle-shot-'), 'screen.png')
   const away = await json(cwd, on, 'observe', '--screenshot', outside)
 
   for (const { data } of [bare, last]) {
@@ -2655,7 +2646,7 @@ test('a dump that fails as the device goes offline is DEVICE_NOT_READY, which ad
 
 test('on an iOS simulator, a call that fails with the simulator shut down is DEVICE_NOT_READY, which simctl tells, with simctl boot to run: not "the agent is not installed", which mobilecli says of it. With the simulator booted, the failure is thrown as it is (ios-driver-errors)', async () => {
   const udid = '1A2B3C4D-0000-4000-8000-000000000001'
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const cwd = tempDir('turtle-session-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -2737,7 +2728,7 @@ test('on an iOS simulator, a call that fails with the simulator shut down is DEV
  *  changes (ios-logs-locale-settings) */
 function iosSimulatorSession(settings: string[], net: { adminUrl: string } | false = false) {
   const udid = '1A2B3C4D-0000-4000-8000-000000000002'
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-session-'))
+  const cwd = tempDir('turtle-session-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),

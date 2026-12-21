@@ -2,7 +2,7 @@
 // and a fake adb. The config is what turtle's defineConfig returns, written out, since defineConfig
 // would resolve the snapshots directory against this process's directory.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -13,6 +13,7 @@ import type { Exec } from '../src/engine/ios-app.ts'
 import { avdName, devices, dumpsys, fakeAdb, tarBytes } from './support/fake-adb.ts'
 import { iphone, PHONE, phoneExec } from './support/fake-iphone.ts'
 import { APP, fakeExec, OTHER, simulator, UDID } from './support/fake-simulator.ts'
+import { tempDir } from './support/temp.ts'
 
 const PKG = 'com.example.app'
 
@@ -25,7 +26,7 @@ function project(
     deviceId?: string
   }[]
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const dir = tempDir('turtle-project-')
   const snapshots = join(dir, '.turtle', 'snapshots')
   const config = {
     metadata: {
@@ -579,7 +580,7 @@ test('list has a platform column once there is an iOS snapshot, the same name on
 })
 
 test('without turtle.config.ts in the directory, snapshot is CONFIG_INVALID', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-empty-'))
+  const dir = tempDir('turtle-empty-')
 
   const { code, err } = await turtle(dir, fakeAdb().adb, 'snapshot', 'list')
 

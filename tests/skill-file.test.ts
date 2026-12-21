@@ -1,15 +1,16 @@
 // A Skill file as turtle reads it, its front matter by the one reader of every turtle md (iter-2)
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { compareVersions, readSkill } from '../src/skill.ts'
+import { tempDir } from './support/temp.ts'
 
 /** A Skill file with this content, in a directory of its own */
 function skill(content: string): string {
-  const path = join(mkdtempSync(join(tmpdir(), 'turtle-skill-')), 'SKILL.md')
+  const path = join(tempDir('turtle-skill-'), 'SKILL.md')
   writeFileSync(path, content)
   return path
 }

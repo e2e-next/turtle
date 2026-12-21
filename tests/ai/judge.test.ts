@@ -1,8 +1,7 @@
 // expect.ai's judge on fake screens and fake commands, node scripts that answer as a headless agent
 // would: what it is shown, how its answer is checked, and how a command that fails ends.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { aiFailure, checkVerdict, judge, type JudgeInput, settled } from '../../src/ai/judge.ts'
@@ -12,6 +11,7 @@ import { toText } from '../../src/engine/tree.ts'
 import type { ViewNode } from '../../src/engine/types.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { tempDir } from '../support/temp.ts'
 
 const PHOTO = screenOf(
   node({ identifier: 'com.example:id/title', text: 'Profile' }),
@@ -101,7 +101,7 @@ test('the judge looks once the tree has stayed the same, positions aside, for th
 
 /** A judge's task on the PHOTO screen, with a fake command */
 function task(script: string, more: Partial<JudgeInput> = {}): JudgeInput {
-  const project = mkdtempSync(join(tmpdir(), 'turtle-judge-'))
+  const project = tempDir('turtle-judge-')
   writeFileSync(join(project, 'judge.mjs'), script)
   return {
     config: {

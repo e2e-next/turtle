@@ -3,17 +3,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { parseCase } from '../src/case/load.ts'
@@ -52,7 +43,7 @@ function project(
   more: Record<string, unknown> = {},
   projects: { name: string; use: Record<string, unknown> }[] = [],
 ): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const cwd = tempDir('turtle-run-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, runs), net: false, ...more }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
@@ -326,7 +317,7 @@ test("each run has a mobilecli server of its own, on a port of localhost nothing
 })
 
 test("turtle's commit is read from its own checkout alone: a turtle installed as a package inside another repo says it is in none", () => {
-  const repo = mkdtempSync(join(tmpdir(), 'turtle-outer-'))
+  const repo = tempDir('turtle-outer-')
   spawnSync('git', ['init', '-q', repo])
   // With a commit of its own, which git would answer with for a package inside it
   const who = ['-c', 'user.name=t', '-c', 'user.email=t@example.com']
@@ -764,7 +755,7 @@ test('--case with --project of a project that has no ts of the case, or that its
 })
 
 test('without turtle.config.ts there is nothing to run: CONFIG_INVALID, before anything starts', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const cwd = tempDir('turtle-run-')
   const launched: unknown[] = []
 
   await assert.rejects(
@@ -1010,7 +1001,7 @@ test("a run starts its events.jsonl before Playwright does, with its process and
 })
 
 test("an iOS simulator's App is run.json's as well, as its bundle says it, read on the simulators the run takes, --workers of them; of different versions it is DEVICE_NOT_READY, each named (ios-app-snapshot)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const cwd = tempDir('turtle-run-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
   const use = { platform: 'ios', deviceType: 'simulator', bundleId: APP }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
@@ -1124,7 +1115,7 @@ test("a real iPhone's App is run.json's as well, as devicectl lists it; it has n
 })
 
 test("turtle run hands the run's setup the iOS simulators it takes, as Android's devices, whose instances of the project's tunnel it readies; not a real iOS device (ios-net-simulator)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-run-'))
+  const cwd = tempDir('turtle-run-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, projects: {} }
   const use = { platform: 'ios', deviceType: 'simulator', bundleId: APP }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')

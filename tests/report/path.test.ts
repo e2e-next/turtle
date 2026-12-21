@@ -2,13 +2,13 @@
 // synthetic, with each thing a step can have. What it is made from, and its Chinese, are in
 // tests/evidence.test.ts.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseCase } from '../../src/case/load.ts'
 import type { ActNote, CaseRecord, StepPath } from '../../src/evidence.ts'
 import { type PathInfo, pathMd } from '../../src/report/path.ts'
+import { tempDir } from '../support/temp.ts'
 
 const MD = parseCase(`---
 id: DEMO-001
@@ -119,7 +119,7 @@ const RECORD: CaseRecord = {
 }
 
 test("path.md of an English md is in English: its head, each step's result, actions, assertions, verdicts, acts, dialogs, failure and screenshot, and a step that did not run", () => {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-path-'))
+  const dir = tempDir('turtle-path-')
   mkdirSync(join(dir, 'step-1'))
   writeFileSync(join(dir, 'step-1', 'screenshot.png'), 'png')
 

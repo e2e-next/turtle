@@ -8,14 +8,12 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -33,6 +31,7 @@ import {
 } from '../../src/monitor/server.ts'
 import type { RunEvent } from '../../src/report/events.ts'
 import { version } from '../../src/version.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A pid no process has, for the kill below */
 const GONE = 999_999_999
@@ -47,7 +46,7 @@ const kill = ((pid: number) => {
  *  turtle.config.ts as far as turtle monitor reads one, and its runs directory with the files
  *  given, by their paths from it */
 function project(files: Record<string, string> = {}): { cwd: string; runs: string } {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'turtle-monitor-')))
+  const cwd = realpathSync(tempDir('turtle-monitor-'))
   const runs = join(cwd, 'runs')
   mkdirSync(runs)
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')

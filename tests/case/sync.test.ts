@@ -3,9 +3,8 @@
 // --accept, which writes the lock; and the states turtle run marks its cases with. The config is
 // what turtle's defineConfig returns, written out, as lint's tests write it.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -15,6 +14,7 @@ import { type CaseSync, type Problem, syncStates } from '../../src/case/sync.ts'
 import { main } from '../../src/cli.ts'
 import type { NetConfig } from '../../src/config.ts'
 import { caDirectory } from '../support/tunnel-ca.ts'
+import { tempDir } from '../support/temp.ts'
 
 const ID = 'DEMO-001'
 const MD_FILE = `cases/${ID}.md`
@@ -83,7 +83,7 @@ function project(
   net: NetConfig = false,
   projects = ['android-emu'],
 ): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-sync-'))
+  const dir = tempDir('turtle-sync-')
   const config = {
     testDir: join(dir, 'tests'),
     metadata: { turtle: { cases: join(dir, 'cases'), net } },

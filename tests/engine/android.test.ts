@@ -3,8 +3,7 @@
 // it permissions, and the device's language and whether a project's cases are written for it.
 // Nothing here reaches a device.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
@@ -36,6 +35,7 @@ import {
   tarBytes,
   topResumed,
 } from '../support/fake-adb.ts'
+import { tempDir } from '../support/temp.ts'
 
 const PKG = 'com.example.app'
 const SERIAL = 'emulator-5556'
@@ -67,7 +67,7 @@ function failsWith(code: string, message?: RegExp) {
 
 /** A snapshot as save leaves it, its json only when given one */
 function saved(meta?: object): SnapshotFiles {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const dir = tempDir('turtle-snapshots-')
   const files = snapshotFiles(dir, 'logged-in')
   writeFileSync(files.tar, tarBytes())
   if (meta !== undefined) writeFileSync(files.json, JSON.stringify(meta))
@@ -238,7 +238,7 @@ test('waitInFront: with both lines, the activity on top is the topResumedActivit
 test('save: the App data as run-as tars it, and beside it the App version and the time', async () => {
   const { adb, calls } = fakeAdb({ [TAR_C]: tarBytes(), [DUMPSYS]: dumpsys('2.11.0', 1130) })
   // Not there yet: save makes it
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-')), '.turtle', 'snapshots')
+  const dir = join(tempDir('turtle-'), '.turtle', 'snapshots')
   const files = snapshotFiles(dir, 'logged-in')
   const before = new Date().toISOString()
 
@@ -256,7 +256,7 @@ test('save: the App data as run-as tars it, and beside it the App version and th
 test('save: what run-as says when it cannot read the App is DEVICE_NOT_READY, and nothing is written', async () => {
   // exec-out has no exit status: run-as's complaint comes back as the output
   const { adb } = fakeAdb({ [TAR_C]: `run-as: package not debuggable: ${PKG}\n` })
-  const files = snapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-')), 'logged-in')
+  const files = snapshotFiles(tempDir('turtle-'), 'logged-in')
 
   await assert.rejects(
     saveSnapshot(adb, SERIAL, PKG, files),
@@ -351,7 +351,7 @@ test('restore: a push that fails leaves the App and its data be', async () => {
 })
 
 test('restore: a snapshot that is not there is USAGE, before anything happens to the App', async () => {
-  const files = snapshotFiles(mkdtempSync(join(tmpdir(), 'turtle-')), 'nope')
+  const files = snapshotFiles(tempDir('turtle-'), 'nope')
   const { adb, calls } = fakeAdb()
 
   await assert.rejects(restoreSnapshot(adb, SERIAL, PKG, files), failsWith('USAGE', /nope/))

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -12,6 +11,7 @@ import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import type { Launch } from '../src/run.ts'
 import { TOOLS } from '../src/tools.ts'
 import { version } from '../src/version.ts'
+import { tempDir } from './support/temp.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
@@ -24,7 +24,7 @@ interface Launched {
 /** A directory to run turtle in: turtle.config.ts as defineConfig returns it, as far as turtle run
  *  reads it before Playwright starts, and the ts of APP-NAV-001, which --case asks for */
 function project(): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-cli-'))
+  const cwd = tempDir('turtle-cli-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false }
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')
   writeFileSync(
@@ -550,7 +550,7 @@ test("the CLI drops Node's warning that type stripping is experimental, and Node
 /** A package of its own whose package.json names no "type", with one ESM module in it: Node warns
  *  that it parsed the module twice, once a package */
 function typeless(name: string, source: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-typeless-'))
+  const dir = tempDir('turtle-typeless-')
   writeFileSync(join(dir, 'package.json'), '{}\n')
   writeFileSync(join(dir, name), source)
   return dir

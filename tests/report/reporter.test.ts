@@ -2,15 +2,7 @@
 // run's workers would have left in its directory, all of it synthetic. What it writes: the console,
 // run.json and trace.md, which tests/report/trace.test.ts reads closely.
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -34,6 +26,7 @@ import { junitXml, prComment } from '../../src/report/outputs.ts'
 import TurtleReporter, { type RunRecord } from '../../src/report/reporter.ts'
 import type { RunInfo, Selection } from '../../src/run.ts'
 import { chineseIn } from '../support/english.ts'
+import { tempDir } from '../support/temp.ts'
 
 const MDS: Record<string, string> = {
   'DEMO-001': `---
@@ -112,7 +105,7 @@ function project(states: Record<string, string> = {}): { root: string; runDir: s
   const sync = Object.fromEntries(
     Object.entries(states).map(([id, state]) => [id, { 'android-emu': state }]),
   )
-  const root = mkdtempSync(join(tmpdir(), 'turtle-report-'))
+  const root = tempDir('turtle-report-')
   mkdirSync(join(root, 'cases'))
   for (const [id, md] of Object.entries(MDS)) writeFileSync(join(root, 'cases', `${id}.md`), md)
   const runDir = join(root, 'runs', '2026-11-10T08-00-00')

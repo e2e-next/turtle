@@ -3,10 +3,9 @@
 // matchers; the run's settings. Requests reach the tunnel through its proxy port, for hosts under
 // .test, which never resolve: under replay, nothing leaves this machine.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { type AddressInfo, createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { after, test } from 'node:test'
@@ -37,6 +36,7 @@ import { createSession } from '../src/session/state.ts'
 import { FakeProxy } from './support/fake-proxy.ts'
 import { fakeExec, simulator as fakeSimulator } from './support/fake-simulator.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -53,7 +53,7 @@ const EVENTS = `POST:${HOST}/events`
 
 /** A project directory: turtle.config.ts's, with these files in it */
 function project(files: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-net-'))
+  const root = tempDir('turtle-net-')
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(join(root, name, '..'), { recursive: true })
     writeFileSync(join(root, name), content)
@@ -476,7 +476,7 @@ test("a case's net on an Android device is on the instance adminUrl's tunnel ope
 })
 
 test("an iOS simulator's tunnel is an instance of the project's, named for its udid, as an Android device's; a case's net there is on it, and proxyLaunch has each launch hand the App its proxy, 127.0.0.1 and the instance's proxy port, which the simulator reaches on this Mac: as -TurtleProxy, and as TURTLE_PROXY with the library that sends its requests there. A device turtle run takes, by its id alone, has one too; a real iOS device has none, and no tunnel nothing (ios-net-simulator, net-no-app-change)", async () => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   const udid = '1A2B3C4D-0000-4000-8000-0000000000A1'
   const simulator = { id: udid, platform: 'ios', type: 'simulator' } as const
   const own = await deviceTunnel({ adminUrl }, simulator)
@@ -516,7 +516,7 @@ test("an iOS simulator's tunnel is an instance of the project's, named for its u
 })
 
 test("a session open on an iOS simulator holds its tunnel as an Android device's does: a run or a session on another device through the same tunnel is refused, and says whose it is; a real iOS device's session, through the project's tunnel, is not compared (ios-net-simulator)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-net-'))
+  const cwd = tempDir('turtle-net-')
   const shared = 'http://127.0.0.1:8002'
   const udid = '1A2B3C4D-0000-4000-8000-0000000000A2'
   const net = { adminUrl, devices: { [udid]: shared, Pixel_8_API_35: shared } }
@@ -735,7 +735,7 @@ test("the run's setup, under turtle run, makes each device's instance the projec
 })
 
 test("the run's setup, under turtle run, points each Android device's proxy at its own tunnel, and its teardown puts it back, those before one that fails and those a setup still going on sets among them; a simulator's, and every device's where Playwright runs alone, it leaves (net-no-app-change)", async () => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   const emulator = new FakeProxy({ global: '192.0.2.1:3128' })
   const phone = new FakeProxy()
   const adb: Adb = (args) => (args[1] === 'R5CT1234' ? phone : emulator).adb()(args)

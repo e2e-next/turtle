@@ -2,8 +2,7 @@
 // failure gathers, all of it fakes here: a hook's counts and trees, a tunnel's exchanges, a log, a
 // screenshot, and a clock that moves only when a test moves it.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseCase } from '../src/case/load.ts'
@@ -18,6 +17,7 @@ import type { PathInfo } from '../src/report/path.ts'
 import type { Tier0Failure } from '../src/expect.ts'
 import { redaction } from '../src/redact.ts'
 import { fakeDevice, node, screenOf } from './support/fake-driver.ts'
+import { tempDir } from './support/temp.ts'
 
 const MD = parseCase(`---
 id: DEMO-001
@@ -85,7 +85,7 @@ function playwrightFailure(): Error {
 
 /** A case's evidence in a directory of its own, on a clock that starts at 1000 ms */
 function setup() {
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-evidence-')), 'DEMO-001', 'android-emu')
+  const dir = join(tempDir('turtle-evidence-'), 'DEMO-001', 'android-emu')
   const clock = { ms: 1000 }
   const evidence = new CaseEvidence({
     dir,
@@ -532,7 +532,7 @@ const INFO: PathInfo = {
 
 /** A case's evidence that keeps every step, as --evidence all does */
 function keepingAll() {
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-evidence-')), 'DEMO-001', 'android-emu')
+  const dir = join(tempDir('turtle-evidence-'), 'DEMO-001', 'android-emu')
   const clock = { ms: 1000 }
   const evidence = new CaseEvidence({
     dir,

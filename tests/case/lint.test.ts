@@ -3,13 +3,13 @@
 // turtle's defineConfig returns, written out, since defineConfig would resolve the cases directory
 // against this process's directory.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { lintCase, lintIntent, type Problem } from '../../src/case/lint.ts'
 import { main } from '../../src/cli.ts'
+import { tempDir } from '../support/temp.ts'
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../fixtures/md/${name}.md`, import.meta.url), 'utf8')
@@ -23,7 +23,7 @@ const PROJECTS = ['android-emu', 'ios-sim']
 /** A project directory: turtle.config.ts with PROJECTS, each with the locale `locales` gives it,
  *  if any, the scenario the fixtures name, and `files` by their paths in it */
 function project(files: Record<string, string> = {}, locales: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-lint-'))
+  const dir = tempDir('turtle-lint-')
   const config = {
     metadata: {
       turtle: {

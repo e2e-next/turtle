@@ -3,8 +3,7 @@
 // without it: the same driver calls, and no more reads of the device.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
@@ -1263,7 +1262,7 @@ async function appOn(
     driver.calls.push(['adb', args.join(' ')])
     return fake.adb(args)
   }
-  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const snapshots = tempDir('turtle-snapshots-')
   const app = wrapApp(device, { bundleId: PKG, launchActivity: '.Login', snapshots }, adb)
   return { driver, app, snapshots, device }
 }
@@ -1576,7 +1575,7 @@ async function appOnSimulator({
     const devices = { 'iOS-18-3': [{ udid: UDID, state, name: 'iPhone 16' }] }
     return { status: 0, stdout: JSON.stringify({ devices }) }
   }
-  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const snapshots = tempDir('turtle-snapshots-')
   const app = wrapApp(device, { bundleId: APP, snapshots, ...target }, fakeAdb().adb, { exec, run })
   return { driver, device, calls, app, snapshots, sim }
 }
@@ -2147,7 +2146,7 @@ test("on Android, app.grantPermissions() of a short name grants the permissions 
 
 test('connect() reaches the device by its mobilecli id and type, and hands on the façade, its hook and the App', async () => {
   const driver = new FakeDriver(SETTINGS)
-  const snapshots = mkdtempSync(join(tmpdir(), 'turtle-snapshots-'))
+  const snapshots = tempDir('turtle-snapshots-')
   const { adb, calls } = fakeAdb({
     devices: devices('emulator-5554 device'),
     '-s emulator-5554 emu avd name': avdName('Pixel_8_API_35'),
@@ -2202,7 +2201,7 @@ test("mobilecliDriver() is Mobilewright's driver for the mobilecli server on the
 })
 
 test("on iOS, mobilecliDriver()'s check of mobilecli's agent as it connects is turtle's, once a process for each device, and none at all where the caller checked it, a session's call after the open: on Android it is Mobilewright's own (ios-driver-errors, mobilewright-upgrade)", async () => {
-  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const { binary, ran } = fakeMobilecli(tempDir('turtle-mobilecli-'))
   const port = await freePort()
   const lines: string[] = []
   const run = (file: string, args: string[]) => {
@@ -2248,7 +2247,7 @@ test("on iOS, mobilecliDriver()'s check of mobilecli's agent as it connects is t
 })
 
 test('on iOS, the mobilecli server a connection starts, finding none, stops with it, and one it finds there runs on (mobilewright-upgrade)', async () => {
-  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const { binary, ran } = fakeMobilecli(tempDir('turtle-mobilecli-'))
   const port = await freePort()
   const ios = { deviceId: 'sim', platform: 'ios', deviceType: 'simulator' } as const
   const connected = async () => {
@@ -2268,7 +2267,7 @@ test('on iOS, the mobilecli server a connection starts, finding none, stops with
 })
 
 test("on iOS, the connection to mobilecli's server has the timeout of the config, which its calls keep to (mobilewright-upgrade)", async () => {
-  const { binary } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const { binary } = fakeMobilecli(tempDir('turtle-mobilecli-'))
   const driver = mobilecliDriver(await freePort(), { binary, agentChecked: true })
   await driver.connect({ deviceId: 'sim', platform: 'ios', deviceType: 'simulator', timeout: 200 })
 
@@ -2282,7 +2281,7 @@ test("on iOS, the connection to mobilecli's server has the timeout of the config
 
 test("what turtle's check of mobilecli's agent throws as Mobilewright connects, a simulator shut down say, the listener hears, with its code, which Playwright drops as it hands the error on: a run's case evidence (ios-ai-triage); and the server the connection started stops, with no connection made to it (mobilewright-upgrade)", async (t) => {
   const id = `${process.pid}-agent-down`
-  const { binary, ran } = fakeMobilecli(mkdtempSync(join(tmpdir(), 'turtle-mobilecli-')))
+  const { binary, ran } = fakeMobilecli(tempDir('turtle-mobilecli-'))
   const run = (file: string) =>
     file === 'xcrun'
       ? {
@@ -2313,7 +2312,7 @@ test("what turtle's check of mobilecli's agent throws as Mobilewright connects, 
 })
 
 test("mobilecli keeps its daemon in a directory of its version's under ~/.mobilecli, so that two turtles on two versions of it do not restart each other's: the same for the server a run's device pool starts, a session's, and turtle's own calls, and in the processes turtle starts; a MOBILECLI_HOME the user set stays (mobilewright-upgrade)", async () => {
-  const home = mkdtempSync(join(tmpdir(), 'turtle-home-'))
+  const home = tempDir('turtle-home-')
   const { binary, ran } = fakeMobilecli(home)
   const src = (file: string) => JSON.stringify(new URL(`../../src/${file}`, import.meta.url).href)
   const ports = [await freePort(), await freePort()]

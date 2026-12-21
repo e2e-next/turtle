@@ -2,8 +2,7 @@
 // source of A§6.12, which a later version cuts at its ## headings into a system prompt, and a
 // summary of the CLI, which it must not drift from as the CLI changes.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -15,6 +14,7 @@ import { EXIT_CODES } from '../src/errors.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import { traceMd } from '../src/report/trace.ts'
 import { SETTINGS } from '../src/settings.ts'
+import { tempDir } from './support/temp.ts'
 
 const GUIDE = readFileSync(new URL('../assets/SKILL.md', import.meta.url), 'utf8')
 
@@ -734,7 +734,7 @@ test("Writing intents has the coverage's sections for the people who confirm it,
   )
 
   // Beside the intent it names, the template has no problem; with its decision gone, it has one
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-skill-'))
+  const dir = tempDir('turtle-skill-')
   writeFileSync(
     join(dir, 'APP-X-I01.md'),
     [
@@ -819,7 +819,7 @@ test('the behaviors without a case are a section a coverage gets once the cases 
     /^\| `LINT_FAILED` .*a row under `## 没有用例的行为` whose behavior is not there or that gives no reason/m,
   )
 
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-skill-'))
+  const dir = tempDir('turtle-skill-')
   writeFileSync(
     join(dir, 'APP-X-I01.md'),
     [

@@ -7,13 +7,11 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { Adb } from '../src/engine/android.ts'
@@ -32,10 +30,11 @@ import {
 import type { Holder } from '../src/settings.ts'
 import { createSession, saveSession, type Session } from '../src/session/state.ts'
 import { FakeProxy } from './support/fake-proxy.ts'
+import { tempDir } from './support/temp.ts'
 
 // What turtle keeps of a device goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 
 const EMULATOR = { id: 'Pixel_8_API_35', serial: 'emulator-5554' }
@@ -60,7 +59,7 @@ const put = (proxy: string) => `shell settings put global http_proxy ${proxy}`
 
 /** A session open in a directory of its own */
 function openSession(): { session: Session; cwd: string; holder: Holder } {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const cwd = tempDir('turtle-project-')
   const session = createSession(cwd, {
     project: 'phone',
     device: { id: PHONE.id, platform: 'android', type: 'real', serial: PHONE.serial },

@@ -6,13 +6,11 @@ import { execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -23,6 +21,7 @@ import { main } from '../src/cli.ts'
 import type { TurtleError } from '../src/errors.ts'
 import { type LoadedConfig, loadConfig } from '../src/load-config.ts'
 import { chineseIn } from './support/english.ts'
+import { tempDir } from './support/temp.ts'
 
 const template = (name: string) =>
   readFileSync(new URL(`../assets/templates/${name}`, import.meta.url), 'utf8')
@@ -53,7 +52,7 @@ async function turtleAt(cwd: string, home: string, ...argv: string[]) {
   return { code, out, err }
 }
 
-const empty = () => mkdtempSync(join(tmpdir(), 'turtle-init-'))
+const empty = () => tempDir('turtle-init-')
 const read = (cwd: string, path: string) => readFileSync(join(cwd, path), 'utf8')
 
 test('in an empty directory: the config and the interrupt registry to fill in, an example case, tests/ and scenarios/, and .gitignore; the next step last', async () => {

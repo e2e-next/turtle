@@ -5,16 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import { after, beforeEach, test } from 'node:test'
@@ -58,7 +49,7 @@ const CERTS = '/data/misc/user/0/cacerts-added'
 const UNREADABLE = { [`-s ${SERIAL} shell ls ${CERTS}`]: new Error('Permission denied') }
 
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 
 /** What turtle has seen the Pixel decrypt through, as cases or sessions left it: each CA by its
@@ -83,7 +74,7 @@ function project({
   platform = 'android',
   net = true as boolean | object,
 }: { platform?: string; net?: boolean | object } = {}): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-device-'))
+  const cwd = tempDir('turtle-device-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),

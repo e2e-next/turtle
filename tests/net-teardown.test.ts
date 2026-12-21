@@ -4,21 +4,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { setLogSink, startTunnel } from 'tunnel-use'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -51,7 +44,7 @@ fi
  *  turtle's records of them hold once it has ended, what it said, and the calls of adb's it left.
  *  With `hangs`, the first phone answers no more: from its proxy on, or from the Ctrl-C */
 async function interrupted(when: 'setting' | 'running', again: readonly number[], hangs = false) {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupted-'))
+  const dir = tempDir('turtle-interrupted-')
   const proxy = (phone: string) => readFileSync(join(dir, phone, 'proxy'), 'utf8').trim()
   for (const phone of PHONES) {
     mkdirSync(join(dir, phone))

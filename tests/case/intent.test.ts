@@ -1,10 +1,10 @@
 // An intent md as data (intent-acceptance): front matter, the sections, the behaviors expected
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseIntent, readIntent } from '../../src/case/intent.ts'
+import { tempDir } from '../support/temp.ts'
 
 const ZH = [
   '---',
@@ -104,7 +104,7 @@ test('an intent with no id, no behavior expected, or behaviors not numbered from
 })
 
 test('readIntent reads the file relative to the project, and an intent that is not there or has a problem is CONFIG_INVALID naming the file and the line', () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-intent-'))
+  const cwd = tempDir('turtle-intent-')
   writeFileSync(join(cwd, 'good.md'), ZH)
   writeFileSync(join(cwd, 'bad.md'), '---\nid: X\n---\n')
 

@@ -2,8 +2,7 @@
 // and puts back as it was; and what is wrong with one
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { Adb } from '../src/engine/android.ts'
@@ -25,10 +24,11 @@ import { TurtleError } from '../src/errors.ts'
 import { restoreChanged, runSettings, setInSession } from '../src/session/settings.ts'
 import { createSession, findSession, saveSession } from '../src/session/state.ts'
 import { avdName, devices, fakeAdb, stateful } from './support/fake-adb.ts'
+import { tempDir } from './support/temp.ts'
 
 // What turtle keeps of a device goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 
 const KEYS = ['animator_duration_scale', 'transition_animation_scale', 'window_animation_scale']
@@ -247,7 +247,7 @@ test('restore that fails leaves them kept; one for another holder forgets nothin
 })
 
 test("who holds what is kept: a turtle running now as another pid, or a session open still; this process's own, a pid that is gone, and a session closed or never made hold nothing, their settings left (doctor-settings-leftover)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const cwd = tempDir('turtle-project-')
   const session = createSession(cwd, {
     project: 'android-emu',
     device: { id: 'Pixel_8', platform: 'android', type: 'emulator', serial: 'emulator-5554' },
@@ -439,7 +439,7 @@ test("a device whose settings another turtle running now holds, settings set on 
 /** A session open in a directory of its own that set these settings on the device, as session open
  *  --case does: what keeps them, and what they held */
 async function sessionWith(adb: Adb, settings: Record<string, string>) {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const cwd = tempDir('turtle-project-')
   const previous = await applySettings(adb, 'emulator-5554', settings, { id: 'Pixel_8', by: ME })
   const none = Object.keys(settings).length === 0
   const session = createSession(cwd, {

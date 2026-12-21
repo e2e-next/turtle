@@ -2,8 +2,7 @@
 // Playwright, what step does with the md, and what the fixtures are made of. Playwright is a fake
 // that records what it is handed; the run on a device is the pilot's.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseCase, readCase } from '../src/case/load.ts'
@@ -26,6 +25,7 @@ import {
   stopStep,
 } from '../src/test.ts'
 import { fakeDevice, screenOf } from './support/fake-driver.ts'
+import { tempDir } from './support/temp.ts'
 
 const MD = `---
 id: DEMO-001
@@ -44,7 +44,7 @@ tags: [demo, p0]
 
 /** A new directory with the files in it */
 function dirWith(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-test-'))
+  const dir = tempDir('turtle-test-')
   for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content)
   return dir
 }
@@ -217,7 +217,7 @@ test('a step the md does not have goes to the evidence as the failure of that st
 })
 
 test('a TurtleError a fixture throws as it is set up or torn down goes to the evidence with its code, and on to Playwright as it was thrown', async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-test-')), 'DEMO-001', 'android-emu')
+  const dir = join(tempDir('turtle-test-'), 'DEMO-001', 'android-emu')
   const md = parseCase(MD)
   const evidence = new CaseEvidence({ dir, id: 'DEMO-001', project: 'android-emu', md })
   const gone = new TurtleError('TUNNEL_UNREACHABLE', 'no tunnel answers at http://127.0.0.1:9')
@@ -526,7 +526,7 @@ test("on an iOS simulator the App launches with what sends its requests through 
 })
 
 test("pathInfo: path.md's head from what turtle run left for the run, the sync state of each case and TURTLE_RUN_INFO, with the md and the ts from the directory of turtle.config.ts", (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-path-'))
+  const root = tempDir('turtle-path-')
   const runDir = join(root, 'runs', 'r1')
   mkdirSync(runDir, { recursive: true })
   // Each project's: the one that runs a ts of its own has the state of that ts

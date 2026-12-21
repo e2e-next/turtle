@@ -1,13 +1,13 @@
 // trace.md from a run as run.json has it, and the evidence its steps left, all of it synthetic: the
 // head that pastes into a PR, and a section for each failure in A§6.9's order.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { CaseEntry, RunRecord } from '../../src/report/reporter.ts'
 import { screenDiff, traceMd as written } from '../../src/report/trace.ts'
 import { chineseIn, textsIn } from '../support/english.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** trace.md of a run, and of the same run with every case in English, which has no Chinese but what
  *  the cases, their errors and their trees do (report-english) */
@@ -20,7 +20,7 @@ function traceMd(run: RunRecord, root: string): string {
 
 /** The directory of turtle.config.ts, and a run's directory in it */
 function project(): { root: string; runDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-trace-'))
+  const root = tempDir('turtle-trace-')
   const runDir = join(root, 'runs', '2026-11-10T08-00-00')
   mkdirSync(runDir, { recursive: true })
   return { root, runDir }
@@ -162,7 +162,7 @@ test('the head pastes into a PR: when the run started and how long it took, wher
 })
 
 test("the head names each project's device by its name and system, then mobilecli's id: a simulator's udid says nothing to a person; one with no name by its model (ios-ai-triage)", () => {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-trace-'))
+  const root = tempDir('turtle-trace-')
   const udid = '1A2B3C4D-0000-4000-8000-000000000001'
   const trace = traceMd(
     record(join(root, 'runs', 'r'), [passed('DEMO-001', '合成用例一')], {

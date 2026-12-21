@@ -8,7 +8,6 @@ import { once } from 'node:events'
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -133,7 +132,7 @@ const FINGERPRINT = new X509Certificate(readFileSync(tunnel.caFile)).fingerprint
 
 /** What turtle has seen the devices decrypt through, in a directory of this test's for
  *  XDG_CONFIG_HOME: each device by its id with the fingerprint of a CA */
-process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 function saw(devices: Record<string, string>, at = new Date().toISOString()): void {
   const seen = Object.entries(devices).map(([id, fingerprint]) => [id, { [fingerprint]: at }])
   mkdirSync(join(process.env.XDG_CONFIG_HOME!, 'turtle'), { recursive: true })
@@ -202,7 +201,7 @@ const driverOf =
  *  Pixel 8 emulator, its cases written for the locale given, if one is, and the tunnel given: this
  *  test's, and its session clean, by default */
 function project(net: unknown = { adminUrl, session: 'clean' }, locale?: string): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -228,7 +227,7 @@ const CASE = '---\ntitle: A case\n---\n\n## Steps\n\n1. Open the App\n'
 const CASE_TS = "import { test } from 'turtle-use'\ntest.case('APP-001', async () => {})\n"
 
 /** mobilecli as far as doctor runs it: --version */
-const MOBILECLI = join(mkdtempSync(join(tmpdir(), 'turtle-doctor-bin-')), 'mobilecli')
+const MOBILECLI = join(tempDir('turtle-doctor-bin-'), 'mobilecli')
 writeFileSync(MOBILECLI, '#!/bin/sh\necho "mobilecli version 1.0.27"\n', { mode: 0o755 })
 writeFileSync(join(dirname(MOBILECLI), 'package.json'), '{ "version": "1.0.27" }\n')
 
@@ -256,7 +255,7 @@ const CLOSED = await closedPort()
  *  state directory it can write, and no mobilecli server */
 /** A home with the user's turtle Skill, the guide of this version, as init --user writes it */
 function homeWithGuide(): string {
-  const home = mkdtempSync(join(tmpdir(), 'turtle-doctor-user-'))
+  const home = tempDir('turtle-doctor-user-')
   mkdirSync(join(home, '.claude/skills/turtle'), { recursive: true })
   writeFileSync(
     join(home, '.claude/skills/turtle/SKILL.md'),
@@ -272,7 +271,7 @@ function deps(cwd: string, more: Partial<DoctorDeps> = {}): DoctorDeps {
     driver: driverOf(),
     node: 'v24.2.0',
     mobilecli: () => MOBILECLI,
-    mobilecliHome: mkdtempSync(join(tmpdir(), 'turtle-doctor-home-')),
+    mobilecliHome: tempDir('turtle-doctor-home-'),
     legacyPort: CLOSED,
     // No mobilecli server runs, as this machine's own processes have nothing to do with the test
     servers: async () => [],
@@ -362,7 +361,7 @@ test('everything in place is ready: a line for each check, all ok, and the verdi
 })
 
 test('a turtle.config.ts that does not load is blocked, CONFIG_INVALID: the checks that need none still run', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
 
   const examined = await examine(deps(cwd))
 
@@ -538,7 +537,7 @@ test('mobilecli that does not run, or cannot write its state directory, is block
   assert.equal(row(missing, 'mobilecli').status, 'blocked')
   assert.equal(missing.error?.code, 'DEVICE_NOT_READY')
 
-  const home = mkdtempSync(join(tmpdir(), 'turtle-doctor-home-'))
+  const home = tempDir('turtle-doctor-home-')
   chmodSync(home, 0o500)
   const unwritable = await examine(deps(project(), { mobilecliHome: home }))
   assert.equal(row(unwritable, 'mobilecli').status, 'blocked')
@@ -559,7 +558,7 @@ test("doctor's mobilecli line is about the directory mobilecli keeps its daemon 
     if (was === undefined) delete process.env.MOBILECLI_HOME
     else process.env.MOBILECLI_HOME = was
   })
-  process.env.MOBILECLI_HOME = mkdtempSync(join(tmpdir(), 'turtle-doctor-home-'))
+  process.env.MOBILECLI_HOME = tempDir('turtle-doctor-home-')
 
   const examined = await examine(deps(project(), { mobilecliHome: undefined }))
 
@@ -1357,7 +1356,7 @@ test('turtle doctor on the command line: the table, the verdict, and the code of
         done()
       },
     })
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
 
   const code = await main(
     ['doctor'],
@@ -1931,7 +1930,7 @@ test("the turtle Skill the agents find here: ok, each named, where all are this 
     writeFileSync(join(dir, '.claude/skills/turtle/SKILL.md'), text)
   }
   write(cwd, pointer)
-  const empty = mkdtempSync(join(tmpdir(), 'turtle-doctor-user-'))
+  const empty = tempDir('turtle-doctor-user-')
 
   const both = row(await examine(deps(cwd)), 'skill')
   const none = row(await examine(deps(project(), { home: empty })), 'skill')
@@ -1952,7 +1951,7 @@ test("the turtle Skill the agents find here: ok, each named, where all are this 
 })
 
 test("on an iOS simulator, doctor says its own tunnel, with device prepare to make it; its proxy, where each launch of turtle's sends the App's requests, ok whether or not the App reads -TurtleProxy, which says what becomes of a process started otherwise: there too where the App kept it from a launch or its build names it, past tunnel where turtle cannot tell; blocked, with what the compiler said, where the library that does it cannot be made; and whether its trust store has tunnel's CA, degraded with device prepare --project where it has not (ios-net-simulator, net-no-app-change)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -2056,7 +2055,7 @@ test("on an iOS simulator, doctor says its own tunnel, with device prepare to ma
 })
 
 test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an Android project; Xcode's simctl, blocked where it does not answer; a simulator not booted or not on this Mac, as simctl lists them, with the command that boots it; on one booted, mobilecli's agent, degraded with the command that puts it there; the App and its version, blocked where it is not installed; and the simulator's own language against the cases', degraded where it is another", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -2494,7 +2493,7 @@ test("turtle run on a real iPhone that is not connected, is locked, has another 
 
 /** A project with an Android emulator and an iOS simulator, and the cases given, by their md */
 function twoPlatforms(cases: Record<string, string>, net: object | false = false): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-doctor-'))
+  const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
@@ -2619,7 +2618,7 @@ test("turtle run checks an iOS project's simulator before it starts anything (io
 test("turtle run on an iOS simulator makes the library that sends the App's requests through tunnel before it starts anything, once; one that cannot be made is DEVICE_NOT_READY with what the compiler said; with no net in the config, or on Android alone, none is made (net-no-app-change)", async (t) => {
   // Where no other test has made it
   const before = process.env.XDG_CONFIG_HOME
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   t.after(() => {
     process.env.XDG_CONFIG_HOME = before
   })

@@ -3,8 +3,7 @@
 // are tunnel's check, which trusts its CA as a device that installed it does, for hosts under
 // .test, which never resolve.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { setLogSink, startTunnel } from 'tunnel-use'
@@ -20,6 +19,7 @@ import { createSession, saveSession } from '../src/session/state.ts'
 import { lastSeq, tunnelHealth } from '../src/net.ts'
 import { refuseCertificate } from './support/refuse-certificate.ts'
 import { ownTunnelCa } from './support/tunnel-ca.ts'
+import { tempDir } from './support/temp.ts'
 
 setLogSink(() => {})
 ownTunnelCa()
@@ -30,7 +30,7 @@ const { ca_fingerprint: FINGERPRINT } = await tunnelHealth(tunnel.adminUrl)
 const PIXEL = 'Pixel_8_API_35'
 
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 
 test('the file is one a machine: turtle/devices.json under XDG_CONFIG_HOME, ~/.config without it', () => {
@@ -154,12 +154,12 @@ test("as a case ends, the device is kept where the run's other devices go throug
   // Alone in the run, or the other on a tunnel of its own
   await recordCase(shared, await decrypted(), PIXEL, run(PIXEL))
   assert.equal(seenOf(PIXEL)[0]?.fingerprint, FINGERPRINT)
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   await recordCase(own, await decrypted(), PIXEL, run(PIXEL, OTHER))
   assert.equal(seenOf(PIXEL)[0]?.fingerprint, FINGERPRINT)
 
   // Both on adminUrl's tunnel; and both given the same one by net.devices
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   await recordCase(shared, await decrypted(), PIXEL, run(PIXEL, OTHER))
   const same = { [PIXEL]: tunnel.adminUrl, [OTHER]: tunnel.adminUrl }
   await recordCase(
@@ -198,7 +198,7 @@ test("as a case ends on the device's own tunnel, its instance of the project's, 
 })
 
 test('as a session closes, the device is kept unless another session of the directory had another device on the same tunnel while it was open (ca-management review I2)', async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-sessions-'))
+  const cwd = tempDir('turtle-sessions-')
   const on = (device: string, adminUrl: string, startedAt: string, closedAt: string | null) => {
     const session = createSession(cwd, {
       project: 'android-emu',
@@ -224,7 +224,7 @@ test('as a session closes, the device is kept unless another session of the dire
 
   // Another device on the same tunnel, open as this one closes, or closed while it was open
   for (const closedAt of [null, '2026-12-02T10:20:00.000Z']) {
-    process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+    process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
     const other = on('Pixel_8_API_35_B', tunnel.adminUrl, '2026-12-02T09:50:00.000Z', closedAt)
     await recordSession(cwd, closing)
     assert.deepEqual(seenOf(PIXEL), [], String(closedAt))
@@ -232,7 +232,7 @@ test('as a session closes, the device is kept unless another session of the dire
   }
 
   // No tunnel as it opened, or a session.json from before turtle kept where it read from
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
   await recordSession(cwd, { ...closing, network: null })
   assert.deepEqual(seenOf(PIXEL), [])
   const { opened: _, ...older } = closing.network!

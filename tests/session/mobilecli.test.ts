@@ -4,25 +4,17 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { type AddressInfo, connect, createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { TurtleError } from '../../src/errors.ts'
 import { ensureServer, runningServers, stopServer } from '../../src/session/mobilecli.ts'
+import { tempDir } from '../support/temp.ts'
 
-const dirOf = () => mkdtempSync(join(tmpdir(), 'turtle-mobilecli-'))
+const dirOf = () => tempDir('turtle-mobilecli-')
 
 /** A project's .turtle, which ensureServer() is given: the server runs in the project's directory */
 function turtleDir(): string {

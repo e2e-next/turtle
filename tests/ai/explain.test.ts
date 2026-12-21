@@ -6,13 +6,11 @@ import assert from 'node:assert/strict'
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -21,6 +19,7 @@ import type { AiCall } from '../../src/ai/command.ts'
 import { parseCase } from '../../src/case/load.ts'
 import { main } from '../../src/cli.ts'
 import { TurtleError } from '../../src/errors.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A pid no process has */
 const GONE = 999_999_999
@@ -103,7 +102,7 @@ function project(
   { judge, md = MD }: { judge?: string[]; md?: string | null } = {},
   failure: object = {},
 ): { cwd: string; runDir: string; caseDir: string } {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'turtle-explain-')))
+  const cwd = realpathSync(tempDir('turtle-explain-'))
   const runs = join(cwd, 'runs')
   const cases = join(cwd, 'cases')
   mkdirSync(cases)

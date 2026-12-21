@@ -2,15 +2,7 @@
 // executors, node scripts that do what a headless agent's session calls would leave: act lines in
 // the session's transcript, a stop in session.json, and a result in $TURTLE_OUT.
 import assert from 'node:assert/strict'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { agentAct, cacheKey, readCache, writeRecord } from '../../src/ai/act.ts'
@@ -20,6 +12,7 @@ import { wrap } from '../../src/engine/mobilewright.ts'
 import { TurtleError } from '../../src/errors.ts'
 import type { ActNote, Entry } from '../../src/evidence.ts'
 import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { tempDir } from '../support/temp.ts'
 
 const MD = parseCase(`---
 id: DEMO-002
@@ -83,7 +76,7 @@ async function stepOf(
     platform: 'android',
   },
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-act-'))
+  const root = tempDir('turtle-act-')
   writeFileSync(join(root, 'executor.mjs'), script ?? '')
   const { driver, device } = await fakeDevice(...Array(30).fill(SETTINGS))
   const { screen, hook } = wrap({ device })
@@ -458,7 +451,7 @@ test("what the executor typed is redacted wherever turtle writes it down, the ac
 })
 
 test('a cache file that does not parse, a merge left in it say, is CONFIG_INVALID, which names it', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-act-cache-'))
+  const root = tempDir('turtle-act-cache-')
   mkdirSync(join(root, 'act-cache'))
   writeFileSync(join(root, 'act-cache', 'DEMO-002.json'), '<<<<<<< HEAD\n{}\n')
   assert.throws(
@@ -518,7 +511,7 @@ test("the transcript the evidence copies keeps the session's id and what is no s
 
 test('a cache file that parses as something else than a cache, {} or null as a merge may leave, is CONFIG_INVALID as well', () => {
   for (const content of ['{}', 'null', '{"entries": []}']) {
-    const root = mkdtempSync(join(tmpdir(), 'turtle-act-cache-'))
+    const root = tempDir('turtle-act-cache-')
     mkdirSync(join(root, 'act-cache'))
     writeFileSync(join(root, 'act-cache', 'DEMO-002.json'), content)
     assert.throws(() => readCache(root, 'DEMO-002'), failsWith('CONFIG_INVALID'), content)

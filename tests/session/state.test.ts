@@ -1,8 +1,7 @@
 // A session's files, in a temporary project directory: session.json and refs.json under
 // .turtle/sessions/<id>/, and which session a call without -s means.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Suggestion } from '../../src/engine/tree.ts'
@@ -16,6 +15,7 @@ import {
   sessionDir,
   writeRefs,
 } from '../../src/session/state.ts'
+import { tempDir } from '../support/temp.ts'
 
 const OPENED = {
   project: 'android-emu',
@@ -31,7 +31,7 @@ const OPENED = {
   startedAt: '2026-11-09T06:00:00.000Z',
 } as const
 
-const project = () => mkdtempSync(join(tmpdir(), 'turtle-session-'))
+const project = () => tempDir('turtle-session-')
 
 /** A failure with this code, for assert.throws */
 function failsWith(code: string) {

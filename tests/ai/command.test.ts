@@ -2,15 +2,7 @@
 // argv, its stdin and its environment, writing $TURTLE_OUT, or not, in time, or not.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -23,10 +15,11 @@ import {
   recordCall,
   runCommand,
 } from '../../src/ai/command.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A task directory, its answer's file, and a project with this script in it */
 function places(script: string): CallPlaces & { script: string } {
-  const project = mkdtempSync(join(tmpdir(), 'turtle-command-'))
+  const project = tempDir('turtle-command-')
   const taskDir = join(project, 'step-1', 'ai-1')
   writeFileSync(join(project, 'agent.mjs'), script)
   return { project, taskDir, out: join(taskDir, 'out.json'), script: join(project, 'agent.mjs') }
@@ -153,7 +146,7 @@ test('a command past its time is killed, and whatever it started with it', async
 })
 
 test("each call goes to the run's ai-calls.jsonl, which run.json sums up: the verdicts, the act calls by how each ran, the time", () => {
-  const runDir = mkdtempSync(join(tmpdir(), 'turtle-calls-'))
+  const runDir = tempDir('turtle-calls-')
   assert.deepEqual(aiUsage(runDir), {
     calls: [],
     verdicts: 0,

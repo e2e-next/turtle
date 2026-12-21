@@ -4,8 +4,7 @@
 // of, which is said, not done.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { Exec } from '../src/engine/ios-app.ts'
@@ -29,7 +28,7 @@ import { tempDir } from './support/temp.ts'
 
 // What turtle keeps of a simulator goes in XDG_CONFIG_HOME: a directory of each test's own
 beforeEach(() => {
-  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  process.env.XDG_CONFIG_HOME = tempDir('turtle-config-')
 })
 
 /** This process, which holds what it keeps; and a pid that is gone, a turtle stopped */
@@ -242,7 +241,7 @@ test('a simulator that cannot be read, one shutting down, is no default it has n
 })
 
 test("a run in the session whose timeFormat the simulator has sets its case's over it, kept by the session, and puts back the session's, whose close puts back what the simulator held before it; a case that names no zone launches the App in the session's; a run in another session is refused still (run-in-session-own-settings, settings-mid-case)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-project-'))
+  const cwd = tempDir('turtle-project-')
   const sim = simulator({ AppleICUForce12HourTime: '1' })
   const opened = { timeFormat: '24h', timeZone: 'Asia/Tokyo' }
   const previous = await applyIosSettings(sim.exec, UDID, opened, { id: UDID, by: ME })

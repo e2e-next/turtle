@@ -1,14 +1,14 @@
 // runs/stats.json as turtle run brings it up to date, and turtle stats on it (stage 2): synthetic
 // run.json of a few runs, and a run of turtle run on a fake Playwright.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { CaseResult } from '../src/contracts.ts'
 import type { CaseEntry, RunRecord } from '../src/report/reporter.ts'
 import { type Launch, run } from '../src/run.ts'
 import { stats, updateStats } from '../src/stats.ts'
+import { tempDir } from './support/temp.ts'
 
 // Days are this machine's, and a quarantine's since is its midnight: the test's days are UTC's,
 // wherever it runs (review M4). node --test runs each file in a process of its own
@@ -16,7 +16,7 @@ process.env.TZ = 'UTC'
 
 /** A project directory, with its runs in runs/ and turtle's fields `more` */
 function project(more: Record<string, unknown> = {}): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-stats-'))
+  const cwd = tempDir('turtle-stats-')
   const turtle = { cases: join(cwd, 'cases'), runs: join(cwd, 'runs'), net: false, ...more }
   mkdirSync(join(cwd, 'runs'))
   writeFileSync(join(cwd, 'package.json'), '{ "type": "module" }\n')

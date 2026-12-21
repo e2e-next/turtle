@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { TurtleError } from '../src/errors.ts'
 import { loadInterrupts } from '../src/interrupts.ts'
+import { tempDir } from './support/temp.ts'
 
 test('the interrupt registry is what the file the config names exports, and empty without one', async () => {
   const file = fileURLToPath(new URL('fixtures/interrupts.ts', import.meta.url))
@@ -20,7 +20,7 @@ test('the interrupt registry is what the file the config names exports, and empt
 })
 
 test("an interrupt with a platform is that platform's alone: a case or a session on the other does not install it; one without is both's", async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupts-'))
+  const dir = tempDir('turtle-interrupts-')
   const entry = (name: string, platform?: string) =>
     `{ name: '${name}', ${platform === undefined ? '' : `platform: '${platform}', `}when: () => null, handle: async () => {} }`
   const file = join(dir, 'interrupts.mjs')
@@ -47,7 +47,7 @@ test("an interrupt with a platform is that platform's alone: a case or a session
 })
 
 test('a registry file that exports no interrupts array is CONFIG_INVALID', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupts-'))
+  const dir = tempDir('turtle-interrupts-')
   writeFileSync(join(dir, 'interrupts.mjs'), 'export const registry = []\n')
 
   await assert.rejects(loadInterrupts(join(dir, 'interrupts.mjs')), (error) => {
@@ -58,7 +58,7 @@ test('a registry file that exports no interrupts array is CONFIG_INVALID', async
 })
 
 test('a registry Node cannot load is CONFIG_INVALID that says why: a type imported as a value, an enum, a file that is not there', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-interrupts-'))
+  const dir = tempDir('turtle-interrupts-')
   // Types alone, as turtle-use's Interrupt is: there is nothing to import once they are stripped
   const types = fileURLToPath(new URL('../src/engine/types.ts', import.meta.url))
   writeFileSync(

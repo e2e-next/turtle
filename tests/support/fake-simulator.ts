@@ -5,10 +5,11 @@
 // own, which every Mac that runs a simulator has.
 import { execFileSync } from 'node:child_process'
 import { createHash, X509Certificate } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Exec, ExecFailed, exec as realExec } from '../../src/engine/ios-app.ts'
+import { tempDir } from './temp.ts'
 
 export const UDID = '1A2B3C4D-0000-4000-8000-000000000001'
 export const OTHER = '1A2B3C4D-0000-4000-8000-000000000002'
@@ -65,7 +66,7 @@ export const TRUST_STORE =
  *  preferences in it, its bundle, its keychain, empty, and its trust store, with a CA of a
  *  person's own in it */
 export function simulator() {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-simulator-'))
+  const root = tempDir('turtle-simulator-')
   const data = join(root, 'data', 'Containers', 'Data', 'Application', 'D1')
   const bundle = join(root, 'data', 'Containers', 'Bundle', 'Application', 'B1')
   const app = join(bundle, 'Example.app')

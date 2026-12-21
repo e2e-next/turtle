@@ -1,16 +1,16 @@
 // turtle quarantine on a project of two case md: add, rm and list, and quarantine.json as git
 // keeps it (stage 2).
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { TurtleError } from '../src/errors.ts'
 import { quarantine, readQuarantine } from '../src/quarantine.ts'
+import { tempDir } from './support/temp.ts'
 
 /** A project with the md of DEMO-001 and DEMO-002, as far as turtle quarantine reads it */
 function project(): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-quarantine-'))
+  const cwd = tempDir('turtle-quarantine-')
   mkdirSync(join(cwd, 'cases'))
   for (const id of ['DEMO-001', 'DEMO-002']) {
     writeFileSync(join(cwd, 'cases', `${id}.md`), `---\nid: ${id}\n---\n## 步骤\n1. 冷启动 App\n`)

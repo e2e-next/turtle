@@ -1,8 +1,7 @@
 // expect.ai in the step under way: on a fake device, with fake judges, node scripts that answer as
 // a headless agent would, and the step's log, its evidence and the run's ai-calls.jsonl as fakes.
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { AI_MARGIN, type AiStep, expectAi, inStep } from '../../src/ai/step.ts'
@@ -11,6 +10,7 @@ import { wrap } from '../../src/engine/mobilewright.ts'
 import { TurtleError } from '../../src/errors.ts'
 import type { Entry } from '../../src/evidence.ts'
 import { fakeDevice, node, screenOf } from '../support/fake-driver.ts'
+import { tempDir } from '../support/temp.ts'
 
 const MD = parseCase(`---
 id: DEMO-001
@@ -41,7 +41,7 @@ const judging = (verdict: string) => `
 
 /** Step `n` of DEMO-001 on a fake device with the PHOTO screen, judged by `script` */
 async function stepOf(n: number, script: string | null) {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-ai-step-'))
+  const root = tempDir('turtle-ai-step-')
   writeFileSync(join(root, 'judge.mjs'), script ?? '')
   const { device } = await fakeDevice(...Array(20).fill(PHOTO))
   const { screen, hook } = wrap({ device })

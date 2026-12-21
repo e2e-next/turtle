@@ -1,15 +1,15 @@
 // The transcript: a JSON line a call in .turtle/sessions/<id>/transcript.jsonl, and what session
 // report makes of the lines.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { appendLine, type Line, readTranscript, summarize } from '../../src/session/transcript.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A project directory with a session `s1` in it */
 function sessionIn(): string {
-  const cwd = mkdtempSync(join(tmpdir(), 'turtle-transcript-'))
+  const cwd = tempDir('turtle-transcript-')
   mkdirSync(join(cwd, '.turtle', 'sessions', 's1'), { recursive: true })
   return cwd
 }

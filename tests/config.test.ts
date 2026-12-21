@@ -3,8 +3,7 @@
 // CONFIG_INVALID. Paths resolve against the directory the tests run in, as they do against the one
 // turtle runs in.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -12,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProjectConfig, type TurtleConfig } from '../src/config.ts'
 import { TurtleError } from '../src/errors.ts'
 import { loadConfig } from '../src/load-config.ts'
+import { tempDir } from './support/temp.ts'
 
 /** Playwright's own matcher of testIgnore, which takes a string for a glob */
 const { createFileMatcher } = createRequire(import.meta.url)('playwright/lib/util') as {
@@ -364,7 +364,7 @@ test('net.redact names the JSON keys, headers and query parameters turtle redact
 })
 
 test("a case runs only on the projects its md's devices names, every project where it names none: each project leaves out the cases that do not name it", () => {
-  const cases = mkdtempSync(join(tmpdir(), 'turtle-cases-'))
+  const cases = tempDir('turtle-cases-')
   const md = (id: string, devices?: string) =>
     writeFileSync(
       join(cases, `${id}.md`),
@@ -394,7 +394,7 @@ test("a case runs only on the projects its md's devices names, every project whe
 
 test("a project runs its own ts of a case, tests/<id>.<project>.test.ts, in place of the shared one beside it, and no other project's", () => {
   // A directory a glob would not match itself in
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-own-ts-')), 'proj [wip]')
+  const dir = join(tempDir('turtle-own-ts-'), 'proj [wip]')
   const ts = (file: string) => {
     mkdirSync(join(dir, file, '..'), { recursive: true })
     writeFileSync(join(dir, file), '')
@@ -550,7 +550,7 @@ test('a project without its device or its bundleId is CONFIG_INVALID, which name
 /** A directory of its own with this turtle.config.ts, which imports turtle's defineConfig from the
  *  source, where a project's would import it from turtle-use, and a package.json of the type given */
 function configDir(source: string, type = 'module'): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-config-'))
+  const dir = tempDir('turtle-config-')
   writeFileSync(join(dir, 'package.json'), `{ "type": "${type}" }\n`)
   writeFileSync(join(dir, 'turtle.config.ts'), source)
   return dir

@@ -3,8 +3,7 @@
 // exchanges; an App's log. Each rule has a case it decides and one it leaves to the next, and they
 // are tried in order.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'node:test'
@@ -25,6 +24,7 @@ import {
   triage as triageIn,
 } from '../../src/report/triage.ts'
 import { chineseIn, textsIn } from '../support/english.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A text tree from its lines, each numbered #n in order as toText() does */
 const tree = (...lines: string[]) =>
@@ -165,7 +165,7 @@ function stepDir(files: {
   logs?: string
   actions?: string[]
 }): string {
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-triage-')), 'step-2')
+  const dir = join(tempDir('turtle-triage-'), 'step-2')
   mkdirSync(dir)
   if (files.before) writeFileSync(join(dir, 'tree.before.txt'), `${tree(...files.before)}\n`)
   if (files.after) writeFileSync(join(dir, 'tree.after.txt'), `${tree(...files.after)}\n`)
@@ -1553,7 +1553,7 @@ async function cli(argv: string[], cwd: string) {
 /** A project: turtle.config.ts as defineConfig returns it, as far as turtle triage reads it, with
  *  its runs in `runs` */
 function project(runs = 'runs'): string {
-  const root = mkdtempSync(join(tmpdir(), 'turtle-triage-run-'))
+  const root = tempDir('turtle-triage-run-')
   writeFileSync(join(root, 'package.json'), '{ "type": "module" }\n')
   const config = { metadata: { turtle: { runs: join(root, runs) } } }
   writeFileSync(join(root, 'turtle.config.ts'), `export default ${JSON.stringify(config)}\n`)

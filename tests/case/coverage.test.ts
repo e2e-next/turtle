@@ -1,11 +1,11 @@
 // coverage.md (iter-1): each rule of lint's on a coverage table, one that breaks it and one that
 // does not, in a requirement's directory with its intents beside it
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { dependenciesOf, lintCoverage } from '../../src/case/coverage.ts'
+import { tempDir } from '../support/temp.ts'
 
 const intent = (id: string, behaviors: string[]) =>
   [
@@ -19,7 +19,7 @@ const intent = (id: string, behaviors: string[]) =>
 
 /** A requirement's directory: two intents, I01 with two behaviors and I02 with one */
 function requirement(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'turtle-coverage-'))
+  const dir = tempDir('turtle-coverage-')
   writeFileSync(join(dir, 'APP-X-I01.md'), intent('APP-X-I01', ['那一行移出列表', '计数加一']))
   writeFileSync(join(dir, 'APP-X-I02.md'), intent('APP-X-I02', ['清空后显示空状态']))
   return dir

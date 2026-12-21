@@ -24,6 +24,7 @@ import {
 } from '../../src/engine/ios-net.ts'
 import { TurtleError } from '../../src/errors.ts'
 import { APP, fakeExec, simulator, trusted, UDID } from '../support/fake-simulator.ts'
+import { tempDir } from '../support/temp.ts'
 
 /** A CA of the test's own, as tunnel's: its PEM, and its SHA-256 as tunnel's ca_fingerprint has it */
 function ca(): { pem: Buffer; fingerprint: string } {
@@ -116,7 +117,7 @@ test("keptProxy reads TurtleProxy from the App's own preferences, none where it 
 })
 
 test('proxyLibrary compiles the library with Xcode for the simulator the first time, and gives the same path after without compiling; where the compiler fails, or the directory cannot be written, DEVICE_NOT_READY with what was said, and nothing left in the directory (net-no-app-change)', async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'turtle-config-')), 'ios')
+  const dir = join(tempDir('turtle-config-'), 'ios')
   const lines: string[] = []
   const compiler: Exec = async (file, args) => {
     lines.push([file, ...args].join(' '))
