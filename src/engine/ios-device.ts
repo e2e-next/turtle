@@ -240,7 +240,7 @@ export async function install(run: Exec, udid: string, app: string, hint: string
   }
 }
 
-/** Whether the iPhone is locked, so that no App starts on it */
+/** Whether the iPhone is locked: an App starts behind the lock, but turtle cannot drive it there */
 export async function locked(run: Exec, udid: string): Promise<boolean> {
   try {
     const { passcodeRequired } = await devicectl<{ passcodeRequired: boolean }>(run, [
@@ -254,12 +254,16 @@ export async function locked(run: Exec, udid: string): Promise<boolean> {
 
 /** A locked iPhone, as DEVICE_NOT_READY */
 export const isLocked = (udid: string): TurtleError =>
-  new TurtleError('DEVICE_NOT_READY', `device ${udid} is locked: no App starts on it`, {
-    hint:
-      'Unlock it, and keep it so while it is driven: Settings > Display & Brightness > Auto-Lock > ' +
-      'Never, while it is on its cable',
-    data: { device: udid },
-  })
+  new TurtleError(
+    'DEVICE_NOT_READY',
+    `device ${udid} is locked: an App can start behind the lock, but turtle cannot drive it`,
+    {
+      hint:
+        'Unlock it, and keep it so while it is driven: Settings > Display & Brightness > Auto-Lock > ' +
+        'Never, while it is on its cable',
+      data: { device: udid },
+    },
+  )
 
 /** When the provisioning profile of an App on the iPhone runs out, which iOS starts it till:
  *  undefined where the iPhone has none of Xcode's for it: one of the App Store's, one made by hand,

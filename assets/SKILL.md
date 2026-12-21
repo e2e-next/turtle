@@ -223,6 +223,9 @@ BACK, of a double tap and of what is visible holds here too. What differs:
   did not wait for one: then look for it with `npx mobilecli device crashes list --device <udid>`.
   With the cable out, the log ends with a line that the iPhone did not answer, and `session close`
   says so: whether the App died is not known.
+- **The cable out and back**: iOS may then ask on the iPhone for its passcode before XCTest can
+  drive it again, and the first commands wait till it is entered: where one hangs after the cable
+  was out, ask the person to look at the phone.
 - **AutoFill** may show its owner's phone number, or other details of theirs, over a field. Where it
   was seen the tree had none of it, but a screenshot has, and so have a run's report and what
   `expect.ai` and `agent.act` give the model. Where a case types into such a field, have the person

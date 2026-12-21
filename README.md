@@ -145,6 +145,9 @@ it goes online after a fresh install, and every case stops at that alert till it
 phone. An install over the App, as putting a snapshot back with `appPath` does, keeps the answer.
 turtle does not answer it for you: granting a permission is yours to do.
 
+After the cable has been out, iOS may ask on the iPhone for its passcode before XCTest can drive it
+again: the first commands wait till it is entered on the phone.
+
 Use a test phone. On a person's own, AutoFill may show their phone number, or other details of
 theirs, over a field: a screenshot then has it, and so do a run's report and what an AI step gives
 its model. Or turn AutoFill off in Settings. Reports name an iPhone by its model and its udid, not by

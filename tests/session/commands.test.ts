@@ -33,6 +33,7 @@ import { saveSnapshot as saveOffPhone } from '../../src/engine/ios-device.ts'
 import { fakeExec, simulator as fakeSimulator } from '../support/fake-simulator.ts'
 import {
   buildOf,
+  devicectlFailed,
   type Iphone,
   iphone,
   NO_PHONE,
@@ -6075,5 +6076,40 @@ test("on a real iPhone, a session's command once this Mac has lost the address i
   const again = await turtle(cwd, real, 'act', 'launch')
   assert.equal(again.code, 0, again.err)
   assert.doesNotMatch(again.out, /^net: /m)
+  assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+})
+
+test("on a real iPhone off its cable, a session's command that fails as the iPhone is out of reach says that the App's requests reach nothing, and that the iPhone goes back on its cable: act launch could not help then (ios-real-device)", async () => {
+  const { cwd, real } = iphoneSession([], { adminUrl: tunnel.adminUrl })
+  const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  const file = join(cwd, '.turtle', 'sessions', opened.data.sessionId, 'forward.json')
+  const forward = JSON.parse(readFileSync(file, 'utf8')) as { host: string }
+  writeFileSync(file, JSON.stringify({ ...forward, host: '2001:db8::2' }))
+  // The cable out: devicectl reaches the iPhone no more, as "Code" said
+  const away: Phone = {
+    ...real,
+    deps: {
+      ...real.deps,
+      exec: async (file, args, input) => {
+        if (file !== 'xcrun') return real.deps.exec!(file, args, input)
+        throw devicectlFailed({
+          domain: 'com.apple.dt.CoreDeviceError',
+          code: 1011,
+          description: 'This device is not currently reachable.',
+        })
+      },
+    },
+  }
+
+  const launched = await json(cwd, away, 'act', 'launch')
+
+  assert.equal(launched.error.code, 'DEVICE_NOT_READY')
+  assert.match(
+    launched.error.message,
+    /This device is not currently reachable\.: the App's requests reach nothing: this Mac's address on the iPhone's cable, which they went to tunnel by, is gone$/,
+  )
+  assert.match(launched.error.hint, /on its cable/)
+  assert.doesNotMatch(launched.error.hint, /act launch/)
   assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
 })

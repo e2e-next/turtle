@@ -536,7 +536,10 @@ test("phoneProblem() is nothing for an iPhone turtle can drive the App on; else 
   assert.match(away.message, /could not read whether device \S+ is locked: .* was not found/)
   assert.match(away.hint!, /on its cable/)
   const asleep = (await problem((phone) => (phone.locked = true)))!
-  assert.equal(asleep.message, `device ${PHONE} is locked: no App starts on it`)
+  assert.equal(
+    asleep.message,
+    `device ${PHONE} is locked: an App can start behind the lock, but turtle cannot drive it`,
+  )
   assert.match(asleep.hint!, /^Unlock it/)
   const none = (await problem((phone) => (phone.agent = undefined)))!
   assert.equal(none.message, `mobilecli's agent is not on device ${PHONE}`)

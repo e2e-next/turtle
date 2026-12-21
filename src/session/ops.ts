@@ -432,7 +432,9 @@ async function call(
     const forward = readForward(forwardFile(sessionDir(deps.cwd, session.id)))
     if (forward !== undefined && !onThisMac(forward.host)) {
       if (failure instanceof TurtleError) {
-        Object.assign(failure, { message: `${failure.message}: ${CUT}`, hint: CUT_HINT })
+        // The iPhone out of reach, its cable out say, has its own way out, which no launch is
+        const hint = failure.code === 'DEVICE_NOT_READY' ? failure.hint : CUT_HINT
+        Object.assign(failure, { message: `${failure.message}: ${CUT}`, hint })
       } else if (failure === undefined) {
         output = { ...output!, text: `${output!.text}net: ${CUT}. ${CUT_HINT}\n` }
       }
