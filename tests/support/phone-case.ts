@@ -26,6 +26,18 @@ await device.connect({ platform: 'ios', deviceId: PHONE, deviceType: 'real' } as
 >[0])
 // The iPhone's address on its tunnel: this Mac's there, the one a forward listens at, is ::1
 const phone = iphone()
+// With PHONE_RUN_STUCK, mobilecli's agent runs and does not get ready in the step, as on "Code", till
+// turtle ends it: before turtle wraps the driver's calls
+const call = driver.call.bind(driver)
+driver.call = async (method, params) => {
+  if (phone.agentRuns) {
+    throw new Error(
+      `failed to start agent on device ${PHONE}: failed to wait for agent: timed out waiting for ` +
+        'DeviceKit agent to be ready',
+    )
+  }
+  return call(method, params)
+}
 const { exec } = phoneExec(phone, {
   [`device info details --device ${PHONE}`]: { connectionProperties: { tunnelIPAddress: '::9' } },
 })
@@ -73,6 +85,10 @@ const body: CaseFunction = async ({ app, step }) => {
   await step(1, async () => {
     // The App logs meanwhile: this worker has heard it as this has
     await once(listening!.stdout!, 'data')
+    if (process.env.PHONE_RUN_STUCK) {
+      phone.agentRuns = true
+      await driver.call('device.apps.foreground')
+    }
     if (process.env.PHONE_RUN_DIES) {
       phone.pid = undefined
       await new Promise(() => {})

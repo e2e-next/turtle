@@ -1937,6 +1937,42 @@ test("on a real iPhone, a call that mobilecli's agent did not get ready for, not
   assert.equal(hook.agentRestarts.length, 2)
 })
 
+test("on a real iPhone, a call that mobilecli's agent did not get ready for, where turtle finds something else in the way, the iPhone locked say, fails with that, and turtle does not end the agent (ios-real-device, fourth review)", async () => {
+  const notReady =
+    `failed to start agent on device ${PHONE}: failed to wait for agent: timed out waiting for ` +
+    'DeviceKit agent to be ready'
+  const driver = new FakeDriver(SETTINGS)
+  const device = new Device(driver as unknown as MobilewrightDriver)
+  await device.connect({ platform: 'ios', deviceId: PHONE, deviceType: 'real' } as Parameters<
+    Device['connect']
+  >[0])
+  driver.call = async () => {
+    throw new Error(notReady)
+  }
+  const locked = new TurtleError(
+    'DEVICE_NOT_READY',
+    `device ${PHONE} is locked: an App can start behind the lock, but turtle cannot drive it`,
+  )
+  const ended: string[] = []
+  const { hook } = wrap({
+    device,
+    trouble: async () => locked,
+    restart: async (id) => {
+      ended.push(id)
+    },
+  })
+  hook.log = () => {}
+
+  const error = await driver.call('device.dump.ui').then(
+    () => assert.fail('it did not fail'),
+    (thrown: unknown) => thrown,
+  )
+
+  assert.equal(error, locked)
+  assert.deepEqual(ended, [])
+  assert.deepEqual(hook.agentRestarts, [])
+})
+
 const PHONE_LAUNCH = `device process launch --device ${PHONE} -- ${APP}`
 const PHONE_STOP = `device process terminate --device ${PHONE} --pid 4321 --kill --wait-timeout 10`
 

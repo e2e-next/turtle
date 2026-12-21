@@ -49,7 +49,7 @@ setInterval(say, 20)
 
 /** The case run, till it has ended: what Playwright said, the file of the command lines, and the
  *  logs.txt of its step, empty for none */
-async function ranOn({ dies = false } = {}): Promise<{
+async function ranOn({ dies = false, stuck = false } = {}): Promise<{
   said: string
   lines: string
   logs: string
@@ -101,6 +101,7 @@ async function ranOn({ dies = false } = {}): Promise<{
         PHONE_RUN_LINES: lines,
         PHONE_RUN_LISTENER: listener,
         ...(dies && { PHONE_RUN_DIES: '1' }),
+        ...(stuck && { PHONE_RUN_STUCK: '1' }),
       },
     },
   )
@@ -135,5 +136,23 @@ test("a case on a real iPhone whose App dies, and whose time is then up, has in 
   assert.match(
     logs,
     / F turtle: \S+ is not running: turtle did not wait for a crash report of it\n$/,
+  )
+})
+
+test("a case on a real iPhone whose step turtle ended mobilecli's agent in, which did not get ready, has that in the step's logs.txt, at its time among the App's lines, and in what the run says (ios-real-device, fourth review)", async () => {
+  const { said, lines, logs } = await ranOn({ stuck: true })
+
+  const restarted =
+    "W turtle: mobilecli's agent on the iPhone did not get ready; turtle ended it and started it again"
+  assert.match(said, /it is not there/)
+  assert.ok(said.includes(`turtle: ${restarted.slice('W turtle: '.length)}`), said)
+  assert.match(
+    readFileSync(lines, 'utf8'),
+    new RegExp(`^xcrun devicectl .*device process terminate --device ${PHONE} --pid 4100 `, 'm'),
+  )
+  assert.match(logs, / I com\.example\.app:cart: cart saved$/m)
+  assert.ok(
+    logs.split('\n').some((line) => line.endsWith(` ${restarted}`)),
+    logs,
   )
 })
