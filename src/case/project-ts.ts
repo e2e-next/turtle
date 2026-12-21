@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
-const TS = /\.(?:test|spec)\.ts$/
+export const TS = /\.(?:test|spec)\.ts$/
 
 /** The project whose name the file carries before .test.ts, the longest of those that fit, or null
  *  for a ts every project runs */

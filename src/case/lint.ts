@@ -10,11 +10,13 @@ import { type SettingsProblem, settingsMessage, settingsProblems } from '../sett
 import { intentsIn, isFile, lintCoverage, REF } from './coverage.ts'
 import { parseIntent } from './intent.ts'
 import { networkFile, parseCase } from './load.ts'
+import { projectOf, TS, tsFiles } from './project-ts.ts'
 
 export type Rule =
   | 'front-matter'
   | 'id-matches-file'
   | 'id-project'
+  | 'ts-project'
   | 'sections'
   | 'step-numbers'
   | 'devices'
@@ -49,6 +51,10 @@ export interface LintContext {
   /** The intents of the intents directory, by id, and how many behaviors each has: what a case's
    *  intent: names (requirement-to-run). None without that directory */
   intents?: ReadonlyMap<string, number>
+  /** The ts files under testDir, relative to the directory of turtle.config.ts, that no project
+   *  takes for its own and no case for its shared one: one of them named <name>.<p>.test.ts is of a
+   *  p that is no project */
+  tss?: readonly string[]
 }
 
 /** What each front matter field holds: load.ts reads a field of another kind as missing */
@@ -127,6 +133,8 @@ interface Messages {
   id(id: string, name: string): string
   /** An id whose ts would read as a project's own of another case */
   idProject(id: string, project: string): string
+  /** A ts named as a project's own of the case `id`, of a project turtle.config.ts does not have */
+  tsProject(file: string, id: string, project: string, projects: readonly string[]): string
   section(section: 'preconditions' | 'steps'): string
   noSteps: string
   number(expected: number, found: number): string
@@ -158,6 +166,11 @@ const ZH: Messages = {
   id: (id, name) => `id 是 ${id}，文件名是 ${name}.md：两者要一致`,
   idProject: (id, project) =>
     `id ${id} 以 .${project} 结尾：它的 ts ${id}.test.ts 会被当成 project ${project} 另写的一份，换一个 id`,
+  tsProject: (file, id, project, projects) =>
+    `${file} 按名字是 project ${project} 另写的一份 ts，可 turtle.config.ts 里没有 project ${project}：` +
+    '没有哪个 project 把它当作自己的那份，这个用例跑的每个 project 都把它当普通的 ts 跑；' +
+    `按 turtle.config.ts 的一个 project（${projects.join('、')}）改名为 ${id}.<project>.test.ts，` +
+    `或者在 turtle.config.ts 里加上 project ${project}`,
   section: (section) => `缺少 "## ${section === 'steps' ? '步骤' : '前置'}" 一节`,
   noSteps: '"## 步骤" 下没有步骤：每步写成 "1. 动作" 这样的一行',
   number: (expected, found) => `第 ${expected} 步的编号写成了 ${found}：步骤从 1 起连续编号`,
@@ -206,6 +219,11 @@ const EN: Messages = {
   id: (id, name) => `the id is ${id} and the file is ${name}.md: they must be the same`,
   idProject: (id, project) =>
     `the id ${id} ends in .${project}: its ts, ${id}.test.ts, would read as project ${project}'s own ts of another case; choose another id`,
+  tsProject: (file, id, project, projects) =>
+    `${file} is named as project ${project}'s own ts, and turtle.config.ts has no project ${project}: ` +
+    'no project runs it as its own, and every project the case runs on runs it as a plain ts; ' +
+    `name it ${id}.<project>.test.ts after a project of turtle.config.ts (${projects.join(', ')}), ` +
+    `or add project ${project} there`,
   section: (section) => `no "## ${section === 'steps' ? 'Steps' : 'Preconditions'}" section`,
   noSteps: 'no step under "## Steps": write each as a line like "1. <action>"',
   number: (expected, found) =>
@@ -248,7 +266,7 @@ const EN: Messages = {
 /** The problems of one md, in the order of their lines */
 export function lintCase(
   markdown: string,
-  { name, projects, withoutLocale, root, intents = new Map() }: LintContext,
+  { name, projects, withoutLocale, root, intents = new Map(), tss = [] }: LintContext,
 ): Problem[] {
   const md = parseCase(markdown)
   // Without a steps heading there is no template to follow: Chinese is the default one
@@ -272,6 +290,14 @@ export function lintCase(
   if (md.id !== null && md.id !== name) error('id-matches-file', md.lines.id!, say.id(md.id, name))
   const clash = projects.find((project) => md.id?.endsWith(`.${project}`))
   if (clash !== undefined) error('id-project', md.lines.id!, say.idProject(md.id!, clash))
+  // A ts named as its own of a project the config does not have: no project leaves it out, and each
+  // runs it as a ts of the case (ios-case-two-platforms)
+  for (const ts of tss) {
+    const stem = basename(ts).replace(TS, '')
+    if (stem.startsWith(`${name}.`)) {
+      warning('ts-project', 1, say.tsProject(ts, name, stem.slice(name.length + 1), projects))
+    }
+  }
 
   if (md.preconditions === null) error('sections', 1, say.section('preconditions'))
   if (md.lines.steps === undefined) error('sections', 1, say.section('steps'))
@@ -511,13 +537,41 @@ export async function lint(paths: readonly string[], { cwd }: { cwd: string }): 
   // What a case's intent: names, and what the cases name, whichever files lint checks
   const behaviors = behaviorsIn(intents)
   const cased = casedIn(config.metadata.turtle.cases)
+  // The ts no project takes for its own and no case for its shared one
+  const { cases } = config.metadata.turtle
+  const ids = new Set(
+    isDirectory(cases)
+      ? readdirSync(cases)
+          .filter((file) => file.endsWith('.md'))
+          .map((file) => basename(file, '.md'))
+      : [],
+  )
+  const tss = tsFiles(config.testDir)
+    .filter(
+      (path) => projectOf(path, projects) === null && !ids.has(basename(path).replace(TS, '')),
+    )
+    .map((path) => relative(cwd, path))
+  // Each a case's, the longest id it starts with: of the cases A and A.v2, A.v2.android.test.ts is
+  // A.v2's, not A's of a project v2.android
+  const tssOf = (name: string) =>
+    tss.filter((ts) => {
+      const stem = basename(ts).replace(TS, '')
+      return ![...ids].some((id) => id.length > name.length && stem.startsWith(`${id}.`))
+    })
   const files = mdFiles(targets, cwd).map((path) => {
     const markdown = readFileSync(path, 'utf8')
     const name = basename(path, '.md')
     return {
       file: relative(cwd, path),
       problems: !isIntents(cwd, path)
-        ? lintCase(markdown, { name, projects, withoutLocale, root: cwd, intents: behaviors })
+        ? lintCase(markdown, {
+            name,
+            projects,
+            withoutLocale,
+            root: cwd,
+            intents: behaviors,
+            tss: tssOf(name),
+          })
         : name === 'coverage'
           ? lintCoverage(markdown, { dir: dirname(path), cased })
           : lintIntent(markdown, { name, root: cwd }),

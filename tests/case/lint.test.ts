@@ -25,6 +25,7 @@ const PROJECTS = ['android-emu', 'ios-sim']
 function project(files: Record<string, string> = {}, locales: Record<string, string> = {}): string {
   const dir = tempDir('turtle-lint-')
   const config = {
+    testDir: join(dir, 'e2e'),
     metadata: {
       turtle: {
         cases: join(dir, 'cases'),
@@ -593,6 +594,39 @@ test('turtle lint --json: the problems by file, with their lines and rules, and 
     },
     warnings: [],
   })
+})
+
+test("a ts named as a project's own of a case, <id>.<p>.test.ts, where turtle.config.ts has no project p, is a ts-project warning on the case that names it: no project runs it as its own, and each runs it as a plain ts; in the words of the case's template", async () => {
+  const ts = "import { test } from 'turtle-use'\n"
+  const dir = project({
+    'cases/A.md': named('A'),
+    'cases/A.v2.md': named('A.v2'),
+    'cases/B.md': named('B', EN),
+    'e2e/A.test.ts': ts,
+    'e2e/A.ios.test.ts': ts,
+    // A project's own, and the shared ts of the case A.v2: neither is one
+    'e2e/A.ios-sim.test.ts': ts,
+    'e2e/A.v2.test.ts': ts,
+    'e2e/flows/B.android.test.ts': ts,
+    // The case A.v2's, not A's of a project v2.android
+    'e2e/A.v2.android.test.ts': ts,
+    // Outside the config's testDir, which no project runs
+    'tests/B.ios.test.ts': ts,
+  })
+
+  const { code, out } = await turtle(dir, 'lint')
+  const one = await turtle(dir, 'lint', 'cases/B.md')
+
+  assert.equal(code, 0)
+  assert.deepEqual(
+    out.split('\n').filter((line) => line.endsWith('[ts-project]')),
+    [
+      'cases/A.md:1: warning e2e/A.ios.test.ts 按名字是 project ios 另写的一份 ts，可 turtle.config.ts 里没有 project ios：没有哪个 project 把它当作自己的那份，这个用例跑的每个 project 都把它当普通的 ts 跑；按 turtle.config.ts 的一个 project（android-emu、ios-sim）改名为 A.<project>.test.ts，或者在 turtle.config.ts 里加上 project ios [ts-project]',
+      'cases/A.v2.md:1: warning e2e/A.v2.android.test.ts 按名字是 project android 另写的一份 ts，可 turtle.config.ts 里没有 project android：没有哪个 project 把它当作自己的那份，这个用例跑的每个 project 都把它当普通的 ts 跑；按 turtle.config.ts 的一个 project（android-emu、ios-sim）改名为 A.v2.<project>.test.ts，或者在 turtle.config.ts 里加上 project android [ts-project]',
+      "cases/B.md:1: warning e2e/flows/B.android.test.ts is named as project android's own ts, and turtle.config.ts has no project android: no project runs it as its own, and every project the case runs on runs it as a plain ts; name it B.<project>.test.ts after a project of turtle.config.ts (android-emu, ios-sim), or add project android there [ts-project]",
+    ],
+  )
+  assert.match(one.out, /^cases\/B\.md:1: warning e2e\/flows\/B\.android\.test\.ts is named/m)
 })
 
 test('an error fails turtle lint with LINT_FAILED, exit 5: a line for each problem, then the summary', async () => {
