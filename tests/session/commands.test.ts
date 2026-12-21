@@ -1880,6 +1880,33 @@ test("a popup alone in the tree is said: observe's popup line, a check that foun
   )
 })
 
+test("on iOS, a popup alone in the tree is said with iOS's ways to close it, a tap on its close or cancel button or outside it, for iOS has no BACK: observe's popup line, and the hint of a check that found nothing under it", async () => {
+  // Pond's guidelines dialog on an iPhone 16 simulator, alone in the tree but for the status bar
+  const DIALOG: ViewNode[] = JSON.parse(
+    readFileSync(new URL('../fixtures/trees/ios/guidelines-dialog.json', import.meta.url), 'utf8'),
+  )
+  const { cwd, on, ios } = iosSimulatorSession([])
+  on.state.broken = (driver) => {
+    driver.screenSize = { width: 393, height: 852, scale: 3 }
+  }
+  await json(cwd, ios, 'session', 'open')
+  on.state.screen = DIALOG
+
+  const seen = await turtle(cwd, ios, 'observe')
+  const missed = await json(cwd, ios, 'expect', 'visible', '--id', 'tab_cart', '--timeout', '100')
+
+  assert.match(
+    seen.out,
+    /\npopup: the screen's tree has a window of 353x237 at \(20,316\) alone, a popup's: iOS leaves what is behind it out of the tree while it is up, the App's screen too\. Close it, a tap on its close or cancel button or outside it, to reach that\n/,
+  )
+  assert.equal(missed.error.code, 'ASSERTION_FAILED')
+  assert.match(
+    missed.error.hint,
+    /a window of 353x237 at \(20,316\) alone[\s\S]*a tap on its close or cancel button or outside it/,
+  )
+  assert.doesNotMatch(`${seen.out}${missed.error.hint}`, /BACK|Android/)
+})
+
 test("under a popup, a check that found its element and failed on it keeps its own failure, with no popup hint; the system's dialog for the App frozen, over the App's window as Android 15 has it, is no popup: the app: line alone says what to do (iter-3, review 7)", async () => {
   const window = (bounds: ViewNode['bounds'], children: ViewNode[] = []): ViewNode =>
     node({ type: 'android.widget.FrameLayout', bounds, children })

@@ -1242,12 +1242,19 @@ export interface ObserveParams {
 /** observe: the screen as an outline with eN refs, which refs.json keeps till the next observe. A
  *  screen whose outline the last observe sent is `unchanged`, and its outline not sent again: its
  *  refs are, which spares an agent that reads them alone a second call */
-/** What a popup alone in the tree means, and what to do about it (iter-3) */
-function popupSaid({ x, y, width, height }: NonNullable<Line['popup']>): string {
+/** What a popup alone in the tree means, and what to do about it (iter-3), on the session's
+ *  platform: iOS has no BACK */
+function popupSaid(
+  { x, y, width, height }: NonNullable<Line['popup']>,
+  platform: Session['device']['platform'],
+): string {
   return (
     `the screen's tree has a window of ${width}x${height} at (${x},${y}) alone, a popup's: ` +
-    "Android leaves what is behind it out of the tree while it is up, the App's screen too. " +
-    'Close it, act press BACK or a tap outside it, to reach that'
+    (platform === 'ios'
+      ? "iOS leaves what is behind it out of the tree while it is up, the App's screen too. " +
+        'Close it, a tap on its close or cancel button or outside it, to reach that'
+      : "Android leaves what is behind it out of the tree while it is up, the App's screen too. " +
+        'Close it, act press BACK or a tap outside it, to reach that')
   )
 }
 
@@ -1319,7 +1326,7 @@ export function observe({ sessionId, ...args }: ObserveParams, deps: Deps): Prom
           : unchanged
             ? 'unchanged: the screen is as the last observe saw it'
             : text,
-        ...(popup === null ? [] : [`popup: ${popupSaid(popup)}`]),
+        ...(popup === null ? [] : [`popup: ${popupSaid(popup, session.device.platform)}`]),
         ...seen(interrupted),
         ...(screenshot === null ? [] : [`screenshot: ${screenshot}`]),
         `hash: ${hash}`,
@@ -2096,7 +2103,7 @@ export function expect({ sessionId, ...args }: ExpectParams, deps: Deps): Promis
             : null
         if (popup !== null) {
           more.popup = popup
-          Object.assign(error as TurtleError, { hint: popupSaid(popup) })
+          Object.assign(error as TurtleError, { hint: popupSaid(popup, session.device.platform) })
         }
         throw error
       }
