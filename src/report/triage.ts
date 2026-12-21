@@ -799,7 +799,7 @@ export function triage(
       'environment',
       L(
         lang,
-        `The device's agent timed out, and logs.txt says the iPhone did not answer either: the device may be offline. APP_NOT_RESPONDING (run.json): ${error}`,
+        `The device's agent timed out: ${error} (run.json). logs.txt says the iPhone did not answer either, so the device may be offline`,
         `设备上的代理超时了，logs.txt 说 iPhone 也没有应答，设备可能掉线了：${error}（run.json）`,
       ),
       null,

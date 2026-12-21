@@ -404,7 +404,7 @@ test('on a real iPhone whose log says that it did not answer, its cable out say,
   ).reason
   assert.equal(
     english,
-    `The device's agent timed out, and logs.txt says the iPhone did not answer either: the device may be offline. APP_NOT_RESPONDING (run.json): ${message}`,
+    `The device's agent timed out: ${message} (run.json). logs.txt says the iPhone did not answer either, so the device may be offline`,
   )
 })
 
