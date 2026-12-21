@@ -9,6 +9,7 @@ import { closeSync, openSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { AGENT_RESTARTED } from './engine/ios.ts'
 import { type Exec, LEVEL, LOG_LINES, localTime, UNCAUGHT } from './engine/ios-app.ts'
 import { appRuns, ended, executableOf } from './engine/ios-device.ts'
 
@@ -282,10 +283,18 @@ interface Reach {
  *  heard is in this process already, then whether the App runs is asked, then for a crash report,
  *  and what has not come by then is said not to have. `exe` is the name of the App's process, asked
  *  for where it is not given. `cut`, when this Mac lost the address the App's requests went to
- *  tunnel by, is the last line, kept whatever the App said since */
+ *  tunnel by, is the last line, kept whatever the App said since; `restarts`, when turtle ended
+ *  mobilecli's agent and started it again, a line each */
 export async function phoneAppLog(
   { crashWait = CRASH_WAIT_MS, ...reach }: Reach,
-  app: { udid: string; bundleId: string; entries: readonly Kept[]; exe?: string; cut?: number },
+  app: {
+    udid: string
+    bundleId: string
+    entries: readonly Kept[]
+    exe?: string
+    cut?: number
+    restarts?: readonly number[]
+  },
   since: number,
   lines = LOG_LINES,
   within = READ_MS,
@@ -352,6 +361,15 @@ export async function phoneAppLog(
   if (runs === undefined) {
     add(last!.time, `${NO_ANSWER}, so whether ${bundleId} still runs is not known`, 'W')
   }
+  // Where turtle ended mobilecli's agent, which did not get ready, and started it again
+  const restarts = (app.restarts ?? []).filter((at) => at >= since)
+  for (const at of restarts) {
+    const when = new Date(at)
+    const time = `${localTime(when)}.${String(when.getMilliseconds()).padStart(3, '0')}`
+    const pid = (entries.findLast((each) => each.time <= time) ?? last)?.pid ?? 0
+    said.push({ time, line: `${time.slice(5)} ${pid} ${pid} W turtle: ${AGENT_RESTARTED}` })
+  }
+  if (restarts.length > 0) said.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
   const all = said.flatMap(({ line }) => line.split('\n'))
   const kept = Number.isFinite(lines) ? all.slice(-lines) : all
   if (app.cut !== undefined) {

@@ -236,8 +236,19 @@ export async function waitInFront(
 ): Promise<void> {
   const deadline = performance.now() + timeout
   let seen: string | undefined
+  // Why the last read failed: what mobilecli said, which turtle keeps where no read came back
+  let failed: unknown
   for (;;) {
-    const now = await front().catch(() => undefined)
+    const now = await front().then(
+      (read) => {
+        failed = undefined
+        return read
+      },
+      (error: unknown) => {
+        failed = error
+        return undefined
+      },
+    )
     if (now?.bundleId === bundleId) return
     const alert = now?.bundleId === SPRINGBOARD && now.activity === SYSTEM_ALERT
     if (alert && (await running().catch(() => false))) return
@@ -247,8 +258,16 @@ export async function waitInFront(
     if (performance.now() >= deadline) break
     await sleep(interval)
   }
+  // A device not ready, mobilecli's agent that did not get ready say, is what is wrong: no App was
+  // seen in front or not
+  if (seen === undefined && failed instanceof TurtleError && failed.code === 'DEVICE_NOT_READY') {
+    throw failed
+  }
+  const why = failed instanceof Error ? `: ${failed.message}` : ''
   const said =
-    seen === undefined ? ', and turtle could not tell what was in front' : `: ${seen} was in front`
+    seen === undefined
+      ? `, and turtle could not tell what was in front${why}`
+      : `: ${seen} was in front`
   throw new TurtleError(
     'DEVICE_NOT_READY',
     `${bundleId} did not come to the foreground in ${timeout / 1000} s${said}`,
@@ -257,7 +276,11 @@ export async function waitInFront(
         'What is in front tells why: com.apple.springboard, the home screen, when the App died ' +
         "as it started, which a crash report in Xcode's Devices window, or ~/Library/Logs/" +
         'DiagnosticReports, shows; a browser or another App the App opened itself',
-      data: { bundleId, foreground: seen ?? null },
+      data: {
+        bundleId,
+        foreground: seen ?? null,
+        ...(seen === undefined && failed instanceof Error && { error: failed.message }),
+      },
     },
   )
 }

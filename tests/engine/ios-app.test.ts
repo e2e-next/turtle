@@ -18,6 +18,7 @@ import {
   bootedSimulators,
   ExecFailed,
   exec as realExec,
+  type Front,
   grantServices,
   groupsOf,
   iosSnapshotFiles,
@@ -287,7 +288,7 @@ test('waitInFront() returns once the App is in front; a read that fails is not y
       async () => HOME,
       ': com.apple.springboard (WidgetRenderer.SecureHostingController) was in front',
     ],
-    [failing, ', and turtle could not tell what was in front'],
+    [failing, ', and turtle could not tell what was in front: could not determine foreground app'],
   ] as const) {
     await assert.rejects(
       waitInFront(front, APP, { running, timeout: 20, interval: 5 }),
@@ -299,6 +300,24 @@ test('waitInFront() returns once the App is in front; a read that fails is not y
       },
     )
   }
+})
+
+test("waitInFront() where no read came back fails as the last read did, where that says what is wrong, as turtle's DEVICE_NOT_READY for mobilecli's agent does, and not as an App not in front (ios-real-device)", async () => {
+  const notReady = new TurtleError(
+    'DEVICE_NOT_READY',
+    "mobilecli's agent on device 00008101-0000000000000001 did not get ready: timed out waiting for DeviceKit agent to be ready",
+  )
+  let n = 0
+  const front = async (): Promise<Front> => {
+    n += 1
+    throw notReady
+  }
+
+  await assert.rejects(waitInFront(front, APP, { running, timeout: 20, interval: 5 }), (error) => {
+    assert.equal(error, notReady)
+    return true
+  })
+  assert.ok(n > 1)
 })
 
 test("waitInFront() takes SpringBoard's alert in front, with the App running, for the App in front: the alert it asked for before it was stopped, a permission's, stays up over it as it launches again, and an interrupt closes it, as Android's prompt in the App's task. With the App not running, it is not", async () => {

@@ -326,6 +326,29 @@ test("phoneAppLog() where this Mac lost the address the App's requests went to t
   assert.match(english.reason, /^The App's way to tunnel was cut at 12-17 17:12:13 \(logs\.txt\)/)
 })
 
+test("phoneAppLog() has a line, at its time, for each time turtle ended mobilecli's agent that did not get ready and started it again, among the App's own: a step's logs.txt says so (ios-real-device)", async () => {
+  const { exec } = dying(iphone(), [])
+  const entries = kept(...APPLE, OWN)
+  const restarted = new Date(2026, 11, 21, 13, 58, 29, 120).getTime()
+
+  const log = await phoneAppLog(
+    { run: exec, binary: 'mobilecli' },
+    { udid: PHONE, bundleId: APP, entries, restarts: [restarted] },
+    0,
+  )
+
+  assert.match(
+    log,
+    /\n12-21 13:58:29\.120 4321 4321 W turtle: mobilecli's agent on the iPhone did not get ready; turtle ended it and started it again\n$/,
+  )
+  const before = await phoneAppLog(
+    { run: exec, binary: 'mobilecli' },
+    { udid: PHONE, bundleId: APP, entries, restarts: [restarted] },
+    restarted + 1,
+  )
+  assert.doesNotMatch(before, /did not get ready/)
+})
+
 test('phoneAppLog() asks again where a call of devicectl has not answered by half its time, as one in five did not after the App was aborted, and ends the one it gave up on; where none answers, what was heard, and that it is not known: no call is left running', async () => {
   const app = { udid: PHONE, bundleId: APP, entries: kept(...APPLE, OWN), exe: 'Example' }
   const waiting = new Set<number>()

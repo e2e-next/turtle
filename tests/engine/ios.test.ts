@@ -441,6 +441,23 @@ test('phoneAgent() says that the agent is not there where mobilecli says so; of 
   assert.doesNotMatch(other.hint ?? '', /device prepare/)
 })
 
+test("phoneAgent() of mobilecli that says its agent did not get ready says that, in mobilecli's words, with the passcode iOS may ask for before XCTest drives the iPhone, and not that it could not say whether the agent is there (ios-real-device)", async () => {
+  const id = '00008101-0000000000000001'
+  const said = `failed to start agent on device ${id}: failed to wait for agent: timed out waiting for DeviceKit agent to be ready`
+  const stdout = JSON.stringify({ status: 'error', error: said })
+  const exec = async () => {
+    throw new ExecFailed('mobilecli', 1, stdout, stdout)
+  }
+
+  const found = phoneAgent(id, await agentOn(exec, BIN, id), VERSION)!
+
+  assert.equal(found.code, 'DEVICE_NOT_READY')
+  assert.equal(found.message, `mobilecli's agent on device ${id} did not get ready: ${said}`)
+  assert.match(found.hint ?? '', /passcode/)
+  assert.match(found.hint ?? '', /Turtle Runner/)
+  assert.deepEqual(found.data, { error: said })
+})
+
 test("simulatorState() is the simulator's state as simctl lists it; simulatorDown() is nothing for one booted, and says what to do once it is for one that is not", () => {
   const booted = fakeRun({ [SIMCTL]: listed('Booted') }).run
   const off = fakeRun({ [SIMCTL]: listed('Shutdown') }).run

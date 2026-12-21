@@ -289,6 +289,11 @@ function answerOf(phone: Iphone, args: readonly string[]): unknown {
       return { process: { executable, processIdentifier: phone.pid } }
     }
     case 'device process terminate':
+      // mobilecli's agent, as turtle ends one that does not get ready
+      if (Number(valueOf(args, '--pid')) === 4100 && phone.agentRuns) {
+        phone.agentRuns = false
+        return { signal: { name: 'SIGKILL', value: 9 } }
+      }
       if (Number(valueOf(args, '--pid')) !== phone.pid) {
         return devicectlFailed({
           domain: CORE,

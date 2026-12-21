@@ -1825,10 +1825,8 @@ const done = (calls: unknown[][]) =>
     .map(([what, line]) => (what === 'exec' ? String(line) : what))
 
 test('on a real iPhone, a call whose agent did not come up or gave no answer fails with what is in the way, where turtle finds it; else an agent that did not come up is DEVICE_NOT_READY with the switch of UI Automation, and any other failure as it was; a failure of another kind, and one on a simulator, asks nothing (ios-real-device)', async () => {
-  // As mobilecli 1.0.27 words it, by its source: the last part alone was seen on an iPhone
-  const down =
-    `failed to start agent on device ${PHONE}: failed to wait for agent: timed out waiting for ` +
-    'DeviceKit agent to be ready'
+  // One way mobilecli says its agent did not come up: that it did not get ready has a test of its own
+  const down = `error starting agent: failed to launch the runner on device ${PHONE}`
   const silent = 'RPC call "device.dump.ui" timed out after 30000ms'
   const locked = new TurtleError('DEVICE_NOT_READY', 'it is locked')
   const failing = async (said: string, found?: TurtleError, deviceType = 'real') => {
@@ -1845,7 +1843,7 @@ test('on a real iPhone, a call whose agent did not come up or gave no answer fai
       asked.push(id)
       return found
     }
-    wrap({ device, trouble })
+    wrap({ device, trouble, restart: async () => assert.fail('it ended the agent') })
     const error = await driver.call('device.dump.ui').then(
       () => assert.fail('it did not fail'),
       (thrown: unknown) => thrown as TurtleError,
@@ -1867,6 +1865,76 @@ test('on a real iPhone, a call whose agent did not come up or gave no answer fai
     assert.equal(other.asked, 0)
     assert.notEqual(other.error, locked)
   }
+})
+
+test("on a real iPhone, a call that mobilecli's agent did not get ready for, nothing else in the way, ends the agent on the phone, says so, and is made once more: once a step. The fresh one not ready either is DEVICE_NOT_READY in mobilecli's words, with the passcode iOS may ask for; the next step may end it again (ios-real-device)", async (t) => {
+  // As mobilecli 1.0.27 said it on "Code" of a runner that ran and never got ready
+  const notReady =
+    `failed to start agent on device ${PHONE}: failed to wait for agent: timed out waiting for ` +
+    'DeviceKit agent to be ready'
+  const driver = new FakeDriver(SETTINGS)
+  const device = new Device(driver as unknown as MobilewrightDriver)
+  await device.connect({ platform: 'ios', deviceId: PHONE, deviceType: 'real' } as Parameters<
+    Device['connect']
+  >[0])
+  let ready = false
+  const calls: string[] = []
+  driver.call = async (method: string) => {
+    calls.push(method)
+    if (!ready) throw new Error(notReady)
+    return { packageName: APP, activity: undefined }
+  }
+  const ended: string[] = []
+  let fresh = true
+  const restart = async (id: string) => {
+    ended.push(id)
+    ready = fresh
+  }
+  const { hook } = wrap({ device, trouble: async () => undefined, restart })
+  hook.log = () => {}
+  const warned = t.mock.method(console, 'warn', () => {})
+
+  assert.deepEqual(await driver.call('device.apps.foreground'), {
+    packageName: APP,
+    activity: undefined,
+  })
+  assert.deepEqual(ended, [PHONE])
+  assert.deepEqual(calls, ['device.apps.foreground', 'device.apps.foreground'])
+  assert.equal(hook.agentRestarts.length, 1)
+  assert.deepEqual(
+    warned.mock.calls.map(({ arguments: [said] }) => said),
+    [
+      "turtle: mobilecli's agent on the iPhone did not get ready; turtle ended it and started it again",
+    ],
+  )
+
+  // In the same step, no second time
+  ready = false
+  const again = await driver.call('device.dump.ui').then(
+    () => assert.fail('it did not fail'),
+    (thrown: unknown) => thrown as TurtleError,
+  )
+  assert.equal(again.code, 'DEVICE_NOT_READY')
+  assert.match(again.message, /timed out waiting for DeviceKit agent to be ready$/)
+  assert.match(again.hint!, /passcode/)
+  assert.match(again.hint!, /turtle device prepare/)
+  assert.deepEqual(again.data, { error: notReady })
+  assert.deepEqual(ended, [PHONE])
+
+  // The next step may, and a fresh one that does not get ready either fails so at once
+  hook.resetStep()
+  fresh = false
+  calls.length = 0
+  const fails = await driver.call('device.apps.foreground').then(
+    () => assert.fail('it did not fail'),
+    (thrown: unknown) => thrown as TurtleError,
+  )
+  assert.deepEqual(ended, [PHONE, PHONE])
+  assert.deepEqual(calls, ['device.apps.foreground', 'device.apps.foreground'])
+  assert.equal(fails.code, 'DEVICE_NOT_READY')
+  assert.match(fails.message, /timed out waiting for DeviceKit agent to be ready$/)
+  assert.doesNotMatch(fails.message, /in front/)
+  assert.equal(hook.agentRestarts.length, 2)
 })
 
 const PHONE_LAUNCH = `device process launch --device ${PHONE} -- ${APP}`

@@ -60,6 +60,11 @@ export class Hook {
   /** Reads that went to the device, and their time in all, in ms */
   dumps = 0
   dumpMs = 0
+  /** When turtle ended mobilecli's agent on a real iPhone, which did not get ready, and started it
+   *  again, as Date.now(): the App's log has a line for each (ios-real-device) */
+  readonly agentRestarts: number[] = []
+  /** Whether it did in the step under way, which it does once at most */
+  agentRestartedInStep = false
   /** The interrupts handled, by name and in order, for action.log and observe */
   readonly handled: string[] = []
   /** Where the step under way logs the actions and the interrupts in it: nowhere in a session */
@@ -176,6 +181,7 @@ export class Hook {
     this.#perStep.clear()
     this.firstTree = null
     this.lastTree = null
+    this.agentRestartedInStep = false
   }
 
   /** Fails every read from now on with `error`: what was read stays */

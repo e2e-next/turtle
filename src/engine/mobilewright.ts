@@ -29,7 +29,15 @@ import { TurtleError } from '../errors.ts'
 import { settingsMessage, settingsProblems } from '../settings.ts'
 import * as android from './android.ts'
 import { Hook, type Unseen } from './hook.ts'
-import { ensureAgent, type RunSync, runSync, simulatorDown } from './ios.ts'
+import {
+  AGENT_NOT_READY,
+  AGENT_RESTARTED,
+  agentNotReady,
+  ensureAgent,
+  type RunSync,
+  runSync,
+  simulatorDown,
+} from './ios.ts'
 import * as iosApp from './ios-app.ts'
 import * as iosDevice from './ios-device.ts'
 import { withLibrary } from './ios-net.ts'
@@ -638,15 +646,21 @@ export function wrap({
   device,
   adb = android.adb,
   busy = agentBusy,
-  trouble = async (id) => iosDevice.agentTrouble(iosApp.exec, id, theMobilecli()),
+  exec = iosApp.exec,
+  trouble = async (id) => iosDevice.agentTrouble(exec, id, theMobilecli()),
+  restart = async (id) => iosDevice.restartAgent(exec, id, theMobilecli()),
 }: {
   device: MwDevice
   /** What reads the density, which a size in dp needs (iter-3) */
   adb?: android.Adb
   /** What asks an iOS device's agent whether it is busy (ios-engine-tree) */
   busy?: AgentBusy
+  /** What runs devicectl and mobilecli for the two below, unless a test fakes it */
+  exec?: iosApp.Exec
   /** What finds why the agent of a real iPhone did not come up (ios-real-device) */
   trouble?: (id: string) => Promise<TurtleError | undefined>
+  /** What ends the agent of a real iPhone that did not get ready, for mobilecli to start anew */
+  restart?: (id: string) => Promise<void>
 }): Wrapped {
   const known = wrapped.get(device.driver)
   if (known !== undefined) return known.facade
@@ -679,7 +693,10 @@ export function wrap({
     noBackOnIos(device.driver)
     heldUpByTheApp(device.driver, device.id, busy)
     if (deviceType(device) === 'real')
-      sayTrouble(device.driver, device.id, () => trouble(device.id))
+      sayTrouble(device.driver, device.id, hook, {
+        trouble: () => trouble(device.id),
+        restart: () => restart(device.id),
+      })
     doubleTapOnIos(device.driver)
     hook.unit = 'pt'
     hook.marks = async (tree) => offScreen(tree, await hook.screenSize())
@@ -1710,7 +1727,7 @@ export async function connect(
   })
   const its = device.type === 'simulator' ? iosApp : iosDevice
   return {
-    ...wrap({ device: connected, adb }),
+    ...wrap({ device: connected, adb, ...(exec !== undefined && { exec }) }),
     app: wrapApp(connected, app, adb, { exec, run, proxy }),
     ...(device.platform === 'ios' && {
       away: () =>
@@ -1916,19 +1933,26 @@ const AGENT_DOWN =
 
 /** On a real iPhone, a call whose agent did not come up or gave no answer fails with what is in the
  *  way, where turtle finds it: the iPhone locked or its cable out, the agent's profile run out, its
- *  developer not trusted (ios-real-device). Else an agent that did not come up is DEVICE_NOT_READY
- *  with the switch no command reads, and any other failure as it was */
+ *  developer not trusted (ios-real-device). An agent that runs and did not get ready, nothing else
+ *  in the way, is ended and the call made once more, once a step, as one started anew got ready at
+ *  once where the other never did; one not ready again is DEVICE_NOT_READY in mobilecli's words.
+ *  Else an agent that did not come up is DEVICE_NOT_READY with the switch no command reads, and any
+ *  other failure as it was */
 function sayTrouble(
   driver: MobilewrightDriver,
   id: string,
-  trouble: () => Promise<TurtleError | undefined>,
+  hook: Hook,
+  {
+    trouble,
+    restart,
+  }: { trouble: () => Promise<TurtleError | undefined>; restart: () => Promise<void> },
 ): void {
   const rpc = driver as unknown as {
     call?: (method: string, params?: object) => Promise<unknown>
   }
   const call = rpc.call?.bind(driver)
   if (call === undefined) return
-  rpc.call = async (method, params) => {
+  const wrapped = async (method: string, params?: object): Promise<unknown> => {
     try {
       return await call(method, params)
     } catch (error) {
@@ -1939,6 +1963,25 @@ function sayTrouble(
           : [AGENT_DOWN, ...UNREACHABLE].some((pattern) => pattern.test(error.message))
       if (!down) throw error
       const found = await trouble().catch(() => undefined)
+      const stuck =
+        !(error instanceof TurtleError) &&
+        AGENT_NOT_READY.test(error.message) &&
+        (found === undefined || AGENT_NOT_READY.test(found.message))
+      if (stuck && !hook.agentRestartedInStep) {
+        hook.agentRestartedInStep = true
+        const ended = await restart().then(
+          () => true,
+          () => false,
+        )
+        if (ended) {
+          hook.agentRestarts.push(Date.now())
+          // In a run, which logs each step: Playwright shows what a test writes to stderr with it. A
+          // session's command says so in its output
+          if (hook.log !== undefined) console.warn(`turtle: ${AGENT_RESTARTED}`)
+          return wrapped(method, params)
+        }
+      }
+      if (stuck) throw agentNotReady(id, error.message)
       if (found !== undefined || !AGENT_DOWN.test(error.message)) throw found ?? error
       throw new TurtleError(
         'DEVICE_NOT_READY',
@@ -1952,6 +1995,7 @@ function sayTrouble(
       )
     }
   }
+  rpc.call = wrapped
 }
 
 /** mobilecli's agent timing out, as APP_NOT_RESPONDING with what it said; `hint` is what to do

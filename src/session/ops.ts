@@ -56,7 +56,7 @@ import {
   shortId,
   type Suggestion,
 } from '../engine/tree.ts'
-import { type RunSync, simulatorDown } from '../engine/ios.ts'
+import { AGENT_RESTARTED, type RunSync, simulatorDown } from '../engine/ios.ts'
 import {
   appLog as iosAppLog,
   exec as realExec,
@@ -437,6 +437,19 @@ async function call(
         Object.assign(failure, { message: `${failure.message}: ${CUT}`, hint })
       } else if (failure === undefined) {
         output = { ...output!, text: `${output!.text}net: ${CUT}. ${CUT_HINT}\n` }
+      }
+    }
+    // On a real iPhone, mobilecli's agent that did not get ready, which turtle ended and started
+    // again: said, whatever the call came to
+    if (connection !== undefined && connection.hook.agentRestarts.length > 0) {
+      if (failure instanceof TurtleError) {
+        Object.assign(failure, { message: `${failure.message}: ${AGENT_RESTARTED}` })
+      } else if (failure === undefined) {
+        const { data } = output!
+        output = {
+          data: isRecord(data) ? { ...data, agent: AGENT_RESTARTED } : data,
+          text: `${output!.text}agent: ${AGENT_RESTARTED}\n`,
+        }
       }
     }
     if (failure !== undefined) throw numberedFailure(failure, no)

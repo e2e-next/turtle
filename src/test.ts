@@ -540,7 +540,14 @@ export const playwright = mobilewright.extend<Fixtures>({
           : phoneAppLog(
               { run: exec, binary: mobilecliBinary() },
               // Where the App's requests reach nothing, which the step's failure may be from
-              { udid: id, bundleId: bundleId!, ...own, cut: cutSince() },
+              // And where turtle ended mobilecli's agent that did not get ready
+              {
+                udid: id,
+                bundleId: bundleId!,
+                ...own,
+                cut: cutSince(),
+                restarts: hook.agentRestarts,
+              },
               since,
               undefined,
               within,

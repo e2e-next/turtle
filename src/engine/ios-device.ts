@@ -446,6 +446,14 @@ export async function agentTrouble(
   )
 }
 
+/** Ends mobilecli's agent on the iPhone, the process of the runner's bundle, which mobilecli starts
+ *  anew at its next call: one that runs and never got ready (ios-real-device) */
+export async function restartAgent(run: Exec, udid: string, mobilecli: Mobilecli): Promise<void> {
+  const { bundleId } = await agentOn(run, mobilecli.binary, udid)
+  if (bundleId === undefined) throw new Error(`mobilecli did not say which is its agent on ${udid}`)
+  await terminate(run, udid, bundleId)
+}
+
 /** The processes terminate() ended, which did not die by themselves */
 export const ended = new Set<number>()
 

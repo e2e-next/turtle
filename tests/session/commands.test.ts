@@ -6079,6 +6079,44 @@ test("on a real iPhone, a session's command once this Mac has lost the address i
   assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
 })
 
+test("on a real iPhone, a session's command that mobilecli's agent did not get ready for, nothing else in the way, ends the agent on the phone with devicectl and is made once more, which its output says (ios-real-device)", async () => {
+  const { cwd, on, real, lines, there } = iphoneSession([])
+  const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  // The runner XCTest started runs, and does not get ready: as on "Code"
+  there.agentRuns = true
+  const notReady =
+    `failed to start agent on device ${IPHONE}: failed to wait for agent: timed out waiting for ` +
+    'DeviceKit agent to be ready'
+  let stuck = true
+  on.state.broken = (driver) => {
+    const call = driver.call.bind(driver)
+    driver.call = async (method, params) => {
+      if (stuck) {
+        stuck = false
+        throw new Error(notReady)
+      }
+      return call(method, params)
+    }
+  }
+
+  const launched = await turtle(cwd, real, 'act', 'launch')
+
+  assert.equal(launched.code, 0, launched.err)
+  assert.match(
+    launched.out,
+    /^agent: mobilecli's agent on the iPhone did not get ready; turtle ended it and started it again$/m,
+  )
+  assert.ok(
+    lines.some((line) =>
+      line.startsWith(`device process terminate --device ${IPHONE} --pid 4100 `),
+    ),
+  )
+  assert.equal(there.agentRuns, false)
+  on.state.broken = undefined
+  assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+})
+
 test("on a real iPhone off its cable, a session's command that fails as the iPhone is out of reach says that the App's requests reach nothing, and that the iPhone goes back on its cable: act launch could not help then (ios-real-device)", async () => {
   const { cwd, real } = iphoneSession([], { adminUrl: tunnel.adminUrl })
   const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')

@@ -15,6 +15,30 @@ export const runSync: RunSync = (file, args) => {
   return { status, stdout }
 }
 
+/** How mobilecli says that its agent on a real iPhone, the runner XCTest started, did not get ready
+ *  in its 20 s: on "Code" one ran and never did, three times, and one started anew did at once
+ *  (ios-real-device) */
+export const AGENT_NOT_READY = /\btimed out waiting for DeviceKit agent to be ready\b/
+
+/** What turtle says once it ended such an agent, which mobilecli starts again at its next call */
+export const AGENT_RESTARTED =
+  "mobilecli's agent on the iPhone did not get ready; turtle ended it and started it again"
+
+/** An agent that did not get ready, as DEVICE_NOT_READY in mobilecli's words, `said` */
+export function agentNotReady(id: string, said: string): TurtleError {
+  return new TurtleError(
+    'DEVICE_NOT_READY',
+    `mobilecli's agent on device ${id} did not get ready: ${said}`,
+    {
+      hint:
+        'Look at the iPhone: where it asks for its passcode before XCTest drives it, as it may after ' +
+        'its cable was out, enter it. Else end Turtle Runner on it and try again, or put the agent ' +
+        `there anew: npx turtle device prepare --project <its project> --device ${id}`,
+      data: { error: said },
+    },
+  )
+}
+
 /** What mobilecli's `agent status` says: ok, or what is wrong, in its words; and the bundle id of
  *  the agent on the device, and its version. It writes JSON, and exits 1 on anything but ok */
 export interface AgentStatus {
@@ -280,6 +304,7 @@ export function phoneAgent(
 ): TurtleError | undefined {
   const old = otherVersion(status, version)
   if (status.ok && old === undefined) return undefined
+  if (!status.ok && AGENT_NOT_READY.test(status.said)) return agentNotReady(id, status.said)
   if (!status.ok && !status.said.includes('not installed')) {
     return new TurtleError(
       'DEVICE_NOT_READY',
