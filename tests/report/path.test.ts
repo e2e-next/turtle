@@ -183,6 +183,23 @@ test("path.md of an English md is in English: its head, each step's result, acti
   )
 })
 
+test("path.md's failure with a code in English has the code in parentheses, as one with no code has 'no code'", () => {
+  const failure: CaseRecord['failure'] = {
+    step: 3,
+    code: 'ASSERTION_FAILED',
+    message: 'expected "Alpha"',
+  }
+  const lines = pathMd({
+    record: { ...RECORD, failure },
+    md: MD,
+    info: INFO,
+    steps: STEPS,
+    dir: 'none',
+  }).split('\n')
+
+  assert.ok(lines.includes('- Failure (ASSERTION_FAILED): expected "Alpha"'), lines.join('\n'))
+})
+
 test("path.md's head in English where turtle run left nothing to say: no sync state, no ts, no App version, no turtle, or one outside git", () => {
   const head = (info: Partial<PathInfo>) =>
     pathMd({

@@ -182,11 +182,8 @@ function ran(
   if (record.failure?.step === n) {
     const { code: failed, message } = record.failure
     lines.push(
-      L(
-        lang,
-        failed === null ? '- Failure (no code): ' : `- Failure: ${failed}: `,
-        `- 失败：${failed ?? '没有失败码'}：`,
-      ) + cell(message),
+      L(lang, `- Failure (${failed ?? 'no code'}): `, `- 失败：${failed ?? '没有失败码'}：`) +
+        cell(message),
     )
   }
   const shot = join(`step-${n}`, 'screenshot.png')
