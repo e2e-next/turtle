@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { AGENT_RESTARTED } from './engine/ios.ts'
 import { type Exec, LEVEL, LOG_LINES, localTime, UNCAUGHT } from './engine/ios-app.ts'
 import { appRuns, ended, executableOf } from './engine/ios-device.ts'
+import { NOTHING_CAME } from './wifi-proxy.ts'
 
 /** What is kept of an entry: when this Mac had it, which a time of a step or a session is compared
  *  with, as the phone's clock is its own; its process and its time by the phone's clock; and the
@@ -167,6 +168,10 @@ const CUT =
 export const cutIn = (log: string | undefined): string | undefined =>
   new RegExp(`^(\\S+ \\S{8})\\S* \\d+ \\d+ W turtle: ${CUT}$`, 'm').exec(log ?? '')?.[1]
 
+/** Whether the log says that tunnel had no request of the case: triage adds it to its reason */
+export const quietIn = (log: string | undefined): boolean =>
+  log?.includes(` W turtle: ${NOTHING_CAME}\n`) ?? false
+
 /** How long phoneAppLog() takes at most, unless told: the iPhone may be slow to answer, or not
  *  answer at all */
 const READ_MS = 15_000
@@ -284,7 +289,8 @@ interface Reach {
  *  and what has not come by then is said not to have. `exe` is the name of the App's process, asked
  *  for where it is not given. `cut`, when this Mac lost the address the App's requests went to
  *  tunnel by, is the last line, kept whatever the App said since; `restarts`, when turtle ended
- *  mobilecli's agent and started it again, a line each */
+ *  mobilecli's agent and started it again, a line each; `quiet`, that tunnel had no request of the
+ *  case till now, is the last line too, unless the way there is cut */
 export async function phoneAppLog(
   { crashWait = CRASH_WAIT_MS, ...reach }: Reach,
   app: {
@@ -294,6 +300,7 @@ export async function phoneAppLog(
     exe?: string
     cut?: number
     restarts?: readonly number[]
+    quiet?: boolean
   },
   since: number,
   lines = LOG_LINES,
@@ -372,11 +379,13 @@ export async function phoneAppLog(
   if (restarts.length > 0) said.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
   const all = said.flatMap(({ line }) => line.split('\n'))
   const kept = Number.isFinite(lines) ? all.slice(-lines) : all
-  if (app.cut !== undefined) {
-    const at = new Date(app.cut)
+  if (app.cut !== undefined || app.quiet) {
+    const at = new Date(app.cut ?? Date.now())
     const time = `${localTime(at)}.${String(at.getMilliseconds()).padStart(3, '0')}`
     const pid = (entries.findLast((each) => each.time <= time) ?? last)?.pid ?? 0
-    kept.push(`${time.slice(5)} ${pid} ${pid} W turtle: ${CUT}`)
+    kept.push(
+      `${time.slice(5)} ${pid} ${pid} W turtle: ${app.cut === undefined ? NOTHING_CAME : CUT}`,
+    )
     if (kept.length > lines) kept.shift()
   }
   return kept.length > 0 ? `${kept.join('\n')}\n` : ''

@@ -263,8 +263,8 @@ Sections 4 and 7 hold here as on a simulator. The rest is another way, as tried 
   through tunnel itself. Each launch turtle makes hands it the argument `-TurtleProxy <host>:<port>`,
   which section 5's code reads. The host is this Mac's address over the cable, an IPv6 one with no
   brackets: **split at the last colon**, as that code does, not at the first. An App that does not
-  read it talks to its real backend, unless a person sets the iPhone's Wi-Fi proxy
-  ([ca.md](ca.md)). The address leads to tunnel only while the run or the session lasts: an App that
+  read it talks to its real backend, unless a person sets the iPhone's Wi-Fi proxy, step by step in
+  [ca.md](ca.md#on-a-real-iphone). The address leads to tunnel only while the run or the session lasts: an App that
   keeps it, with that code's `defaults.set`, reaches nothing when started by hand afterwards.
 - **No pinning, and ATS as it is**, as in section 6. tunnel's CA a person installs and trusts
   ([ca.md](ca.md)).

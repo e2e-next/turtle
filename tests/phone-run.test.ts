@@ -128,6 +128,13 @@ test("a case turtle run has on a real iPhone: the App's log is listened to befor
   assert.equal(existsSync(`${lines}.ended`), true)
 })
 
+test('a case on a real iPhone that tunnel had no request of says so in what the run says and in the logs.txt of the step that fails (ios-net-real-device)', async () => {
+  const { said, logs } = await ranOn()
+
+  assert.match(said, /^turtle: tunnel has had no request yet: /m)
+  assert.match(logs, / W turtle: tunnel has had no request yet: [^\n]*\n$/)
+})
+
 test("a case on a real iPhone whose App dies, and whose time is then up, has in the step's logs.txt what was heard, and that the App is gone, though a step cut short has no time for a crash report (R2 of the review)", async () => {
   const { said, logs } = await ranOn({ dies: true })
 
@@ -135,7 +142,7 @@ test("a case on a real iPhone whose App dies, and whose time is then up, has in 
   assert.match(logs, / I com\.example\.app:cart: cart saved$/m)
   assert.match(
     logs,
-    / F turtle: \S+ is not running: turtle did not wait for a crash report of it\n$/,
+    / F turtle: \S+ is not running: turtle did not wait for a crash report of it$/m,
   )
 })
 

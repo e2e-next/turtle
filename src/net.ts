@@ -231,6 +231,13 @@ export async function lastSeq(adminUrl: string): Promise<number> {
   return (await call<{ last_seq: number }>(adminUrl, 'GET', '/requests?last=1')).last_seq
 }
 
+/** Whether tunnel at adminUrl has logged nothing after `since`; not where it does not say */
+export const nothingSince = (adminUrl: string, since: number): Promise<boolean> =>
+  lastSeq(adminUrl).then(
+    (last) => last <= since,
+    () => false,
+  )
+
 /** Whether tunnel decrypted an HTTPS request after `since`: one it read and answered, which only
  *  a client that trusts its CA sends (ca-management) */
 export async function decryptedSince(adminUrl: string, since: number): Promise<boolean> {
@@ -296,7 +303,7 @@ export interface Health {
   version: string
   /** The session it answers from under replay, unless turtle.config.ts names another */
   session: string
-  proxy: { port: number; lan_ips: string[] }
+  proxy: { host?: string; port: number; lan_ips: string[] }
   /** Of its CA, SHA-256 as AB:CD:… */
   ca_fingerprint: string
 }

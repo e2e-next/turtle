@@ -2276,13 +2276,16 @@ test("an iOS project's doctor (ios-doctor-run-checks): no adb line without an An
 })
 
 /** A project of one real iPhone, named by its udid, with a case */
-function phoneProject(named: { appPath?: string } = {}): string {
+function phoneProject(
+  named: { appPath?: string } = {},
+  net: { adminUrl: string } | false = false,
+): string {
   const cwd = tempDir('turtle-doctor-')
   const turtle = {
     cases: join(cwd, 'cases'),
     runs: join(cwd, 'runs'),
     snapshots: join(cwd, '.turtle', 'snapshots'),
-    net: false,
+    net,
     projects: { 'ios-real': named },
   }
   const use = `{ platform: 'ios', deviceType: 'real', deviceId: '${PHONE}', bundleId: '${APP}', autoAppLaunch: false }`
@@ -2330,6 +2333,23 @@ test("with a project on a real iPhone, doctor names what still listens to an App
 
   assert.equal(row(await looked(left.slice(0, 1)), 'listeners').status, 'ok')
   assert.equal(row(await looked(null), 'listeners').status, 'ok')
+})
+
+test("with a tunnel, a real iPhone's doctor says what to set as its Wi-Fi proxy for an App that does not read TurtleProxy, which is no fault; with the tunnel down its own line says so, and with none there is neither (ios-net-real-device)", async () => {
+  const examined = (net: { adminUrl: string } | false) =>
+    examine(deps(phoneProject({}, net), { driver: driverOf([REAL]), exec: phoneOn(iphone()) }))
+
+  const { status, detail } = row(await examined({ adminUrl: tunnel.adminUrl }), 'proxy')
+  assert.equal(status, 'ok')
+  assert.match(
+    detail,
+    new RegExp(`^${PHONE}: an App that does not read TurtleProxy goes through tunnel by the`),
+  )
+
+  const down = await examined({ adminUrl: 'http://127.0.0.1:9' })
+  assert.equal(row(down, 'tunnel').status, 'blocked')
+  assert.ok(!down.checks.some(({ name }) => name === 'proxy'))
+  assert.ok(!(await examined(false)).checks.some(({ name }) => name === 'proxy'))
 })
 
 const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()

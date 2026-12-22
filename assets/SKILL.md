@@ -197,8 +197,12 @@ BACK, of a double tap and of what is visible holds here too. What differs:
 - **The network**: each launch turtle makes hands the App `-TurtleProxy <host>:<port>`, an address
   that leads over the cable to the project's tunnel, `net.adminUrl`'s. Only an App that reads it
   goes through tunnel: any other goes to its real backend, unless a person sets the iPhone's Wi-Fi
-  proxy. The iPhone has to trust tunnel's CA, which a person installs (turtle's `docs/ca.md`). An
-  App already open at `session open --attach`, or started by a link, has no such address.
+  proxy, with the iPhone on this Mac's network: `doctor`'s `proxy` line has the address and the
+  port, turtle's `docs/ca.md` the steps, and they set it to Off once done, as the iPhone has no
+  internet there with tunnel stopped. `net: tunnel has had no request yet` in a command's output,
+  or in a run's, is this, or an App that made none: where a check rests on the network, ask the
+  person to look at the proxy before you put a failure down to the App. The iPhone has to trust
+  tunnel's CA, which a person installs (`docs/ca.md`). An App already open at `session open --attach`, or started by a link, has no such address.
 - **Snapshots**: saving waits 11 s first, as iOS writes what the App saved only some seconds after.
   Putting one back needs `appPath` in the project, the App's `.app` on this Mac, and is `USAGE`
   without it: turtle installs that build over the App there, so **the iPhone has that build from

@@ -545,6 +545,8 @@ test("device prepare on a real iPhone puts mobilecli's agent there, signed with 
       `agent: Turtle Runner ${VERSION}, signed for team ${TEAM}, till 2026-12-24, which a prepare before then keeps, as Xcode keeps its profile: once it has passed, npx turtle device prepare --project phone puts a new one there`,
       'On the iPhone, once: Settings > Developer > Enable UI Automation. Keep it on its cable and unlocked while turtle drives it',
       "Tunnel's CA is yours to install on it, once: docs/ca.md",
+      // This test's tunnel listens on the loopback alone (tests/wifi-proxy.test.ts has the rest)
+      "An App that does not read TurtleProxy goes through tunnel by the iPhone's Wi-Fi proxy, which cannot reach it: tunnel listens on 127.0.0.1 alone, start it with --proxy-host 0.0.0.0",
       'Then check with npx turtle doctor',
       '',
     ].join('\n'),

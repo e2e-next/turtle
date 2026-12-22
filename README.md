@@ -136,6 +136,9 @@ and one iPhone at a time.
 4. On the iPhone, trust the developer (Settings > General > VPN & Device Management), turn on
    Settings > Developer > Enable UI Automation, and keep it unlocked while turtle drives it.
 5. `npx turtle doctor` says what is missing, and till when the agent and the App are signed.
+6. For the App's requests to go through tunnel, install tunnel's CA on the iPhone, and, unless the
+   App reads `TurtleProxy`, set the iPhone's Wi-Fi proxy to this Mac: `doctor` has the address and
+   the port, [docs/ca.md](docs/ca.md#on-a-real-iphone) the steps.
 
 A fill on iOS checks that its field took the focus before it types, and returns once the keyboard is
 back, which typing on an iPhone puts away for about 2 s.

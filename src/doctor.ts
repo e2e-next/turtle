@@ -86,6 +86,7 @@ import {
   type Instance,
   instancesOf,
   type Row,
+  tunnelFor,
   tunnelHealth,
   tunnelSessions,
   tunnelsOf,
@@ -104,6 +105,7 @@ import { listSessions } from './session/state.ts'
 import { animationsOff, holderOf, keptSettings, SCALES } from './settings.ts'
 import { compareVersions, readSkill, skillPlaces } from './skill.ts'
 import { version } from './version.ts'
+import { wifiProxy } from './wifi-proxy.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -945,6 +947,8 @@ export async function doctor(
   const online = new Set<string>()
   // The iOS simulators of the projects, by their udids, each to its App (ios-net-simulator)
   const simulators = new Map<string, Project>()
+  // The real iPhones of every project
+  const iphones = new Set<string>()
   for (const project of config?.projects ?? []) {
     const found: string[] = []
     // The project's simulators online
@@ -975,7 +979,10 @@ export async function doctor(
             if (device.type === 'simulator') {
               simulators.set(device.id, project)
               booted.push(device.id)
-            } else phones.push(device.id)
+            } else {
+              phones.push(device.id)
+              iphones.add(device.id)
+            }
             said.push(device.id)
             continue
           }
@@ -1070,7 +1077,7 @@ export async function doctor(
     const healths = new Map<string, Health>()
     const ids = [...serials.values(), ...simulators.keys()]
     let instances: Map<string, Instance> | null | undefined
-    for (const adminUrl of tunnelsOf(net, ids)) {
+    for (const adminUrl of tunnelsOf(net, [...ids, ...iphones])) {
       let health: Health | undefined
       checks.push(
         await check('tunnel', async () => {
@@ -1091,6 +1098,13 @@ export async function doctor(
         healths.set(adminUrl, tunnel)
         checks.push(await check('recordings', () => recordings(adminUrl, net.session, tunnel)))
       }
+    }
+    // What an App on a real iPhone may need a person to set there, which no command reads: said,
+    // and never a fault. A tunnel that does not answer has its own line
+    for (const udid of iphones) {
+      const tunnel = healths.get(tunnelFor(net, udid))
+      if (tunnel === undefined) continue
+      checks.push(await check('proxy', async () => ok(`${udid}: ${wifiProxy(tunnel.proxy)}`)))
     }
     // An Android device by its serial, a simulator by its udid
     const named = [...serials, ...[...simulators.keys()].map((udid) => [udid, udid] as const)]

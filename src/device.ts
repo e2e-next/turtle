@@ -39,7 +39,7 @@ import {
 import type { NetConfig } from './config.ts'
 import { TurtleError } from './errors.ts'
 import { loadConfig } from './load-config.ts'
-import { deviceTunnel, tunnelHealth } from './net.ts'
+import { deviceTunnel, tunnelFor, tunnelHealth } from './net.ts'
 import { prepared, proxyHolders, proxyLeft, putBackLeft, writePrepared } from './proxy.ts'
 import {
   forgetSettings,
@@ -52,6 +52,7 @@ import {
   putBackSettings,
 } from './settings.ts'
 import { deviceOf, projectOf } from './session/ops.ts'
+import { wifiProxy } from './wifi-proxy.ts'
 
 /** What the command ends with, as cli.ts prints it */
 interface Output {
@@ -110,7 +111,7 @@ export async function device(
   if (project.use.platform === 'ios') {
     const { id, type } = await iosOf(project, named, driver)
     if (type !== 'simulator' && args[0] === 'prepare')
-      return preparePhone(project, id, signing, run)
+      return preparePhone(project, id, signing, run, net)
     if (signs) throw unsigned()
     if (type !== 'simulator') {
       throw new TurtleError(
@@ -402,6 +403,7 @@ async function preparePhone(
   id: string,
   signing: { team?: string; prefix?: string },
   run: Exec,
+  net: NetConfig,
 ): Promise<Output> {
   const binary = mobilecliBinary()
   const done = await prepareAgent(run, id, signing, {
@@ -412,6 +414,14 @@ async function preparePhone(
   const { bundleId, version, until, problem } = done
   const again = `npx turtle device prepare --project ${project.name}`
   const day = until && dayOf(until)
+  // With its tunnel down, doctor says it once it is up
+  const proxy =
+    net === false
+      ? undefined
+      : await tunnelHealth(tunnelFor(net, id)).then(
+          (tunnel) => wifiProxy(tunnel.proxy),
+          () => undefined,
+        )
   return {
     data: {
       project: project.name,
@@ -436,6 +446,7 @@ async function preparePhone(
         'On the iPhone, once: Settings > Developer > Enable UI Automation. Keep it on its cable and ' +
           'unlocked while turtle drives it',
         "Tunnel's CA is yours to install on it, once: docs/ca.md",
+        ...(proxy === undefined ? [] : [`${proxy[0]!.toUpperCase()}${proxy.slice(1)}`]),
         'Then check with npx turtle doctor',
       ].join('\n') + '\n',
   }

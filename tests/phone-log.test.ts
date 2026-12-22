@@ -326,6 +326,36 @@ test("phoneAppLog() where this Mac lost the address the App's requests went to t
   assert.match(english.reason, /^The App's way to tunnel was cut at 12-17 17:12:13 \(logs\.txt\)/)
 })
 
+test("phoneAppLog() of a case tunnel had no request of ends with a line that says so, and a failure's triage adds it to its reason, whose category stays; where the way to tunnel is cut, that is said alone (ios-net-real-device)", async () => {
+  const { exec } = dying(iphone(), [])
+  const app = { udid: PHONE, bundleId: APP, entries: kept(...APPLE, OWN), quiet: true }
+  const reach = { run: exec, binary: 'mobilecli' }
+  const failure = { step: 2, code: 'ASSERTION_FAILED', message: 'nothing matched', expect: null }
+  const said = (log: string, lang: 'en' | 'zh') => {
+    const dir = tempDir('turtle-triage-')
+    writeFileSync(join(dir, 'logs.txt'), log)
+    return triage(failure as Parameters<typeof triage>[0], dir, 'ios', lang)
+  }
+
+  const log = await phoneAppLog(reach, app, 0)
+  const loud = await phoneAppLog(reach, { ...app, quiet: false }, 0)
+
+  assert.match(log, /cart saved\n.* 4321 4321 W turtle: tunnel has had no request yet: [^\n]*\n$/)
+  assert.doesNotMatch(loud, /tunnel has had no request/)
+  for (const [lang, added] of [
+    ['en', /\. Tunnel had no request of this case: .*npx turtle doctor\)$/],
+    ['zh', /。这条用例里 tunnel 一条请求都没收到：.*npx turtle doctor）$/],
+  ] as const) {
+    const [quiet, without] = [said(log, lang), said(loud, lang)]
+    assert.match(quiet.reason, added)
+    assert.deepEqual({ ...quiet, reason: quiet.reason.replace(added, '') }, without)
+  }
+
+  const cut = await phoneAppLog(reach, { ...app, cut: Date.now() }, 0)
+  assert.match(cut, /they reach nothing from then on\n$/)
+  assert.doesNotMatch(cut, /tunnel has had no request/)
+})
+
 test("phoneAppLog() has a line, at its time, for each time turtle ended mobilecli's agent that did not get ready and started it again, among the App's own: a step's logs.txt says so (ios-real-device)", async () => {
   const { exec } = dying(iphone(), [])
   const entries = kept(...APPLE, OWN)

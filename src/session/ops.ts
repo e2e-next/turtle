@@ -108,6 +108,7 @@ import {
   loadScenario,
   NetRequest,
   NetRequests,
+  nothingSince,
   openNet,
   ownsInstance,
   restoreRules,
@@ -119,6 +120,7 @@ import { handProxy, holdProxy, launchThrough, phoneProxy, releaseProxy } from '.
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
+import { NOTHING_CAME } from '../wifi-proxy.ts'
 import { ensureServer, type Stopped, stopServer } from './mobilecli.ts'
 import { changedIn, restoreChanged, setInSession } from './settings.ts'
 import {
@@ -297,6 +299,15 @@ function phoneWay(
   }
 }
 
+/** Whether a session on a real iPhone has had nothing through its tunnel since it opened
+ *  (ios-net-real-device) */
+async function nothingCame({ device, network, executor, closedAt }: Session): Promise<boolean> {
+  const real = device.platform === 'ios' && device.type !== 'simulator'
+  if (!real || closedAt !== null || executor !== undefined) return false
+  if (network?.opened === undefined) return false
+  return nothingSince(network.adminUrl, network.opened)
+}
+
 /** One call on an open session, recorded in its transcript whether it fails or not, with what
  *  `more` holds once it ends. It reaches the device, with the App's interrupts installed, once
  *  `body` asks: a call that fails before then, on a stale ref say, reaches none */
@@ -437,6 +448,13 @@ async function call(
         Object.assign(failure, { message: `${failure.message}: ${CUT}`, hint })
       } else if (failure === undefined) {
         output = { ...output!, text: `${output!.text}net: ${CUT}. ${CUT_HINT}\n` }
+      }
+    } else if (await nothingCame(session)) {
+      // Nor does a check on an App that talks to its real backend say anything of its requests
+      if (failure instanceof TurtleError) {
+        Object.assign(failure, { message: `${failure.message}: ${NOTHING_CAME}` })
+      } else if (failure === undefined) {
+        output = { ...output!, text: `${output!.text}net: ${NOTHING_CAME}\n` }
       }
     }
     // On a real iPhone, mobilecli's agent that did not get ready, which turtle ended and started

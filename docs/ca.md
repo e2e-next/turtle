@@ -202,9 +202,28 @@ profile in Settings > General > VPN & Device Management.
 
 An App that reads `TurtleProxy` ([app-test-build.md](app-test-build.md), section 10) then needs no
 proxy set on the iPhone: each launch turtle makes sends its requests over the cable. One that does
-not read it needs the iPhone's Wi-Fi proxy, at this Mac's address and tunnel's port, which sends
-everything else on the iPhone through tunnel too. Both go through the project's tunnel, not an
-instance.
+not read it needs the iPhone's Wi-Fi proxy, which you set as for Charles or Proxyman:
+
+1. Put the iPhone on the Wi-Fi network this Mac is on.
+2. `npx turtle doctor` has the address and the port to set in its `proxy` line, and so has `device
+   prepare`.
+3. On the iPhone, Settings > Wi-Fi > (i) beside the network > Configure Proxy > Manual: Server is
+   that address, Port that port, Authentication off. Save.
+4. Open any page in Safari on the iPhone. `npx tunnel requests --each --last 5`, at the project's
+   tunnel, then has a request whose client is the iPhone.
+5. Once you are done, set Configure Proxy back to Off.
+
+While it is set, all the iPhone sends on that network goes through tunnel, which reads the hosts it
+decrypts alone. **With tunnel stopped, or this Mac asleep or away, the iPhone has no internet on that
+network** till the proxy is Off or tunnel is back. The proxy is that network's: on another, or on
+cellular, the App goes to its real backend. Where this Mac's address changes, `doctor` has the new
+one, to set again.
+
+Where tunnel has had no request at all, a session's commands say so, and a run does, in its output,
+in the failed step's `logs.txt` and in `trace.md`: look at the proxy, the network and the address
+first. It fails nothing by itself, as an App may have made no request.
+
+Both ways go through the project's tunnel, not an instance.
 
 ## The private key
 

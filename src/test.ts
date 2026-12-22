@@ -42,12 +42,13 @@ import {
 import { cutSince, forwardFile } from './forward.ts'
 import { type Kept, logHere, phoneAppLog } from './phone-log.ts'
 import { mobilecliBinary } from './engine/mobilewright.ts'
-import { type CaseNet, deviceTunnel, type Net, openNet } from './net.ts'
+import { type CaseNet, deviceTunnel, type Net, nothingSince, openNet } from './net.ts'
 import { phoneProxy, proxyLaunch } from './proxy.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 import { runSettings, sessionOf } from './session/settings.ts'
 import { sessionDir } from './session/state.ts'
+import { NOTHING_CAME } from './wifi-proxy.ts'
 
 /** step(n, fn): step n of the md */
 export type Step = (n: number, fn: () => Promise<void>) => Promise<void>
@@ -328,6 +329,9 @@ function phoneWay(
  *  device: iOS keeps none of it to read later (ios-real-device) */
 const heard = new Map<string, { entries: readonly Kept[]; exe: string }>()
 
+/** Whether this worker said that tunnel had no request of a case on a real iPhone: once is enough */
+let saidQuiet = false
+
 /** Listens to it, where the case is on a real iPhone */
 async function listenTo(device: Parameters<typeof typeOf>[0], bundleId: string | undefined) {
   const { id, platform } = wrap({ device }).device.info()
@@ -464,6 +468,11 @@ export const playwright = mobilewright.extend<Fixtures>({
         openNet(config, network, { id, root, device: on, platform, type }),
       )
       await use(net)
+      if (net && platform === 'ios' && type === 'real' && !saidQuiet) {
+        saidQuiet = await nothingSince(net.adminUrl, net.since)
+        // Playwright shows it with the case, passed or failed
+        if (saidQuiet) console.warn(`turtle: ${NOTHING_CAME}`)
+      }
       // What the case showed of the device and tunnel's CA, for doctor and device prepare
       if (net && config) await recordCase(config, net, on, process.env[RUN_DEVICES])
       // After a failure too: Playwright tears the fixtures down whatever the case did
@@ -547,6 +556,7 @@ export const playwright = mobilewright.extend<Fixtures>({
                 ...own,
                 cut: cutSince(),
                 restarts: hook.agentRestarts,
+                quiet: net !== undefined && (await nothingSince(net.adminUrl, net.since)),
               },
               since,
               undefined,

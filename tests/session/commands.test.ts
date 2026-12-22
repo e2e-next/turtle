@@ -6093,8 +6093,37 @@ test("on a real iPhone, a session's command once this Mac has lost the address i
   )
   const again = await turtle(cwd, real, 'act', 'launch')
   assert.equal(again.code, 0, again.err)
-  assert.doesNotMatch(again.out, /^net: /m)
+  assert.doesNotMatch(again.out, /^net: the App's requests reach nothing/m)
   assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+})
+
+test("on a real iPhone, a session's command says that tunnel had no request since the session opened, one that fails too, whose own hint stays, till one comes; with no tunnel, nothing does (ios-net-real-device)", async (t) => {
+  const { cwd, real } = iphoneSession([], { adminUrl: tunnel.adminUrl })
+  const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
+  assert.equal(opened.code, 0, JSON.stringify(opened))
+  const NOTHING =
+    /tunnel has had no request yet: .* which npx turtle doctor has the address and port of/
+
+  const listed = await turtle(cwd, real, 'requests')
+  assert.equal(listed.code, 0, listed.err)
+  assert.match(listed.out, new RegExp(`^net: ${NOTHING.source}$`, 'm'))
+  const failed = await json(cwd, real, 'requests', '999999')
+  assert.notEqual(failed.code, 0)
+  assert.match(failed.error.message, NOTHING)
+  assert.doesNotMatch(failed.error.hint ?? '', /Wi-Fi/)
+
+  await tunnel.setRule({ key: ITEMS, mode: 'json', json_response: { items: [] } })
+  t.after(() => tunnel.deleteRule(ITEMS))
+  await send('GET', '/items')
+  const after = await turtle(cwd, real, 'requests')
+  assert.equal(after.code, 0, after.err)
+  assert.doesNotMatch(after.out, /^net: /m)
+  assert.equal((await json(cwd, real, 'session', 'close')).code, 0)
+
+  const without = iphoneSession([])
+  assert.equal((await json(without.cwd, without.real, 'session', 'open')).code, 0)
+  const observed = await turtle(without.cwd, without.real, 'observe')
+  assert.doesNotMatch(observed.out, /^net: /m)
 })
 
 test("on a real iPhone, a session's command that mobilecli's agent did not get ready for, nothing else in the way, ends the agent on the phone with devicectl and is made once more, which its output says (ios-real-device)", async () => {

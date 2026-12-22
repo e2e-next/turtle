@@ -24,7 +24,7 @@ import { type ErrorCode, EXIT_CODES, TurtleError } from '../errors.ts'
 import type { CaseFailure } from '../evidence.ts'
 import { L, type Lang, languageOf } from '../lang.ts'
 import { loadConfig } from '../load-config.ts'
-import { cutIn, unanswered } from '../phone-log.ts'
+import { cutIn, quietIn, unanswered } from '../phone-log.ts'
 import type { CaseEntry, RunError, RunRecord } from './reporter.ts'
 import { writeOutputs } from './outputs.ts'
 import { count, shown, traceMd } from './trace.ts'
@@ -718,8 +718,22 @@ const verdict = (
 /** How a reason that leaves it to the author ends, in English */
 const AUTHOR_DECIDES = 'The author decides whether the App changed or the md is out of date'
 
+/** What the rules say, and on a real iPhone that tunnel had no request of the case, which the
+ *  failure may be from and which decides nothing: the App may have made none (ios-net-real-device) */
+export function triage(...given: Parameters<typeof decided>): Triage {
+  const found = decided(...given)
+  const [, stepDir, , lang] = given
+  if (found.category === 'environment' || !quietIn(readEvidence(stepDir).logs)) return found
+  const quiet = L(
+    lang,
+    ". Tunnel had no request of this case: the App may have gone to its real backend. One that does not read TurtleProxy needs the iPhone's Wi-Fi proxy (npx turtle doctor)",
+    '。这条用例里 tunnel 一条请求都没收到：App 可能连的是真实后端。不读 TurtleProxy 的 App 要在 iPhone 上设 Wi-Fi 代理（npx turtle doctor）',
+  )
+  return { ...found, reason: `${found.reason}${quiet}` }
+}
+
 /** The rules of A§5.7, in order: the first that holds decides */
-export function triage(
+function decided(
   failure: Failure,
   stepDir: string | undefined,
   /** The device's, which its dialogs are found by: Android's where it is not known */
