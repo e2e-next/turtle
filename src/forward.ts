@@ -157,6 +157,9 @@ export function watchAddress(host: string): void {
   launched = watched
 }
 
+/** Whether this process has launched the App with one: a case that failed before then sent nothing */
+export const launchedWithAddress = (): boolean => launched !== undefined
+
 /** When this Mac lost the address the App was last launched with: undefined while it has it */
 export const cutSince = (): number | undefined => launched?.cut
 

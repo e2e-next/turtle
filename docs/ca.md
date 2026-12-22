@@ -210,7 +210,9 @@ not read it needs the iPhone's Wi-Fi proxy, which you set as for Charles or Prox
 3. On the iPhone, Settings > Wi-Fi > (i) beside the network > Configure Proxy > Manual: Server is
    that address, Port that port, Authentication off. Save.
 4. Open any page in Safari on the iPhone. `npx tunnel requests --each --last 5`, at the project's
-   tunnel, then has a request whose client is the iPhone.
+   tunnel, then has a request whose client is the iPhone. Where Safari hangs instead, the iPhone
+   does not reach this Mac: it is on another network, or the network keeps its devices apart, as a
+   guest or an office network may.
 5. Once you are done, set Configure Proxy back to Off.
 
 While it is set, all the iPhone sends on that network goes through tunnel, which reads the hosts it

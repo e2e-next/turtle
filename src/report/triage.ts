@@ -726,8 +726,8 @@ export function triage(...given: Parameters<typeof decided>): Triage {
   if (found.category === 'environment' || !quietIn(readEvidence(stepDir).logs)) return found
   const quiet = L(
     lang,
-    ". Tunnel had no request of this case: the App may have gone to its real backend. One that does not read TurtleProxy needs the iPhone's Wi-Fi proxy (npx turtle doctor)",
-    '。这条用例里 tunnel 一条请求都没收到：App 可能连的是真实后端。不读 TurtleProxy 的 App 要在 iPhone 上设 Wi-Fi 代理（npx turtle doctor）',
+    ". Tunnel had no request of this case: the App may have made none, or gone to its real backend. One that does not read TurtleProxy needs the iPhone on this Mac's network, and its Wi-Fi proxy set (npx turtle doctor)",
+    '。这条用例里 tunnel 一条请求都没收到：App 可能没发请求，也可能连的是真实后端。不读 TurtleProxy 的 App，iPhone 要和这台 Mac 在同一个网络，并设好 Wi-Fi 代理（npx turtle doctor）',
   )
   return { ...found, reason: `${found.reason}${quiet}` }
 }

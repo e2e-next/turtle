@@ -35,6 +35,6 @@ export function wifiProxy(
 /** What a session's call and a run say where tunnel had no request at all on a real iPhone. It
  *  fails nothing: the App may have made none */
 export const NOTHING_CAME =
-  'tunnel has had no request yet: the App made none, or they go to its real backend. One that ' +
-  "does not read TurtleProxy needs the iPhone's Wi-Fi proxy, which npx turtle doctor has the " +
-  'address and port of'
+  'tunnel has had no request yet: the App made none, or they do not get there. One that does not ' +
+  "read TurtleProxy needs the iPhone on this Mac's network, and its Wi-Fi proxy set to the address " +
+  'and port npx turtle doctor has'

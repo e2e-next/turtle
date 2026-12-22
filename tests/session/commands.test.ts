@@ -6102,7 +6102,7 @@ test("on a real iPhone, a session's command says that tunnel had no request sinc
   const opened = await json(cwd, real, 'session', 'open', '--case', 'DEMO-SET')
   assert.equal(opened.code, 0, JSON.stringify(opened))
   const NOTHING =
-    /tunnel has had no request yet: .* which npx turtle doctor has the address and port of/
+    /tunnel has had no request yet: .* set to the address and port npx turtle doctor has/
 
   const listed = await turtle(cwd, real, 'requests')
   assert.equal(listed.code, 0, listed.err)

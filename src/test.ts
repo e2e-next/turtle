@@ -39,7 +39,7 @@ import {
   settingsMessage,
   settingsProblems,
 } from './settings.ts'
-import { cutSince, forwardFile } from './forward.ts'
+import { cutSince, forwardFile, launchedWithAddress } from './forward.ts'
 import { type Kept, logHere, phoneAppLog } from './phone-log.ts'
 import { mobilecliBinary } from './engine/mobilewright.ts'
 import { type CaseNet, deviceTunnel, type Net, nothingSince, openNet } from './net.ts'
@@ -468,7 +468,7 @@ export const playwright = mobilewright.extend<Fixtures>({
         openNet(config, network, { id, root, device: on, platform, type }),
       )
       await use(net)
-      if (net && platform === 'ios' && type === 'real' && !saidQuiet) {
+      if (net && launchedWithAddress() && !saidQuiet) {
         saidQuiet = await nothingSince(net.adminUrl, net.since)
         // Playwright shows it with the case, passed or failed
         if (saidQuiet) console.warn(`turtle: ${NOTHING_CAME}`)
@@ -556,7 +556,10 @@ export const playwright = mobilewright.extend<Fixtures>({
                 ...own,
                 cut: cutSince(),
                 restarts: hook.agentRestarts,
-                quiet: net !== undefined && (await nothingSince(net.adminUrl, net.since)),
+                quiet:
+                  net !== undefined &&
+                  launchedWithAddress() &&
+                  (await nothingSince(net.adminUrl, net.since)),
               },
               since,
               undefined,
