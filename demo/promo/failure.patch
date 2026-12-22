@@ -1,0 +1,36 @@
+--- a/demo/ios/Pond/Data/Models.swift
++++ b/demo/ios/Pond/Data/Models.swift
+@@ -129,12 +129,15 @@
+     let fromUserId: String
+     let text: String
+     let sentAt: String
++    /// When the other person read it.
++    let readAt: String?
+ 
+     enum CodingKeys: String, CodingKey {
+         case id
+         case fromUserId = "from"
+         case text
+         case sentAt
++        case readAt
+     }
+ }
+ 
+--- a/demo/ios/Pond/UI/Chat/ChatViewModel.swift
++++ b/demo/ios/Pond/UI/Chat/ChatViewModel.swift
+@@ -8,6 +8,7 @@
+     var me: String?
+     var failed = false
+     var sending = false
++    var readAt: String?
+     var unsent: String?
+ }
+ 
+@@ -94,6 +95,7 @@
+             do {
+                 let sent = try await api.sendMessage(conversationId: conversationId, text: trimmed)
+                 state.messages = merge(state.messages, [sent])
++                state.readAt = sent.readAt!
+                 state.sending = false
+             } catch {
+                 state.sending = false

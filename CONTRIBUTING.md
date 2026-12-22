@@ -12,6 +12,17 @@ npm run format:check   # npm run format fixes it
 
 `make help` lists the same as make targets.
 
+## What is where
+
+```
+src/       the package, turtle-use, and its CLI, turtle
+assets/    the Skill, the prompts of expect.ai and agent.act, and what init writes
+docs/      the docs shipped in the package
+demo/      Pond: its Android and iOS Apps, server, design and turtle project
+tests/     turtle's tests, with fixtures captured from Pond
+scripts/   capture-tree.ts and check-install.ts
+```
+
 ## Examples come from Pond, or are made up
 
 turtle is open source. Every example in it (in the tests and their fixtures, the docs, the Skill in `assets/`, comments and commit messages) comes from Pond, turtle's own demo App in `demo/`, or is invented for the purpose.

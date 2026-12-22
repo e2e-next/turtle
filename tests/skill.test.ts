@@ -638,13 +638,13 @@ test('the guide says on iOS which texts turtle takes as visible that no one sees
 test('the guide and the docs say what a real iPhone takes and cannot do: the cable alone, device prepare with its limits, TurtleProxy, appPath that installs its build, the keychain, the hours in the locale id, no permissions, AutoFill and what an AI step then gets; nowhere that an iPhone is not supported (ios-real-device)', () => {
   const what = section('What turtle is').text.join(' ').replace(/\s+/g, ' ')
   const phone = what.slice(what.indexOf('### On a real iPhone'))
-  const docs = ['README.md', 'docs/app-test-build.md', 'docs/ca.md'].map((path) =>
-    readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' '),
+  const docs = ['docs/real-iphone.md', 'docs/app-test-build.md', 'docs/ca.md', 'README.md'].map(
+    (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' '),
   )
-  const [readme, build, ca] = docs as [string, string, string]
+  const [setup, build, ca] = docs as [string, string, string, string]
 
   assert.match(phone, /iOS 27 and Xcode 27\.3 alone; not over Wi-Fi/)
-  for (const text of [phone, readme]) {
+  for (const text of [phone, setup]) {
     assert.match(text, /npx turtle device prepare --project <p> --team <\S+( team)?> --prefix </)
     assert.match(text, /7 days/)
     assert.match(text, /before then keeps that day, as Xcode keeps its profile/)
@@ -665,8 +665,8 @@ test('the guide and the docs say what a real iPhone takes and cannot do: the cab
   assert.match(phone, /`listeners` names a process that a session killed/)
   assert.match(phone, /time was up, that turtle did not wait for one/)
   assert.match(phone, /a line that the iPhone did not answer, and `session close` says so/)
-  assert.match(readme, /checks no checksum of it/)
-  assert.match(readme, /name an iPhone by its model and its udid/)
+  assert.match(setup, /checks no checksum of it/)
+  assert.match(setup, /name an iPhone by its model and its udid/)
   assert.match(build, /split at the last colon/)
   assert.match(build, /The iPhone has the build `appPath` names from then on/)
   assert.match(ca, /needs no proxy set on the iPhone/)

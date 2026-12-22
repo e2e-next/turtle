@@ -1,0 +1,49 @@
+{
+  "gifFps": 12,
+  "scenes": [
+    {
+      "seconds": 3.4,
+      "run": "failure",
+      "from": 11.2,
+      "to": 15.9,
+      "caption": "A bug gets into the App.",
+      "tag": "1.4×",
+      "device": "iPhone simulator"
+    },
+    {
+      "seconds": 1.4,
+      "run": "failure",
+      "from": 15.9,
+      "to": 21.6,
+      "caption": "A bug gets into the App.",
+      "tag": "4×",
+      "device": "iPhone simulator"
+    },
+    {
+      "seconds": 2,
+      "run": "failure",
+      "from": 21.7,
+      "to": 23.7,
+      "caption": "The run says which step, and that it is the App.",
+      "device": "iPhone simulator"
+    },
+    {
+      "seconds": 1.4,
+      "run": "failure",
+      "from": 23.7,
+      "to": 25.1,
+      "caption": "Ask AI why.",
+      "device": "iPhone simulator"
+    },
+    {
+      "seconds": 6.2,
+      "run": "failure",
+      "from": 47.3,
+      "to": 53.5,
+      "scroll": [222, 432],
+      "caption": "The cause, the evidence, what to do next.",
+      "tag": "24 s, cut",
+      "device": "iPhone simulator"
+    }
+  ]
+}

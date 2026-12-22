@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>stage</title>
+  <!-- One frame of a film: compose.mjs calls show() with what is on it, then takes its picture -->
+  <style>
+    :root {
+      --ink: #0f1a16;
+      --panel: #16241e;
+      --line: #2a3d34;
+      --text: #f1f6f2;
+      --quiet: #93a69b;
+      --green: #4fd08a;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body { width: 1200px; height: 750px; overflow: hidden; background: var(--ink); color: var(--text); font-family: -apple-system, 'SF Pro Text', system-ui, sans-serif; }
+    .layer { position: absolute; }
+    #caption { left: 44px; top: 30px; font-size: 35px; line-height: 46px; font-weight: 650; letter-spacing: -0.015em; white-space: nowrap; }
+    #badge { left: 44px; top: 30px; height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 20px 0 16px; border: 1.5px solid var(--green); border-radius: 23px; font-size: 21px; font-weight: 600; white-space: nowrap; }
+    #badge i { width: 11px; height: 11px; border-radius: 50%; background: var(--green); }
+    #badge code { font: 600 20px ui-monospace, Menlo, monospace; color: var(--green); }
+    #tag { height: 34px; padding: 0 14px; display: flex; align-items: center; border-radius: 17px; background: var(--line); color: var(--text); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .window { overflow: hidden; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+    .window header { height: 40px; padding: 0 18px; display: flex; align-items: center; border-bottom: 1px solid var(--line); font: 600 16px ui-monospace, Menlo, monospace; color: var(--quiet); }
+    .view { position: relative; height: calc(100% - 40px); overflow: hidden; }
+    .view img { position: absolute; }
+    #terminal { left: 44px; width: 1112px; }
+    #terminal .view { background: var(--ink); }
+    #monitor { left: 44px; top: 100px; width: 742px; height: 606px; }
+    #monitor .view { background: #fff; }
+    #monitor .view::after { content: ''; position: absolute; inset: auto 0 0; height: 40px; background: linear-gradient(#fff0, #fff); }
+    #click { position: absolute; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; border: 3px solid #1f6feb; background: #1f6feb33; }
+    #phone { left: 846px; top: 26px; width: 309px; height: 662px; border: 7px solid #000; outline: 1.5px solid #3b4f45; border-radius: 48px; overflow: hidden; background: #000; }
+    #phone img { width: 100%; height: 100%; display: block; }
+    #phone-said { left: 846px; top: 696px; width: 309px; text-align: center; font-size: 17px; color: var(--quiet); }
+    .file { top: 100px; height: 606px; }
+    #md { left: 44px; width: 432px; }
+    #ts { left: 492px; width: 664px; }
+    .file pre { padding: 14px 18px; font: 14.5px/22px ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #ts pre { font-size: 11.8px; line-height: 17.4px; white-space: pre; overflow: hidden; }
+    .n { color: var(--ink); background: var(--green); border-radius: 4px; padding: 0 5px; font-weight: 700; }
+    .s { color: #ffd479; }
+    .k { color: #c9a7f5; }
+    .q { color: var(--quiet); }
+    .h { color: #fff; font-weight: 700; }
+  </style>
+  <body>
+    <div class="layer window" id="terminal"><header>Claude Code</header><div class="view"><img /></div></div>
+    <div class="layer window file" id="md"><header></header><pre></pre></div>
+    <div class="layer window file" id="ts"><header></header><pre></pre></div>
+    <div class="layer window" id="monitor"><header>turtle monitor</header><div class="view"><img /><i id="click"></i></div></div>
+    <div class="layer" id="phone"><img /></div>
+    <div class="layer" id="phone-said"></div>
+    <div class="layer" id="caption"></div>
+    <div class="layer" id="badge"><i></i><span></span></div>
+    <div class="layer" id="tag"></div>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const safe = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+
+      /** The md and the ts as they are, the numbers of their steps marked alike */
+      function files({ md, ts }) {
+        $('md').querySelector('header').textContent = md.path
+        $('md').querySelector('pre').innerHTML = safe(md.text)
+          .replace(/^---\n([\s\S]*?)\n---$/m, '<span class="q">$&</span>')
+          .replace(/^## .*$/gm, '<span class="h">$&</span>')
+          .replace(/^(\d+)\. /gm, '<span class="n">$1</span> ')
+        $('ts').querySelector('header').textContent = ts.path
+        $('ts').querySelector('pre').innerHTML = safe(ts.text)
+          .replace(/^\/\/ .*$/gm, '<span class="q">$&</span>')
+          .replace(/'[^'\n]*'|"[^"\n]*"(?!>)/g, (all) => (all.startsWith('"q') ? all : `<span class='s'>${all}</span>`))
+          .replace(/\b(import|from|await|async|const)\b/g, '<span class=k>$1</span>')
+          .replace(/step\((\d+)/g, 'step(<span class=n>$1</span>')
+      }
+
+      async function picture(box, src, crop) {
+        const image = $(box).querySelector('img')
+        if (image.getAttribute('src') !== src) {
+          image.src = src
+          await image.decode()
+        }
+        if (!crop) return
+        // The part of the picture asked for, as wide as the window
+        const scale = $(box).clientWidth / crop.width
+        image.style.width = `${image.naturalWidth * scale}px`
+        image.style.left = `${-crop.x * scale}px`
+        image.style.top = `${-crop.y * scale}px`
+      }
+
+      window.show = async (frame) => {
+        const on = (id, shown) => ($(id).style.opacity = shown)
+        on('terminal', frame.terminal ? 1 : 0)
+        on('md', frame.md ?? 0)
+        on('ts', frame.ts ?? 0)
+        on('monitor', frame.monitor ? 1 : 0)
+        on('phone', frame.phone ? 1 : 0)
+        on('phone-said', frame.phone ? 1 : 0)
+        if (frame.terminal) {
+          const { top, height } = frame.terminal.window ?? { top: 100, height: 606 }
+          Object.assign($('terminal').style, { top: `${top}px`, height: `${height}px` })
+          await picture('terminal', frame.terminal.src, frame.terminal.crop)
+        }
+        if (frame.monitor) await picture('monitor', frame.monitor.src, frame.monitor.crop)
+        if (frame.phone) await picture('phone', frame.phone.src)
+        on('click', frame.click ? 1 : 0)
+        if (frame.click) {
+          const scale = $('monitor').clientWidth / 560
+          Object.assign($('click').style, { left: `${frame.click.x * scale}px`, top: `${frame.click.y * scale}px` })
+        }
+        $('phone-said').textContent = frame.device ?? ''
+        $('caption').textContent = frame.caption ?? ''
+        on('caption', frame.badge ? 0 : 1)
+        on('badge', frame.badge ? 1 : 0)
+        $('badge').querySelector('span').innerHTML = frame.badge ?? ''
+        on('tag', frame.tag ? 1 : 0)
+        $('tag').textContent = frame.tag ?? ''
+        $('tag').style.right = frame.monitor ? `${1200 - 786}px` : '44px'
+        $('tag').style.top = '36px'
+      }
+    </script>
+  </body>
+</html>

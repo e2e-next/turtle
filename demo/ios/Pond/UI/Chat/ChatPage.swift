@@ -110,6 +110,8 @@ final class ChatPage: UIViewController, UITableViewDataSource, UITableViewDelega
         list.allowsSelection = false
         list.contentInsetAdjustmentBehavior = .never
         list.contentInset = UIEdgeInsets(top: 30, left: 0, bottom: 0, right: 0)
+        // heightForRowAt has every row's height: an estimate can leave scrollToEnd short of the end
+        list.estimatedRowHeight = 0
         list.register(ChatMessageCell.self, forCellReuseIdentifier: ChatMessageCell.reuse)
         list.dataSource = self
         list.delegate = self

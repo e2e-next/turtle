@@ -7,6 +7,7 @@ Pond (池塘) is turtle's own demo App: an interest community with a small shop.
 - `ios/`: the iOS App, the Android App's twin with the same pages, ids, texts and requests: [`ios/README.md`](ios/README.md)
 - `e2e/`: Pond's own turtle project
 - `design/`: what the screens follow, their screenshots, and where every image, font and icon comes from
+- `promo/`: the two films in the repository's README, and how they are recorded and composed: [`promo/README.md`](promo/README.md)
 - `TRAITS.md`: the structures kept on purpose for turtle to show; read it before changing a page
 
 ## Running it end to end

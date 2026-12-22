@@ -745,7 +745,7 @@
         "isSelected": false,
         "isChecked": false,
         "isFocused": false,
-        "bounds": { "x": 0, "y": 730, "width": 48, "height": 46 },
+        "bounds": { "x": 0, "y": 730, "width": 98, "height": 46 },
         "children": [],
         "raw": {
           "ref": "@e39",
@@ -753,25 +753,7 @@
           "label": "numbers",
           "name": "more",
           "identifier": "more",
-          "rect": { "x": 0, "y": 730, "width": 48, "height": 46 }
-        }
-      },
-      {
-        "type": "Button",
-        "label": "Emoji",
-        "isVisible": true,
-        "isEnabled": true,
-        "isSelected": false,
-        "isChecked": false,
-        "isFocused": false,
-        "bounds": { "x": 48, "y": 730, "width": 49, "height": 46 },
-        "children": [],
-        "raw": {
-          "ref": "@e40",
-          "type": "Button",
-          "label": "Emoji",
-          "name": "Emoji",
-          "rect": { "x": 48, "y": 730, "width": 49, "height": 46 }
+          "rect": { "x": 0, "y": 730, "width": 98, "height": 46 }
         }
       },
       {
@@ -786,7 +768,7 @@
         "bounds": { "x": 295, "y": 730, "width": 98, "height": 46 },
         "children": [],
         "raw": {
-          "ref": "@e41",
+          "ref": "@e40",
           "type": "Button",
           "label": "send",
           "name": "Send",
@@ -805,8 +787,7 @@
   },
   {
     "type": "Button",
-    "label": "Next keyboard",
-    "value": "简体拼音",
+    "label": "Emoji",
     "isVisible": true,
     "isEnabled": true,
     "isSelected": false,
@@ -815,12 +796,31 @@
     "bounds": { "x": 8, "y": 783, "width": 68, "height": 68 },
     "children": [],
     "raw": {
+      "ref": "@e41",
+      "type": "Button",
+      "label": "Emoji",
+      "name": "Emoji",
+      "rect": { "x": 8, "y": 783, "width": 68, "height": 68 }
+    }
+  },
+  {
+    "type": "Button",
+    "label": "Dictate",
+    "identifier": "dictation",
+    "isVisible": true,
+    "isEnabled": true,
+    "isSelected": false,
+    "isChecked": false,
+    "isFocused": false,
+    "bounds": { "x": 316, "y": 783, "width": 68, "height": 68 },
+    "children": [],
+    "raw": {
       "ref": "@e42",
       "type": "Button",
-      "label": "Next keyboard",
-      "name": "Next keyboard",
-      "value": "简体拼音",
-      "rect": { "x": 8, "y": 783, "width": 68, "height": 68 }
+      "label": "Dictate",
+      "name": "dictation",
+      "identifier": "dictation",
+      "rect": { "x": 316, "y": 783, "width": 68, "height": 68 }
     }
   },
   {
@@ -844,41 +844,21 @@
     }
   },
   {
-    "type": "Button",
-    "label": "Dictate",
-    "identifier": "dictation",
+    "type": "StaticText",
+    "label": "7:57 PM",
     "isVisible": true,
     "isEnabled": true,
     "isSelected": false,
     "isChecked": false,
     "isFocused": false,
-    "bounds": { "x": 316, "y": 783, "width": 68, "height": 68 },
+    "bounds": { "x": 53, "y": 19, "width": 36, "height": 20 },
     "children": [],
     "raw": {
       "ref": "@e44",
-      "type": "Button",
-      "label": "Dictate",
-      "name": "dictation",
-      "identifier": "dictation",
-      "rect": { "x": 316, "y": 783, "width": 68, "height": 68 }
-    }
-  },
-  {
-    "type": "StaticText",
-    "label": "5:23 PM",
-    "isVisible": true,
-    "isEnabled": true,
-    "isSelected": false,
-    "isChecked": false,
-    "isFocused": false,
-    "bounds": { "x": 53, "y": 19, "width": 37, "height": 20 },
-    "children": [],
-    "raw": {
-      "ref": "@e45",
       "type": "StaticText",
-      "label": "5:23 PM",
-      "name": "5:23 PM",
-      "rect": { "x": 53, "y": 19, "width": 37, "height": 20 }
+      "label": "7:57 PM",
+      "name": "7:57 PM",
+      "rect": { "x": 53, "y": 19, "width": 36, "height": 20 }
     }
   },
   {
@@ -893,7 +873,7 @@
     "bounds": { "x": 308, "y": 23, "width": 17, "height": 12 },
     "children": [],
     "raw": {
-      "ref": "@e46",
+      "ref": "@e45",
       "type": "Other",
       "name": "3 of 3 Wi-Fi bars",
       "value": "SSID, 3 of 3 Wi-Fi bars",
