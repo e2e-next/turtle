@@ -150,9 +150,10 @@ final class PondApi {
         try decode(try await raw("DELETE", url("cart", "coupons", code)))
     }
 
-    /// Empties the cart. `409 out_of_stock` carries the item's id in ApiError.itemId.
-    func placeOrder(address: Address, note: String? = nil) async throws -> OrderResult {
-        try await call("POST", url("orders"), body: OrderBody(address: address, note: note))
+    /// Empties the cart. `409 out_of_stock` carries the item's id in ApiError.itemId. An order sent
+    /// again with the same [key] is the same order: the server answers as it did the first time.
+    func placeOrder(address: Address, note: String? = nil, key: String) async throws -> OrderResult {
+        try await call("POST", url("orders"), body: OrderBody(address: address, note: note), key: key)
     }
 
     // Prompts
@@ -178,25 +179,25 @@ final class PondApi {
         try decode(try await raw("GET", url))
     }
 
-    private func call<B: Encodable, R: Decodable>(_ method: String, _ url: URL, body: B) async throws -> R {
-        try decode(try await raw(method, url, body: body))
+    private func call<B: Encodable, R: Decodable>(_ method: String, _ url: URL, body: B, key: String? = nil) async throws -> R {
+        try decode(try await raw(method, url, body: body, key: key))
     }
 
     private func raw(_ method: String, _ url: URL) async throws -> Data {
         try await send(method, url, body: nil)
     }
 
-    private func raw<B: Encodable>(_ method: String, _ url: URL, body: B) async throws -> Data {
+    private func raw<B: Encodable>(_ method: String, _ url: URL, body: B, key: String? = nil) async throws -> Data {
         let data: Data
         do {
             data = try Http.encoder().encode(body)
         } catch {
             throw NetworkError(cause: error)
         }
-        return try await send(method, url, body: data)
+        return try await send(method, url, body: data, key: key)
     }
 
-    private func send(_ method: String, _ url: URL, body: Data?) async throws -> Data {
+    private func send(_ method: String, _ url: URL, body: Data?, key: String? = nil) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "accept")
@@ -204,6 +205,7 @@ final class PondApi {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "content-type")
         }
+        if let key { request.setValue(key, forHTTPHeaderField: "idempotency-key") }
         PondHeaders.apply(to: &request)
         let data: Data
         let response: URLResponse

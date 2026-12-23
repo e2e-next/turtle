@@ -77,6 +77,8 @@ interface Ctx {
   body: any;
   lang: Lang;
   me: string;
+  /** The idempotency-key header, null without one */
+  key: string | null;
 }
 
 interface Answer { status: number; body?: unknown }
@@ -505,7 +507,10 @@ export function createPondServer(options: PondOptions = {}): Server {
     return { status: 200, body: cartView(me, lang) };
   });
 
-  route('POST', '/orders', ({ me, body }) => {
+  route('POST', '/orders', ({ me, body, key }) => {
+    // An order sent again, its answer lost on the way: the same answer, and nothing ordered twice
+    const taken = key && s.orders.find((o) => o.userId === me && o.key === key);
+    if (taken) return { status: 201, body: { id: taken.id, total: taken.total } };
     if (!isObject(body) || !isObject(body.address) || !ADDRESS_FIELDS.every((f) => nonEmpty((body.address as Record<string, unknown>)[f]))) {
       throw invalid('address_incomplete');
     }
@@ -516,7 +521,7 @@ export function createPondServer(options: PondOptions = {}): Server {
     const { total } = cartView(me, 'zh');
     for (const l of cart.lines) s.items.get(l.itemId)!.stock -= l.quantity;
     const id = `o${s.next.order++}`;
-    s.orders.push({ id, userId: me, total });
+    s.orders.push({ id, userId: me, total, key });
     cart.lines = [];
     cart.coupons = [];
     return { status: 201, body: { id, total } };
@@ -589,7 +594,8 @@ export function createPondServer(options: PondOptions = {}): Server {
         if (!match) continue;
         const body = method === 'POST' || method === 'PUT' ? await readBody(req) : {};
         const params = match.slice(1).map((p) => decodeURIComponent(p));
-        const answer = handler({ method, path, query: url.searchParams, params, body, lang, me }) ?? { status: 204 };
+        const key = req.headers['idempotency-key'];
+        const answer = handler({ method, path, query: url.searchParams, params, body, lang, me, key: typeof key === 'string' ? key : null }) ?? { status: 204 };
         return sendJson(res, answer.status, answer.body);
       }
       throw notFound();

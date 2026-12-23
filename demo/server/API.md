@@ -77,7 +77,7 @@ Conversation { id, peer: UserLite, last_message: Message, unread: int }
 | `DELETE /cart/items/{item_id}` | | `Cart` |
 | `POST /cart/coupons` | `{code}` | `Cart`; `422 coupon_threshold` below its threshold; `409 coupon_limit` past two coupons; `404 unknown_coupon` |
 | `DELETE /cart/coupons/{code}` | | `Cart` |
-| `POST /orders` | `{address: {name, phone, line1, city, postcode}, note?}` | `201 {id, total}`; `409 out_of_stock {item_id}`; `422 invalid` (a field empty); empties the cart |
+| `POST /orders` | `{address: {name, phone, line1, city, postcode}, note?}` | `201 {id, total}`; `409 out_of_stock {item_id}`; `422 invalid` (a field empty); empties the cart. With an `idempotency-key` header, an order the user already placed with that key is answered `201` with the same `{id, total}`, and nothing is ordered again |
 | `GET /prompts` | | `{rate_us: bool, promo: {id, title, image} \| null}`; both off in the seed |
 | `GET /images/{file}` | | the image |
 | `POST /debug/reset` | | `204`, everything back to the seed. Not called by the App |

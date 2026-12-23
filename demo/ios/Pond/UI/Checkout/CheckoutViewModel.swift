@@ -39,6 +39,8 @@ final class CheckoutViewModel {
 
     private let api: PondApi
     private let onCart: (Int) -> Void
+    /// One for the page: Try again sends the same order, not another one.
+    private let orderKey = UUID().uuidString
 
     init(api: PondApi, onCart: @escaping (Int) -> Void, count: Int, total: Int64) {
         self.api = api
@@ -82,7 +84,7 @@ final class CheckoutViewModel {
         )
         Task {
             do {
-                let order = try await api.placeOrder(address: address)
+                let order = try await api.placeOrder(address: address, key: orderKey)
                 onCart(0)
                 state.placing = false
                 state.order = order

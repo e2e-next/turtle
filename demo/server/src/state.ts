@@ -88,7 +88,8 @@ export interface State {
   carts: Map<string, CartRec>;
   coupons: Map<string, CouponRec>;
   prompts: PromptsRec;
-  orders: { id: string; userId: string; total: number }[];
+  /** `key`: the idempotency-key the order came with, null for none */
+  orders: { id: string; userId: string; total: number; key: string | null }[];
   next: { comment: number; message: number; order: number };
 }
 

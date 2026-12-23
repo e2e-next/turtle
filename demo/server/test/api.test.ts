@@ -17,12 +17,13 @@ beforeEach(async () => {
   assert.equal(r.status, 204);
 });
 
-interface Opts { as?: string | null; lang?: string; body?: unknown }
+interface Opts { as?: string | null; lang?: string; body?: unknown; key?: string }
 
-async function api(method: string, path: string, { as = 'u01', lang = 'en', body }: Opts = {}) {
+async function api(method: string, path: string, { as = 'u01', lang = 'en', body, key }: Opts = {}) {
   const headers: Record<string, string> = { 'x-app-version': '1.0.0', 'x-app-language': lang };
   if (as) headers.authorization = `Bearer pond-${as}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
+  if (key !== undefined) headers['idempotency-key'] = key;
   const r = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text();
   return { status: r.status, type: r.headers.get('content-type'), body: text ? JSON.parse(text) : null };
@@ -455,6 +456,17 @@ describe('orders', () => {
     assert.equal(cart.count, 0);
     assert.deepEqual(cart.coupons, []);
     assert.equal((await get('/items/i02')).body.stock, 18);
+  });
+
+  test('POST /orders: sent again with its idempotency-key, the same order, and the stock goes down once', async () => {
+    const first = await post('/orders', { address }, { key: 'k1' });
+    assert.equal(first.status, 201);
+    assert.deepEqual(await post('/orders', { address }, { key: 'k1' }), first);
+    assert.equal((await get('/items/i02')).body.stock, 18);
+    // Another key, none, or another user's: an order of its own, of a cart that is empty now
+    assert.equal((await post('/orders', { address }, { key: 'k2' })).status, 422);
+    assert.equal((await post('/orders', { address })).status, 422);
+    assert.notEqual((await post('/orders', { address }, { as: 'u02', key: 'k1' })).body.id, first.body.id);
   });
 
   test('POST /orders: 422 invalid when a field is empty or the cart is', async () => {

@@ -158,9 +158,12 @@ class PondApi(
 
     suspend fun removeCoupon(code: String): Cart = call("DELETE", url("cart", "coupons", code), Cart.serializer())
 
-    /** Empties the cart. `409 out_of_stock` carries the item's id in [ApiException.itemId]. */
-    suspend fun placeOrder(address: Address, note: String? = null): OrderResult =
-        call("POST", url("orders"), OrderBody(address, note), OrderBody.serializer(), OrderResult.serializer())
+    /**
+     * Empties the cart. `409 out_of_stock` carries the item's id in [ApiException.itemId]. An order sent
+     * again with the same [key] is the same order: the server answers as it did the first time.
+     */
+    suspend fun placeOrder(address: Address, note: String? = null, key: String): OrderResult =
+        call("POST", url("orders"), OrderBody(address, note), OrderBody.serializer(), OrderResult.serializer(), key)
 
     // Prompts
 
@@ -189,17 +192,19 @@ class PondApi(
         body: B,
         bodySerializer: KSerializer<B>,
         answer: KSerializer<R>,
-    ): R = decode(raw(method, url, json.encodeToString(bodySerializer, body).toRequestBody(JSON)), answer)
+        key: String? = null,
+    ): R = decode(raw(method, url, json.encodeToString(bodySerializer, body).toRequestBody(JSON), key), answer)
 
     private suspend fun <B> send(method: String, url: HttpUrl, body: B, bodySerializer: KSerializer<B>) {
         raw(method, url, json.encodeToString(bodySerializer, body).toRequestBody(JSON))
     }
 
-    private suspend fun raw(method: String, url: HttpUrl, body: RequestBody?): String {
+    private suspend fun raw(method: String, url: HttpUrl, body: RequestBody?, key: String? = null): String {
         val request = Request.Builder()
             .url(url)
             .method(method, body ?: if (method == "GET" || method == "DELETE") null else EMPTY)
             .header("accept", "application/json")
+            .apply { key?.let { header("idempotency-key", it) } }
             .build()
         val response = try {
             client.newCall(request).await()

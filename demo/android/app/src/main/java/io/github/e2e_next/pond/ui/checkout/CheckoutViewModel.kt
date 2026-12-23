@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.util.UUID
 
 /** Why the order did not go through. */
 sealed interface OrderProblem {
@@ -50,6 +51,8 @@ class CheckoutViewModel(
     count: Int,
     total: Long,
 ) : ViewModel() {
+    /** One for the page: Try again sends the same order, not another one. */
+    private val orderKey = UUID.randomUUID().toString()
     private val _state = MutableStateFlow(CheckoutState(count = count, total = total))
     val state: StateFlow<CheckoutState> = _state.asStateFlow()
 
@@ -85,6 +88,7 @@ class CheckoutViewModel(
             try {
                 val order = api.placeOrder(
                     Address(name = s.name.trim(), phone = s.phone.trim(), line1 = s.line1.trim(), city = s.city.trim(), postcode = s.postcode.trim()),
+                    key = orderKey,
                 )
                 onCart(0)
                 _state.update { it.copy(placing = false, order = order) }
