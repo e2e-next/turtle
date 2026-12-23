@@ -2,7 +2,7 @@
 // machine alone, which reads the runs' directories: the runs, in their batches, and every case of the
 // directory with its last result (history.ts); each run's events as they are added to its
 // events.jsonl; what a step did, in words (said.ts); and the evidence its page links, a step's
-// action.log and screenshot. It writes nothing else in them itself: its page's two buttons start,
+// action.log, net.jsonl and screenshot. It writes nothing else in them itself: its page's two buttons start,
 // detached, turtle explain on a case that failed, which writes the case's explain.json, what it says
 // going to the case's explain.log beside it, which the monitor opens for it, and turtle run of one
 // case again, a run of its own (ai-failure-explain). It takes those POSTs from its own page alone,
@@ -56,7 +56,7 @@ import {
   overview,
   type RunRow,
 } from './history.ts'
-import { actionsOf, type Names } from './said.ts'
+import { actionsOf, mockedOf, type Names } from './said.ts'
 import { abort, type CaseState, counts, eventsOf, fold, initial, type RunState } from './state.ts'
 
 /** What the command ends with, as cli.ts prints it */
@@ -747,8 +747,14 @@ export async function startMonitor({
       // The page's language: English but where it asks for Chinese
       const lang = url.searchParams.get('lang') === 'zh' ? 'zh' : 'en'
       const { names, problem } = readNames(cwd, lang)
+      const net = fileOf(runs, [...segments.slice(2), 'net.jsonl'])
       return json(response, {
-        actions: actionsOf(readFileSync(file, 'utf8'), names, lang),
+        actions: [
+          ...actionsOf(readFileSync(file, 'utf8'), names, lang),
+          ...(net === undefined ? [] : mockedOf(readFileSync(net, 'utf8'), names, lang)),
+        ],
+        // Written after action.log: the page asks again where it had not come
+        net: net !== undefined,
         problem,
       })
     }

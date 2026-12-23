@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Lang } from '../../src/lang.ts'
-import { actionsOf, say } from '../../src/monitor/said.ts'
+import { actionsOf, mockedOf, say } from '../../src/monitor/said.ts'
 
 const NAMES = {
   tab_one: 'Tab One',
@@ -349,4 +349,35 @@ test('in Chinese, where the page asks for it, the sentences and what was there i
       ['看不到 A 行', '看得到'],
     ],
   )
+})
+
+test('a request a mock answered is said with the status it got, those of one endpoint in one line; one the server or a recording answered, or that no rule did, is not', () => {
+  const exchange = (key: string | null, mode: string, path: string, status = 200) =>
+    JSON.stringify({
+      request: { method: key?.split(':')[0] ?? 'GET', host: 'api.pond.test', path },
+      response: { status },
+      matched_by: key,
+      mode,
+    })
+  const net = [
+    exchange('GET:api.pond.test/*', 'passthrough', '/cart'),
+    exchange('POST:api.pond.test/orders', 'json', '/orders', 500),
+    exchange('GET:api.pond.test/chats/*', 'script', '/chats/c01'),
+    exchange('GET:api.pond.test/chats/*', 'script', '/chats/c01'),
+    exchange('GET:api.pond.test/works', 'replay', '/works'),
+    exchange(null, 'replay', '/users'),
+    '',
+  ].join('\n')
+
+  const said = (names: Record<string, string>, lang?: 'zh') =>
+    mockedOf(net, names, lang).map(({ kind, said, code }) => [kind, said, code])
+  assert.deepEqual(said({}), [
+    ['mock', 'POST /orders got 500 from a mock', 'POST:api.pond.test/orders'],
+    ['mock', 'GET /chats/c01 got 200 from a mock, 2 times', 'GET:api.pond.test/chats/*'],
+  ])
+  assert.deepEqual(said({ 'POST:api.pond.test/orders': '下单' }, 'zh'), [
+    ['mock', '「下单」由模拟应答，返回 500', 'POST:api.pond.test/orders'],
+    ['mock', '请求 GET /chats/c01 由模拟应答，返回 200，共 2 次', 'GET:api.pond.test/chats/*'],
+  ])
+  assert.deepEqual(mockedOf('', {}), [])
 })

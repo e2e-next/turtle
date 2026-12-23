@@ -5,19 +5,19 @@
 import { parseExpression } from '@babel/parser'
 import type { Node } from '@babel/types'
 import { L, type Lang, of } from '../lang.ts'
-import type { RequestFilter } from '../net.ts'
+import type { Exchange, RequestFilter } from '../net.ts'
 
 /** What names.json gives: an element's name by its testID, a request's by its key */
 export type Names = Record<string, string>
 
-/** A line of action.log, as the page shows it */
+/** A line of action.log, as the page shows it, or a mock's answer, from net.jsonl */
 export interface Action {
-  /** What was done, what was expected, or an interrupt handled */
-  kind: 'act' | 'expect' | 'interrupt'
+  /** What was done, what was expected, an interrupt handled, or a request a mock answered */
+  kind: 'act' | 'expect' | 'interrupt' | 'mock'
   /** The sentence, an interrupt's its name: null where there is none for the code, which the page
    *  shows in its place */
   said: string | null
-  /** null for an interrupt handled */
+  /** null for an interrupt handled; a mock's is the key of its rule */
   code: string | null
   ms: number | null
   /** How a failure is named: its code */
@@ -693,4 +693,37 @@ export function actionsOf(log: string, names: Names, lang: Lang = 'en'): Action[
     const failed = kind === 'expect' && error !== null && detail !== null
     return { ...action, said, instead: failed ? insteadOf(code, said, detail, lang) : null }
   })
+}
+
+/** The requests of a step that a mock answered in the server's place, from its net.jsonl: one line
+ *  for those of one endpoint that got the same status */
+export function mockedOf(net: string, names: Names, lang: Lang = 'en'): Action[] {
+  const times = new Map<string, { code: string; n: number }>()
+  for (const line of net.split('\n')) {
+    if (line === '') continue
+    const { request, response, matched_by: key, mode } = JSON.parse(line) as Exchange
+    // A rule can also send the request on to the server, or answer it from a recording
+    if (key === null || response === null || (mode !== 'json' && mode !== 'script')) continue
+    const it = requestOf(
+      nameOf(names, key) === undefined ? `${request.method}:${request.host}${request.path}` : key,
+      names,
+      lang,
+    )
+    const { status } = response
+    const said = L(
+      lang,
+      `${it} got ${status} from a mock`,
+      words(it, '由模拟应答，返回', `${status}`),
+    )
+    times.set(said, { code: key, n: (times.get(said)?.n ?? 0) + 1 })
+  }
+  return [...times].map(([said, { code, n }]) => ({
+    kind: 'mock',
+    said: n === 1 ? said : L(lang, `${said}, ${n} times`, words(said, `，共 ${n} 次`)),
+    code,
+    ms: null,
+    error: null,
+    instead: null,
+    detail: null,
+  }))
 }

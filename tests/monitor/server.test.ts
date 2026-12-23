@@ -802,6 +802,31 @@ test("a step's actions are sent in words, an element by the name names.json besi
   }
 })
 
+test("a request a mock answered in a step comes after the step's actions, once its net.jsonl is written, which the answer says", async (t) => {
+  const step = '2026-11-10T08-00-00/DEMO-001/android-emu/step-1'
+  const { cwd, runs } = project({
+    [`${step}/action.log`]:
+      "1. Tap Tab One\n  +0.003s    0.800s  ok      screen.getByTestId('tab_one').tap()\nstep 1: 0.812s\n",
+  })
+  const up = await startMonitor({ cwd, runs, port: 0, kill })
+  t.after(() => up.close())
+  const get = async () => {
+    const answer = await fetch(`${up.url}/api/actions/${step}`)
+    const { actions, net } = (await answer.json()) as { actions: { said: string }[]; net: boolean }
+    return { said: actions.map(({ said }) => said), net }
+  }
+
+  assert.deepEqual(await get(), { said: ['Tap tab_one'], net: false })
+  writeFileSync(
+    join(runs, step, 'net.jsonl'),
+    '{"request":{"method":"POST","host":"api.pond.test","path":"/orders"},"response":{"status":500},"matched_by":"POST:api.pond.test/orders","mode":"json"}\n',
+  )
+  assert.deepEqual(await get(), {
+    said: ['Tap tab_one', 'POST /orders got 500 from a mock'],
+    net: true,
+  })
+})
+
 test("a step's actions, and what is wrong with names.json, are said in English unless the page asks for Chinese", async (t) => {
   const step = '2026-11-10T08-00-00/DEMO-001/android-emu/step-1'
   const { cwd, runs } = project({

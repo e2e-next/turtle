@@ -1025,7 +1025,8 @@ npx turtle device restore [--project p] [--device id]
   the run's batch, the runs one selection of cases has had (`--tags qa`, `--all`, a case alone),
   numbered as they started, `Run 3`, with each case's result in each; and every case of the
   directory with its last result. Of a case it has each step with what the md expects of it, what
-  the step did, a sentence an action, made by rule from its `action.log`, and the md. A run under
+  the step did, a sentence an action, made by rule from its `action.log`, the requests a mock
+  answered in it, from its `net.jsonl`, and the md. A run under
   `--to-step` is a trial there, `Trial`, with no number, and counts in none of it. The page is in
   English, and in Chinese once the person switches it in its bar. `turtle run` starts the
   directory's monitor where none is up, and says where on stderr:

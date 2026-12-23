@@ -1374,8 +1374,9 @@
       /** The case that changed last, which is looked at once nothing runs */
       let touched = null
       let detailKey = null
-      /** The evidence the screen and the actions show now, and whether each came */
-      const shown = { key: null, shot: false, log: false }
+      /** The evidence the screen and the actions show now, and whether each came: net, the step's
+       *  requests, which are written after its log, and never without a tunnel */
+      const shown = { key: null, shot: false, log: false, net: false }
       /** The md the detail shows now, the case of the run it is of, and what it was asked for by */
       const mdShown = { key: null, id: null, md: null }
       /** Whether the md is open, which this browser keeps */
@@ -2862,6 +2863,7 @@
         act: L('Action', '操作'),
         expect: L('Expect', '期望'),
         interrupt: L('Popup', '弹窗'),
+        mock: L('Mock', '模拟'),
       }
 
       /** What a step did: a sentence an action, with its code where the person asks for it, or where
@@ -2904,7 +2906,7 @@
         const shot = $('shot')
         const said = (text) => h('p', { text })
         if (!step || !one.dir) {
-          Object.assign(shown, { key: null, shot: false, log: false, image: null, did: [] })
+          Object.assign(shown, { key: null, shot: false, log: false, net: false, image: null, did: [] })
           shot.replaceChildren(
             said(
               one.state === 'pending'
@@ -2921,7 +2923,7 @@
         const dir = [run.id, ...one.dir.split('/'), `step-${step.n}`].map(enc).join('/')
         const key = `/files/${dir}`
         if (shown.key !== key) {
-          Object.assign(shown, { key, shot: false, log: false, image: null, did: [] })
+          Object.assign(shown, { key, shot: false, log: false, net: false, image: null, did: [] })
         }
         $('shot-said').textContent = L(
           `The screen as step ${step.n} ended`,
@@ -2967,12 +2969,12 @@
           }
           image.src = `${key}/screenshot.png`
         }
-        if (!shown.log) {
+        if (!shown.log || !shown.net) {
           fetch(`/api/actions/${dir}?lang=${LANG}`)
             .then((response) => (response.ok ? response.json() : null))
             .then((answer) => {
               if (shown.key !== key || answer === null) return
-              Object.assign(shown, { log: true, did: did(answer) })
+              Object.assign(shown, { log: true, net: answer.net, did: did(answer) })
               const list = $('did')
               if (list === null) return
               list.replaceChildren(...shown.did)
