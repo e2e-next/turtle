@@ -106,7 +106,7 @@ requests go through tunnel meanwhile.
   for a snapshot say, open a session first, `npx turtle session open`, and close it after.
 - **A proxy of your own**, for the whole device or on its Wi-Fi network, is back as it was after.
   One that reaches the device's own tunnel already is left as it is.
-- **A phone taken off its cable** puts its own proxy back, about 15 s after: a run killed, a session
+- **A phone taken off its cable** puts its own proxy back, within some 15 s: a run killed, a session
   still open or this machine turned off leaves it with no dead proxy. A few lines of shell do it,
   which turtle starts on the phone as it sets the proxy, and which end with it; a phone restarted
   before then has them no more. Back on the cable, a run or a session that goes on sets tunnel's
