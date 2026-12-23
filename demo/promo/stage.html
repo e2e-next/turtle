@@ -43,6 +43,7 @@
     .k { color: #c9a7f5; }
     .q { color: var(--quiet); }
     .h { color: #fff; font-weight: 700; }
+    .m { display: inline-block; min-width: 100%; margin: 0 -8px; padding: 0 8px; border-radius: 5px; background: #4fd08a33; box-shadow: 0 0 0 1.5px var(--green); }
   </style>
   <body>
     <div class="layer window" id="terminal"><header>Claude Code</header><div class="view"><img /></div></div>
@@ -58,8 +59,9 @@
       const $ = (id) => document.getElementById(id)
       const safe = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
-      /** The md and the ts as they are, the numbers of their steps marked alike */
-      function files({ md, ts }) {
+      /** The md and the ts as they are, the numbers of their steps marked alike, and the line of
+       *  the ts that has `mark` in it */
+      function files({ md, ts, mark }) {
         $('md').querySelector('header').textContent = md.path
         $('md').querySelector('pre').innerHTML = safe(md.text)
           .replace(/^---\n([\s\S]*?)\n---$/m, '<span class="q">$&</span>')
@@ -71,6 +73,9 @@
           .replace(/'[^'\n]*'|"[^"\n]*"(?!>)/g, (all) => (all.startsWith('"q') ? all : `<span class='s'>${all}</span>`))
           .replace(/\b(import|from|await|async|const)\b/g, '<span class=k>$1</span>')
           .replace(/step\((\d+)/g, 'step(<span class=n>$1</span>')
+          .split('\n')
+          .map((line, n) => (mark && ts.text.split('\n')[n].includes(mark) ? `<span class="m">${line}</span>` : line))
+          .join('\n')
       }
 
       async function picture(box, src, crop) {

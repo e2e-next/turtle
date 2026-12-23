@@ -29,16 +29,22 @@ where a case asks for it by name: `expect.ai()` for what no matcher can read, an
 step by step. `turtle sync` locks the two together, so when the case changes, turtle names the step
 whose code is behind.
 
+**The server does what the case needs.** An order that fails, a list that comes back empty: say so,
+and your agent writes the mock with the test. turtle has it in place while the case runs and takes it
+out after. The App has no mock in it, and your server never sees the request.
+
+![One sentence, that a failed order tells the user, becomes a case and a test with the server's 500 in it; on an iPhone the order fails, the App says so, and turtle's monitor says the 500 came from a mock](https://raw.githubusercontent.com/e2e-next/turtle/main/demo/promo/mock.gif)
+
 **A failure comes with its reason.** turtle puts each failure down to the App, the test or the
 environment, or says it cannot tell, and keeps the evidence: screens, view trees, requests, logs, and
 the command that reproduces it. For the why, click AI analysis in `turtle monitor`: the model your
 config names as `judge` reads that evidence, and cites it for what it says. It can still be wrong,
 so each citation leads to the evidence.
 
-![The same test on a build of the App with a bug: a step fails, turtle puts it down to the App, and AI analysis names the crash and the line of code behind it](https://raw.githubusercontent.com/e2e-next/turtle/main/demo/promo/failure.gif)
+![The first film's test on a build of the App with a bug: a step fails, turtle puts it down to the App, and AI analysis names the crash and the line of code behind it](https://raw.githubusercontent.com/e2e-next/turtle/main/demo/promo/failure.gif)
 
-<sub>Both films are recordings of turtle and of [Pond](demo/README.md), its demo App; the bug in the
-second was planted for it. They are edited: the case and the test are drawn from the files the agent
+<sub>The films are recordings of turtle and of [Pond](demo/README.md), its demo App; the bug in the
+last was planted for it. They are edited: the case and the test are drawn from the files the agent
 wrote, each run starts part-way, and tags give the speed and what was cut.
 [How they were made](demo/promo/README.md).</sub>
 
@@ -46,11 +52,11 @@ Also in turtle:
 
 - **One case for Android and iOS.** Where the App has the same ids on both, one md and one test run on
   both. Where iOS does a thing its own way, the case has a second test for it.
-- **The App's network under control.** Through [tunnel](https://www.npmjs.com/package/tunnel-use), a
-  recording and mocking HTTPS proxy, a case mocks an endpoint, makes it hang or fail, and asserts on
-  the requests the App sends. On an iOS simulator the App needs no code for it; on Android turtle sets
-  the device's proxy while a run or a session lasts, then puts back what was there. tunnel comes with
-  turtle, and is optional.
+- **The App's network under control.** The mocks go through
+  [tunnel](https://www.npmjs.com/package/tunnel-use), a recording and mocking HTTPS proxy. A case can
+  also make an endpoint slow, or hang, and asserts on the requests the App sends. On an iOS simulator
+  the App needs no code for it; on Android turtle sets the device's proxy while a run or a session
+  lasts, then puts back what was there. tunnel comes with turtle, and is optional.
 - **A known start.** `turtle snapshot` saves the App's data, a signed-in account say, and a case
   starts from it, with the time zone and the 12- or 24-hour clock it names. A step can change them
   half way.

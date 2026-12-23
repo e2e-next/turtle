@@ -1,0 +1,55 @@
+{
+  "gifFps": 12,
+  "scenes": [
+    {
+      "seconds": 2.8,
+      "terminal": [[0.4, 3.2]],
+      "crop": { "x": 20, "y": 352, "width": 1060 },
+      "window": { "top": 262, "height": 214 },
+      "caption": "A case that needs the server to fail? Just ask."
+    },
+    {
+      "seconds": 1.8,
+      "terminal": [[67.5, 69], [97, 99]],
+      "crop": { "x": 10, "y": 30, "width": 1900 },
+      "window": { "top": 100, "height": 556 },
+      "caption": "Your agent makes the order fail.",
+      "tag": "3 min 57 s, cut"
+    },
+    {
+      "seconds": 3,
+      "md": "cases/POND-CHECKOUT-001.md",
+      "ts": "tests/POND-CHECKOUT-001.test.ts",
+      "tsAfter": 0.7,
+      "mark": "net!.fault",
+      "caption": "The mock is one line of the test."
+    },
+    {
+      "seconds": 2.2,
+      "run": "mock",
+      "from": 43,
+      "to": 52.6,
+      "badge": "<code>turtle run</code>: plain code, no model",
+      "tag": "4×",
+      "device": "iPhone 12 Pro Max"
+    },
+    {
+      "seconds": 2.2,
+      "run": "mock",
+      "from": 52.6,
+      "to": 55.7,
+      "caption": "The order fails on cue.",
+      "tag": "1.4×",
+      "device": "iPhone 12 Pro Max"
+    },
+    {
+      "seconds": 4,
+      "run": "mock",
+      "from": 55.8,
+      "to": 59.8,
+      "scroll": [0, 150],
+      "caption": "Your server never saw the order.",
+      "device": "iPhone 12 Pro Max"
+    }
+  ]
+}

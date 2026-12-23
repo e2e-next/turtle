@@ -45,9 +45,10 @@ const takes = new Map()
 function take(dir) {
   if (!takes.has(dir)) {
     const at = join(raw, dir)
-    const { phoneAt, marks, frames } = JSON.parse(readFileSync(join(at, 'frames.json'), 'utf8'))
+    const { video = 'phone.mov', phoneAt, marks, frames } = JSON.parse(readFileSync(join(at, 'frames.json'), 'utf8'))
     const zero = Date.parse(JSON.parse(readFileSync(join(at, 'events.jsonl'), 'utf8').split('\n')[0]).at)
     takes.set(dir, {
+      video: join(at, video),
       phoneAt: (phoneAt - zero) / 1000,
       button: marks.button,
       clicked: marks.clicked && (marks.clicked - zero) / 1000,
@@ -84,7 +85,7 @@ const scenes = film.scenes.map((scene) => {
     }
   }
   const run = take(scene.run)
-  const phone = grab(join(raw, scene.run, 'phone.mov'), scene.from - run.phoneAt, scene.to - run.phoneAt)
+  const phone = grab(run.video, scene.from - run.phoneAt, scene.to - run.phoneAt)
   return (share) => {
     const seconds = at(share, [scene.from, scene.to])
     // Scrolled in the middle of the scene, still before and after it to be read
@@ -110,7 +111,7 @@ function frameAt(seconds) {
 const browser = await chromium.launch({ args: ['--allow-file-access-from-files'] })
 const context = await browser.newContext({ viewport: { width: 1200, height: 750 }, deviceScaleFactor: 1.6 })
 const shown = film.scenes.find(({ md }) => md)
-const both = shown && { md: read(shown.md), ts: read(shown.ts) }
+const both = shown && { md: read(shown.md), ts: read(shown.ts), mark: shown.mark }
 const pages = await Promise.all(
   Array.from({ length: 4 }, async () => {
     const page = await context.newPage()

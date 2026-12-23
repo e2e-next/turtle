@@ -1,11 +1,12 @@
-// Records one run of a case, the monitor's page and the simulator's screen, on this Mac's clock.
+// Records one run of a case, the monitor's page and the device's screen, on this Mac's clock.
 //
 //   cd <the recording project>
-//   node <demo/promo>/record.mjs --case <id> --udid <simulator> --out <dir> [--analyse]
+//   node <demo/promo>/record.mjs --case <id> --udid <simulator> --out <dir> [--iphone] [--analyse]
 //
 // The project needs a monitor up and one run before this one: the page is opened on that run and
 // follows on to the new one. <dir> gets monitor/<n>.png with frames.json, phone.mov with its start,
-// and events.jsonl, the run's own. --analyse clicks AI analysis once the run is over, and records on
+// and events.jsonl, the run's own. --iphone: the udid is a real iPhone's, and its screen is in phone.mp4.
+// --analyse clicks AI analysis once the run is over, and records on
 // till its answer is there.
 import { spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,6 +21,7 @@ const { values: args } = parseArgs({
     case: { type: 'string' },
     udid: { type: 'string' },
     out: { type: 'string' },
+    iphone: { type: 'boolean', default: false },
     analyse: { type: 'boolean', default: false },
   },
 })
@@ -64,10 +66,16 @@ cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
 // Every frame: the answer of AI analysis is painted once, and a frame left out may be that one
 await cdp.send('Page.startScreencast', { format: 'png' })
 
-const phone = spawn('xcrun', ['simctl', 'io', args.udid, 'recordVideo', '--codec=h264', '--force', join(out, 'phone.mov')])
+const video = args.iphone ? 'phone.mp4' : 'phone.mov'
+const recorder = args.iphone
+  ? ['devicectl', 'device', 'capture', 'screenrecording', '--device', args.udid, '--destination', join(out, video)]
+  : ['simctl', 'io', args.udid, 'recordVideo', '--codec=h264', '--force', join(out, video)]
+const phone = spawn('xcrun', recorder)
 const phoneAt = await new Promise((done, fail) => {
-  phone.stderr.on('data', (text) => String(text).includes('Recording started') && done(Date.now()))
-  phone.on('exit', () => fail(new Error('simctl recorded nothing')))
+  const said = (text) => String(text).includes('Recording started') && done(Date.now())
+  phone.stdout.on('data', said)
+  phone.stderr.on('data', said)
+  phone.on('exit', () => fail(new Error(`${recorder[0]} recorded nothing`)))
 })
 
 const run = spawn('npx', ['turtle', 'run', '--case', args.case], { stdio: 'inherit' })
@@ -90,6 +98,6 @@ await browser.close()
 
 const made = runs().find((name) => !before.includes(name))
 copyFileSync(join('runs', made, 'events.jsonl'), join(out, 'events.jsonl'))
-writeFileSync(join(out, 'frames.json'), JSON.stringify({ run: made, phoneAt, marks, frames }))
+writeFileSync(join(out, 'frames.json'), JSON.stringify({ run: made, video, phoneAt, marks, frames }))
 console.log(`${made}: exit code ${exitCode}, ${frames.length} frames of the monitor`)
 process.exit(0)
