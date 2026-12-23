@@ -129,8 +129,7 @@ adb sees, or an iOS simulator on a Mac with Xcode, booted. Several simulators ca
 one cloned from another, turtle first puts mobilecli's agent there again, once. An iPhone has a
 few steps of its own: [docs/real-iphone.md](docs/real-iphone.md).
 
-turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). npm has 0.9 for now: AI
-analysis, the monitor in English and a real iPhone come with 0.10. In your App's repository:
+turtle is on npm as [`turtle-use`](https://www.npmjs.com/package/turtle-use). In your App's repository:
 
 ```sh
 mkdir turtle && cd turtle
