@@ -681,6 +681,7 @@ export function wrap({
         ? 1
         : android.density(adb, await android.serialOf(adb, device.id)),
   )
+  emptyScreen(device.driver)
   keepSwipesOnScreen(device.driver, () => hook.screenSize())
   if (info(device).platform === 'android') {
     hook.hidden = () => unseenOn(device.driver)
@@ -1922,6 +1923,31 @@ function heldUpByTheApp(driver: MobilewrightDriver, id: string, busy: AgentBusy)
         `the device's agent did not answer ${method} in time, waiting on the App: the App is not responding, or the device is too slow for it`,
         { hint: HELD_UP_HINT, data: { method, error: error.message } },
       )
+    }
+  }
+}
+
+/** How long a screen that reads as empty is read again before it is taken for one, and how often */
+const EMPTY_MS = 1_000
+const EMPTY_POLL = 50
+
+/** A screen with nothing on it reads as an empty tree. mobilecli leaves `elements` out of its answer
+ *  there, and Mobilewright's driver, which maps them, failed the step with a TypeError: Pond's
+ *  dialog of an order that failed, on the emulator, read as its window was up with nothing in it
+ *  yet. So the screen is read again first, as a matcher that waits for an element to go would pass
+ *  on such a moment */
+function emptyScreen(driver: MobilewrightDriver): void {
+  const rpc = driver as unknown as {
+    call?: (method: string, params?: { format?: string }) => Promise<unknown>
+  }
+  const call = rpc.call?.bind(driver)
+  if (call === undefined) return
+  rpc.call = async (method, params) => {
+    if (method !== 'device.dump.ui' || params?.format !== undefined) return call(method, params)
+    for (const until = performance.now() + EMPTY_MS; ; await sleep(EMPTY_POLL)) {
+      const answer = (await call(method, params)) as { elements?: unknown[] }
+      if (answer.elements !== undefined) return answer
+      if (performance.now() >= until) return { ...answer, elements: [] }
     }
   }
 }

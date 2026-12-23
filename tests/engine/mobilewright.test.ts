@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Device, type Locator as MwLocator } from '@mobilewright/core'
-import { RpcClient } from '@mobilewright/driver-mobilecli'
+import { MobilecliDriver, RpcClient } from '@mobilewright/driver-mobilecli'
 import type { MobilewrightDriver } from '@mobilewright/protocol'
 import { type Adb, KEYBOARD_READ } from '../../src/engine/android.ts'
 import type { Done, Handled, Hook } from '../../src/engine/hook.ts'
@@ -1822,6 +1822,34 @@ const done = (calls: unknown[][]) =>
   calls
     .filter(([what, line]) => what !== 'exec' || !String(line).startsWith('device info '))
     .map(([what, line]) => (what === 'exec' ? String(line) : what))
+
+test("a screen mobilecli answers of with no elements, a dialog's window just up, is read again, and does not pass for one an element has left; one that stays so is empty, on Android and iOS (empty-screen-read)", async () => {
+  const button = {
+    type: 'Button',
+    label: 'Place order',
+    rect: { x: 0, y: 0, width: 100, height: 40 },
+  }
+  for (const platform of ['android', 'ios'] as const) {
+    const { driver, device } = await fakeDeviceOn(platform)
+    const answers: object[] = []
+    let reads = 0
+    // Mobilewright's own read, on what mobilecli answers
+    driver.getViewHierarchy = MobilecliDriver.prototype.getViewHierarchy
+    driver.call = async (_method: string, params?: { format?: string }) => {
+      if (params?.format !== undefined) return {} as never
+      reads += 1
+      return ((answers.length > 1 ? answers.shift() : answers[0]) ?? {}) as never
+    }
+    const { screen } = wrap({ device })
+
+    answers.push({}, {}, { elements: [button] })
+    const tree = await screen.viewTree()
+    assert.deepEqual([tree.map(({ label }) => label), reads], [['Place order'], 3], platform)
+
+    answers.splice(0, answers.length, {})
+    assert.deepEqual(await screen.viewTree(), [], platform)
+  }
+})
 
 test('on a real iPhone, a call whose agent did not come up or gave no answer fails with what is in the way, where turtle finds it; else an agent that did not come up is DEVICE_NOT_READY with the switch of UI Automation, and any other failure as it was; a failure of another kind, and one on a simulator, asks nothing (ios-real-device)', async () => {
   // One way mobilecli says its agent did not come up: that it did not get ready has a test of its own
