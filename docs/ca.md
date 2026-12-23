@@ -118,7 +118,8 @@ requests go through tunnel meanwhile.
   `~/.config/turtle/proxy/`, a file a device.
 - **A phone with no network** after turtle was on it: plug it in and run that `device restore`, or
   `adb -s <serial> shell settings put global http_proxy :0`. The proxy is the whole phone's, which
-  its Wi-Fi settings do not show.
+  its Wi-Fi settings do not show, and it is there after a restart. Then join the Wi-Fi network by
+  hand once: Android may have stopped joining it by itself, as it found no internet there.
 - **A turtle before this one** set the proxy for good, with `device prepare`: the next run, session
   or `device restore` puts back what it was then. A port it forwarded for a proxy of your own stays
   forwarded.
