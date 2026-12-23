@@ -1,0 +1,41 @@
+name: Bug report
+description: turtle did something it should not. A coding agent can draft this for you to check.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        What turtle saves can hold your App's screens, requests and logs. This page is public: leave out
+        whatever is not, tokens and people's data first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What turtle did, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The command and what it printed; for a failed run, the part of its trace.md about the failure. If it also happens on Pond, the demo App in this repository, say so.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: turtle's version (`npx turtle --version`), Node's, the OS, and the device with its Android or iOS version.
+      placeholder: |
+        - turtle 0.10.0
+        - Node v22.18.0
+        - macOS 26.6
+        - an iOS 27 simulator
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What doctor says
+      description: The output of `npx turtle doctor`.
+      render: text

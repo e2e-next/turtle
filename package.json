@@ -21,6 +21,7 @@
     "type": "git",
     "url": "git+https://github.com/e2e-next/turtle.git"
   },
+  "license": "MIT",
   "author": "nsoio",
   "type": "module",
   "bin": {

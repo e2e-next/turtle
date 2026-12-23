@@ -1,0 +1,4 @@
+contact_links:
+  - name: A question or an idea
+    url: https://github.com/e2e-next/turtle/discussions
+    about: How to do something with turtle, or what it should do next.
