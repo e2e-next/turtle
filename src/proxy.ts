@@ -6,7 +6,8 @@
 // changes, with who holds the device: the runs and the sessions of one project want the same proxy
 // and share it, and the last of them to end puts it back. One stopped before it did leaves what the
 // next run or session puts back first, doctor names and device restore puts back. So does a device
-// prepare of before, which set the proxy for good, in proxies.json.
+// prepare of before, which set the proxy for good, in proxies.json. A phone taken off its cable
+// before any of them has no turtle to put it back: it does so itself (proxy-never-left).
 // An iOS simulator shares this Mac's network and has no proxy to set: each launch turtle makes of
 // the App takes its tunnel's, in the App's process alone, with nothing left to put back. So does one
 // on a real iPhone, over its cable, for an App that reads it (ios-real-device).
@@ -215,6 +216,20 @@ export function proxyLeft(id: string): { whose: string; set: string } | undefine
   return { whose, set: places[PROXY]?.set ?? `adb reverse of port ${ports.join(', ')}` }
 }
 
+/** The same as the device holds it now, for doctor: undefined too for one the phone has put back
+ *  itself since, or a person changed. Whatever the device does not say is as turtle kept it */
+export async function proxyLeftOn(
+  adb: Adb,
+  { id, serial }: Device,
+): Promise<{ whose: string; set: string } | undefined> {
+  for (const { places } of leftOn(id)) {
+    for (const [at, { set }] of Object.entries(places)) {
+      if ((await read(adb, serial, at).catch(() => set)) === set) return proxyLeft(id)
+    }
+  }
+  return undefined
+}
+
 const none = (proxy: string) => ['null', ''].includes(proxy)
 
 /** What a place holds: null for none */
@@ -240,9 +255,75 @@ async function set(adb: Adb, serial: string, at: string, value: string | null): 
   )
 }
 
+/** What the proxy goes back to, as a phone that was off its cable has put it back itself */
+const own = (was: string | null) => (none(was ?? '') ? ':0' : was!)
+
+/** How often a phone looks whether its cable is there, in seconds, and how many times it is not
+ *  before the phone puts its proxy back: adb started again, or a cable that slipped, is there again
+ *  sooner */
+const [LOOK, GONE] = [5, 3]
+
+/** What a phone runs by itself from when turtle sets its proxy, 127.0.0.1 at `port`, till that is
+ *  not its proxy any more (proxy-never-left). adbd listens at `port` for as long as adb reverse
+ *  forwards it, which ends with the cable: from then on the proxy leads nowhere, the phone has no
+ *  network, and no turtle reaches it to put `was` back, whether a run was killed, a session is open
+ *  still or this Mac is off. So the phone does. Where it never saw adbd listen, it cannot tell, and
+ *  changes nothing. In a session of its own, as adb ends what its shell started */
+export function phoneWatch(port: number, was: string): string {
+  const listening = `:${port.toString(16).toUpperCase().padStart(4, '0')} 0+:0000 0A `
+  const watch = [
+    'n=; while :; do',
+    'p=$(settings get global http_proxy);',
+    `[ -z "$p" ] || [ "$p" = 127.0.0.1:${port} ] || exit 0;`,
+    `if grep -qE "${listening}" /proc/net/tcp /proc/net/tcp6; then n=0;`,
+    `elif [ -n "$n" ]; then n=$((n+1)); [ $n -lt ${GONE} ] || settings put global http_proxy ${was}; fi;`,
+    `sleep ${LOOK}; done`,
+  ].join(' ')
+  return `setsid sh -c '${watch}' </dev/null >/dev/null 2>&1 &`
+}
+
+/** Has the phone look after the proxy turtle set on it: nothing for an emulator, which has no
+ *  cable. One that cannot keeps the proxy as it did before: the run or the session puts it back */
+async function watched(adb: Adb, serial: string, places: Places): Promise<void> {
+  const proxy = places[PROXY]
+  const port = /^127\.0\.0\.1:(\d+)$/.exec(proxy?.set ?? '')?.[1]
+  const was = own(proxy?.was ?? null)
+  // It goes in a command of the phone's shell: a host and a port, and nothing else
+  if (port === undefined || !/^[\w.:[\]-]+$/.test(was)) return
+  await adb(['-s', serial, 'shell', phoneWatch(Number(port), was)]).catch(() => {})
+}
+
+/** What a run and a session say where renewProxy() set the proxy again */
+export const CABLE_WAS_OUT =
+  "the phone's cable was out, and the phone put its own proxy back: what the App asked since went " +
+  "to its real backend. The proxy is tunnel's again"
+
+/** For a run or a session that holds a phone's proxy, before it goes on: the phone's cable was out,
+ *  and adb forwards its port no more. It is forwarded again, and the proxy the phone has put back
+ *  since is tunnel's again: true for that, as the App's requests went to its real backend
+ *  meanwhile. A person's proxy is left */
+export async function renewProxy(adb: Adb, { id, serial }: Device): Promise<boolean> {
+  const port = /^127\.0\.0\.1:(\d+)$/.exec(heldOn(id)?.places[PROXY]?.set ?? '')?.[1]
+  if (port === undefined || proxyHolders(id).length === 0) return false
+  if ((await read(adb, serial, REVERSE + port)) !== null) return false
+  return alone(id, async () => {
+    const places = heldOn(id)?.places
+    const proxy = places?.[PROXY]
+    if (places === undefined || proxy?.set !== `127.0.0.1:${port}`) return false
+    const now = await read(adb, serial, PROXY)
+    const back = now === own(proxy.was)
+    if (!back && now !== proxy.set) return false
+    await set(adb, serial, REVERSE + port, port)
+    if (!back) return false
+    await set(adb, serial, PROXY, proxy.set)
+    await watched(adb, serial, places)
+    return true
+  })
+}
+
 /** Puts back each place that holds what turtle set still, the last set first; one changed since is
- *  the person's, and left, and so is one `inUse`. Each is forgotten as it goes: a failure after
- *  leaves the rest to do again */
+ *  the person's, and left, and so is one `inUse`; one the phone has put back itself is done. Each is
+ *  forgotten as it goes: a failure after leaves the rest to do again */
 async function putBack(
   adb: Adb,
   serial: string,
@@ -253,11 +334,11 @@ async function putBack(
   const done: PutBack = []
   for (const [at, { was, set: ours }] of Object.entries(places).reverse()) {
     const now = await read(adb, serial, at)
+    const back = at === PROXY ? own(was) : was
     if (now === ours && !(await inUse(at))) {
-      const back = at === PROXY && none(was ?? '') ? ':0' : was
       await set(adb, serial, at, back)
       done.push({ at, was: now, now: back, changed: true })
-    } else done.push({ at, was: now, now, changed: false })
+    } else if (now !== back) done.push({ at, was: now, now, changed: false })
     forget(at)
   }
   return done
@@ -363,6 +444,7 @@ async function hold(
   keep(id, { holders: [me], places })
   try {
     for (const [at, { set: value }] of Object.entries(places)) await set(adb, serial, at, value)
+    await watched(adb, serial, places)
   } catch (error) {
     // The failure is the one said: a device that does not take this either keeps it, as left
     await release(adb, device, by).catch(() => {})

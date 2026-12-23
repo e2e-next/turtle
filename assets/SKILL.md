@@ -1137,9 +1137,10 @@ npx turtle device restore [--project p] [--device id]
   puts back what was there. After that the App, still open or not, goes to its real backend: to use
   it by hand through tunnel, to sign in for a snapshot say, open a session first, and close each
   session you opened. A proxy the person set that reaches the device's own tunnel already stays as
-  it is. A run or a session killed before it put the proxy back leaves the device with no network
-  once the tunnel stops: `doctor`'s `proxy` line says so, the next run or session puts it back
-  first, and `npx turtle device restore --device <id>` puts back what it left. `net.devices` gives a
+  it is. A phone taken off its cable puts its own back by itself, about 15 s after. A run ended with
+  `kill -9`, or a session you left open, leaves a device that stays connected with no network once
+  the tunnel stops: `doctor`'s `proxy` line says so, the next run or session puts it back first, and
+  `npx turtle device restore --device <id>` puts back what it left. `net.devices` gives a
   device a tunnel you start yourself in place of its instance, by the id `doctor`'s device line
   prints, an emulator's AVD name or a phone's serial, with its own ports and config directory and
   the recordings of the first, `tunnel serve --data-dir`; it signs with the machine's CA, so a

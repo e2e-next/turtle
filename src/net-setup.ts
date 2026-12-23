@@ -5,7 +5,7 @@
 // the cases do the rest. Playwright run alone, whose devices turtle cannot tell, it does so for
 // every instance the project's tunnel has opened. Under turtle run, each Android device's proxy is
 // pointed at its tunnel as well, and net-teardown puts it back as the run ends, a Ctrl-C among its
-// ends (net-no-app-change).
+// ends (net-no-app-change), and so any signal that asks it to stop (proxy-never-left).
 import { dirname } from 'node:path'
 import type { NetConfig } from './config.ts'
 import { type Adb, adbApart } from './engine/android.ts'
@@ -45,6 +45,21 @@ export default function setup(config: RunConfig, deps: { adb?: Adb } = {}): Prom
   ending = undefined
   setting = ready(config)
   return setting
+}
+
+/** What else asks a run to stop: kill, a CI job cancelled and a coding agent's stop send SIGTERM, the
+ *  last with a SIGKILL a second or so after; a terminal that is closed sends SIGHUP. Playwright
+ *  listens to none of them, and the run ended there and then, its proxies left (proxy-never-left) */
+const STOPS = ['SIGTERM', 'SIGHUP'] as const
+
+/** Has the run end as at a Ctrl-C, Playwright's teardown and the cases' with it. One more, once
+ *  nobody listens to a Ctrl-C either, ends it as it would have */
+function stop(signal: NodeJS.Signals): void {
+  // A terminal that is closed takes no more of what the run says, which would end it here
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {})
+  if (process.emit('SIGINT')) return
+  for (const each of STOPS) process.off(each, stop)
+  process.kill(process.pid, signal)
 }
 
 /** Puts each device's proxy back. A Ctrl-C has it begin at once: Playwright ends its teardown, and
@@ -94,7 +109,10 @@ async function ready(config: RunConfig): Promise<void> {
     .filter(holdsRules)
     .map(({ device }) => device.id)
   const android = JSON.parse(process.env[RUN_ANDROID] ?? '[]') as Phone[]
-  if (android.length > 0) process.once('SIGINT', release)
+  if (android.length > 0) {
+    process.once('SIGINT', release)
+    for (const signal of STOPS) process.on(signal, stop)
+  }
   try {
     if (run === undefined) {
       for (const adminUrl of tunnelsOf(net)) await prepareTunnel({ adminUrl, session })

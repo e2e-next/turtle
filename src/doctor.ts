@@ -91,7 +91,7 @@ import {
   tunnelSessions,
   tunnelsOf,
 } from './net.ts'
-import { proxyHolders, proxyLeft, simulatorLibrary } from './proxy.ts'
+import { proxyHolders, proxyLeftOn, simulatorLibrary } from './proxy.ts'
 import {
   type Running,
   runningServers,
@@ -799,9 +799,14 @@ async function screen(adb: Adb, serial: string): Promise<Found> {
 
 /** A proxy a run or a session that stopped left on the device, or a device prepare of before,
  *  whatever the tunnel does: stopped, the device has no network, which is when it matters most.
- *  undefined for none (net-no-app-change) */
-function leftProxy(serial: string, id: string, restore: string): Found | undefined {
-  const left = proxyLeft(id)
+ *  undefined for none (net-no-app-change), or one the phone has put back itself */
+async function leftProxy(
+  adb: Adb,
+  serial: string,
+  id: string,
+  restore: string,
+): Promise<Found | undefined> {
+  const left = await proxyLeftOn(adb, { id, serial })
   if (left === undefined) return undefined
   return degraded(
     `${serial}: ${left.set}, which ${left.whose} set and did not put back: with the tunnel ` +
@@ -1010,7 +1015,7 @@ export async function doctor(
       const named = config!.projects.length > 1 ? `--project ${project.name} ` : ''
       const restore = `npx turtle device restore ${named}--device ${id}`
       checks.push(await check('settings', async () => settingsLeft(online, id, restore)))
-      const proxy = leftProxy(online, id, restore)
+      const proxy = await leftProxy(adb, online, id, restore)
       if (proxy !== undefined) checks.push({ name: 'proxy', ...proxy })
       checks.push(await check('screen', () => screen(adb, online)))
     }
@@ -1157,7 +1162,7 @@ export async function doctor(
       const refusal = async (after?: string) =>
         alone ? refusalOf(adminUrl, reached?.via, after) : undefined
       // One left on the device has its line already
-      if (proxyLeft(id) === undefined) {
+      if ((await proxyLeftOn(adb, { id, serial })) === undefined) {
         checks.push(
           await check('proxy', async () => {
             const ports = { own: tunnel.proxy.port, lanIps: tunnel.proxy.lan_ips }

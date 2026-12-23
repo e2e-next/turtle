@@ -43,7 +43,7 @@ import { cutSince, forwardFile, launchedWithAddress } from './forward.ts'
 import { type Kept, logHere, phoneAppLog } from './phone-log.ts'
 import { mobilecliBinary } from './engine/mobilewright.ts'
 import { type CaseNet, deviceTunnel, type Net, nothingSince, openNet } from './net.ts'
-import { phoneProxy, proxyLaunch } from './proxy.ts'
+import { CABLE_WAS_OUT, phoneProxy, proxyLaunch, renewProxy } from './proxy.ts'
 import type { PathInfo } from './report/path.ts'
 import { RUN_DEVICES, RUN_SESSION, type RunInfo, STOP_AT_FAILURE } from './run.ts'
 import { runSettings, sessionOf } from './session/settings.ts'
@@ -464,6 +464,13 @@ export const playwright = mobilewright.extend<Fixtures>({
       // On the tunnel of the device the pool gave this case: each has its own (per-device-tunnel)
       const { id: on, platform } = wrap({ device }).device.info()
       const type = typeOf(device)
+      // A device that does not answer fails the case at its first step, which says so
+      if (config && platform === 'android') {
+        const again = await serialOf(adb, on)
+          .then((serial) => renewProxy(adb, { id: on, serial }))
+          .catch(() => false)
+        if (again) console.warn(`turtle: ${CABLE_WAS_OUT}`)
+      }
       const net = await outsideSteps(evidence, () =>
         openNet(config, network, { id, root, device: on, platform, type }),
       )

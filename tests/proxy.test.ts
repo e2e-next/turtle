@@ -2,7 +2,7 @@
 // kept of it outside the device, who holds it, and what one that stopped left. The device is a fake
 // of its proxy and its adb reverse; no tunnel is asked for anything.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { beforeEach, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { Adb } from '../src/engine/android.ts'
 import { TurtleError } from '../src/errors.ts'
 import type { Health } from '../src/net.ts'
@@ -21,11 +22,14 @@ import {
   handProxy,
   heldFile,
   holdProxy,
+  phoneWatch,
   proxiesFile,
   proxyHolders,
   proxyLeft,
+  proxyLeftOn,
   putBackLeft,
   releaseProxy,
+  renewProxy,
 } from '../src/proxy.ts'
 import type { Holder } from '../src/settings.ts'
 import { createSession, saveSession, type Session } from '../src/session/state.ts'
@@ -429,5 +433,181 @@ test('a port adb cannot list as the proxy is put back is kept as left, not taken
   assert.deepEqual(record(PHONE.id).places, { [`reverse/${OWN}`]: { was: null, set: String(OWN) } })
   phone.failing = undefined
   await putBackLeft(phone.adb(), PHONE)
+  assert.deepEqual(phone.state, [':0', {}])
+})
+
+/** What runs phoneWatch() as a phone does: its shell, with settings, setsid and the sockets of
+ *  /proc/net/tcp in files, and a sleep that is over at once. `adbd` says whether it listens */
+async function watching(was: string, script = (port: number) => phoneWatch(port, was)) {
+  const dir = tempDir('turtle-phone-')
+  const [proxy, tcp] = [join(dir, 'proxy'), join(dir, 'tcp')]
+  const tool = (name: string, body: string) =>
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  tool('setsid', 'echo $$ > "$DIR/pid"; exec "$@"')
+  tool('sleep', 'echo >> "$DIR/looks"; exec /bin/sleep 0.02')
+  tool(
+    'settings',
+    `case "$1 $2 $3" in
+  "get global http_proxy") cat "$DIR/proxy" ;;
+  "put global http_proxy") echo "$4" > "$DIR/proxy"; echo "$4" >> "$DIR/puts" ;;
+esac`,
+  )
+  const HEX = OWN.toString(16).toUpperCase()
+  const adbd = (listens: boolean) =>
+    writeFileSync(
+      tcp,
+      '   0: 0100007F:13AD 00000000:0000 0A 00000000:00000000\n' +
+        // One connected through the port is not adbd listening at it
+        `   1: 0100007F:${HEX} 0100007F:A001 01 00000000:00000000\n` +
+        (listens ? `   2: 0100007F:${HEX} 00000000:0000 0A 00000000:00000000\n` : ''),
+    )
+  const of = (name: string) =>
+    existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : ''
+  const looks = () => of('looks').length
+  const more = async (count: number) => {
+    for (const until = looks() + count; looks() < until;) await sleep(10)
+  }
+  writeFileSync(proxy, `127.0.0.1:${OWN}\n`)
+  adbd(true)
+  return {
+    adbd,
+    more,
+    proxy: () => of('proxy').trim(),
+    puts: () => of('puts'),
+    set: (value: string) => writeFileSync(proxy, `${value}\n`),
+    start: async () => {
+      const line = script(OWN).replaceAll('/proc/net/tcp6', tcp).replaceAll('/proc/net/tcp', tcp)
+      const env = { ...process.env, DIR: dir, PATH: `${dir}:${process.env.PATH}` }
+      const shell = spawn('/bin/sh', ['-c', line], { env, stdio: 'ignore' })
+      await new Promise((ended) => shell.on('close', ended))
+      while (of('pid') === '') await sleep(5)
+    },
+    runs: () => spawnSync('kill', ['-0', of('pid').trim()]).status === 0,
+  }
+}
+
+test('a phone whose cable is out puts back the proxy it had by itself, and is done; while adbd listens for it, or is away for less than the watch waits, the proxy stays (proxy-never-left)', async () => {
+  for (const was of [':0', '192.0.2.1:3128']) {
+    const phone = await watching(was)
+    await phone.start()
+    await phone.more(8)
+    assert.equal(phone.proxy(), `127.0.0.1:${OWN}`)
+    phone.adbd(false)
+    await phone.more(1)
+    phone.adbd(true)
+    await phone.more(6)
+    assert.equal(phone.puts(), '')
+
+    phone.adbd(false)
+    while (phone.runs()) await sleep(10)
+    assert.equal(phone.proxy(), was)
+    assert.equal(phone.puts(), `${was}\n`)
+  }
+})
+
+test('a phone changes nothing where its proxy is no longer the one turtle set, nor where it never saw adbd listen (proxy-never-left)', async () => {
+  const back = await watching(':0')
+  await back.start()
+  await back.more(2)
+  back.set('192.0.2.9:8080')
+  while (back.runs()) await sleep(10)
+  assert.equal(back.puts(), '')
+
+  const blind = await watching(':0')
+  blind.adbd(false)
+  await blind.start()
+  await blind.more(8)
+  assert.equal(blind.puts(), '')
+  blind.set(':0')
+  while (blind.runs()) await sleep(10)
+})
+
+/** adb on the phone, with the commands that had it watch its proxy */
+function noting(phone: FakeProxy): { adb: Adb; watches: string[] } {
+  const watches: string[] = []
+  const adb = phone.adb(async (args) => {
+    if (args[3]?.startsWith('setsid')) watches.push(args[3])
+    return Buffer.from('')
+  })
+  return { adb, watches }
+}
+
+test('a phone is told to watch its proxy as turtle sets it, with what it had; an emulator, which has no cable, is not, nor a phone whose proxy a person set; one that cannot has its proxy all the same (proxy-never-left)', async () => {
+  for (const [global, was] of [
+    ['null', ':0'],
+    [':0', ':0'],
+    ['192.0.2.1:3128', '192.0.2.1:3128'],
+  ] as const) {
+    const { adb, watches } = noting(new FakeProxy({ global }))
+    await holdProxy(adb, PHONE, health(), ME)
+    assert.deepEqual(watches, [phoneWatch(OWN, was)])
+    await releaseProxy(adb, PHONE, ME)
+  }
+  const emulator = noting(new FakeProxy())
+  await holdProxy(emulator.adb, EMULATOR, health(), ME)
+  await releaseProxy(emulator.adb, EMULATOR, ME)
+  const theirs = noting(new FakeProxy({ global: `${LAN}:${OWN}` }))
+  await holdProxy(theirs.adb, PHONE, health(), ME)
+  assert.deepEqual([emulator.watches, theirs.watches], [[], []])
+
+  const phone = new FakeProxy()
+  phone.failing = 'setsid'
+  await holdProxy(phone.adb(), PHONE, health(), ME)
+  assert.equal(phone.global, `127.0.0.1:${OWN}`)
+  await releaseProxy(phone.adb(), PHONE, ME)
+  assert.deepEqual(phone.state, [':0', {}])
+})
+
+test("where the phone put its own proxy back, its cable out, nothing is left on it: doctor's look finds none, a release and a device restore change nothing and forget it (proxy-never-left)", async () => {
+  const phone = new FakeProxy({ global: '192.0.2.1:3128' })
+  const cableOut = async (by: Holder) => {
+    await holdProxy(phone.adb(), PHONE, health(), by)
+    Object.assign(phone, { global: '192.0.2.1:3128', reverse: {} })
+    phone.writes.length = 0
+  }
+  await cableOut(ME)
+  assert.deepEqual(await releaseProxy(phone.adb(), PHONE, ME), [])
+  assert.deepEqual([phone.writes, existsSync(heldFile(PHONE.id))], [[], false])
+
+  await cableOut(GONE)
+  assert.notEqual(proxyLeft(PHONE.id), undefined)
+  assert.equal(await proxyLeftOn(phone.adb(), PHONE), undefined)
+  // One not put back is, as before, and so is one adb cannot read
+  phone.global = `127.0.0.1:${OWN}`
+  assert.equal((await proxyLeftOn(phone.adb(), PHONE))?.set, `127.0.0.1:${OWN}`)
+  phone.global = '192.0.2.1:3128'
+  assert.deepEqual(await putBackLeft(phone.adb(), PHONE), [])
+  assert.deepEqual([phone.writes, existsSync(heldFile(PHONE.id))], [[], false])
+})
+
+test("a run or a session that goes on after the phone's cable was out has its port forwarded and its proxy set again, and the phone watch it; a proxy that is there still, or a person's, is not set, and one no turtle holds is left (proxy-never-left)", async () => {
+  const phone = new FakeProxy()
+  const { adb, watches } = noting(phone)
+  const OURS = `127.0.0.1:${OWN}`
+  assert.equal(await renewProxy(adb, PHONE), false)
+  // A case's worker is not the process that holds the run's
+  await holdProxy(adb, PHONE, health(), OTHER)
+  phone.writes.length = 0
+
+  assert.equal(await renewProxy(adb, PHONE), false)
+  assert.deepEqual(phone.writes, [])
+
+  phone.reverse = {}
+  assert.equal(await renewProxy(adb, PHONE), false)
+  assert.deepEqual(phone.state, [OURS, { [OWN]: String(OWN) }])
+  assert.equal(watches.length, 1)
+
+  Object.assign(phone, { global: ':0', reverse: {} })
+  assert.equal(await renewProxy(adb, PHONE), true)
+  assert.deepEqual(phone.state, [OURS, { [OWN]: String(OWN) }])
+  assert.equal(watches.length, 2)
+
+  Object.assign(phone, { global: '192.0.2.9:8080', reverse: {} })
+  assert.equal(await renewProxy(adb, PHONE), false)
+  assert.deepEqual(phone.state, ['192.0.2.9:8080', {}])
+
+  Object.assign(phone, { global: ':0', reverse: {} })
+  leave(PHONE.id, [GONE], { 'global/http_proxy': { was: ':0', set: OURS } })
+  assert.equal(await renewProxy(adb, PHONE), false)
   assert.deepEqual(phone.state, [':0', {}])
 })

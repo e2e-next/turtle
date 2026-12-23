@@ -42,8 +42,15 @@ fi
 /** The run of one case on both phones, stopped by a Ctrl-C `when` the first phone has its proxy or
  *  the case has started, and by another after each of `again`'s seconds: what the phones and
  *  turtle's records of them hold once it has ended, what it said, and the calls of adb's it left.
- *  With `hangs`, the first phone answers no more: from its proxy on, or from the Ctrl-C */
-async function interrupted(when: 'setting' | 'running', again: readonly number[], hangs = false) {
+ *  With `hangs`, the first phone answers no more: from its proxy on, or from the Ctrl-C. `stop`
+ *  sends another signal in place of a Ctrl-C's, and `last` in place of the ones after it */
+async function interrupted(
+  when: 'setting' | 'running',
+  again: readonly number[],
+  hangs = false,
+  stop: NodeJS.Signals = 'SIGINT',
+  last: NodeJS.Signals = stop,
+) {
   const dir = tempDir('turtle-interrupted-')
   const proxy = (phone: string) => readFileSync(join(dir, phone, 'proxy'), 'utf8').trim()
   for (const phone of PHONES) {
@@ -102,8 +109,8 @@ test('one', async () => {
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (said += text))
   const closed = once(child, 'close')
-  const ctrlC = () => {
-    if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid!, 'SIGINT')
+  const send = (signal: NodeJS.Signals) => {
+    if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid!, signal)
   }
   const reached = () => (when === 'setting' ? proxy('PHONEA') !== ':0' : existsSync(started))
   while (!reached()) {
@@ -112,10 +119,12 @@ test('one', async () => {
   }
   if (when === 'setting') assert.equal(proxy('PHONEB'), ':0')
   else hang()
-  ctrlC()
+  send(stop)
+  // A terminal that is closed takes no more of what the run says
+  if (stop === 'SIGHUP') for (const stream of [child.stdout, child.stderr]) stream.destroy()
   for (const seconds of again) {
     await sleep(seconds * 1000)
-    ctrlC()
+    send(last)
   }
   await closed
   const records = join(dir, 'config', 'turtle', 'proxy')
@@ -154,6 +163,33 @@ for (const [name, when, ...again] of [
     )
     assert.deepEqual(records, [], said)
     assert.doesNotMatch(said, /not put back/)
+  })
+}
+
+for (const [name, when, stop, ...again] of [
+  ["a SIGTERM as the setup sets the first device's proxy", 'setting', 'SIGTERM'],
+  ['a SIGTERM as a case runs, as kill and a CI job cancelled send it', 'running', 'SIGTERM'],
+  [
+    'a SIGTERM as a case runs, and a SIGKILL 1.3 s later, as a coding agent stops a command',
+    'running',
+    'SIGTERM',
+    1.3,
+  ],
+  ['a SIGHUP as a case runs, its terminal closed', 'running', 'SIGHUP'],
+] as const) {
+  test(`${name}: every device is as it was, with nothing kept of it (proxy-never-left)`, async () => {
+    const { phones, records, said } = await interrupted(when, again, false, stop, 'SIGKILL')
+
+    assert.deepEqual(
+      phones,
+      PHONES.map(() => [':0', '']),
+      said,
+    )
+    assert.deepEqual(
+      records.filter((name) => name.endsWith('.json')),
+      [],
+      said,
+    )
   })
 }
 

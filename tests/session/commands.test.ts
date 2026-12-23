@@ -1135,6 +1135,32 @@ test("session close goes by the proxy for what it says: a phone's port that adb 
   assert.equal(on.state.proxy.global, ':0')
 })
 
+test("a session whose phone's cable was out goes on through tunnel: the first call after sets the proxy the phone had put back, and says where the App's requests went meanwhile; the next says nothing of it (proxy-never-left)", async () => {
+  const cwd = project({ adminUrl: tunnel.adminUrl })
+  const on = phone()
+  const { proxy } = on.state
+  await json(cwd, on, 'session', 'open')
+  // As a phone's record has it, and the phone as it is once its cable is back
+  const held = JSON.parse(readFileSync(heldFile(PIXEL.id), 'utf8')) as object
+  const places = {
+    'reverse/8899': { was: null, set: '8899' },
+    'global/http_proxy': { was: ':0', set: '127.0.0.1:8899' },
+  }
+  writeFileSync(heldFile(PIXEL.id), JSON.stringify({ ...held, places }))
+  proxy.global = ':0'
+
+  const first = await turtle(cwd, on, 'observe')
+  assert.match(
+    first.out,
+    /^net: the phone's cable was out, and the phone put its own proxy back: /m,
+  )
+  assert.deepEqual(proxy.state, ['127.0.0.1:8899', { 8899: '8899' }])
+  assert.doesNotMatch((await turtle(cwd, on, 'observe')).out, /^net: /m)
+
+  await turtle(cwd, on, 'session', 'close')
+  assert.deepEqual(proxy.state, [':0', {}])
+})
+
 test('session open that fails as the App starts puts the proxy back and keeps nothing; a close whose device went away closes the session, says the proxy is not back, with device restore, and leaves it kept (net-no-app-change)', async () => {
   const cwd = project({ adminUrl: tunnel.adminUrl })
   const on = phone()

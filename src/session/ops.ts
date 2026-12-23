@@ -116,7 +116,15 @@ import {
   deviceTunnel,
   tunnelHealth,
 } from '../net.ts'
-import { handProxy, holdProxy, launchThrough, phoneProxy, releaseProxy } from '../proxy.ts'
+import {
+  CABLE_WAS_OUT,
+  handProxy,
+  holdProxy,
+  launchThrough,
+  phoneProxy,
+  releaseProxy,
+  renewProxy,
+} from '../proxy.ts'
 import { type Redaction, redaction, tokens } from '../redact.ts'
 import type { Launch, RunOptions } from '../run.ts'
 import { LAYOUT, TOOLS } from '../tools.ts'
@@ -381,12 +389,18 @@ async function call(
   let failure: unknown
   let app: Line['app']
   let log: string | undefined
+  let cableWasOut = false
   try {
     try {
       if (executorOnly) {
         throw usage(
           `${op} is not for an executor's session, which takes ${EXECUTOR_OPS.join(', ')} alone`,
         )
+      }
+      const { id, serial } = session.device
+      if (serial !== null && session.network !== null && session.closedAt === null) {
+        // One that does not answer fails the call itself, which says so
+        cableWasOut = await renewProxy(deps.adb, { id, serial }).catch(() => false)
       }
       output = await body(session, device, no)
     } catch (error) {
@@ -436,6 +450,13 @@ async function call(
             text: `${output!.text}app: ${said}. ${awayHint(gone)}\n`,
           }
         }
+      }
+    }
+    if (cableWasOut) {
+      if (failure instanceof TurtleError) {
+        Object.assign(failure, { message: `${failure.message}: ${CABLE_WAS_OUT}` })
+      } else if (failure === undefined) {
+        output = { ...output!, text: `${output!.text}net: ${CABLE_WAS_OUT}\n` }
       }
     }
     // On a real iPhone, this Mac's address on its cable gone, where the App was launched to reach

@@ -1029,6 +1029,11 @@ test('device restore puts back the proxy a run or a session left on the device, 
   ])
   assert.equal(existsSync(heldFile(PIXEL.id)), false)
 
+  leave(gone)
+  const itself = new FakeProxy({ global: '192.0.2.1:3128' })
+  assert.match((await restore(itself)).out, /^Nothing to put back: the phone has done it itself$/m)
+  assert.deepEqual([itself.writes, existsSync(heldFile(PIXEL.id))], [[], false])
+
   leave({ session: 'abc123', cwd: project() })
   const changed = asSet()
   changed.global = '192.0.2.2:3128'

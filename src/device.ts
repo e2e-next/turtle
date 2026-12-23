@@ -379,6 +379,7 @@ async function restore(
     })
   }
   if (reverses.length > 0) data.reverse = reverses
+  if (lines.length === 1) lines.push('Nothing to put back: the phone has done it itself')
   return { data, text: `${lines.join('\n')}\n` }
 }
 

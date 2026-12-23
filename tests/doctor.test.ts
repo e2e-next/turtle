@@ -810,6 +810,15 @@ test('a proxy a run or a session that stopped left on the device, or a device pr
     ])
   }
 
+  // One the phone has put back itself since, its cable out (proxy-never-left)
+  const itself = { [`-s ${SERIAL} shell settings get global http_proxy`]: ':0\n' }
+  const back = proxies(await examine(deps(project(), { adb: adbOf(itself) })))
+  assert.deepEqual(
+    back.map(({ status }) => status),
+    ['ok'],
+  )
+  assert.doesNotMatch(back[0]!.detail, /did not put back/)
+
   // A turtle running now
   leave({ pid: process.ppid })
   const held = row(await examine(deps(project())), 'proxy')

@@ -97,8 +97,8 @@ writes a permission profile that lets Codex write there.
 
 A run as it starts and a session as it opens point the device's proxy at its own tunnel, where
 `turtle.config.ts` names one: an emulator's at `10.0.2.2`, a phone's at `127.0.0.1`, which
-`adb reverse` forwards to this machine. As the run ends, after Ctrl-C too, or the session closes,
-the proxy and the forwarded port are back as they were. Runs and sessions of one project on one
+`adb reverse` forwards to this machine. As the run ends, however it is stopped but by a `kill -9`,
+or the session closes, the proxy and the forwarded port are back as they were. Runs and sessions of one project on one
 device share them, and the last to end puts them back. It is the whole device's proxy: every App's
 requests go through tunnel meanwhile.
 
@@ -106,14 +106,19 @@ requests go through tunnel meanwhile.
   for a snapshot say, open a session first, `npx turtle session open`, and close it after.
 - **A proxy of your own**, for the whole device or on its Wi-Fi network, is back as it was after.
   One that reaches the device's own tunnel already is left as it is.
-- **A run or a session that was killed** leaves its proxy on the device, which has no network then
-  once the tunnel stops or the cable is out. `turtle doctor`'s `proxy` line says so; `npx turtle
-  device restore --device <id>` puts back what it was, and so does the next run or session before
-  it sets its own. turtle keeps what it was in `~/.config/turtle/proxy/`, a file a device.
-- **A phone whose cable was out** has its port forwarded no more. A proxy of `127.0.0.1` goes
-  nowhere then, and the phone has no network: `doctor`'s `proxy` line says so, with the commands
-  that forward the port again or take the proxy away. A run and a session forward it while they
-  last.
+- **A phone taken off its cable** puts its own proxy back, about 15 s after: a run killed, a session
+  still open or this machine turned off leaves it with no dead proxy. A few lines of shell do it,
+  which turtle starts on the phone as it sets the proxy, and which end with it; a phone restarted
+  before then has them no more. Back on the cable, a run or a session that goes on sets tunnel's
+  again, and says that what the App asked meanwhile went to its real backend.
+- **A run killed with `kill -9`, or a session never closed**, leaves its proxy on a phone that stays
+  on its cable, and on an emulator, which has no network then once the tunnel stops. `turtle
+  doctor`'s `proxy` line says so; `npx turtle device restore --device <id>` puts back what it was,
+  and so does the next run or session before it sets its own. turtle keeps what it was in
+  `~/.config/turtle/proxy/`, a file a device.
+- **A phone with no network** after turtle was on it: plug it in and run that `device restore`, or
+  `adb -s <serial> shell settings put global http_proxy :0`. The proxy is the whole phone's, which
+  its Wi-Fi settings do not show.
 - **A turtle before this one** set the proxy for good, with `device prepare`: the next run, session
   or `device restore` puts back what it was then. A port it forwarded for a proxy of your own stays
   forwarded.
