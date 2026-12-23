@@ -44,18 +44,26 @@ wrote, each run starts part-way, and tags give the speed and what was cut.
 
 Also in turtle:
 
+- **One case for Android and iOS.** Where the App has the same ids on both, one md and one test run on
+  both. Where iOS does a thing its own way, the case has a second test for it.
 - **The App's network under control.** Through [tunnel](https://www.npmjs.com/package/tunnel-use), a
   recording and mocking HTTPS proxy, a case mocks an endpoint, makes it hang or fail, and asserts on
-  the requests the App sends. It comes with turtle, and is optional.
+  the requests the App sends. On an iOS simulator the App needs no code for it; on Android turtle sets
+  the device's proxy while a run or a session lasts, then puts back what was there. tunnel comes with
+  turtle, and is optional.
 - **A known start.** `turtle snapshot` saves the App's data, a signed-in account say, and a case
-  starts from it.
+  starts from it, with the time zone and the 12- or 24-hour clock it names. A step can change them
+  half way.
 - **Dialogs that turn up anywhere** are closed by one registry, not by code in every case.
 - **From a requirement to a run.** From a PRD and a design, the agent writes intents, high-level cases
   that say what the App should do, and from them the cases, for you to review; then it translates and
   runs them, and writes the summary.
 - **Suites.** Tags, only the p0 cases and those a change touches (`--affected`), retries for cases
-  tagged flaky, quarantine, history, devices in parallel (`--workers`), and a live page of the run in
-  the browser (`turtle monitor`).
+  tagged flaky, quarantine, history, and devices in parallel (`--workers`).
+- **A live page of the runs**, `turtle monitor`: what each step did, in words, and a button to run a
+  case again.
+- **English or Chinese.** Write a case in either, and its reports are in the same language. The
+  monitor is in English, with a switch to Chinese.
 
 ## How it works
 
@@ -154,8 +162,10 @@ In the order of the commands:
    tunnel once the config names one. On a simulator it also checks Xcode, mobilecli's agent,
    which `turtle run` installs the first time (about a minute and a half), the proxy and the CA.
 
-For a case to use tunnel, name it as `net` in the config and run `npx turtle device prepare`, which
-puts tunnel's CA on the device: [docs/ca.md](docs/ca.md).
+For a case to use tunnel, name it as `net` in the config, and have the device trust tunnel's CA, once.
+`npx turtle device prepare` installs it on an iOS simulator; on Android it puts the file in Downloads,
+for you to install from Settings. On an iPhone you install it by hand, as there `device prepare` is for
+mobilecli's agent. [docs/ca.md](docs/ca.md) has the steps.
 
 Then ask the agent to translate a case, or to test the App against a requirement, and run the cases
 with `npx turtle run --all`.
@@ -166,7 +176,8 @@ with `npx turtle run --all`.
 turtle.config.ts     the config, also the Playwright config: device, App, tunnel, AI judge and executor
 interrupts.ts        the dialogs that can turn up anywhere, and what closes each
 cases/<id>.md        the cases, in natural language
-tests/<id>.test.ts   their translations
+tests/<id>.test.ts   their translations; <id>.<project>.test.ts, one project's own
+names.json           what the monitor calls a testID or a request: optional
 scenarios/           the tunnel rules a case runs under
 intents/             a requirement's intents and its coverage.md
 act-cache/           the actions agent.act settled, which later runs replay: committed
@@ -182,7 +193,7 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 | Working on the device, in a session | `session`, `observe`, `act`, `expect`, `requests`, `logs`, `fault`, `scenario`, `settings`, `screenshot`, `interrupts` |
 | Verifying an intent | `verdict`, `finding`, `note`, `session report` |
 | Cases | `lint`, `sync` |
-| Runs | `run`, `triage`, `monitor`, `quarantine`, `stats` |
+| Runs | `run`, `triage`, `explain` (AI analysis), `monitor`, `quarantine`, `stats` |
 | Agents | `agents`, which prints the guide |
 
 `npx turtle --help` lists every option. With `--json`, a command answers in JSON.
@@ -194,9 +205,9 @@ runs/<time>/         what each run leaves: run.json, trace.md, evidence, each ca
 | [assets/SKILL.md](assets/SKILL.md) | The guide for coding agents: testing an App, translating a case, locators, assertions, every command, errors, triage, reviewing a run, verifying and writing intents, writing a case md |
 | [docs/app-test-build.md](docs/app-test-build.md) | What an App's test build needs for turtle to drive it, on Android, on an iOS simulator and on an iPhone |
 | [docs/real-iphone.md](docs/real-iphone.md) | Setting up a real iPhone: signing mobilecli's agent, what to turn on, what to expect |
-| [docs/ca.md](docs/ca.md) | tunnel's CA on a device: installing it, and when it is needed again |
+| [docs/ca.md](docs/ca.md) | tunnel's CA on a device: installing it, and when it is needed again; the proxy of an Android device, and of an iPhone's Wi-Fi |
 | [demo/README.md](demo/README.md) | Pond, the demo App, end to end: server, tunnel, emulator or simulator, sign-in, run |
-| [demo/e2e/README.md](demo/e2e/README.md) | Pond's turtle project: live and replay, two devices |
+| [demo/e2e/README.md](demo/e2e/README.md) | Pond's turtle project: on Android, an iOS simulator and an iPhone, live and replay, two devices |
 | [demo/TRAITS.md](demo/TRAITS.md) | What Pond's pages keep on purpose for turtle to show |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setting up, where examples come from, tree fixtures, versions |
 | [AGENTS.md](AGENTS.md) | Rules for agents working on turtle itself |

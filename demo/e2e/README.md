@@ -22,6 +22,10 @@ curl -X POST http://127.0.0.1:8787/debug/reset   # the seed again, before a full
 npx turtle run --all
 ```
 
+## AI analysis
+
+The monitor's AI analysis of a failure, and `npx turtle explain`, ask the model the config names as `judge`, and Pond's `turtle.config.ts` names none, so the monitor says so in its place. To try it, copy the `judge` block of [`assets/templates/ai-claude.txt`](../../assets/templates/ai-claude.txt), or of [`ai-codex.txt`](../../assets/templates/ai-codex.txt) for Codex, into the config, beside `net`, and start the monitor again if one is up.
+
 ## Live and replay
 
 The base rules send every request for `api.pond.test` to the server: `GET:api.pond.test/*` and the same for POST, PUT and DELETE, each with `--target http://127.0.0.1:8787`. A case's own rules are more specific, so its scenarios and faults still answer first. While those base rules are set, the host never answers from recordings: that is `live`, the way the cases run.

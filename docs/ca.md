@@ -2,8 +2,8 @@
 
 turtle answers an App's requests with tunnel, a proxy that decrypts HTTPS with a certificate
 authority of its own. A device has to trust that CA, and a person installs it, once: on an
-Android device, as this page says; on an iOS simulator turtle installs it itself
-([below](#on-an-ios-simulator)). This page says
+Android device, as this page says, and on an iPhone ([below](#on-a-real-iphone)); on an iOS
+simulator turtle installs it itself ([below](#on-an-ios-simulator)). This page says
 where the CA is, when a device needs it again, what `turtle doctor` and `turtle device prepare` say
 of it, and what to keep safe.
 
@@ -80,7 +80,7 @@ of a run and a session do, or the device's on the network where its proxy is thi
 there, and where no other Android device online goes through the same tunnel. The next HTTPS tunnel
 decrypts of the device ends it.
 
-"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
+**"Cannot tell" is not "not installed".** A phone that has the CA from before turtle kept this, or
 installed by hand, reads as one turtle cannot tell of until its first case or session. To check by
 eye meanwhile, compare the fingerprint `doctor` and `device prepare` print (SHA-256, whole) with
 the one the device shows, then the certificate: on a Pixel, Settings > Security & privacy > More

@@ -31,7 +31,7 @@ Nothing comes from a real App under test or from a cases repository: no text, id
 
 ## Pond
 
-Pond is an Android App with its own server and its own turtle project. How to build it, start its server and tunnel and run its cases is in [`demo/README.md`](demo/README.md), and in more detail in [`demo/e2e/README.md`](demo/e2e/README.md). [`demo/TRAITS.md`](demo/TRAITS.md) lists the structures its pages keep on purpose for turtle to show: read it before changing a page.
+Pond is an App for Android and iOS with its own server and its own turtle project. How to build it, start its server and tunnel and run its cases is in [`demo/README.md`](demo/README.md), and in more detail in [`demo/e2e/README.md`](demo/e2e/README.md); Pond for iOS is in [`demo/ios/README.md`](demo/ios/README.md). [`demo/TRAITS.md`](demo/TRAITS.md) lists the structures its pages keep on purpose for turtle to show: read it before changing a page.
 
 `demo/` is not part of the npm package, and not part of turtle's typecheck, format or `npm test`, but for the check below, which reads its source.
 

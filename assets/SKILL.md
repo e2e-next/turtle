@@ -1,6 +1,6 @@
 ---
 name: turtle
-description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device or iOS simulator, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
+description: Test an App with turtle against a requirement's documents (a PRD, a design, a discussion), a list of its items or a person's test cases, from wherever its files have got to, through intents, case mds and their ts, to a run and a summary; translate a turtle case, cases/<id>.md, into a deterministic mobile E2E test, tests/<id>.test.ts, against a live Android device, iOS simulator or iPhone, and run it; verify an intent, intents/<id>.md, against the App in a session, or explore the App, with an acceptance report of evidence; write the intents of a requirement and their coverage.md from its documents. Use for any work on turtle cases, intents, or tests that import turtle-use.
 version: 0.10.0-dev.0
 ---
 
@@ -1186,9 +1186,9 @@ npx turtle device restore [--project p] [--device id]
   no camera and no notifications: the App's alert for those is an interrupt's (Interrupts). Its
   type in `dist/engine/types.d.ts` lists the names.
 - **The App's test build** has to let tunnel answer its HTTPS, give its controls testIDs, install on
-  an emulator and be debuggable, or on iOS be a simulator build that takes the proxy turtle hands
-  it: `docs/app-test-build.md`, in turtle's package and repository, says how, for the App's team. A
-  control you need that has no testID is theirs to add.
+  an emulator and be debuggable, or on iOS be a simulator's build, which needs no code for the proxy,
+  or an iPhone's, signed for development: `docs/app-test-build.md`, in turtle's package and
+  repository, says how, for the App's team. A control you need that has no testID is theirs to add.
 
 ## Errors
 
